@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?><xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:SI.GURS.KN="https://ipi.eprostor.sigov.si/SI.GURS.KN" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:wfs="http://www.opengis.net/wfs/2.0" elementFormDefault="qualified" targetNamespace="https://ipi.eprostor.sigov.si/SI.GURS.KN">
+  <xsd:import namespace="http://www.opengis.net/gml/3.2" schemaLocation="https://ipi.eprostor.gov.si/wfs-si-gurs-kn/schemas/gml/3.2.1/gml.xsd"/>
+  <xsd:complexType name="PARCELE_X_GOZDNO_GOSP_OBMType">
+    <xsd:complexContent>
+      <xsd:extension base="gml:AbstractFeatureType">
+        <xsd:sequence>
+          <xsd:element maxOccurs="1" minOccurs="0" name="FEATUREID" nillable="true" type="xsd:string"/>
+          <xsd:element maxOccurs="1" minOccurs="1" name="PARCELE_X_GOZDNO_GOSP_OBM_ID" nillable="false" type="xsd:integer"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="EID_PARCELA" nillable="true" type="xsd:string"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="ODPRTOST" nillable="true" type="xsd:long"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="RASTISCNI_KOEFICIENT" nillable="true" type="xsd:long"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="DATUM_SYS" nillable="true" type="xsd:dateTime"/>
+        </xsd:sequence>
+      </xsd:extension>
+    </xsd:complexContent>
+  </xsd:complexType>
+  <xsd:element name="PARCELE_X_GOZDNO_GOSP_OBM" substitutionGroup="gml:AbstractFeature" type="SI.GURS.KN:PARCELE_X_GOZDNO_GOSP_OBMType"/>
+</xsd:schema>

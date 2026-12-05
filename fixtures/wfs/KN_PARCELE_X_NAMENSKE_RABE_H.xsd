@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?><xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:SI.GURS.KN="https://ipi.eprostor.sigov.si/SI.GURS.KN" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:wfs="http://www.opengis.net/wfs/2.0" elementFormDefault="qualified" targetNamespace="https://ipi.eprostor.sigov.si/SI.GURS.KN">
+  <xsd:import namespace="http://www.opengis.net/gml/3.2" schemaLocation="https://ipi.eprostor.gov.si/wfs-si-gurs-kn/schemas/gml/3.2.1/gml.xsd"/>
+  <xsd:complexType name="PARCELE_X_NAMENSKE_RABE_HType">
+    <xsd:complexContent>
+      <xsd:extension base="gml:AbstractFeatureType">
+        <xsd:sequence>
+          <xsd:element maxOccurs="1" minOccurs="0" name="FEATUREID" nillable="true" type="xsd:string"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="PARCELA_X_NAMENSKA_RABA_ID" nillable="true" type="xsd:integer"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="EID_PARCELA" nillable="true" type="xsd:string"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="VRSTA_NAMENSKE_RABE_ID" nillable="true" type="xsd:integer"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="EID_OBCINA" nillable="true" type="xsd:string"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="VIR_NAMENSKE_RABE_ID" nillable="true" type="xsd:long"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="DELEZ" nillable="true" type="xsd:decimal"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="DATUM_SYS" nillable="true" type="xsd:dateTime"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="POSTOPEK_ID_OD" nillable="true" type="xsd:integer"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="POSTOPEK_ID_DO" nillable="true" type="xsd:integer"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="DATUM_OD" nillable="true" type="xsd:dateTime"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="DATUM_DO" nillable="true" type="xsd:dateTime"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="STATUS_VELJAVNOSTI" nillable="true" type="xsd:string"/>
+        </xsd:sequence>
+      </xsd:extension>
+    </xsd:complexContent>
+  </xsd:complexType>
+  <xsd:element name="PARCELE_X_NAMENSKE_RABE_H" substitutionGroup="gml:AbstractFeature" type="SI.GURS.KN:PARCELE_X_NAMENSKE_RABE_HType"/>
+</xsd:schema>

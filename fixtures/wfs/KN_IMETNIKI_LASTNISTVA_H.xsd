@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?><xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:SI.GURS.KN="https://ipi.eprostor.sigov.si/SI.GURS.KN" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:wfs="http://www.opengis.net/wfs/2.0" elementFormDefault="qualified" targetNamespace="https://ipi.eprostor.sigov.si/SI.GURS.KN">
+  <xsd:import namespace="http://www.opengis.net/gml/3.2" schemaLocation="https://ipi.eprostor.gov.si/wfs-si-gurs-kn/schemas/gml/3.2.1/gml.xsd"/>
+  <xsd:complexType name="IMETNIKI_LASTNISTVA_HType">
+    <xsd:complexContent>
+      <xsd:extension base="gml:AbstractFeatureType">
+        <xsd:sequence>
+          <xsd:element maxOccurs="1" minOccurs="0" name="FEATUREID" nillable="true" type="xsd:string"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="IMETNIK_LASTNISTVA_ID" nillable="true" type="xsd:integer"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="OSEBA_ID" nillable="true" type="xsd:string"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="DELEZ_STEVEC" nillable="true" type="xsd:integer"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="DELEZ_IMENOVALEC" nillable="true" type="xsd:integer"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="IZRACUNAN_DELEZ_STEVEC" nillable="true" type="xsd:integer"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="IZRACUNAN_DELEZ_IMENOVALEC" nillable="true" type="xsd:integer"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="DATUM_VPISA" nillable="true" type="xsd:dateTime"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="DATUM_IZBRISA" nillable="true" type="xsd:dateTime"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="PRAVICA_LASTNISTVA_ID" nillable="true" type="xsd:integer"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="EID_DEL_STAVBE" nillable="true" type="xsd:string"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="EID_PARCELA" nillable="true" type="xsd:string"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="EID_STAVBA" nillable="true" type="xsd:string"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="DATUM_SYS" nillable="true" type="xsd:dateTime"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="POSTOPEK_ID_OD" nillable="true" type="xsd:integer"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="POSTOPEK_ID_DO" nillable="true" type="xsd:integer"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="DATUM_OD" nillable="true" type="xsd:dateTime"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="DATUM_DO" nillable="true" type="xsd:dateTime"/>
+          <xsd:element maxOccurs="1" minOccurs="0" name="STATUS_VELJAVNOSTI" nillable="true" type="xsd:string"/>
+        </xsd:sequence>
+      </xsd:extension>
+    </xsd:complexContent>
+  </xsd:complexType>
+  <xsd:element name="IMETNIKI_LASTNISTVA_H" substitutionGroup="gml:AbstractFeature" type="SI.GURS.KN:IMETNIKI_LASTNISTVA_HType"/>
+</xsd:schema>

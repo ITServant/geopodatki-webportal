@@ -1,0 +1,648 @@
+<?xml version="1.0" encoding="UTF-8"?><WMS_Capabilities xmlns:inspire_vs="http://inspire.ec.europa.eu/schemas/inspire_vs/1.0" xmlns:inspire_common="http://inspire.ec.europa.eu/schemas/common/1.0" version="1.3.0" updateSequence="779" xmlns="http://www.opengis.net/wms" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.opengis.net/wms https://ipi.eprostor.gov.si/wms-si-gurs-dts/schemas/wms/1.3.0/capabilities_1_3_0.xsd http://inspire.ec.europa.eu/schemas/inspire_vs/1.0 http://inspire.ec.europa.eu/schemas/inspire_vs/1.0/inspire_vs.xsd">
+  <Service>
+    <Name>WMS</Name>
+    <Title/>
+    <Abstract/>
+    <KeywordList/>
+    <OnlineResource xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/"/>
+    <ContactInformation>
+      <ContactPersonPrimary>
+        <ContactPerson/>
+        <ContactOrganization/>
+      </ContactPersonPrimary>
+      <ContactPosition/>
+      <ContactAddress>
+        <AddressType/>
+        <Address/>
+        <City/>
+        <StateOrProvince/>
+        <PostCode/>
+        <Country/>
+      </ContactAddress>
+      <ContactVoiceTelephone/>
+      <ContactFacsimileTelephone/>
+      <ContactElectronicMailAddress/>
+    </ContactInformation>
+    <Fees>none</Fees>
+    <AccessConstraints>none</AccessConstraints>
+  </Service>
+  <Capability>
+    <Request>
+      <GetCapabilities>
+        <Format>text/xml</Format>
+        <DCPType>
+          <HTTP>
+            <Get>
+              <OnlineResource xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?SERVICE=WMS&amp;"/>
+            </Get>
+            <Post>
+              <OnlineResource xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?SERVICE=WMS&amp;"/>
+            </Post>
+          </HTTP>
+        </DCPType>
+      </GetCapabilities>
+      <GetMap>
+        <Format>image/png</Format>
+        <Format>application/atom+xml</Format>
+        <Format>application/json;type=utfgrid</Format>
+        <Format>application/pdf</Format>
+        <Format>application/rss+xml</Format>
+        <Format>application/vnd.google-earth.kml+xml</Format>
+        <Format>application/vnd.google-earth.kml+xml;mode=networklink</Format>
+        <Format>application/vnd.google-earth.kmz</Format>
+        <Format>image/geotiff</Format>
+        <Format>image/geotiff8</Format>
+        <Format>image/gif</Format>
+        <Format>image/jpeg</Format>
+        <Format>image/png; mode=8bit</Format>
+        <Format>image/svg+xml</Format>
+        <Format>image/tiff</Format>
+        <Format>image/tiff8</Format>
+        <Format>image/vnd.jpeg-png</Format>
+        <Format>image/vnd.jpeg-png8</Format>
+        <Format>text/html; subtype=openlayers</Format>
+        <Format>text/html; subtype=openlayers2</Format>
+        <Format>text/html; subtype=openlayers3</Format>
+        <DCPType>
+          <HTTP>
+            <Get>
+              <OnlineResource xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?SERVICE=WMS&amp;"/>
+            </Get>
+          </HTTP>
+        </DCPType>
+      </GetMap>
+      <GetFeatureInfo>
+        <Format>text/plain</Format>
+        <Format>application/vnd.ogc.gml</Format>
+        <Format>text/xml</Format>
+        <Format>application/vnd.ogc.gml/3.1.1</Format>
+        <Format>text/xml; subtype=gml/3.1.1</Format>
+        <Format>text/html</Format>
+        <Format>application/json</Format>
+        <DCPType>
+          <HTTP>
+            <Get>
+              <OnlineResource xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?SERVICE=WMS&amp;"/>
+            </Get>
+          </HTTP>
+        </DCPType>
+      </GetFeatureInfo>
+    </Request>
+    <Exception>
+      <Format>XML</Format>
+      <Format>INIMAGE</Format>
+      <Format>BLANK</Format>
+      <Format>JSON</Format>
+    </Exception>
+    <Layer>
+      <Title/>
+      <Abstract/>
+      <!--Limited list of EPSG projections:-->
+      <CRS>EPSG:4326</CRS>
+      <CRS>EPSG:3794</CRS>
+      <CRS>EPSG:3912</CRS>
+      <CRS>EPSG:3857</CRS>
+      <CRS>EPSG:3035</CRS>
+      <CRS>CRS:84</CRS>
+      <EX_GeographicBoundingBox>
+        <westBoundLongitude>13.156452347013044</westBoundLongitude>
+        <eastBoundLongitude>16.70686132830782</eastBoundLongitude>
+        <southBoundLatitude>45.38489900207312</southBoundLatitude>
+        <northBoundLatitude>47.0122049982773</northBoundLatitude>
+      </EX_GeographicBoundingBox>
+      <BoundingBox CRS="CRS:84" minx="13.156452347013044" miny="45.38489900207312" maxx="16.70686132830782" maxy="47.0122049982773"/>
+      <Layer queryable="1">
+        <Name>SI.GURS.ZPDZ:PREGLEDNI_DOF</Name>
+        <Title>SI.GURS.ZPDZ:PREGLEDNI_DOF</Title>
+        <Abstract>Pregledni ortofoto, natančnosti 8m, 10m in DOF025</Abstract>
+        <KeywordList/>
+        <CRS>EPSG:3794</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.156452347013044</westBoundLongitude>
+          <eastBoundLongitude>16.64681574383942</eastBoundLongitude>
+          <southBoundLatitude>45.4003353414981</southBoundLatitude>
+          <northBoundLatitude>46.898964415098156</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.156452347013044" miny="45.4003353414981" maxx="16.64681574383942" maxy="46.898964415098156"/>
+        <BoundingBox CRS="EPSG:3794" minx="359500.0" miny="30500.0" maxx="625500.0" maxy="195500.0"/>
+        <Style>
+          <Name/>
+          <Title>SI.GURS.ZPDZ:PREGLEDNI_DOF style</Title>
+          <Abstract>Default style for SI.GURS.ZPDZ:PREGLEDNI_DOF layer</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.ZPDZ%3APREGLEDNI_DOF"/>
+          </LegendURL>
+        </Style>
+        <MinScaleDenominator>50.0</MinScaleDenominator>
+        <MaxScaleDenominator>2500100.0</MaxScaleDenominator>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.ZPDZ:DOF025</Name>
+        <Title>DOF025</Title>
+        <Abstract>Zbirka podatkov daljinskega zaznavanja - Ortofoto merila 5000 – DOF025 – raster.</Abstract>
+        <KeywordList>
+          <Keyword>bdof25_ora_im</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>ImagePyramid</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.354756735275942</westBoundLongitude>
+          <eastBoundLongitude>16.62602240970845</eastBoundLongitude>
+          <southBoundLatitude>45.40852344951143</southBoundLatitude>
+          <northBoundLatitude>46.885538967715554</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.354756735275942" miny="45.40852344951143" maxx="16.62602240970845" maxy="46.885538967715554"/>
+        <BoundingBox CRS="EPSG:3794" minx="374588.5" miny="31091.75" maxx="623945.75" maxy="194003.0"/>
+        <Style>
+          <Name>dof025</Name>
+          <Title>Digitalni ortofoto 025</Title>
+          <Abstract># Digitalni ortofoto 025: rastrski prikaz, vidnost od 1:250 do 1:1 500 000</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.ZPDZ%3ADOF025"/>
+          </LegendURL>
+        </Style>
+        <MinScaleDenominator>250.0</MinScaleDenominator>
+        <MaxScaleDenominator>1500100.0</MaxScaleDenominator>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.ZPDZ:DOF025_3857</Name>
+        <Title>DOF025_3857</Title>
+        <Abstract>Barvni DOF v koordinatnem sistemu EPSG:3857</Abstract>
+        <KeywordList>
+          <Keyword>bdof25_ora_im</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>ImagePyramid</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3857</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.354880623754347</westBoundLongitude>
+          <eastBoundLongitude>16.6117523260367</eastBoundLongitude>
+          <southBoundLatitude>45.4080821859066</southBoundLatitude>
+          <northBoundLatitude>46.885560685721586</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.354880623754347" miny="45.4080821859066" maxx="16.6117523260367" maxy="46.885560685721586"/>
+        <BoundingBox CRS="EPSG:3857" minx="1486658.5106412896" miny="5685996.100309356" maxx="1849211.8101183835" maxy="5923414.627290794"/>
+        <Style>
+          <Name>raster</Name>
+          <Title>Opaque Raster</Title>
+          <Abstract>A sample style for rasters</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.ZPDZ%3ADOF025_3857"/>
+          </LegendURL>
+        </Style>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.ZPDZ:DOF050</Name>
+        <Title>DOF050</Title>
+        <Abstract>Zbirka podatkov daljinskega zaznavanja - Ortofoto merila 5000 - DOF050 - raster</Abstract>
+        <KeywordList>
+          <Keyword>bdof5_ora_im</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>ImagePyramid</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.353626755016041</westBoundLongitude>
+          <eastBoundLongitude>16.618256040553863</eastBoundLongitude>
+          <southBoundLatitude>45.40768444291587</southBoundLatitude>
+          <northBoundLatitude>46.88968577463238</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.353626755016041" miny="45.40768444291587" maxx="16.618256040553863" maxy="46.88968577463238"/>
+        <BoundingBox CRS="EPSG:3794" minx="374512.0" miny="31000.0" maxx="623344.0" maxy="194464.0"/>
+        <AuthorityURL name="SI.GURS.ZPDZ">
+          <OnlineResource xlink:type="simple" xlink:href="https://www.e-prostor.gov.si/"/>
+        </AuthorityURL>
+        <Identifier authority="SI.GURS.ZPDZ">738c1d65-81af-4030-806b-b80a716f997c</Identifier>
+        <MetadataURL type="19139">
+          <Format>application/xml</Format>
+          <OnlineResource xlink:type="simple" xlink:href="https://eprostor.gov.si/imps/srv/api/records/160690c5-b1e0-42d7-b644-f49d0914b991/formatters/xml"/>
+        </MetadataURL>
+        <Style>
+          <Name>dof050</Name>
+          <Title>Digitalni ortofoto 050</Title>
+          <Abstract># Digitalni ortofoto 050: rastrski prikaz, vidnost od 1:250 do 1:1 500 000</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.ZPDZ%3ADOF050"/>
+          </LegendURL>
+        </Style>
+        <MinScaleDenominator>250.0</MinScaleDenominator>
+        <MaxScaleDenominator>1500100.0</MaxScaleDenominator>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.ZPDZ:DOF050_Z</Name>
+        <Title>Zgodovinski DOF5</Title>
+        <Abstract>Zbirka podatkov daljinskega zaznavanja – Zgodovinski ortofoto merila 5000 - DOF050 - raster</Abstract>
+        <KeywordList>
+          <Keyword>bdof5_h_ora_im</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>ImagePyramid</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.353753573743788</westBoundLongitude>
+          <eastBoundLongitude>16.618131385346505</eastBoundLongitude>
+          <southBoundLatitude>45.40768444291587</southBoundLatitude>
+          <northBoundLatitude>46.88553850744128</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.353753573743788" miny="45.40768444291587" maxx="16.618131385346505" maxy="46.88553850744128"/>
+        <BoundingBox CRS="EPSG:3794" minx="374512.0" miny="31000.0" maxx="623344.0" maxy="194003.0"/>
+        <Dimension name="time" default="current" units="ISO8601">1990-01-01T00:00:00.000Z,1993-01-01T00:00:00.000Z,1994-01-01T00:00:00.000Z,1995-01-01T00:00:00.000Z,1996-01-01T00:00:00.000Z,1997-01-01T00:00:00.000Z,1998-01-01T00:00:00.000Z,1999-01-01T00:00:00.000Z,2000-01-01T00:00:00.000Z,2001-01-01T00:00:00.000Z,2002-01-01T00:00:00.000Z,2003-01-01T00:00:00.000Z,2004-01-01T00:00:00.000Z,2005-01-01T00:00:00.000Z,2006-01-01T00:00:00.000Z,2009-01-01T00:00:00.000Z,2010-01-01T00:00:00.000Z,2011-01-01T00:00:00.000Z,2012-01-01T00:00:00.000Z,2013-01-01T00:00:00.000Z,2014-01-01T00:00:00.000Z,2015-01-01T00:00:00.000Z,2016-01-01T00:00:00.000Z,2017-01-01T00:00:00.000Z,2018-01-01T00:00:00.000Z,2019-01-01T00:00:00.000Z,2020-01-01T00:00:00.000Z,2021-01-01T00:00:00.000Z,2022-01-01T00:00:00.000Z,2023-01-01T00:00:00.000Z,2024-01-01T00:00:00.000Z,2025-01-01T00:00:00.000Z</Dimension>
+        <AuthorityURL name="SI.GURS.ZPDZ">
+          <OnlineResource xlink:type="simple" xlink:href="https://www.e-prostor.gov.si/"/>
+        </AuthorityURL>
+        <Identifier authority="SI.GURS.ZPDZ">738c1d65-81af-4030-806b-b80a716f997c</Identifier>
+        <MetadataURL type="19139">
+          <Format>application/xml</Format>
+          <OnlineResource xlink:type="simple" xlink:href="https://eprostor.gov.si/imps/srv/api/records/160690c5-b1e0-42d7-b644-f49d0914b991/formatters/xml"/>
+        </MetadataURL>
+        <Style>
+          <Name>dof050_z</Name>
+          <Title>Digitalni ortofoto 050 zgodovina</Title>
+          <Abstract># Digitalni ortofoto 050 zgodovina: rastrski prikaz, vidnost od 1:250 do 1:1 500 000</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.ZPDZ%3ADOF050_Z"/>
+          </LegendURL>
+        </Style>
+        <MinScaleDenominator>250.0</MinScaleDenominator>
+        <MaxScaleDenominator>1500100.0</MaxScaleDenominator>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.DK:DPK1000</Name>
+        <Title>Državne karte - Državna pregledna karta merila 1 000 000 - raster</Title>
+        <Abstract>Državne karte - Državna pregledna karta merila 1 000 000 - raster</Abstract>
+        <KeywordList>
+          <Keyword>WCS</Keyword>
+          <Keyword>WorldImage</Keyword>
+          <Keyword>dpk1000</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.33659761036674</westBoundLongitude>
+          <eastBoundLongitude>16.653138894521472</eastBoundLongitude>
+          <southBoundLatitude>45.40851529615776</southBoundLatitude>
+          <northBoundLatitude>46.891463696345504</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.33659761036674" miny="45.40851529615776" maxx="16.653138894521472" maxy="46.891463696345504"/>
+        <BoundingBox CRS="EPSG:3794" minx="373217.6542445397" miny="31118.298050262034" maxx="625999.741424352" maxy="194661.54622136615"/>
+        <AuthorityURL name="SI.GURS.DK">
+          <OnlineResource xlink:type="simple" xlink:href="https://www.e-prostor.gov.si/"/>
+        </AuthorityURL>
+        <Identifier authority="SI.GURS.DK">5f33999e-f94e-4ab1-99ef-454e4bb419a4</Identifier>
+        <MetadataURL type="19139">
+          <Format>application/xml</Format>
+          <OnlineResource xlink:type="simple" xlink:href="https://eprostor.gov.si/imps/srv/api/records/ee5819e6-425c-4408-831a-ee60a729f2a1/formatters/xml"/>
+        </MetadataURL>
+        <Style>
+          <Name>dpk1000</Name>
+          <Title>Pregledna karta DPK1000</Title>
+          <Abstract># Pregledna karta DPK1000: rastrski prikaz, vidnost od 1:100 000 do 1:1 500 000</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.DK%3ADPK1000"/>
+          </LegendURL>
+        </Style>
+        <MinScaleDenominator>100000.0</MinScaleDenominator>
+        <MaxScaleDenominator>1500100.0</MaxScaleDenominator>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.DK:DPK250</Name>
+        <Title>Državne karte - Državna pregledna karta merila 250 000 - raster</Title>
+        <Abstract>Državne karte - Državna pregledna karta merila 250 000 - raster</Abstract>
+        <KeywordList>
+          <Keyword>p25006g</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>WorldImage</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.33659761036674</westBoundLongitude>
+          <eastBoundLongitude>16.653138894521472</eastBoundLongitude>
+          <southBoundLatitude>45.40851529615776</southBoundLatitude>
+          <northBoundLatitude>46.891463696345504</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.33659761036674" miny="45.40851529615776" maxx="16.653138894521472" maxy="46.891463696345504"/>
+        <BoundingBox CRS="EPSG:3794" minx="373217.6542445397" miny="31118.298050262034" maxx="625999.741424352" maxy="194661.54622136615"/>
+        <AuthorityURL name="SI.GURS.DK">
+          <OnlineResource xlink:type="simple" xlink:href="https://www.e-prostor.gov.si/"/>
+        </AuthorityURL>
+        <Identifier authority="SI.GURS.DK">5f33999e-f94e-4ab1-99ef-454e4bb419a4</Identifier>
+        <MetadataURL type="19139">
+          <Format>application/xml</Format>
+          <OnlineResource xlink:type="simple" xlink:href="https://eprostor.gov.si/imps/srv/api/records/ee5819e6-425c-4408-831a-ee60a729f2a1/formatters/xml"/>
+        </MetadataURL>
+        <Style>
+          <Name>dpk250</Name>
+          <Title>Pregledna karta DPK250</Title>
+          <Abstract># Pregledna karta DPK250: rastrski prikaz, vidnost od 1:25 000 do 1:1 500 000</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.DK%3ADPK250"/>
+          </LegendURL>
+        </Style>
+        <MinScaleDenominator>25000.0</MinScaleDenominator>
+        <MaxScaleDenominator>1501000.0</MaxScaleDenominator>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.DK:DPK2500</Name>
+        <Title>Državne karte - Državna pregledna karta merila 2 500 000 - raster</Title>
+        <Abstract>Državne karte - Državna pregledna karta merila 2 500 000 - raster</Abstract>
+        <KeywordList>
+          <Keyword>p250006a</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>WorldImage</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.33659761036674</westBoundLongitude>
+          <eastBoundLongitude>16.653138894521472</eastBoundLongitude>
+          <southBoundLatitude>45.40851529615776</southBoundLatitude>
+          <northBoundLatitude>46.891463696345504</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.33659761036674" miny="45.40851529615776" maxx="16.653138894521472" maxy="46.891463696345504"/>
+        <BoundingBox CRS="EPSG:3794" minx="373217.6542445397" miny="31118.298050262034" maxx="625999.741424352" maxy="194661.54622136615"/>
+        <AuthorityURL name="SI.GURS.DK">
+          <OnlineResource xlink:type="simple" xlink:href="https://www.e-prostor.gov.si/"/>
+        </AuthorityURL>
+        <Identifier authority="SI.GURS.DK">5f33999e-f94e-4ab1-99ef-454e4bb419a4</Identifier>
+        <MetadataURL type="19139">
+          <Format>application/xml</Format>
+          <OnlineResource xlink:type="simple" xlink:href="https://eprostor.gov.si/imps/srv/api/records/ee5819e6-425c-4408-831a-ee60a729f2a1/formatters/xml"/>
+        </MetadataURL>
+        <Style>
+          <Name>dpk2500</Name>
+          <Title>Pregledna karta DPK2500</Title>
+          <Abstract># Pregledna karta DPK2500: rastrski prikaz, vidnost od 1:250 000 do 1:2 500 000</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.DK%3ADPK2500"/>
+          </LegendURL>
+        </Style>
+        <MinScaleDenominator>250000.0</MinScaleDenominator>
+        <MaxScaleDenominator>2500100.0</MaxScaleDenominator>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.DK:DPK500</Name>
+        <Title>Državne karte - Državna pregledna karta merila 500 000 - raster</Title>
+        <Abstract>Državne karte - Državna pregledna karta merila 500 000 - raster</Abstract>
+        <KeywordList>
+          <Keyword>p50006e</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>WorldImage</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.33659761036674</westBoundLongitude>
+          <eastBoundLongitude>16.653138894521472</eastBoundLongitude>
+          <southBoundLatitude>45.40851529615776</southBoundLatitude>
+          <northBoundLatitude>46.891463696345504</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.33659761036674" miny="45.40851529615776" maxx="16.653138894521472" maxy="46.891463696345504"/>
+        <BoundingBox CRS="EPSG:3794" minx="373217.6542445397" miny="31118.298050262034" maxx="625999.741424352" maxy="194661.54622136615"/>
+        <AuthorityURL name="SI.GURS.DK">
+          <OnlineResource xlink:type="simple" xlink:href="https://www.e-prostor.gov.si/"/>
+        </AuthorityURL>
+        <Identifier authority="SI.GURS.DK">5f33999e-f94e-4ab1-99ef-454e4bb419a4</Identifier>
+        <Style>
+          <Name>dpk500</Name>
+          <Title>Pregledna karta DPK500</Title>
+          <Abstract># Pregledna karta DPK500: rastrski prikaz, vidnost od 1:50 000 do 1:500 000</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.DK%3ADPK500"/>
+          </LegendURL>
+        </Style>
+        <MinScaleDenominator>50000.0</MinScaleDenominator>
+        <MaxScaleDenominator>1500100.0</MaxScaleDenominator>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.DK:DPK750</Name>
+        <Title>Državne karte - Državna pregledna karta merila 750 000 - raster</Title>
+        <Abstract>Državne karte - Državna pregledna karta merila 750 000 - raster</Abstract>
+        <KeywordList>
+          <Keyword>p75006e</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>WorldImage</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.33659761036674</westBoundLongitude>
+          <eastBoundLongitude>16.653138894521472</eastBoundLongitude>
+          <southBoundLatitude>45.40851529615776</southBoundLatitude>
+          <northBoundLatitude>46.891463696345504</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.33659761036674" miny="45.40851529615776" maxx="16.653138894521472" maxy="46.891463696345504"/>
+        <BoundingBox CRS="EPSG:3794" minx="373217.6542445397" miny="31118.298050262034" maxx="625999.741424352" maxy="194661.54622136615"/>
+        <AuthorityURL name="SI.GURS.DK">
+          <OnlineResource xlink:type="simple" xlink:href="https://www.e-prostor.gov.si/"/>
+        </AuthorityURL>
+        <Identifier authority="SI.GURS.DK">5f33999e-f94e-4ab1-99ef-454e4bb419a4</Identifier>
+        <MetadataURL type="19139">
+          <Format>application/xml</Format>
+          <OnlineResource xlink:type="simple" xlink:href="https://eprostor.gov.si/imps/srv/api/records/ee5819e6-425c-4408-831a-ee60a729f2a1/formatters/xml"/>
+        </MetadataURL>
+        <Style>
+          <Name>dpk750</Name>
+          <Title>Pregledna karta DPK750</Title>
+          <Abstract># Pregledna karta DPK750: rastrski prikaz, vidnost od 1:100 000 do 1:1 500 000</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.DK%3ADPK750"/>
+          </LegendURL>
+        </Style>
+        <MinScaleDenominator>100000.0</MinScaleDenominator>
+        <MaxScaleDenominator>1500100.0</MaxScaleDenominator>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.DK:DTK50</Name>
+        <Title>Državne karte - Državna topografska karta merila 50 000 - zvezni kartografski prikaz  - raster</Title>
+        <Abstract>Državne karte - Državna topografska karta merila 50 000 - zvezni kartografski prikaz  - raster</Abstract>
+        <KeywordList>
+          <Keyword>dtk50.merged</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>GeoTIFF</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.283990792988401</westBoundLongitude>
+          <eastBoundLongitude>16.70686132830782</eastBoundLongitude>
+          <southBoundLatitude>45.38765409229661</southBoundLatitude>
+          <northBoundLatitude>47.0122049982773</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.283990792988401" miny="45.38765409229661" maxx="16.70686132830782" maxy="47.0122049982773"/>
+        <BoundingBox CRS="EPSG:3794" minx="369500.0" miny="28875.0" maxx="629804.0" maxy="208083.0"/>
+        <Style>
+          <Name>raster</Name>
+          <Title>Opaque Raster</Title>
+          <Abstract>A sample style for rasters</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.DK%3ADTK50"/>
+          </LegendURL>
+        </Style>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.ZPDZ:LIDAR</Name>
+        <Title>LIDAR</Title>
+        <Abstract>Podoba analitičnega senčenja</Abstract>
+        <KeywordList>
+          <Keyword>lidar.def</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>GeoTIFF</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>16.30056677092093</westBoundLongitude>
+          <eastBoundLongitude>16.30396746754869</eastBoundLongitude>
+          <southBoundLatitude>46.6769589468134</southBoundLatitude>
+          <northBoundLatitude>46.67929955354411</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="16.30056677092093" miny="46.6769589468134" maxx="16.30396746754869" maxy="46.67929955354411"/>
+        <BoundingBox CRS="EPSG:3794" minx="599500.0" miny="171644.0" maxx="599756.0" maxy="171900.0"/>
+        <Style>
+          <Name>raster</Name>
+          <Title>Opaque Raster</Title>
+          <Abstract>A sample style for rasters</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.ZPDZ%3ALIDAR"/>
+          </LegendURL>
+        </Style>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.ZPDZ:PLS</Name>
+        <Title>Koridor poplav - raster</Title>
+        <Abstract>Koridor poplav - raster</Abstract>
+        <KeywordList>
+          <Keyword>bdof5cm_poplave_ora_im</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>ImagePyramid</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.96342029458258</westBoundLongitude>
+          <eastBoundLongitude>15.3149602027252</eastBoundLongitude>
+          <southBoundLatitude>45.96891548340098</southBoundLatitude>
+          <northBoundLatitude>46.642605844917924</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.96342029458258" miny="45.96891548340098" maxx="15.3149602027252" maxy="46.642605844917924"/>
+        <BoundingBox CRS="EPSG:3794" minx="420639.05" miny="92631.4999999951" maxx="524111.650000014" maxy="166999.95"/>
+        <Style>
+          <Name>raster</Name>
+          <Title>Opaque Raster</Title>
+          <Abstract>A sample style for rasters</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.ZPDZ%3APLS"/>
+          </LegendURL>
+        </Style>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.ZPDZ:PREGLEDNI_OF_008</Name>
+        <Title>PREGLEDNI_OF_008</Title>
+        <Abstract/>
+        <KeywordList>
+          <Keyword>mozaik_slo2024_8m</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>GeoTIFF</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.354906163042854</westBoundLongitude>
+          <eastBoundLongitude>16.611733328945576</eastBoundLongitude>
+          <southBoundLatitude>45.40806001563741</southBoundLatitude>
+          <northBoundLatitude>46.88558313613188</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.354906163042854" miny="45.40806001563741" maxx="16.611733328945576" maxy="46.88558313613188"/>
+        <BoundingBox CRS="EPSG:3794" minx="374600.0" miny="31040.0" maxx="622856.0" maxy="194008.0"/>
+        <Style>
+          <Name>raster</Name>
+          <Title>Opaque Raster</Title>
+          <Abstract>A sample style for rasters</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.ZPDZ%3APREGLEDNI_OF_008"/>
+          </LegendURL>
+        </Style>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.ZPDZ:PREGLEDNI_OF_010</Name>
+        <Title>PREGLEDNI_OF_010</Title>
+        <Abstract/>
+        <KeywordList>
+          <Keyword>Slovenija_dec_2023_10m</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>GeoTIFF</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.354868787898631</westBoundLongitude>
+          <eastBoundLongitude>16.61174857258784</eastBoundLongitude>
+          <southBoundLatitude>45.408044250698836</southBoundLatitude>
+          <northBoundLatitude>46.88558586952476</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.354868787898631" miny="45.408044250698836" maxx="16.61174857258784" maxy="46.88558586952476"/>
+        <BoundingBox CRS="EPSG:3794" minx="374597.1561889656" miny="31038.304016608745" maxx="622857.1561889655" maxy="194008.30401660874"/>
+        <Style>
+          <Name>raster</Name>
+          <Title>Opaque Raster</Title>
+          <Abstract>A sample style for rasters</Abstract>
+          <LegendURL width="20" height="20">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.ZPDZ%3APREGLEDNI_OF_010"/>
+          </LegendURL>
+        </Style>
+      </Layer>
+      <Layer queryable="1" opaque="0">
+        <Name>SI.GURS.DK:TTN5_TTN10</Name>
+        <Title>Temeljni topografski načrt merila 5000 in 10000 – združeni sloj – raster</Title>
+        <Abstract>Državne karte – Temeljni topografski načrt merila 5000 in 10000 – združeni sloj – raster.</Abstract>
+        <KeywordList>
+          <Keyword>TTN5_TTN10</Keyword>
+          <Keyword>WCS</Keyword>
+          <Keyword>ImageMosaic</Keyword>
+        </KeywordList>
+        <CRS>EPSG:3794</CRS>
+        <CRS>CRS:84</CRS>
+        <EX_GeographicBoundingBox>
+          <westBoundLongitude>13.342215210442417</westBoundLongitude>
+          <eastBoundLongitude>16.648062143257473</eastBoundLongitude>
+          <southBoundLatitude>45.38489900207312</southBoundLatitude>
+          <northBoundLatitude>46.8835604689111</northBoundLatitude>
+        </EX_GeographicBoundingBox>
+        <BoundingBox CRS="CRS:84" minx="13.342215210442417" miny="45.38489900207312" maxx="16.648062143257473" maxy="46.8835604689111"/>
+        <BoundingBox CRS="EPSG:3794" minx="373627.446654187" miny="28484.57486015" maxx="625631.083626662" maxy="193783.041665713"/>
+        <Style>
+          <Name>ttn510</Name>
+          <Title>TTN5,10</Title>
+          <Abstract># Temeljni topografski načrt 5.000 in 10.000: rastrski prikaz, črna barva, vidnost od 200 do 11.000</Abstract>
+          <LegendURL width="61" height="62">
+            <Format>image/png</Format>
+            <OnlineResource xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="https://ipi.eprostor.gov.si/wms-si-gurs-dts/ows?service=WMS&amp;request=GetLegendGraphic&amp;format=image%2Fpng&amp;width=20&amp;height=20&amp;layer=SI.GURS.DK%3ATTN5_TTN10"/>
+          </LegendURL>
+        </Style>
+        <MinScaleDenominator>200.0</MinScaleDenominator>
+        <MaxScaleDenominator>11000.0</MaxScaleDenominator>
+      </Layer>
+    </Layer>
+  </Capability>
+</WMS_Capabilities>
