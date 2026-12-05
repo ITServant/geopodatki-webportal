@@ -67,9 +67,9 @@
 - **Packages / Files:** `packages/mod-cadastre` (new), `apps/worker`, `apps/ui`.
 - **Technical Tasks:**
   1. Create Drizzle schemas for `cadastre`, `cadastre_stg`, and `cadastre_meta` (`snapshot_registry`, `parcel_redirect`, `parcel_change_log`, `activate_snapshot()`).
-  2. Build GURS KN / RPE / PIS ETL pipeline into `cadastre_stg` with strict column allow-lists, hardened PII kill-switch regex (`/(^|_)(ime|priimek|lastnik\w*|imetnik\w*|owner|naziv|emso|davcna|maticna|rojstvo)(_|$)/i`), `PARCELE_H` redirect population, `*_H` delta logging, and `address_search` trigram index.
+  2. Build GURS KN / RPE / PIS ETL pipeline into `cadastre_stg` with strict column allow-lists, hardened PII kill-switch regex (`/(^|_)(ime|priimek|lastnik\w*|imetnik\w*|owner|naziv|emso|davcna|maticna|rojstvo)(_|$)/i`), `PARCELE_H` redirect population, `*_H` delta logging, `address_search` trigram index, and `derive` stage tables (`cadastre.parcel_geometry`, `cadastre.parcel_terrain` from GURS DMR / `GERK.NAGIB_AVG` fallback, `cadastre.parcel_utility_proximity` with `opuscenost = false`).
   3. Build PMTiles (`ko`, `parcels`, `buildings`, `nrp`) preserving compact `ko` + `st` keys on `parcels`, plus CI check decoding a `z15` tile (`< 500 KB` mean size, `ko` + `st` present).
-  4. Build MapLibre dark UI in `apps/ui` with zero-DB map clicks (`queryRenderedFeatures`), **"5-Second Aha!" Free Parcel Inspector** (_Urejenost meje_ badge, _STAVBE_ vs. _STAVBE_OBRIS_ overlay on `DOF025`, _Namenska raba (NRP)_ percentage split bar, plus blurred/locked _GZ-1C časovni pogoj_ / _Mnenjedajalci_ / _ZKGJI_ preview rows), and `/api/search/suggest` rate-limiting (`60 req/min` anon IP, `600 req/min` B2B key).
+  4. Build MapLibre dark UI in `apps/ui` with zero-DB map clicks (`queryRenderedFeatures`), **"5-Second Aha!" Free Parcel Inspector** (_Urejenost meje_ badge, _STAVBE_ vs. _STAVBE_OBRIS_ overlay on `DOF025`, _Namenska raba (NRP)_ percentage split bar, plus blurred/locked _GZ-1C časovni pogoj_ / _Mnenjedajalci_ / _ZKGJI_ preview rows), `/povzetek/[ko]/[st]` (free L2 parcel summary, no login, SSR `< 300 ms`, indexable, `JSON-LD Place`), `/povzetek/[ko]/[st]/pdf` (free 2-page PDF, watermark `"informativni povzetek"`, rate-limit `5/IP/day`), and `/api/search/suggest` rate-limiting (`60 req/min` anon IP, `600 req/min` B2B key).
 - **Exit Criteria:**
   - Any Slovenian address resolves to its parcel sheet in `< 1 s`; map clicks execute zero PostgreSQL queries.
   - `cadastre_meta.activate_snapshot()` swaps staging to live without dropping `parcel_public_view` OIDs.
@@ -82,9 +82,9 @@
 - **Dependencies:** Phase 1a (and `B8` for public launch; `B1` optional via `DOF_ARCHIVE_ENABLED=false`).
 - **Packages / Files:** `packages/mod-cadastre`, `packages/mod-accounting-minimax` (scaffold, `MINIMAX_ENABLED=false`), `apps/ui`.
 - **Technical Tasks:**
-  1. Seed `cadastre_meta.legalization_cutoff` (`status = 'proposed'`) and implement `ElaborateV1Schema` + deterministic `ElaborateV1` builder (`centroidD96TM`, `areaOfficialM2`/`areaGeomM2`/`areaDeltaPct`, `opnRules[]` provenance, `evidence[]`, `potentialBlockers[]`, `recommendedNextSteps[]`, `mnenjedajalci[]`, `hazardsCompleteness`).
+  1. Seed `cadastre_meta.legalization_cutoff` (`status = 'proposed'`) and implement `ElaborateV1Schema` + deterministic `ElaborateV1` builder (`centroidD96TM`, `areaOfficialM2`/`areaGeomM2`/`areaDeltaPct`, `geometry{}`, `terrain{}`, `utilities[]`, `opnRules[]` with `citationText`/`citationLocator` provenance, `openQuestions[]`, `evidence[]`, `potentialBlockers[]`, `recommendedNextSteps[]`, `mnenjedajalci[]`, `hazardsCompleteness`).
   2. Implement historical DOF comparison slider (`2021_2023` public `DOF025` + archive epochs behind `DOF_ARCHIVE_ENABLED`).
-  3. Build `parcel_public_view` projection, `/parcela/[ko]/[st]` (with `301` redirect support from `parcel_redirect`), `/obcina/[slug]`, `/k.o./[slug]` using granular `parcel:<eid>` cache tags (`use cache`) and `JSON-LD` `Place`/`Dataset`.
+  3. Build `parcel_public_view` projection, paid L3 routes (`/analiza/[ko]/[st]`, `/dokument.pdf`, `/skica.dxf`, `/skica.gpkg`), `/izracun` public profitability calculator (all rates user-editable, labelled `"vaše predpostavke"`), `/iskalnik` criteria search over `parcel_public_view` (NRP code, area, boundary status, legalization class, utility presence, slope, min inscribed-rectangle dimension), `/obcina/[slug]`, and `/k.o./[slug]` using granular `parcel:<eid>` cache tags (`use cache`). Enforce naming guard (never render `"elaborat"` or `"izvod"`).
   4. Scaffold `packages/mod-accounting-minimax` (`MINIMAX_ENABLED=false`) with `accounting.invoice_sequence` (`SELECT ... FOR UPDATE`).
 - **Exit Criteria:**
   - **60-Parcel Golden Fixture Suite** passes `ElaborateV1Schema` validation and Class B fallback checks without archive DOF.
@@ -99,6 +99,7 @@
 - **Technical Tasks:**
   1. Implement Python `ezdxf` CLI subprocess (`apps/worker`) consuming `ElaborateV1` JSON, outputting AutoCAD R2018 UTF-8 `.dxf` in `EPSG:3794` (`PARCELE` through `OPOZORILO` layer table, `0m/25m/100m` buffers, `opuscenost = false` filter) and `.gpkg` sidecar.
   2. Wire `@itservant/mod-commerce` Stripe one-off checkout and RustFS `geopodatki-exports` (`dxf/`, `gpkg/`) short-lived presigned delivery.
+  3. Build `/moje/parcele` workspace (favourites, rejected hidden on map, compare ≤ 5, asking price + listing URL, merge into one _gradbena parcela_).
 - **Exit Criteria:**
   - `ezdxf` audit passes on generated DXFs with `EPSG:3794` coordinates, Slovenian UTF-8 diacritics, and zero `opuscenost = true` entities.
   - Stripe test webhook triggers worker job and presigned download URL without blocking on accounting.
@@ -127,7 +128,7 @@
 - **Technical Tasks:**
   1. Ingest ARSO seismic ($a_g/g$ vector or COG raster sampler fallback), flood, landslide, VVO, Natura 2000, `eVRD`, `ZGS`, `MKGP` `K1/K2`/`GERK`, `DRSI/DARS` road corridors, and URSZR shelters/sirens/Seveso zones.
   2. Wire intersections into `ElaborateV1.hazardsAndCivilProtection` and dynamic `mnenjedajalci` triggers.
-  3. Build `opn_rule` Admin UI editor (`confidence`, `source_url`, `valid_from/to`, `reviewed_by`) in `@itservant/mod-admin-ui` + Evidence Class `A–D` telemetry widget.
+  3. Build `opn_rule` Admin UI editor (`citation_text`, `citation_locator`, `confidence`, `source_url`, `valid_from/to`, `reviewed_by`) in `@itservant/mod-admin-ui` + Evidence Class `A–D` telemetry widget.
   4. Curate and sign off pilot OPN/EUP/PEUP rules for **Ljubljana** and **Koper**.
   5. Activate and load-test Minimax Tier A (`<900` calls/24h) → Tier B (`IssuedInvoicePosting` aggregate) spike circuit breaker.
 - **Exit Criteria:**
@@ -143,8 +144,8 @@
 - **Technical Tasks:**
   1. Implement B2B Pro subscription tier with atomic PostgreSQL quota enforcement, scoped API keys, and batch CSV → DXF/GPKG exports.
   2. Expose `cadastre_meta.parcel_change_log` as a `spremembe na parceli` watchlist feed for B2B subscribers.
-  3. Wire `recommendedNextSteps[]` hooks into `@itservant/mod-crm` + `@itservant/mod-forms` lead routing (_geodet_, _arhitekt_, _projektant_, _odvetnik_).
-  4. Publish Strapi v5 programmatic Slovenian regulatory & legalization guides.
+  3. Wire `recommendedNextSteps[]` hooks into `@itservant/mod-crm` + `@itservant/mod-forms` lead routing (_geodet_, _arhitekt_, _projektant_, _odvetnik_) and publish `/partnerji` directory, `/api` docs, and white-label export (own logo + `.docx`).
+  4. Publish Strapi v5 programmatic Slovenian regulatory & legalization guides (`/vodnik/*`).
 - **Exit Criteria:**
   - Concurrent quota-decrement tests verify zero over-allocation.
   - End-to-end lead submission creates a CRM record with zero GURS PII leakage.

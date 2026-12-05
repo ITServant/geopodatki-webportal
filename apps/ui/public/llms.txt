@@ -1,0 +1,16 @@
+# geopodatki.si
+
+> Public Slovenian spatial & cadastral summary portal (D96/TM – EPSG:3794).
+> Data sources: GURS (Kataster nepremičnin, DOF025, RPE) and MNVP (PIS), CC BY 4.0.
+> All outputs are informative summaries ("informativni povzetek"), not official geodetic or legal decisions.
+
+## Free Public Summary Layer (Indexable)
+- `/` — Portal home and parcel lookup
+- `/povzetek/{ko}/{st}` — Free public parcel summary (cadastral boundaries, NRP zoning, geometry, terrain, utilities, GZ-1C screening)
+- `/povzetek/{ko}/{st}/pdf` — Free 2-page informative summary PDF
+- `/obcina/{slug}` — Municipality spatial overview
+- `/k.o./{slug}` — Cadastral municipality (*katastrska občina*) overview
+- `/izracun` — Public parcel-agnostic profitability calculator
+- `/iskalnik` — Parcel criteria search
+- `/vodnik/{slug}` — Spatial & legalization guides
+- `/pravno` — Legal notice and CC BY 4.0 data attribution

@@ -251,7 +251,7 @@ export function ParcelPreviewCard() {
           className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-cyan-400"
         >
           <Lock className="h-3.5 w-3.5" />
-          Odkleni DXF (EPSG:3794) in PDF elaborat ob zagonu
+          Odkleni DXF (EPSG:3794) in PDF poročilo o nepremičnini ob zagonu
         </a>
       </div>
     </div>

@@ -12,7 +12,7 @@ export const dynamic = "force-static"
 export const metadata: Metadata = {
   title: "geopodatki.si — Kataster, namenska raba in GZ-1C na enem mestu",
   description:
-    "Takojšen naslovni in parcelni vpogled, georeferencirani DXF izvozi (D96/TM – EPSG:3794), PDF elaborati ter informativno preverjanje pred legalizacijo po GZ-1C.",
+    "Takojšen naslovni in parcelni vpogled, georeferencirani DXF izvozi (D96/TM – EPSG:3794), PDF poročila o nepremičnini ter informativno preverjanje pred legalizacijo po GZ-1C.",
 }
 
 export default async function TeaserHomePage({
@@ -63,8 +63,8 @@ export default async function TeaserHomePage({
               <code className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-xs text-cyan-300">
                 .dxf
               </code>{" "}
-              (D96/TM – EPSG:3794), PDF elaborati in informativno preverjanje
-              pogojev pred legalizacijo po GZ-1C.
+              (D96/TM – EPSG:3794), PDF poročila o nepremičnini in informativno
+              preverjanje pogojev pred legalizacijo po GZ-1C.
             </p>
 
             <div id="cakalna-lista" className="pt-2">

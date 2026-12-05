@@ -40,9 +40,9 @@ export default async function PravnoPage({
           </h2>
           <p>
             Vsi prikazi, ocene stanja in preverjanja pred legalizacijo po GZ-1C
-            so izključno informativne narave in ne nadomeščajo uradnega
-            geodetskega elaborata, lokacijske informacije, pravnega mnenja ali
-            upravne odločbe pristojnega organa.
+            so izključno informativne narave in ne nadomeščajo uradne geodetske
+            izmere, lokacijske informacije, pravnega mnenja ali upravne odločbe
+            pristojnega organa.
           </p>
         </section>
 

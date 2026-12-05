@@ -6,22 +6,46 @@ import { isProduction } from "@/lib/general-helpers"
 // Evaluate at request time so APP_ENV (injected at runtime, not build time) is read.
 export const dynamic = "force-dynamic"
 
+const ALLOW_ROUTES = [
+  "/",
+  "/pravno",
+  "/povzetek/*",
+  "/obcina/*",
+  "/k.o./*",
+  "/vodnik/*",
+  "/izracun",
+  "/iskalnik",
+]
+
+const DISALLOW_ROUTES = ["/analiza/*", "/moje/*", "/api/*"]
+
 export default function robots(): MetadataRoute.Robots {
   if (!isProduction()) {
     return { rules: { userAgent: "*", disallow: "/" } }
   }
 
   const baseUrl = getEnvVar("APP_PUBLIC_URL")
+  const rules: MetadataRoute.Robots["rules"] = [
+    {
+      userAgent: "*",
+      allow: ALLOW_ROUTES,
+      disallow: DISALLOW_ROUTES,
+    },
+    {
+      userAgent: ["GPTBot", "ClaudeBot", "PerplexityBot", "Google-Extended"],
+      allow: ALLOW_ROUTES,
+      disallow: DISALLOW_ROUTES,
+    },
+  ]
+
   if (!baseUrl) {
-    return {
-      rules: { userAgent: "*", allow: ["/", "/pravno"], disallow: "/api/" },
-    }
+    return { rules }
   }
 
   const sitemapUrl = new URL("./sitemap.xml", baseUrl)
 
   return {
-    rules: { userAgent: "*", allow: ["/", "/pravno"], disallow: "/api/" },
+    rules,
     sitemap: sitemapUrl.href,
   }
 }

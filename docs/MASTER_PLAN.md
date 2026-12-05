@@ -45,11 +45,15 @@ Two isolated PostgreSQL 16 databases separate transactional state from reproduci
 
 - **Unified GURS `KN` Layers Only:** Ingest `SI.GURS.KN:NEP_PARCELE`, `NEP_STAVBE`, `NEP_DELI_STAVB`, `NEP_ETAZE`, `NEP_HISNE_STEVILKE`, `NEP_OST_OMEJITVE`, `NEP_OST_POSEBNI_REZIMI`, `NEP_OST_DEJANSKE_RABE`, `NEP_OST_NAMENSKE_RABE`, `NEP_UREJENE_MEJE`, `NEP_GRADBENE_PARCELE` (verified against `fixtures/wfs/*.xsd`). Legacy `REN` (_Register nepremičnin_) schemas are explicitly excluded.
 - **Pre-Joined Cross-Tables:** Consume upstream `KN_PARCELE_X_*` cross-tables rather than expensive runtime spatial joins.
+- **Derived Geo-Plane Tables (`derive` ETL stage):**
+  - `cadastre.parcel_geometry`: `max_inscribed_rect_w_m`, `max_inscribed_rect_h_m`, `max_inscribed_rect_area_m2`, `rect_fill_pct`, `elongation`, `orientation_deg`, `existing_fz`, `obstojec_fz_pct`.
+  - `cadastre.parcel_terrain`: `elev_m`, `slope_deg`, `aspect` sampled at centroid + 4 quadrant points from GURS DMR (fallback: `GERK.NAGIB_AVG`).
+  - `cadastre.parcel_utility_proximity`: per kind (`road`, `water`, `wastewater`, `electricity`, `gas`, `telecom`) with `nearest_distance_m`, `is_underground`, `operator`, enforcing `opuscenost = false` filter.
 - **Excluded Valuation Data:** `posplošena vrednost` (generalized market value) is **excluded from MVP**.
-- **Canonical Parcel Redirects (`VW_NEP_PARCELE_H` / `KN_PARCELE_H`):** Persist historical parcel merges and splits into `cadastre_meta.parcel_redirect` so `/parcela/[ko]/[st]` issues HTTP `301` redirects to successor parcels (durable-URL SEO moat).
+- **Canonical Parcel Redirects (`VW_NEP_PARCELE_H` / `KN_PARCELE_H`):** Persist historical parcel merges and splits into `cadastre_meta.parcel_redirect` so `/povzetek/[ko]/[st]` issues HTTP `301` redirects to successor parcels (durable-URL SEO moat).
 - **Retention Foundation (`spremembe na parceli`):** Persist ETL delta events from `*_H` history views into `cadastre_meta.parcel_change_log` so Phase 5 B2B subscribers can watch parcels for zoning, restriction, or boundary changes.
 - **Curated `cadastre_meta.opn_rule` Provenance (Non-Negotiable):**
-  - Columns: `rule_id`, `municipality_id`, `eup_code`, `nrp_code`, `parameter`, `value`, `source_act`, `confidence` (`'verbatim' | 'derived' | 'curated' | 'unverified'`), `source_doc`, `source_url`, `uradni_list_ref`, `valid_from`, `valid_to`, `reviewed_by` (_pooblaščeni prostorski načrtovalec_), `reviewed_at`.
+  - Columns: `rule_id`, `municipality_id`, `eup_code`, `nrp_code`, `parameter`, `value`, `source_act`, `citation_text` (verbatim quote), `citation_locator` (article/paragraph/page), `confidence` (`'verbatim' | 'derived' | 'curated' | 'unverified'`), `source_doc`, `source_url`, `uradni_list_ref`, `valid_from`, `valid_to`, `reviewed_by` (_pooblaščeni prostorski načrtovalec_), `reviewed_at`.
 
 ### 2.2 PII Kill-Switch & Fixture Guardrails
 
@@ -129,6 +133,36 @@ export const ElaborateV1Schema = z.object({
       .enum(["UREJENA", "NEUREJENA", "DELNO_UREJENA", "UNKNOWN"])
       .nullable(),
   }),
+  geometry: z.object({
+    maxInscribedRectWM: z.number().nullable(),
+    maxInscribedRectHM: z.number().nullable(),
+    maxInscribedRectAreaM2: z.number().nullable(),
+    rectFillPct: z.number().nullable(),
+    elongation: z.number().nullable(),
+    orientationDeg: z.number().nullable(),
+    existingFz: z.number().nullable(),
+    obstojecFzPct: z.number().nullable(),
+  }),
+  terrain: z.object({
+    elevM: z.number().nullable(),
+    slopeDeg: z.number().nullable(),
+    aspect: z.string().nullable(),
+  }),
+  utilities: z.array(
+    z.object({
+      kind: z.enum([
+        "road",
+        "water",
+        "wastewater",
+        "electricity",
+        "gas",
+        "telecom",
+      ]),
+      nearestDistanceM: z.number().nullable(),
+      isUnderground: z.boolean().nullable(),
+      operator: z.string().nullable(),
+    })
+  ),
   zoning: z.object({
     nrpCode: z.string().nullable(),
     nrpLabel: z.string().nullable(),
@@ -139,6 +173,8 @@ export const ElaborateV1Schema = z.object({
         parameter: z.string(),
         value: z.string(),
         sourceAct: z.string(),
+        citationText: z.string().nullable(),
+        citationLocator: z.string().nullable(),
         confidence: z.enum(["verbatim", "derived", "curated", "unverified"]),
         sourceUrl: z.string().url().nullable(),
         validFrom: z.string().nullable(),
@@ -146,6 +182,13 @@ export const ElaborateV1Schema = z.object({
       })
     ),
   }),
+  openQuestions: z.array(
+    z.object({
+      question: z.string(),
+      reason: z.string(),
+      whatWouldResolveIt: z.string(),
+    })
+  ),
   buildings: z.array(
     z.object({
       stavbaEid: z.string(),
@@ -312,7 +355,12 @@ Python `ezdxf` CLI subprocess in `apps/worker` consumes `ElaborateV1` (`0m / 25m
     3. Graphical _Namenska raba (NRP)_ percentage split bar.
   - Directly below: blurred/locked preview rows (_GZ-1C časovni pogoj_, _Mnenjedajalci_, _Komunalna infrastruktura ZKGJI_) with CTA to unlock DXF/PDF.
 - **PMTiles Attribute Preservation & CI Check:** Parcel PMTiles use compact keys (`ko`, `st`). A CI check decodes a `z15` tile to assert every parcel feature retains `ko` + `st` and mean tile size stays `< 500 KB`.
-- **Zero-DB Map Clicks & Granular ISR:** MapLibre clicks read `ko`/`st` via `queryRenderedFeatures` (zero PG queries). Public SEO routes (`/parcela/[ko]/[st]`, `/obcina/[slug]`, `/k.o./[slug]`) read `parcel_public_view` with `parcel:<eid>` cache tags (`use cache`) and `JSON-LD` `Place`/`Dataset` markup.
+- **Routes & Information Architecture (Free Summary vs. Paid Analysis):**
+  - **Free Summary Layer (L2, Indexable):** `/povzetek/[ko]/[st]` (no login, SSR `< 300 ms`, `JSON-LD Place`, `parcel:<eid>` cache tag) + `/povzetek/[ko]/[st]/pdf` (free 2-page PDF, watermark `"informativni povzetek"`, rate-limit `5/IP/day`), `/izracun` (public parcel-agnostic profitability calculator, all rates user-editable, labelled `"vaše predpostavke"`), `/iskalnik` (criteria search over `parcel_public_view`: NRP code, area range, boundary status, legalization class, utility presence, slope range, min inscribed-rectangle dimension), `/obcina/[slug]`, `/k.o./[slug]`, `/vodnik/*`.
+  - **Paid & Workspace Layer (L3, `Disallow` in `robots.ts`):** `/analiza/[ko]/[st]` + `/dokument.pdf` + `/skica.dxf` + `/skica.gpkg` (paid L3 _poročilo o nepremičnini_), `/moje/parcele` (favourites, rejected hidden on map, compare ≤ 5, asking price + listing URL, merge into one _gradbena parcela_), `/partnerji` directory, `/api` docs, white-label export (own logo + `.docx`).
+- **Naming Guard (Mandatory UI/URL/Copy Rule):** Never render `"elaborat"` or `"izvod"` in UI, URLs, or user-facing copy — both are regulated terms. Free = `"povzetek"`, paid = `"analiza"` / `"poročilo o nepremičnini"`.
+- **AI Crawler Policy (`robots.ts` & `/llms.txt`):** `robots.ts` allows AI crawlers on `/`, `/povzetek/*`, `/obcina/*`, `/k.o./*`, `/vodnik/*` and disallows `/analiza/*`, `/moje/*`, `/api/*`. Publish `/llms.txt` pointing at the free summary layer.
+- **Zero-DB Map Clicks & Granular ISR:** MapLibre clicks read `ko`/`st` via `queryRenderedFeatures` (zero PG queries). Public SEO routes (`/povzetek/[ko]/[st]`, `/obcina/[slug]`, `/k.o./[slug]`) read `parcel_public_view` with `parcel:<eid>` cache tags (`use cache`) and `JSON-LD` `Place`/`Dataset` markup.
 - **Capacity & Rate-Limit Baseline (Steady → 20× Peak):**
   - **Export Worker (`apps/worker`):** `4 vCPU / 4 GB, Chromium ×2` (steady) → `8 vCPU / 8 GB, Chromium ×4` (20× peak), queue-depth alert at `> 50`.
   - **Geo DB (`geopodatki_geo`):** `8 vCPU / 32 GB` + read replica for exports and ISR reads; ETL runs on an isolated worker.
