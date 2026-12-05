@@ -1,6 +1,6 @@
 # `geopodatki.si` — Master Architecture, Data Model, Legal & Compliance Plan
 
-> **Document Scope:** Authoritative architectural specification for `geopodatki.si`. Structured by system boundaries, data contracts, regulatory guardrails, and operational invariants (no calendar timelines).
+> **Document Scope:** Authoritative architectural specification for `geopodatki.si`. Structured by system boundaries, data contracts, regulatory guardrails, and operational invariants (zero calendar timelines).
 
 ---
 
@@ -12,19 +12,19 @@
 - **Kernel Preservation:** `kernel.manifest.json` and all signed kernel packages (`@itservant/core`, `@itservant/mod-geo`, `@itservant/mod-commerce`, `@itservant/mod-admin-ui`, `@itservant/mod-crm`, `@itservant/mod-forms`, `@itservant/mod-consent`, `@itservant/mod-telemetry`, etc.) remain **untouched**.
 - **New Domain Workspaces:**
   - `packages/mod-cadastre` (`@itservant/mod-cadastre`): GURS KN / RPE / PIS / ARSO / URSZR / eVRD / GERK ETL adapters, `ElaborateV1` Zod contract, GZ-1C legalization readiness evaluator, and DXF/PDF/GPKG export orchestration.
-  - `packages/mod-accounting-minimax` (`@itservant/mod-accounting-minimax`): Minimax OAuth2/REST client, ZDavPR EOR fiscalization gate, Tier A → Tier B circuit breaker, and nightly reconciliation.
+  - `packages/mod-accounting-minimax` (`@itservant/mod-accounting-minimax`): Minimax OAuth2/REST client, authoritative `accounting.invoice_sequence`, ZDavPR EOR fiscalization gate, Tier A / Tier B circuit breaker, and nightly reconciliation.
 
 ### 1.2 Dual-Database Split (`coolify-db`, PostgreSQL 16)
 
 Two isolated PostgreSQL 16 databases separate transactional state from reproducible spatial reference data:
 
-| Database         | Env Var            | Extensions                                     | Schemas / Contents                                                                                                                                                                                       | Backup Policy                                                                     |
-| :--------------- | :----------------- | :--------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------- |
-| `geopodatki_app` | `DATABASE_URL_APP` | Standard PG16                                  | Strapi v5 (`DATABASE_URL_STRAPI`), `@itservant/mod-commerce`, `@itservant/mod-accounting-minimax`, curated `opn_rule` table (synced to `geopodatki_geo` via transactional outbox), B2B quotas & API keys | **Included** in daily `pg_dump` + WAL archiving                                   |
-| `geopodatki_geo` | `DATABASE_URL_GEO` | `postgis`, `pg_trgm`, `unaccent`, `btree_gist` | `cadastre`, `cadastre_stg`, `cadastre_meta` (`legalization_cutoff`, `snapshot_registry`), `address_search`, `parcel_public_view`, hazard & zoning overlays                                               | **Excluded** from daily SQL dumps (100% reproducible from `geopodatki-snapshots`) |
+| Database         | Env Var            | Extensions                                     | Schemas / Contents                                                                                                                                                                                                                       | Backup Policy                                                                     |
+| :--------------- | :----------------- | :--------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------- |
+| `geopodatki_app` | `DATABASE_URL_APP` | Standard PG16                                  | Strapi v5 (`DATABASE_URL_STRAPI`), `@itservant/mod-commerce`, `@itservant/mod-accounting-minimax` (`accounting.invoice_sequence`), curated `opn_rule` table (synced to `geopodatki_geo` via transactional outbox), B2B quotas & API keys | **Included** in daily `pg_dump` + WAL archiving                                   |
+| `geopodatki_geo` | `DATABASE_URL_GEO` | `postgis`, `pg_trgm`, `unaccent`, `btree_gist` | `cadastre`, `cadastre_stg`, `cadastre_meta` (`legalization_cutoff`, `snapshot_registry`, `opn_rule`, `parcel_change_log`), `address_search`, `parcel_public_view`, `parcel_redirect`, hazard & zoning overlays                           | **Excluded** from daily SQL dumps (100% reproducible from `geopodatki-snapshots`) |
 
 - **Atomic Snapshot Cutover (`cadastre_meta.activate_snapshot()`):**
-  - ETL loads new upstream releases into `cadastre_stg` tables, validates row counts, geometries, and PII guardrails, then executes `cadastre_meta.activate_snapshot()` inside a single transaction using table-rename / view-swap semantics that preserve OIDs and avoid long-held locks on `parcel_public_view`.
+  - ETL loads new upstream releases into `cadastre_stg` tables, validates row counts, geometries, and PII guardrails, persists `*_H` delta events into `cadastre_meta.parcel_change_log`, and executes `cadastre_meta.activate_snapshot()` inside a single transaction using table-rename semantics that preserve OIDs on `parcel_public_view`.
 
 ### 1.3 RustFS Object Storage & Cloudflare Edge
 
@@ -32,45 +32,51 @@ Two isolated PostgreSQL 16 databases separate transactional state from reproduci
   1. `geopodatki-tiles` — Public/CDN-fronted PMTiles archives (`kn_parcels.pmtiles`, `opn_zones.pmtiles`, hazard overlays).
   2. `geopodatki-exports` — Private bucket for paid/generated deliverables, strictly prefixed `dxf/`, `pdf/`, `gpkg/`, served via short-lived presigned URLs.
   3. `geopodatki-snapshots` — Versioned + Object-Lock enabled bucket archiving raw GURS/MNVP/ARSO/URSZR/eVRD/GERK snapshots for deterministic `geopodatki_geo` rebuilds.
-  4. `geopodatki-rasters` — Cloud-Optimized GeoTIFFs (COG) and XYZ tile pyramids for historical DOF orthophoto cycles.
+  4. `geopodatki-rasters` — Cloud-Optimized GeoTIFFs (COG) and XYZ tile pyramids for historical DOF orthophoto cycles and ARSO seismic raster grids.
 - **Cloudflare Edge Rules (`*.pmtiles`):**
   - Configure a Cloudflare Cache Rule to **bypass edge cache** on `*.pmtiles` origin fetches, with a Cloudflare Worker handling PMTiles header and directory edge caching.
   - **Mandatory Verification:** Confirm HTTP `206 Partial Content` byte-range requests (`Range: bytes=0-511`) succeed end-to-end and **zero gzip/brotli compression** (`Content-Encoding` absent) is applied to `.pmtiles` responses.
 
 ---
 
-## 2. Spatial & Environmental Data Inventory
+## 2. Spatial & Environmental Data Inventory & Security Hardening
 
-### 2.1 Cadastre & Spatial Planning (GURS KN & MNVP PIS)
+### 2.1 Cadastre, Spatial Planning & Provenance
 
-- **Unified GURS `KN` Layers Only:** Ingest `SI.GURS.KN:NEP_PARCELE`, `NEP_STAVBE`, `NEP_DELI_STAVB`, `NEP_ETAZE`, `NEP_HISNE_STEVILKE`, `NEP_OST_OMEJITVE`, `NEP_OST_POSEBNI_REZIMI`, `NEP_OST_DEJANSKE_RABE`, `NEP_OST_NAMENSKE_RABE`, `NEP_UREJENE_MEJE`, `NEP_GRADBENE_PARCELE`. Legacy `REN` (_Register nepremičnin_) schemas are explicitly excluded.
-- **Pre-Joined Cross-Tables:** Consume upstream `PARCELE_X_*` cross-tables where available instead of expensive runtime spatial joins.
+- **Unified GURS `KN` Layers Only:** Ingest `SI.GURS.KN:NEP_PARCELE`, `NEP_STAVBE`, `NEP_DELI_STAVB`, `NEP_ETAZE`, `NEP_HISNE_STEVILKE`, `NEP_OST_OMEJITVE`, `NEP_OST_POSEBNI_REZIMI`, `NEP_OST_DEJANSKE_RABE`, `NEP_OST_NAMENSKE_RABE`, `NEP_UREJENE_MEJE`, `NEP_GRADBENE_PARCELE` (verified against `fixtures/wfs/*.xsd`). Legacy `REN` (_Register nepremičnin_) schemas are explicitly excluded.
+- **Pre-Joined Cross-Tables:** Consume upstream `KN_PARCELE_X_*` cross-tables rather than expensive runtime spatial joins.
 - **Excluded Valuation Data:** `posplošena vrednost` (generalized market value) is **excluded from MVP**.
-- **Strict PII Allow-List & Kill-Switch:**
-  - Every ETL adapter enforces an explicit column allow-list verified against `fixtures/wfs/*.xsd`.
-  - A CI check and ETL runtime kill-switch reject any table, view, API payload, or PMTiles attribute matching `/(ime|priimek|lastnik|owner|davcna|emso)/i`.
-- **MNVP Spatial Acts (`SI.MNVP.PA`):** `NRP_OPN`, `EUP_OPN`, `PEUP_OPN`, `OBM_PA_ZAKLJUCENI` joined with curated `opn_rule` records from `geopodatki_app`.
+- **Canonical Parcel Redirects (`VW_NEP_PARCELE_H` / `KN_PARCELE_H`):** Persist historical parcel merges and splits into `cadastre_meta.parcel_redirect` so `/parcela/[ko]/[st]` issues HTTP `301` redirects to successor parcels (durable-URL SEO moat).
+- **Retention Foundation (`spremembe na parceli`):** Persist ETL delta events from `*_H` history views into `cadastre_meta.parcel_change_log` so Phase 5 B2B subscribers can watch parcels for zoning, restriction, or boundary changes.
+- **Curated `cadastre_meta.opn_rule` Provenance (Non-Negotiable):**
+  - Columns: `rule_id`, `municipality_id`, `eup_code`, `nrp_code`, `parameter`, `value`, `source_act`, `confidence` (`'verbatim' | 'derived' | 'curated' | 'unverified'`), `source_doc`, `source_url`, `uradni_list_ref`, `valid_from`, `valid_to`, `reviewed_by` (_pooblaščeni prostorski načrtovalec_), `reviewed_at`.
 
-### 2.2 Environmental, Seismic & Civil Protection Hazard Layers
+### 2.2 PII Kill-Switch & Fixture Guardrails
 
-Every parcel elaborate and public summary evaluates spatial intersections against verified Slovenian public hazard and protection registers:
+- **Primary Control:** Strict column allow-list per ingested WFS layer.
+- **Secondary CI & ETL Tripwire Regex:** Reject any table, view, API serializer, or tile attribute matching:
+  `/(^|_)(ime|priimek|lastnik\w*|imetnik\w*|owner|naziv|emso|davcna|maticna|rojstvo)(_|$)/i`
+  (catches `naziv`, `imetnik`, `maticna`, `rojstvo` while avoiding false-positives on `davcna_stopnja`).
+- **CI Fixture Rule:** Forbid `<FeatureCollection` payloads anywhere under `fixtures/` (only XSD schemas, `GetCapabilities` XMLs, and `MANIFEST.json` metadata are permitted).
 
-| Domain                       | Source                      | Key Attributes / Indicators                                                                                                                                                       |
-| :--------------------------- | :-------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Seismic Hazard**           | ARSO (_Potresna nevarnost_) | Design ground acceleration $a_g / g$ (475-year return period, Eurocode 8 / SIST EN 1998-1) per parcel                                                                             |
-| **Civil Protection**         | URSZR / ZKGJI               | Registered civil protection shelters (_zaklonišča_), public warning sirens (_javno alarmiranje_), and Seveso industrial hazard zones (_območja večjih nesreč z nevarnimi snovmi_) |
-| **Flood, Landslide & Water** | ARSO                        | `poplavna nevarnost` (flood hazard classes), `plazovita območja` (landslide susceptibility), `vodovarstvena območja (VVO)`, Natura 2000                                           |
-| **Heritage**                 | MK / ZVKD (`eVRD`)          | Cultural heritage protection zones (_varstvena območja kulturne dediščine_)                                                                                                       |
-| **Forestry & Agriculture**   | ZGS, MKGP (`GERK`)          | Protective forests (_varovalni gozdovi_), `K1/K2` prime agricultural land, `GERK` slope/aspect                                                                                    |
-| **Transport Corridors**      | DRSI / DARS                 | State and motorway protective corridors (_varovalni pasovi cest_)                                                                                                                 |
+### 2.3 Environmental, Seismic & Civil Protection Hazard Layers
 
-### 2.3 Historical DOF Orthophoto Strategy
+| Domain                       | Source                      | Key Attributes / Indicators                                                                                                                                                         |
+| :--------------------------- | :-------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Seismic Hazard**           | ARSO (_Potresna nevarnost_) | Design ground acceleration $a_g / g$ (475-year return period, Eurocode 8 / SIST EN 1998-1) per parcel; COG raster sampler fallback if published as grid rather than vector polygons |
+| **Civil Protection**         | URSZR / ZKGJI               | Registered civil protection shelters (_zaklonišča_), public warning sirens (_javno alarmiranje_), and Seveso industrial hazard zones (_območja večjih nesreč z nevarnimi snovmi_)   |
+| **Flood, Landslide & Water** | ARSO                        | `poplavna nevarnost`, `plazovita območja`, `vodovarstvena območja (VVO)`, Natura 2000                                                                                               |
+| **Heritage**                 | MK / ZVKD (`eVRD`)          | Cultural heritage protection zones (_varstvena območja kulturne dediščine_)                                                                                                         |
+| **Forestry & Agriculture**   | ZGS, MKGP (`GERK`)          | Protective forests (_varovalni gozdovi_), `K1/K2` prime agricultural land, `GERK` slope/aspect                                                                                      |
+| **Transport Corridors**      | DRSI / DARS                 | State and motorway protective corridors (_varovalni pasovi cest_)                                                                                                                   |
+
+### 2.4 Historical DOF Orthophoto Strategy
 
 - **Epoch Manifest (`geopodatki-rasters`):**
-  - `1997_2001` (B&W) — Pre-`2005-01-01` statutory existence evidence baseline.
-  - `2006` (Color) — Immediate post-`2005-01-01` / `2006-01-01` comparison baseline.
-  - `2021_2023` (Color, public GURS DTS WMS) — Current reference orthophoto.
-- **Attribution & Hosting:** All historical cycles carry explicit per-epoch date/source labels, mandatory **CC BY 4.0** GURS/MNVP attribution, and COG/XYZ pyramid hosting in RustFS (`geopodatki-rasters`) for archival epochs not served live by GURS WMS.
+  - `1997_2001` (B&W) — Pre-`2005-01-01` statutory existence evidence baseline (gated by `DOF_ARCHIVE_ENABLED`).
+  - `2006` (Color) — Immediate post-cutoff comparison baseline (gated by `DOF_ARCHIVE_ENABLED`).
+  - `2021_2023` (Color, public GURS DTS WMS `DOF025`) — Default public reference orthophoto.
+- **Attribution & Hosting:** Explicit per-epoch date/source labels, mandatory **CC BY 4.0** GURS/MNVP attribution, and RustFS COG/XYZ hosting for archival cycles. Unavailable epochs render explicitly as `"ni na voljo"`.
 
 ---
 
@@ -83,34 +89,24 @@ Every parcel elaborate and public summary evaluates spatial intersections agains
   1. **Art. 146.a(1) Existence-in-Same-Extent Test (`1.1.2005`):** Evaluates whether the building footprint existed in substantially the same extent before `2005-01-01`, with the statutory filing horizon through `2030-12-31`.
   2. **Permit Presumption Test (`1.1.2006`):** Evaluates buildings constructed prior to `2006-01-01` under the older permit-presumption regime.
 
-### 3.2 Evidence Classes, Registration Signals & Blockers
+### 3.2 Evidence Classes (`A–D`), Telemetry & Safe-Harbor Rules
 
-- **Evidence Classes (`A / B / C / D`):**
-  - `A`: Corroborating pre-cutoff DOF + matching registered KN building and parts.
-  - `B`: Pre-cutoff DOF footprint visible with partial/missing KN registration or minor geometry delta.
-  - `C`: Ambiguous/post-cutoff DOF evidence or significant `footprint_delta_pct`.
-  - `D`: Insufficient evidence or clear post-cutoff construction.
-- **Building Registration & Extension Signals:**
-  - `REGISTERED` — Building and parts registered in KN with matching footprint.
-  - `REGISTERED_NO_PARTS` — Building polygon in `NEP_STAVBE`, missing `NEP_DELI_STAVB` / `NEP_ETAZE`.
-  - `UNREGISTERED_LIKELY` — Structure visible in DOF/external footprint without matching `NEP_STAVBE`.
-  - `footprint_delta_pct` — Percentage delta between registered KN footprint and reference/DOF footprint (flags post-cutoff extensions).
-- **`mnenjedajalci` Consent Triggers:**
-  - Dynamically derived from ARSO, VVO, eVRD, ZGS, MKGP, DRSI/DARS, and URSZR Seveso intersections.
-  - **`OBCINA` (municipality) is always included.**
-- **Three Statutory Blockers:**
-  1. _Nevaren objekt_ (unsafe structure)
-  2. _Negativno mnenje_ (negative consent from a required _mnenjedajalec_)
-  3. _Ni minimalne komunalne oskrbe_ (lack of minimum municipal utility infrastructure)
-- **Mandatory Cost Warning & Safe-Harbor Copy:**
-  - Surface explicit warnings for **komunalni prispevek** and **nadomestilo za degradacijo in uzurpacijo** (GZ-1 Art. 106).
-  - Every UI surface and PDF output must display mandatory Slovenian safe-harbor copy stating that the assessment is an **informative spatial pre-check, not an official legal opinion, geodetic survey, or administrative decision**.
+- **Evidence Classes (Class B functions without licensed archive orthophotos):**
+  - `A`: Pre-cutoff DOF visible AND KN construction year $\le$ cutoff AND building parts registered (requires archive DOF).
+  - `B`: KN construction year $\le$ cutoff AND building parts registered, no pre-cutoff archive imagery assessed (no archive required).
+  - `C`: KN construction year $\le$ cutoff without parts, OR `footprintDeltaPct` > threshold (`extensionSuspected: true`), OR pre-cutoff DOF ambiguous.
+  - `D`: No construction year, no parts, no imagery, or clear post-cutoff construction.
+- **Admin UI Distribution Telemetry:** Track and display national/municipality distribution percentages (`A: x%, B: y%, C: z%, D: w%`).
+- **Building Registration & Extension Signals:** `REGISTERED`, `REGISTERED_NO_PARTS`, `UNREGISTERED_LIKELY`, plus `footprintDeltaPct` / `extensionSuspected`.
+- **`mnenjedajalci` Consent Triggers:** Structured objects `{ agency, basis, severity }`; **`OBCINA` is always included**.
+- **Potential Blockers (`potentialBlockers[]`):** Typed as `{ blocker, basis: 'observed' | 'procedural_unknown', evidence, severity: 'info' | 'caution' }` so administrative outcomes (_nevaren objekt_, _negativno mnenje_, _ni minimalne komunalne oskrbe_) are never asserted as observed facts.
+- **Mandatory Cost Warning & Safe-Harbor Copy:** Explicit warnings for **komunalni prispevek** and **nadomestilo za degradacijo in uzurpacijo** (GZ-1 Art. 106), plus mandatory Slovenian safe-harbor notice stating the output is an informative spatial pre-check, not an official legal opinion, geodetic survey, or administrative decision.
 
 ---
 
-## 4. Canonical `ElaborateV1` Contract & Export Engine
+## 4. Canonical `ElaborateV1` Contract & DXF Export Specification
 
-Both the `ezdxf` exporter and Chromium PDF renderer consume the **single `ElaborateV1` Zod contract** (`packages/mod-cadastre/src/contracts/elaborate-v1.ts`):
+### 4.1 `ElaborateV1Schema` (`packages/mod-cadastre/src/contracts/elaborate-v1.ts`)
 
 ```ts
 import { z } from "zod"
@@ -125,9 +121,13 @@ export const ElaborateV1Schema = z.object({
     koName: z.string(),
     parcelNumber: z.string(),
     municipality: z.string(),
-    areaM2: z.number(),
-    centroidEtrs89: z.tuple([z.number(), z.number()]),
-    boundaryStatus: z.enum(["UREJENA", "NEUREJENA", "DELNO_UREJENA"]),
+    areaOfficialM2: z.number(),
+    areaGeomM2: z.number(),
+    areaDeltaPct: z.number(), // rendered in UI/PDF whenever |delta| > 1%
+    centroidD96TM: z.tuple([z.number(), z.number()]), // EPSG:3794 [easting, northing]
+    boundaryStatus: z
+      .enum(["UREJENA", "NEUREJENA", "DELNO_UREJENA", "UNKNOWN"])
+      .nullable(),
   }),
   zoning: z.object({
     nrpCode: z.string().nullable(),
@@ -139,6 +139,10 @@ export const ElaborateV1Schema = z.object({
         parameter: z.string(),
         value: z.string(),
         sourceAct: z.string(),
+        confidence: z.enum(["verbatim", "derived", "curated", "unverified"]),
+        sourceUrl: z.string().url().nullable(),
+        validFrom: z.string().nullable(),
+        validTo: z.string().nullable(),
       })
     ),
   }),
@@ -152,6 +156,7 @@ export const ElaborateV1Schema = z.object({
       ]),
       footprintAreaM2: z.number().nullable(),
       footprintDeltaPct: z.number().nullable(),
+      extensionSuspected: z.boolean(),
       partsCount: z.number().int(),
     })
   ),
@@ -169,27 +174,83 @@ export const ElaborateV1Schema = z.object({
       "FAIL_LIKELY",
       "NOT_APPLICABLE",
     ]),
-    filingHorizon: z.string(), // e.g. "2030-12-31"
+    filingHorizon: z.string(),
     evidenceClass: z.enum(["A", "B", "C", "D"]),
-    mnenjedajalci: z.array(z.string()).min(1), // always includes "OBCINA"
-    blockers: z.array(
-      z.enum([
-        "NEVAREN_OBJEKT",
-        "NEGATIVNO_MNENJE",
-        "NI_MINIMALNE_KOMUNALNE_OSKRBE",
-      ])
+    evidence: z.array(
+      z.object({
+        kind: z.enum([
+          "dof_photo",
+          "kn_year_built",
+          "house_number_date",
+          "kn_parts",
+          "dejanska_raba",
+          "gji_connection",
+        ]),
+        label: z.string(),
+        year: z.number().int().nullable(),
+        strength: z.enum(["strong", "moderate", "weak", "none"]),
+        available: z.boolean(),
+        note: z.string(), // explicit "ni na voljo" when available === false
+      })
+    ),
+    mnenjedajalci: z
+      .array(
+        z.object({
+          agency: z.enum([
+            "OBCINA",
+            "ARSO",
+            "ZVKD",
+            "ZGS",
+            "MKGP",
+            "DRSC",
+            "URSZR",
+            "OTHER",
+          ]),
+          basis: z.string(),
+          severity: z.enum(["info", "caution", "blocking"]),
+        })
+      )
+      .min(1),
+    potentialBlockers: z.array(
+      z.object({
+        blocker: z.enum([
+          "NEVAREN_OBJEKT",
+          "NEGATIVNO_MNENJE",
+          "NI_MINIMALNE_KOMUNALNE_OSKRBE",
+        ]),
+        basis: z.enum(["observed", "procedural_unknown"]),
+        evidence: z.string(),
+        severity: z.enum(["info", "caution"]),
+      })
+    ),
+    recommendedNextSteps: z.array(
+      z.object({
+        step: z.string(),
+        providerType: z.enum([
+          "geodet",
+          "arhitekt",
+          "projektant",
+          "odvetnik",
+          "obcina",
+          "upravljavec_gji",
+        ]),
+        leadHook: z.string(),
+        legalBasis: z.string(),
+      })
     ),
     costWarnings: z.array(z.string()),
     safeHarborNoticeSl: z.string(),
   }),
   hazardsAndCivilProtection: z.object({
-    seismicAgG: z.number().nullable(), // Eurocode 8 475-yr return period
+    hazardsCompleteness: z.enum(["complete", "partial", "unavailable"]),
+    seismicAgG: z.number().nullable(),
     floodHazard: z.string().nullable(),
     landslideRisk: z.string().nullable(),
     waterProtectionVvo: z.string().nullable(),
     natura2000: z.boolean(),
     evrdHeritage: z.array(z.string()),
     sevesoZone: z.string().nullable(),
+    roadCorridor: z.string().nullable(),
     nearestShelterDistanceM: z.number().nullable(),
     nearestSirenDistanceM: z.number().nullable(),
   }),
@@ -200,31 +261,48 @@ export const ElaborateV1Schema = z.object({
 })
 ```
 
-- **DXF & GPKG Export (`apps/worker`):**
-  - Invokes a Python CLI subprocess using `ezdxf` targeting **AutoCAD R2018 / UTF-8** in **EPSG:3794** (D96/TM).
-  - Supports `0m / 25m / 100m` context buffers and enforces `opuscenost = false` active-feature filtering.
-  - Produces a companion `.gpkg` (GeoPackage) sidecar for QGIS/GIS workflows.
-- **PDF Elaborate & Content Addressing:**
-  - Chromium deterministic render directly from `ElaborateV1` JSON, including CC BY 4.0 attribution, GZ-1C safe-harbor copy, and guided _eZK_ (_elektronska zemljiška knjiga_) handoff.
-  - All generated artifacts (`dxf/`, `pdf/`, `gpkg/`) are SHA-256 content-hashed (`sha256(elaborateCanonicalJson + exporterVersion)`) for deduplication and auditability.
+### 4.2 DXF Layer Specification (`EPSG:3794`, AutoCAD R2018 / UTF-8)
+
+Python `ezdxf` CLI subprocess in `apps/worker` consumes `ElaborateV1` (`0m / 25m / 100m` buffers, `opuscenost = false` filter) and outputs a companion `.gpkg` sidecar:
+
+| Layer                                    | ACI Color  | Style / Geometry            | Notes                                  |
+| :--------------------------------------- | :--------- | :-------------------------- | :------------------------------------- |
+| `PARCELE`                                | 30         | Polyline + solid hatch      | Target parcel(s)                       |
+| `SOSEDNE_PARCELE`                        | 8          | Polyline                    | Neighboring context parcels            |
+| `MEJE_UREJENE`                           | 8          | Continuous line             | Regulated boundaries                   |
+| `MEJE_NEUREJENE`                         | 9          | Dashed line                 | Unregulated boundaries                 |
+| `STAVBE`                                 | 250        | Polyline + hatch            | Building footprints                    |
+| `PARCELNE_STEVILKE`                      | 7          | Text at `label_point`       | Parcel identifiers                     |
+| `NAMENSKA_RABA` / `NAMENSKA_RABA_OZNAKE` | By-layer   | Polygon + label             | OPN NRP zoning                         |
+| `OMEJITVE`                               | 1          | Polyline + hatch            | Legal restrictions / regimes           |
+| `GJI_*`                                  | By-utility | Line / Point (max 5 layers) | `opuscenost = false` only              |
+| `OKVIR` / `MERILO` / `NASLOVNI_BLOK`     | 7          | Frame / scale bar / title   | Sheet layout                           |
+| `VIR_PODATKOV`                           | 7          | Text (`h=1.2`)              | CC BY 4.0 + `EPSG:3794` + SHA-256 hash |
+| `OPOZORILO`                              | 1          | Text                        | Accuracy & safe-harbor disclaimer      |
+
+- **Deterministic Content Hashing:** `sha256(canonicalElaborateV1Json + exporterVersion)` deduplicates `dxf/`, `pdf/`, and `gpkg/` artifacts in `geopodatki-exports`.
 
 ---
 
 ## 5. Accounting & Tax Architecture (`@itservant/mod-accounting-minimax`)
 
-- **Single-Flight OAuth2 Token Manager:** Coordinates token refresh across `apps/ui` and `apps/worker` using PostgreSQL advisory locks (`pg_try_advisory_lock`).
-- **Generic B2C Customer Record:** All B2C orders map to one pre-configured generic B2C customer in Minimax, reducing B2C invoicing to **2 API calls per order** (draft creation + `CustomActionIssuedInvoice`).
-- **ZDavPR Art. 2 Fiscalization Gate:** Stripe card payments require confirmed FURS **EOR** (_Enkratna identifikacijska oznaka računa_) retrieval before an order invoice is marked fiscally complete.
-- **ZDDV-1 Art. 29 Tax Treatment:** Immovable-property-linked digital spatial elaborates and CAD exports default to **22% Slovenian DDV** (subject to pre-flight tax advisor sign-off).
-- **Rate-Limit Circuit Breaker (Tier A → Tier B):**
-  - **Tier A (`<900` API calls / 24h):** Real-time per-order `IssuedInvoice` + EOR fiscalization.
-  - **Tier B (`≥900` API calls / 24h or upstream `429`/outage):** Automatic circuit breaker switches to deferred `IssuedInvoicePosting` aggregate posting.
-- **e-SLOG 2.0 & Nightly Reconciliation:** B2B invoices support e-SLOG 2.0 XML readiness; a nightly worker reconciles paid Stripe orders in `geopodatki_app` against Minimax issued/posted invoices.
+- **Authoritative Invoice Number Ownership:** `accounting.invoice_sequence` in `geopodatki_app` generates gap-free invoice numbers via `SELECT ... FOR UPDATE` inside the `ISSUED` transaction (verified by a nightly gap check). `InvoiceNumber` is passed into Minimax in `Tier A` so `Tier A` and `Tier B` never diverge.
+- **Tier B as Primary Spike Steady-State:**
+  - Single-flight OAuth2 token manager uses `pg_try_advisory_lock`.
+  - Generic B2C customer record requires 2 API calls/order (500 orders/day hard ceiling; breaker trips at `900` calls/24h = 450 orders/day).
+  - Under a 20× legalization spike (~800 orders/day), **Tier B** (`IssuedInvoicePosting` aggregate posting) is the primary operating mode while our application issues invoices and verifies FURS EOR directly.
+- **ZDavPR & ZDDV-1 Invariants:**
+  - Stripe card payments require FURS **EOR** fiscalization (ZDavPR Art. 2), with ZDavPR Art. 9 2-working-day offline EOR fallback documented for accountant sign-off.
+  - Default **22% SI DDV** under ZDDV-1 Art. 29 (immovable-property-linked spatial services).
+  - **Non-Blocking Invariant:** Payment → entitlement/download is **never** blocked by accounting or Minimax API failures.
 
 ---
 
-## 6. Frontend, Caching & Spike Resilience
+## 6. Frontend, Caching, Capacity & Rate-Limit Baseline
 
-- **Zero-DB Map Clicks:** MapLibre GL JS vector clicks read parcel identifiers and summary attributes directly from PMTiles via `queryRenderedFeatures` — **zero PostgreSQL queries** on map pan or click.
-- **Granular ISR Cache Tags:** Public SEO routes (`/parcela/[ko]/[st]`, `/obcina/[slug]`, `/k.o./[slug]`) read from `parcel_public_view` in `geopodatki_geo` and attach `parcel:<eid>` cache tags (`use cache`), selectively invalidated during `cadastre_meta.activate_snapshot()`.
-- **Worker Isolation:** Heavy `ezdxf` and Chromium PDF jobs execute exclusively in `apps/worker`, never inside Next.js request handlers.
+- **PMTiles Attribute Preservation & CI Check:** Parcel PMTiles use compact keys (`ko`, `st`). A CI check decodes a `z15` tile to assert every parcel feature retains `ko` + `st` and mean tile size stays `< 500 KB`.
+- **Zero-DB Map Clicks & Granular ISR:** MapLibre clicks read `ko`/`st` via `queryRenderedFeatures` (zero PG queries). Public SEO routes (`/parcela/[ko]/[st]`, `/obcina/[slug]`, `/k.o./[slug]`) read `parcel_public_view` with `parcel:<eid>` cache tags (`use cache`) and `JSON-LD` `Place`/`Dataset` markup.
+- **Capacity & Rate-Limit Baseline (Steady → 20× Peak):**
+  - **Export Worker (`apps/worker`):** `4 vCPU / 4 GB, Chromium ×2` (steady) → `8 vCPU / 8 GB, Chromium ×4` (20× peak), queue-depth alert at `> 50`.
+  - **Geo DB (`geopodatki_geo`):** `8 vCPU / 32 GB` + read replica for exports and ISR reads; ETL runs on an isolated worker.
+  - **`/api/search/suggest`:** `60 req/min` per IP (anonymous), `600 req/min` (B2B API key).

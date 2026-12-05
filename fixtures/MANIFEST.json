@@ -1,0 +1,577 @@
+{
+  "generatedAt": "2026-12-05T15:11:25.317Z",
+  "fileCount": 81,
+  "featureCollectionCount": 0,
+  "files": [
+    {
+      "path": "fixtures/wfs/KN_BONITETE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2088,
+      "sha256": "60e95f300a38e0a891c110f0c14d8e89246def889913d8f9f103f87af1614f3f"
+    },
+    {
+      "path": "fixtures/wfs/KN_BONITETE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2431,
+      "sha256": "976d0aee990ce00b75d5f9f528d906c3caf553cfce85947e054bf975aa7f45bc"
+    },
+    {
+      "path": "fixtures/wfs/KN_DALJICE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2446,
+      "sha256": "ceb42cfb0ad6fd1640530ef71d4d909335b92dfe5c84257a3c45566c053ce4ed"
+    },
+    {
+      "path": "fixtures/wfs/KN_DALJICE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2250,
+      "sha256": "50adad2346a9b4110ba2f9911ef4c4c24227b3c994588a28785554ed44208bdf"
+    },
+    {
+      "path": "fixtures/wfs/KN_DEJANSKE_RABE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 3506,
+      "sha256": "2409971d60b4745f529f3b811b4ac41ed4eb5957987a2447fe0a1083d01e01fd"
+    },
+    {
+      "path": "fixtures/wfs/KN_DEJANSKE_RABE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 4264,
+      "sha256": "f707ae703597020c2364fbdc27b0c36b9126de98f3368fc1beff4d4800974d90"
+    },
+    {
+      "path": "fixtures/wfs/KN_DELI_STAVB.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 13148,
+      "sha256": "31ed01bf5bed420a38e4c7401848a95088e760cc7a7bed28983cd568e4d83d8b"
+    },
+    {
+      "path": "fixtures/wfs/KN_DELI_STAVB_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 3606,
+      "sha256": "bdd226b935a22b11268510d44ca3f392e200fabdf5599c7e8001c179c5665197"
+    },
+    {
+      "path": "fixtures/wfs/KN_DELI_STAVB_V_STAVBI.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1957,
+      "sha256": "432823c36d9ffc9c435883b056321ba1c29aab1fef8c1f214e8cbd7340e198d6"
+    },
+    {
+      "path": "fixtures/wfs/KN_DST_UPRAVLJAVCI.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1995,
+      "sha256": "541f3f372f20b96b2f742a8adf5b43eeb41ba9b679d6ee62ffa21d56df53b4fd"
+    },
+    {
+      "path": "fixtures/wfs/KN_ETAZE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2559,
+      "sha256": "952c7f78e4cca89c28d83ce428b79ea5b2ba4196b08a7ff79ea5de4e2c20e2f7"
+    },
+    {
+      "path": "fixtures/wfs/KN_ETAZE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2441,
+      "sha256": "5eb17a8feabb97f79931058aec44f4f344b17fa7cd00abdefd4714c1f75ee4e8"
+    },
+    {
+      "path": "fixtures/wfs/KN_ETAZE_X_DELI_STAVB.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2833,
+      "sha256": "fa6e2a6a8b45678a169c28ab17834af839df165ccb821023bfd3a2c72bcfcc72"
+    },
+    {
+      "path": "fixtures/wfs/KN_ETAZE_X_DELI_STAVB_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2516,
+      "sha256": "05fcd3e236d2c052a03af17d62783689abb53b23ca6810006050daaaf18479c7"
+    },
+    {
+      "path": "fixtures/wfs/KN_GOZDNO_GOSP_OBM.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1701,
+      "sha256": "2894511bbb438d08b548314e87d657ac9bb551c2f10a0f3f811f5f53d2a635d8"
+    },
+    {
+      "path": "fixtures/wfs/KN_GP_NA_PARCELI_Z_AGG_STAVBAMI.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2905,
+      "sha256": "24ac9968c76059c2d7528c87002791912254287f0d2498fc625adb25a0b0a897"
+    },
+    {
+      "path": "fixtures/wfs/KN_GP_NA_STAVBI_Z_AGG_PARCELAMI.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 3025,
+      "sha256": "fe26b30017df5d26af24a827eeb906fe0c58dd93f407f53d7c474be12d4ae46d"
+    },
+    {
+      "path": "fixtures/wfs/KN_GRADBENE_PARCELE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2322,
+      "sha256": "5aa08e26f26e1f52909dcc8c156a86499a98bae795c5d50b51f87624bac96e85"
+    },
+    {
+      "path": "fixtures/wfs/KN_HISNE_STEVILKE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2123,
+      "sha256": "852664b9a642ad3a1c859cb22fbc9e31950f59572172ab8ecef9b3dc578a167e"
+    },
+    {
+      "path": "fixtures/wfs/KN_HISNE_STEVILKE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2674,
+      "sha256": "1dc60abe9eee2655cd48bffe2f67d640cde0411928c7702b0bded14a5ac484a0"
+    },
+    {
+      "path": "fixtures/wfs/KN_IMETNIKI_LASTNISTVA_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2957,
+      "sha256": "2628c4f0437a598f73d30380a81d2b7f474c2b3b166e6e591a28fcb444d977fa"
+    },
+    {
+      "path": "fixtures/wfs/KN_ISCI_PARCELE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1651,
+      "sha256": "78f86e693797c470057e200e9c4476f198e055e206147873ddd859959966e95a"
+    },
+    {
+      "path": "fixtures/wfs/KN_ISCI_STAVBE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1650,
+      "sha256": "79dae8d52dcf347731cb851275aae8acfda5553427c9f977945a2635a0e9fe86"
+    },
+    {
+      "path": "fixtures/wfs/KN_KATASTRSKE_OBCINE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1590,
+      "sha256": "0eba17a7259760c9d78be8a69fc6a90badbef62cfcc1ddedf70f4e14472c4031"
+    },
+    {
+      "path": "fixtures/wfs/KN_KATASTRSKE_OBCINE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2144,
+      "sha256": "345d3d416e72b554d9d9fd5e58bbe14f50dd75002f57b70e5507f1b8af0efe92"
+    },
+    {
+      "path": "fixtures/wfs/KN_KATASTRSKI_DOHODEK.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1506,
+      "sha256": "8fbdb151c5b4084312a267e9b6ac8b1de64ada868a3711aa7945a7f8dfa9a7dc"
+    },
+    {
+      "path": "fixtures/wfs/KN_LASTNISTVO_PRAVNIH_OSEB.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2650,
+      "sha256": "8084829773dd2c3775de9524f9c6178c482521d21f428788ab0db58098fe22ad"
+    },
+    {
+      "path": "fixtures/wfs/KN_NAMENSKE_RABE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1880,
+      "sha256": "4296a9fa232efa0b20f70d8f580ab3f4521c6e4c6b41d24799ad25b1c529777b"
+    },
+    {
+      "path": "fixtures/wfs/KN_NASLOVI_HS.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 7911,
+      "sha256": "e6270996ea2c5f2b66204b3e09f5d1d7f6055595cc2cc219656ac1a9cac82228"
+    },
+    {
+      "path": "fixtures/wfs/KN_NASLOVI_STAVBE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1588,
+      "sha256": "fc2eddd595a5cb1f607e8060290e5c33b2d5caa20b6e3f6fcc888ed0e5e9d55a"
+    },
+    {
+      "path": "fixtures/wfs/KN_OBMOCJA_SPP.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2891,
+      "sha256": "244a1fb0c67dff70a0be28fd8ef1c2f2cbbd8f38a55b9184956f522316001913"
+    },
+    {
+      "path": "fixtures/wfs/KN_OBMOCJA_SP_PRAVIC.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2909,
+      "sha256": "42d9c469bcd4d928d6f020549a19dae7ca96f8b3bea0f3bfa40448d49fab27d0"
+    },
+    {
+      "path": "fixtures/wfs/KN_OMEJITVE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 3033,
+      "sha256": "822f68c094dead533ea7e82221f4baeb86c386410340b279797dc1378d13b603"
+    },
+    {
+      "path": "fixtures/wfs/KN_OMEJITVE_X_PARCELE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1949,
+      "sha256": "2fee0af8617bacc27a5cf358f60e52247faaaefc00ebbe1292bc7cfd08858014"
+    },
+    {
+      "path": "fixtures/wfs/KN_OSEBE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2958,
+      "sha256": "37168c3cf325901d7645e799eac4b1ebaaa5a1b69c6118381a9e111cfa944b74"
+    },
+    {
+      "path": "fixtures/wfs/KN_OSEBE_PRAVNE_OS.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1775,
+      "sha256": "e280f6f7953a0290b3065a7f7be1d206bf9d5b4719654f83d2ee09bc11e132b4"
+    },
+    {
+      "path": "fixtures/wfs/KN_OSNOVNI_PARCELE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2227,
+      "sha256": "6b3c1fe5e0af4a654370befc95efacf0667cc0cae4d55883e0002f3b613cf792"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 6193,
+      "sha256": "8538a03d0fcdf5c3534ec2819a67093320dd49ad33949a958d1346109dbd7fd4"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2752,
+      "sha256": "74f1dc772d1ffe02f3f94fac5d0ca600c72b95e82c8abb24fe1a62c96aa95ed0"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_UPRAVLJAVCI.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1786,
+      "sha256": "0a6bf409e3b039d08b7644900eeb8dcde676e23c15746dd4ee55d420ba25321a"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_X_BONITETE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1608,
+      "sha256": "a38f5ca7802ecffef716e8eac658a4340cb95394e82a8327a55cde2a4250e7ee"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_X_DALJICE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1603,
+      "sha256": "64d1c9fd882c6ee33bd10591ea445976829cefbd3992722d4c73ccdcc8e609db"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_X_DALJICE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2270,
+      "sha256": "de37ed6410c4f665dabae0bf8411f4237f28bc3744aa8b9bfe06c5e9a7647f38"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_X_DEJANSKE_RABE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 4910,
+      "sha256": "12a4545fc4c3ea6fadc6575d854fa8714de5540a750b173edd8108c7ba8df5b4"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_X_DEJANSKE_RABE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 3152,
+      "sha256": "8c6ffeb4d2aabddea395aa6e6c455d3487f0081faa42881833cf6785b7e0202f"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_X_GOZDNO_GOSP_OBM.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1536,
+      "sha256": "615569689b080ed36549b804e85357dd469458dd9372cc524305444bfbead29b"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_X_GOZDNO_GOSP_OBM_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2084,
+      "sha256": "a85dae6e40898b1f34dc032369bd3e3086247e43094598afeaf02c3e36766b57"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_X_NAMENSKE_RABE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2738,
+      "sha256": "a6b2493e808d086db364ceed6ed873d0668e4df0ecd6e9423d7a4be052bb0594"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_X_NAMENSKE_RABE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2299,
+      "sha256": "bb06a5ee193a1eb565ccabbec867921e9f8e15d260c17291e20c541cacdc90e7"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_X_POSEBNI_REZIMI.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2845,
+      "sha256": "a8b7c4b878f4fe5b8ddd765cad88ddff3c7f884c3e9e134eec0318c779e1d5fd"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_X_POSEBNI_REZIMI_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2188,
+      "sha256": "1cbee483b051dd87475f330fe52eda24d98b136ab5913df87492f505ee7cb27b"
+    },
+    {
+      "path": "fixtures/wfs/KN_PARCELE_X_RPE_OBCINE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1712,
+      "sha256": "98d74aff127fc09a2a8a3e8002fdae24f21ee2586310a288e3cd7f963bddb7ca"
+    },
+    {
+      "path": "fixtures/wfs/KN_POSEBNI_REZIMI.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1847,
+      "sha256": "5a2da7aaebfc0aaebeac566bb04544b80c9f7bd0de75053cfc8f405284eae97d"
+    },
+    {
+      "path": "fixtures/wfs/KN_PRAVICE_LASTNISTVA_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2836,
+      "sha256": "936308617d521b351149799c30b8b52e69adc401f9be0981868ecf228a671d28"
+    },
+    {
+      "path": "fixtures/wfs/KN_PROSTORI.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1815,
+      "sha256": "3aa19cbee07bfec9aa2c5e1b16451515c04e518ce1371d1d870acfb1c103bf79"
+    },
+    {
+      "path": "fixtures/wfs/KN_PROSTORI_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2018,
+      "sha256": "4d27ceb9f46892647888abd239edbced9391b7193b2f38be453561bb51a77fa1"
+    },
+    {
+      "path": "fixtures/wfs/KN_SEARCH_NEP_STANOVANJA.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2005,
+      "sha256": "12e3e81ca364944930ef1ffe5e83aebf39889259b0ada272127c15a96ef23383"
+    },
+    {
+      "path": "fixtures/wfs/KN_SESTAVINE_DELOV_STAVB_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2281,
+      "sha256": "3ffc6f78bf8cdfb0543884e759744dd3ee0949d8ca768ab685292f1766bdc990"
+    },
+    {
+      "path": "fixtures/wfs/KN_SESTAVINE_DST.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2794,
+      "sha256": "4bdc16816fb3dbc708ce17ec0858a431401a883cedb76dc5de4ec79030fd329e"
+    },
+    {
+      "path": "fixtures/wfs/KN_STANOVANJA_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2016,
+      "sha256": "889d6867ca5b874f9fe19b2e62006e96b99b61bbf9d0870ae6a478fc9597f518"
+    },
+    {
+      "path": "fixtures/wfs/KN_STAVBE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 15728,
+      "sha256": "44736188171de75ca7b276629a24806341e6baae198825d7b08b8906002a6aa6"
+    },
+    {
+      "path": "fixtures/wfs/KN_STAVBE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 5158,
+      "sha256": "925725cb6e997ef7f2ebb0535c1a98fb5c85ddca701d64f00765d056660a8d8f"
+    },
+    {
+      "path": "fixtures/wfs/KN_STAVBE_OBRIS.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1782,
+      "sha256": "2320202f446f6fdf53d97026a7cd179d8505b47d503d10227db8a11d11ec8aa1"
+    },
+    {
+      "path": "fixtures/wfs/KN_STAVBE_PARCELE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2314,
+      "sha256": "712298b8f20f40aae8ff34fbd6069c3851687c81f3a27b741236db926dd15512"
+    },
+    {
+      "path": "fixtures/wfs/KN_STAVBE_PARCELE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2670,
+      "sha256": "542bb496198557620b4d1a1aa5b9401891935b096019a946cc820686773fd745"
+    },
+    {
+      "path": "fixtures/wfs/KN_STAVBE_PARCELE_SUM_ZPS.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1815,
+      "sha256": "21d0cb4d0bcb125ebefeb9eee6a517e116dcf7fbaa10a7d075393f3b52baf93a"
+    },
+    {
+      "path": "fixtures/wfs/KN_TOCKE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 5820,
+      "sha256": "b5e5a846cf389c4c7e0eac8aa044dd248f1175843bdaadec7f307e21fe049037"
+    },
+    {
+      "path": "fixtures/wfs/KN_TOCKE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 3407,
+      "sha256": "d057b50d5f389604eb48e839b81f74a76f77dbc2eac5f23e4b2c3819849a9a80"
+    },
+    {
+      "path": "fixtures/wfs/KN_UPRAVLJAVCI.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2007,
+      "sha256": "1d048cff5d912f54e3304afc5cb754cb119642e649cb03a8d7170b8fd6b5e5de"
+    },
+    {
+      "path": "fixtures/wfs/KN_UPRAVLJAVCI_X_DELI_STAVB.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2542,
+      "sha256": "978a7dbc58998702b8d5b1b99ad4298720c7354db88e389728f34ca8f6ba0986"
+    },
+    {
+      "path": "fixtures/wfs/KN_UPRAVLJAVCI_X_DELI_STAVB_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2307,
+      "sha256": "f799a9c28af5a9e5cd9c2982466283be3c7e5e3fe25b63b27cf5409b563fdc25"
+    },
+    {
+      "path": "fixtures/wfs/KN_UPRAVLJAVCI_X_PARCELE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2309,
+      "sha256": "c3b20d289ad658178c2df7184b410c0a04eb293f7b87549384f718ab42a3b2a4"
+    },
+    {
+      "path": "fixtures/wfs/KN_UPRAVLJAVCI_X_PARCELE_H.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 2292,
+      "sha256": "d04543c63a1a49b7f165becb36146020c3af8e885f3c27d16eb8f4687ad793c9"
+    },
+    {
+      "path": "fixtures/wfs/KN_UREJENE_MEJE.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 1946,
+      "sha256": "6de7ad2f4853319d4d48ac22bc5ba919356d56664d319c676b04ed68e732a387"
+    },
+    {
+      "path": "fixtures/wfs/PIS_EUP_OPN.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-mnvp-pa/wfs",
+      "httpStatus": 200,
+      "bytes": 2191,
+      "sha256": "7492f33b452a823b61a182dd147700df6fda1d0202b66fb9646ebec2c38a1c0e"
+    },
+    {
+      "path": "fixtures/wfs/PIS_NRP_OPN.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-mnvp-pa/wfs",
+      "httpStatus": 200,
+      "bytes": 5503,
+      "sha256": "79e2f466c83785ca41771ecc83d3c56283c017c22fd7e6900ed8c7324a40eb1a"
+    },
+    {
+      "path": "fixtures/wfs/PIS_OBM_PA_ZAKLJUCENI.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-mnvp-pa/wfs",
+      "httpStatus": 200,
+      "bytes": 2423,
+      "sha256": "0f187d30e0bd8196d2356c0931979d109e081cdcf34b545cc8694fd230dcd548"
+    },
+    {
+      "path": "fixtures/wfs/PIS_PEUP_OPN.xsd",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-mnvp-pa/wfs",
+      "httpStatus": 200,
+      "bytes": 2195,
+      "sha256": "0f9f67608c26477773d079e15b33bf8e69fda0d590073a2a068a4645c8567319"
+    },
+    {
+      "path": "fixtures/wfs/kn_capabilities.xml",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs",
+      "httpStatus": 200,
+      "bytes": 130740,
+      "sha256": "4bc85916a5fa910d3e62605f293f3dcb37407b6851e1d481d002d99ee4fae1bb",
+      "updateSequence": "4022"
+    },
+    {
+      "path": "fixtures/wfs/rpe_capabilities.xml",
+      "endpoint": "https://ipi.eprostor.gov.si/wfs-si-gurs-rpe/wfs",
+      "httpStatus": 200,
+      "bytes": 108121,
+      "sha256": "d09bf7b332b36e17ede1df0b01cdf9e95a9c2e8396cae70319458755ac336c1e",
+      "updateSequence": "4022"
+    },
+    {
+      "path": "fixtures/wms/gurs_dts_capabilities.xml",
+      "endpoint": "https://ipi.eprostor.gov.si/wms-si-gurs-dts/wms",
+      "httpStatus": 200,
+      "bytes": 36266,
+      "sha256": "631470c9f37cb850e2b9d8f766860d46eb1acdd34b19f0d8fa5f83cfce4b647f",
+      "updateSequence": "779"
+    }
+  ]
+}
