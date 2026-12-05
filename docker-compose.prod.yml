@@ -1,0 +1,154 @@
+# Production orchestration for Coolify (or any Docker host).
+# ONE client per copy. Coolify auto-creates isolated default network — no top-level networks block.
+# No per-service networks: Coolify auto-generates Traefik routes from Domains config.
+# Database: CENTRALIZED on coolify-db (192.168.200.238) - PostgreSQL 16 via Coolify.
+# Domains entered as http:// (Cloudflare terminates TLS). ACME disabled.
+#
+# Builds UI and Strapi from monorepo Dockerfiles. All values from environment.
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Before first deploy: rename package.json, set env vars in Coolify UI.
+#   - COMPOSE_PROJECT_NAME=<tenant>  (must not be "nextjs-stack-template")
+#   - DATABASE_NAME / USERNAME / PASSWORD per Coolify PG resource on coolify-db
+#   - APP_KEYS / API_TOKEN_SALT / ADMIN_JWT_SECRET / JWT_SECRET
+#   - TRANSFER_TOKEN_SALT / ENCRYPTION_KEY
+#   - APP_URL / CLIENT_URL / APP_PUBLIC_URL / BETTER_AUTH_URL (https:// staging hostnames)
+#
+# Keep :- for: STRAPI_REVALIDATE_SECRET, STRAPI_CDN_PURGE_SECRET,
+# AUTO_SEED_ENABLED, AUTO_SEED_MODE, STRAPI_REST_*_API_KEY, BETTER_AUTH_SECRET,
+# NEXT_PUBLIC_*, SENTRY_DSN
+
+name: ${COMPOSE_PROJECT_NAME:-nextjs-stack-template}
+
+services:
+  strapi:
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-stack-template}-strapi
+    build:
+      context: .
+      dockerfile: apps/strapi/Dockerfile
+    restart: unless-stopped
+    environment:
+      PORT: 1337
+      HOST: 0.0.0.0
+      APP_KEYS: ${APP_KEYS:?Set APP_KEYS in Coolify env}
+      API_TOKEN_SALT: ${API_TOKEN_SALT:?Set API_TOKEN_SALT in Coolify env}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?Set ADMIN_JWT_SECRET in Coolify env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in Coolify env}
+      TRANSFER_TOKEN_SALT: ${TRANSFER_TOKEN_SALT:?Set TRANSFER_TOKEN_SALT in Coolify env}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in Coolify env}
+      APP_URL: ${APP_URL:-http://localhost:1337}
+      CLIENT_URL: ${CLIENT_URL:-http://localhost:3000}
+      STRAPI_REVALIDATE_SECRET: ${STRAPI_REVALIDATE_SECRET:-}
+      STRAPI_CDN_PURGE_SECRET: ${STRAPI_CDN_PURGE_SECRET:-}
+      AUTO_SEED_ENABLED: ${AUTO_SEED_ENABLED:-false}
+      AUTO_SEED_MODE: ${AUTO_SEED_MODE:-skip}
+      DATABASE_CLIENT: postgres
+      DATABASE_HOST: 192.168.200.238
+      DATABASE_PORT: 5432
+      DATABASE_NAME: ${DATABASE_NAME:?Set DATABASE_NAME in Coolify env}
+      DATABASE_USERNAME: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in Coolify env}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in Coolify env}
+      DATABASE_SSL: "false"
+      DATABASE_POOL_MAX: "5"
+      DATABASE_SCHEMA: public
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      STRAPI_ADMIN_INITIAL_EMAIL: ${STRAPI_ADMIN_INITIAL_EMAIL:-}
+      STRAPI_ADMIN_INITIAL_USERNAME: ${STRAPI_ADMIN_INITIAL_USERNAME:-}
+      STRAPI_ADMIN_INITIAL_PASSWORD: ${STRAPI_ADMIN_INITIAL_PASSWORD:-}
+      STRAPI_ADMIN_INITIAL_FIRSTNAME: ${STRAPI_ADMIN_INITIAL_FIRSTNAME:-Admin}
+      STRAPI_ADMIN_INITIAL_LASTNAME: ${STRAPI_ADMIN_INITIAL_LASTNAME:-User}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      # Universal Media Object Storage (TrueNAS RustFS S3)
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://192.168.200.200:9000}
+      S3_BUCKET: ${S3_BUCKET:-stack-template-media}
+      S3_REGION: ${S3_REGION:-us-east-1}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:1337/_health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+    expose: ["1337"]
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 4g }
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    volumes:
+      - strapi_uploads:/app/apps/strapi/public/uploads
+
+  ui:
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-stack-template}-ui
+    build:
+      context: .
+      dockerfile: apps/ui/Dockerfile
+    restart: unless-stopped
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:3000}
+      STRAPI_URL: ${STRAPI_URL:-http://strapi:1337}
+      STRAPI_REST_READONLY_API_KEY: ${STRAPI_REST_READONLY_API_KEY:-}
+      STRAPI_REST_CUSTOM_API_KEY: ${STRAPI_REST_CUSTOM_API_KEY:-}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in Coolify env}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      NEXT_PUBLIC_PWA_ENABLED: ${NEXT_PUBLIC_PWA_ENABLED:-true}
+      NEXT_PUBLIC_ENABLE_LIQUID_GLASS: ${NEXT_PUBLIC_ENABLE_LIQUID_GLASS:-false}
+      UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
+      UMAMI_INTERNAL_URL: ${UMAMI_INTERNAL_URL:-http://umami:3000}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+    depends_on:
+      strapi: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+    expose: ["3000"]
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 4g }
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  worker:
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-stack-template}-worker
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgres://${DATABASE_USERNAME:?}:${DATABASE_PASSWORD:?}@192.168.200.238:5432/${DATABASE_NAME:?}}
+      NODE_ENV: production
+      LOG_LEVEL: info
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 2g }
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  umami:
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-stack-template}-umami
+    image: ghcr.io/umami-software/umami:postgresql-v2.14.0
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${UMAMI_DATABASE_URL:-postgres://${DATABASE_USERNAME:?}:${DATABASE_PASSWORD:?}@192.168.200.238:5432/${UMAMI_DATABASE_NAME:-umami}}
+      APP_SECRET: ${UMAMI_APP_SECRET:-${BETTER_AUTH_SECRET}}
+      PRIVATE_MODE: "1"
+      DISABLE_TELEMETRY: "1"
+    expose: ["3000"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512m }
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  strapi_uploads:

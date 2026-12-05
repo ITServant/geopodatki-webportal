@@ -1,0 +1,33 @@
+{
+  "collectionName": "components_sections_liquid_glass_heroes",
+  "info": {
+    "displayName": "LiquidGlassHero",
+    "description": "Hero section with optional WebGL liquid glass refraction effect"
+  },
+  "options": {},
+  "attributes": {
+    "title": {
+      "type": "string",
+      "required": true
+    },
+    "subtitle": {
+      "type": "text"
+    },
+    "backgroundImage": {
+      "type": "media",
+      "multiple": false,
+      "required": false,
+      "allowedTypes": ["images"]
+    },
+    "cta": {
+      "type": "component",
+      "component": "utilities.link",
+      "repeatable": false
+    },
+    "useLiquidRefraction": {
+      "type": "boolean",
+      "required": true,
+      "default": true
+    }
+  }
+}

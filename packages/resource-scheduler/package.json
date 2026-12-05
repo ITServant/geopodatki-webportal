@@ -1,0 +1,40 @@
+{
+  "name": "@repo/resource-scheduler",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./adapters/hospitality": {
+      "types": "./dist/adapters/hospitality.d.ts",
+      "import": "./dist/adapters/hospitality.js"
+    },
+    "./adapters/rental": {
+      "types": "./dist/adapters/rental.d.ts",
+      "import": "./dist/adapters/rental.js"
+    }
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": "^24.0.0"
+  }
+}

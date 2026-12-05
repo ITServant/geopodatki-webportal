@@ -1,0 +1,28 @@
+{
+  "collectionName": "components_shared_glass_panels",
+  "info": {
+    "displayName": "GlassPanel",
+    "description": "A layered glass panel for the GlassHero section"
+  },
+  "options": {},
+  "attributes": {
+    "title": {
+      "type": "string",
+      "required": true
+    },
+    "description": {
+      "type": "text"
+    },
+    "icon": {
+      "type": "media",
+      "allowedTypes": ["images"],
+      "multiple": false,
+      "required": false
+    },
+    "blurLevel": {
+      "type": "enumeration",
+      "enum": ["sm", "md", "lg"],
+      "default": "md"
+    }
+  }
+}

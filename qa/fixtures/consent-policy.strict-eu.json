@@ -1,0 +1,16 @@
+{
+  "id": "policy-strict-eu",
+  "version": "2026.1",
+  "mode": "strict-eu",
+  "analyticsExemptFromOptIn": false,
+  "allowedStorageKeys": {
+    "essential": [
+      "NEXT_LOCALE",
+      "session_id"
+    ],
+    "analytics": [],
+    "marketing": []
+  },
+  "retentionDays": 180
+}
+

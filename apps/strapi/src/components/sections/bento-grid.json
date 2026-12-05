@@ -1,0 +1,27 @@
+{
+  "collectionName": "components_sections_bento_grids",
+  "info": {
+    "displayName": "BentoGrid",
+    "description": "A non-uniform Bento grid layout with configurable span sizes"
+  },
+  "options": {},
+  "attributes": {
+    "title": {
+      "type": "string",
+      "required": true
+    },
+    "subtitle": {
+      "type": "text"
+    },
+    "items": {
+      "type": "component",
+      "repeatable": true,
+      "component": "shared.bento-grid-item"
+    },
+    "backgroundVariant": {
+      "type": "enumeration",
+      "enum": ["light", "dark", "gradient-purple", "gradient-blue", "none"],
+      "default": "none"
+    }
+  }
+}

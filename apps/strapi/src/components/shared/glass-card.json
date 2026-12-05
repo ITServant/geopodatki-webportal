@@ -1,0 +1,32 @@
+{
+  "collectionName": "components_shared_glass_cards",
+  "info": {
+    "displayName": "GlassCard",
+    "description": "A single glassmorphism card for use in GlassCardSection"
+  },
+  "options": {},
+  "attributes": {
+    "title": {
+      "type": "string",
+      "required": true
+    },
+    "description": {
+      "type": "text"
+    },
+    "icon": {
+      "type": "media",
+      "allowedTypes": ["images", "files"],
+      "multiple": false
+    },
+    "link": {
+      "type": "component",
+      "component": "utilities.link",
+      "repeatable": false
+    },
+    "cardStyle": {
+      "type": "enumeration",
+      "enum": ["default", "accent-top", "accent-left", "minimal"],
+      "default": "default"
+    }
+  }
+}

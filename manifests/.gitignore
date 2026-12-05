@@ -1,0 +1,5 @@
+# Never commit private keys or raw PEM secrets
+*.pem
+*.key
+*.p8
+*private*

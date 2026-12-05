@@ -1,0 +1,27 @@
+{
+  "collectionName": "components_sections_glass_card_sections",
+  "info": {
+    "displayName": "GlassCardSection",
+    "description": "A section displaying cards with glassmorphism styling"
+  },
+  "options": {},
+  "attributes": {
+    "title": {
+      "type": "string",
+      "required": true
+    },
+    "subtitle": {
+      "type": "text"
+    },
+    "cards": {
+      "type": "component",
+      "repeatable": true,
+      "component": "shared.glass-card"
+    },
+    "backgroundVariant": {
+      "type": "enumeration",
+      "enum": ["light", "dark", "gradient-purple", "gradient-blue", "none"],
+      "default": "gradient-purple"
+    }
+  }
+}

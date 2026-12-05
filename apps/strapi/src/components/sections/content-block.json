@@ -1,0 +1,41 @@
+{
+  "collectionName": "components_sections_content_blocks",
+  "info": {
+    "displayName": "ContentBlock",
+    "description": "A flexible content block with rich text, optional image, and CTA"
+  },
+  "options": {},
+  "attributes": {
+    "title": {
+      "type": "string",
+      "required": true
+    },
+    "content": {
+      "type": "customField",
+      "customField": "plugin::ckeditor5.CKEditor",
+      "options": {
+        "preset": "defaultCkEditor"
+      }
+    },
+    "image": {
+      "type": "media",
+      "allowedTypes": ["images"],
+      "multiple": false
+    },
+    "imagePosition": {
+      "type": "enumeration",
+      "enum": ["left", "right", "top", "background"],
+      "default": "right"
+    },
+    "cta": {
+      "type": "component",
+      "component": "utilities.link",
+      "repeatable": false
+    },
+    "glassmorphism": {
+      "type": "boolean",
+      "default": true,
+      "description": "Wrap this block in a glassmorphism container"
+    }
+  }
+}

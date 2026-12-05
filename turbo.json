@@ -1,0 +1,191 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": ["**/.env", "**/.env.*local"],
+  "globalEnv": [
+    "APP_PUBLIC_URL",
+    "STRAPI_URL",
+    "STRAPI_REST_READONLY_API_KEY",
+    "NEXT_OUTPUT",
+    "WEBPACK_CACHE_TYPE",
+    "SENTRY_AUTH_TOKEN",
+    "SENTRY_ORG",
+    "SENTRY_PROJECT",
+    "SENTRY_SUPPRESS_GLOBAL_ERROR_HANDLER_FILE_WARNING",
+    "OTEL_SERVICE_NAME",
+    "LOG_LEVEL",
+    "APPLICATIONINSIGHTS_CONNECTION_STRING",
+    "CI",
+    "MOBILE_VIEWPORTS_TESTING_ENABLED",
+    "BASE_URL",
+    "ADMIN_PANEL_CONFIG_API_AUTH_TOKEN",
+    "APP_BRAND",
+    "APP_URL",
+    "CLIENT_ACCOUNT_ACTIVATION_URL",
+    "STRAPI_TELEMETRY_DISABLED",
+    "RUNNER_TEMP",
+    "DEBUG_STATIC_PARAMS_GENERATION",
+    "DEBUG_STRAPI_CLIENT_API_CALLS",
+    "SHOW_NON_BLOCKING_ERRORS",
+    "STRAPI_REST_CUSTOM_API_KEY",
+    "STRAPI_PREVIEW_SECRET",
+    "BETTER_AUTH_SECRET",
+    "RECAPTCHA_SECRET_KEY",
+    "NODE_ENV",
+    "APP_ENV",
+    "NEXT_RUNTIME",
+    "BASIC_AUTH_ENABLED",
+    "BASIC_AUTH_USERNAME",
+    "BASIC_AUTH_PASSWORD",
+    "IMGPROXY_URL",
+    "LOCALE_FALLBACKS",
+    "EGRESS_ALLOWLIST",
+    "STRIPE_ACCOUNT_ID",
+    "NEXT_PUBLIC_ENABLE_LIQUID_GLASS",
+    "AUTO_SEED_ENABLED",
+    "AUTO_SEED_MODE",
+    "DATABASE_HOST",
+    "CLIENT_URL",
+    "STRAPI_REVALIDATE_SECRET",
+    "STRAPI_CDN_PURGE_SECRET",
+    "AZURE_SUBSCRIPTION_ID",
+    "AZURE_RESOURCE_GROUP",
+    "AZURE_FRONT_DOOR_PROFILE",
+    "AZURE_MI_CLIENT_ID",
+    "IDENTITY_ENDPOINT",
+    "IDENTITY_HEADER",
+    "DEFAULT_LOCALE",
+    "NEXT_PUBLIC_STRAPI_URL",
+    "DATABASE_PORT",
+    "DATABASE_CLIENT",
+    "DATABASE_URL",
+    "DATABASE_SSL",
+    "NODE_OPTIONS",
+    "ADMIN_JWT_SECRET",
+    "JWT_SECRET",
+    "APP_KEYS",
+    "API_TOKEN_SALT",
+    "TRANSFER_TOKEN_SALT",
+    "CLOUDINARY_NAME",
+    "CLOUDINARY_KEY",
+    "CLOUDINARY_SECRET",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_ACCESS_SECRET",
+    "AWS_REGION",
+    "AWS_BUCKET",
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_USERNAME",
+    "SMTP_PASSWORD",
+    "SENDGRID_API_KEY"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": [".next/**", "!.next/cache/**", "dist/**", "public/**"]
+    },
+    "build:static": {
+      "dependsOn": ["^build"],
+      "outputs": [
+        ".next/**",
+        "!.next/cache/**",
+        "dist/**",
+        "public/**",
+        "out/**"
+      ]
+    },
+    "lint": {
+      "dependsOn": ["^lint"]
+    },
+    "lint:fix": {
+      "dependsOn": ["^lint:fix"]
+    },
+    "sync-types": {
+      "cache": false
+    },
+    "generate:types": {
+      "cache": false
+    },
+    "seed:check": {
+      "cache": false,
+      "persistent": false
+    },
+    "seed:export": {
+      "cache": false,
+      "persistent": false
+    },
+    "seed:import": {
+      "cache": false,
+      "persistent": false
+    },
+    "run:db": {
+      "cache": false,
+      "persistent": false
+    },
+    "run:imgproxy": {
+      "cache": false,
+      "persistent": false
+    },
+    "transfer": {
+      "cache": false,
+      "persistent": false
+    },
+    "dev": {
+      "dependsOn": [
+        "@repo/shared-data#build",
+        "@repo/design-system#build",
+        "@repo/logging#build"
+      ],
+      "cache": false,
+      "persistent": true
+    },
+    "start": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "persistent": true
+    },
+    "typecheck": {
+      "dependsOn": ["^typecheck"]
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "cache": true
+    },
+    "axe-test": {
+      "cache": false,
+      "persistent": false
+    },
+    "playwright-interactive-mode": {
+      "cache": false,
+      "persistent": false
+    },
+    "playwright-e2e-tests": {
+      "cache": false,
+      "persistent": false
+    },
+    "playwright-seo-tests": {
+      "cache": false,
+      "persistent": false
+    },
+    "lhci-perfo-check": {
+      "cache": false,
+      "persistent": false
+    },
+    "playwright-visual-tests": {
+      "cache": false,
+      "persistent": false
+    },
+    "playwright-visual-update-tests": {
+      "cache": false,
+      "persistent": false
+    },
+    "playwright-visual-tests-docker": {
+      "cache": false,
+      "persistent": false
+    },
+    "playwright-visual-update-snapshots-docker": {
+      "cache": false,
+      "persistent": false
+    }
+  },
+  "ui": "tui"
+}

@@ -1,0 +1,38 @@
+{
+  "collectionName": "components_shared_bento_grid_items",
+  "info": {
+    "displayName": "BentoGridItem",
+    "description": "A single item within a BentoGrid section"
+  },
+  "options": {},
+  "attributes": {
+    "title": {
+      "type": "string",
+      "required": true
+    },
+    "description": {
+      "type": "text"
+    },
+    "image": {
+      "type": "media",
+      "allowedTypes": ["images"],
+      "multiple": false,
+      "required": false
+    },
+    "colSpan": {
+      "type": "enumeration",
+      "enum": ["1", "2", "3"],
+      "default": "1"
+    },
+    "rowSpan": {
+      "type": "enumeration",
+      "enum": ["1", "2"],
+      "default": "1"
+    },
+    "variant": {
+      "type": "enumeration",
+      "enum": ["default", "accent", "minimal"],
+      "default": "default"
+    }
+  }
+}

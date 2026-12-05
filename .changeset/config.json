@@ -1,0 +1,25 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config/schema.json",
+  "changelog": "@changesets/cli/changelog",
+  "commit": false,
+  "fixed": [],
+  "linked": [],
+  "access": "restricted",
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "ignore": [
+    "@repo/db",
+    "@repo/design-system",
+    "@repo/docs",
+    "@repo/eslint-config",
+    "@repo/logging",
+    "@repo/semantic-release-config",
+    "@repo/shared-data",
+    "@repo/strapi",
+    "@repo/strapi-types",
+    "@repo/tests-playwright",
+    "@repo/typescript-config",
+    "@repo/ui",
+    "@repo/worker"
+  ]
+}

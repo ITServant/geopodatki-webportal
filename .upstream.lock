@@ -1,0 +1,12 @@
+{
+  "upstreamRepo": "https://github.com/ITServant/nextjs-stack-template",
+  "upstreamRef": "v2.0.0",
+  "divergenceBudgetLines": 0,
+  "packages": [
+    "@itservant/core",
+    "@itservant/mod-commerce",
+    "@itservant/mod-geo",
+    "@itservant/mod-consent",
+    "@itservant/mod-forms"
+  ]
+}

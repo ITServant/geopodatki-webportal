@@ -1,0 +1,70 @@
+{
+  "name": "@itservant/mod-admin-ui",
+  "version": "1.0.0",
+  "type": "module",
+  "sideEffects": ["**/*.css"],
+  "files": ["dist"],
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ITServant/nextjs-stack-template.git",
+    "directory": "packages/mod-admin-ui"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./navigation": {
+      "types": "./dist/navigation.d.ts",
+      "import": "./dist/navigation.js"
+    },
+    "./shell": {
+      "types": "./dist/shell/index.d.ts",
+      "import": "./dist/shell/index.js"
+    },
+    "./shell.css": "./dist/shell.css"
+  },
+  "scripts": {
+    "build": "tsup && cp src/shell.css dist/shell.css",
+    "prepack": "pnpm build",
+    "lint": "eslint -c ../../eslint.config.mjs './src/**/*.{ts,tsx,js,mjs}'",
+    "test": "vitest run src/",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@itservant/core": "^2.0.0",
+    "@radix-ui/react-dialog": ">=1.1.0",
+    "@radix-ui/react-dropdown-menu": ">=2.1.0",
+    "lucide-react": ">=0.400.0",
+    "react": ">=19.0.0",
+    "react-dom": ">=19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@itservant/core": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@itservant/core": "workspace:*",
+    "@radix-ui/react-dialog": "1.1.17",
+    "@radix-ui/react-dropdown-menu": "2.1.18",
+    "@repo/typescript-config": "workspace:*",
+    "@types/react": "catalog:",
+    "@types/react-dom": "19.2.3",
+    "lucide-react": "1.18.0",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "tsup": "8.5.0",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": "^24.0.0"
+  }
+}

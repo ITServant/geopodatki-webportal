@@ -1,0 +1,34 @@
+{
+  "name": "@repo/worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc -w",
+    "lint": "eslint -c ../../eslint.config.mjs './src/**/*.{ts,js,mjs}'",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@itservant/core": "workspace:*",
+    "@itservant/mod-accounting-vasco": "workspace:*",
+    "@itservant/mod-commerce": "workspace:*",
+    "@itservant/mod-crm": "workspace:*",
+    "@itservant/mod-forms": "workspace:*",
+    "@itservant/mod-geo": "workspace:*",
+    "@itservant/mod-reservations": "workspace:*",
+    "@itservant/mod-telemetry": "workspace:*",
+    "@repo/db": "workspace:*",
+    "@repo/logging": "workspace:*"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  },
+  "engines": {
+    "node": "^24.0.0"
+  }
+}
+

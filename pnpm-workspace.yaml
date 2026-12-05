@@ -1,0 +1,91 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+  - "qa/**"
+
+catalog:
+  zod: 4.4.3
+  typescript: 6.0.3
+  vitest: 4.1.9
+  next: 16.2.11
+  "@playwright/test": 1.61.0
+  react: 19.2.7
+  react-dom: 19.2.7
+  "@types/node": "^24.13.2"
+  fast-check: 4.10.2
+  server-only: 0.0.1
+
+allowBuilds:
+  "@parcel/watcher": true
+  "@sentry/cli": false
+  "@swc/core": true
+  "@ybouane/liquidglass": false
+  core-js: true
+  core-js-pure: true
+  esbuild: true
+  lefthook: true
+  protobufjs: true
+  sharp: true
+  unrs-resolver: true
+
+minimumReleaseAge: 4320
+resolutionMode: highest
+minimumReleaseAgeExclude:
+  - "@notum-cz/strapi-plugin-smart-populate@1.0.1"
+  - "nodemailer@9.0.1"
+  - "@itservant/*"
+  - "@repo/*"
+
+overrides:
+  "ckeditor5": 47.7.3
+  "@types/react": 19.2.17
+  "@types/react-dom": 19.2.3
+  "@mermaid-js/layout-elk>mermaid": "^12.0.0"
+  "rollup": "4.69.0"
+
+packageExtensions:
+  "@hookform/resolvers":
+    peerDependencies:
+      zod: "*"
+  "@uiw/codemirror-extensions-basic-setup":
+    peerDependenciesMeta:
+      "@codemirror/autocomplete":
+        optional: true
+      "@codemirror/language":
+        optional: true
+      "@codemirror/lint":
+        optional: true
+      "@codemirror/search":
+        optional: true
+      "@codemirror/state":
+        optional: true
+      "@codemirror/view":
+        optional: true
+  "@uiw/react-codemirror":
+    peerDependenciesMeta:
+      "@babel/runtime":
+        optional: true
+      "@codemirror/state":
+        optional: true
+      "@codemirror/theme-one-dark":
+        optional: true
+      "@codemirror/view":
+        optional: true
+      codemirror:
+        optional: true
+
+peerDependencyRules:
+  allowedVersions:
+    eslint: ^9.39.0
+    react: ">=18 <20"
+    react-dom: ">=18 <20"
+    styled-components: ">=6.0.0 <7"
+    typescript: ">=5.4.0 <7"
+    zod: ">=3.25.67 <5"
+    "@strapi/strapi": ">=5.39.0 <6"
+    "react-router-dom": ">=6.30.3 <7"
+    "codemirror": ">=5.65.0 <7"
+    "happy-dom": ">=20.6.0 <21"
+
+onlyBuiltDependencies:
+  - sharp

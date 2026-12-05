@@ -1,0 +1,19 @@
+{
+  "name": "tier2",
+  "description": "Full Tier-2 Strapi v5 + PostgreSQL 16 Drizzle dual-plane + Worker + Control Plane + Ops/Commerce profile",
+  "workspaceGlobs": [
+    "packages/*",
+    "apps/*",
+    "qa/**"
+  ],
+  "excludedApps": [],
+  "requiredEnv": [
+    "APP_PUBLIC_URL",
+    "NEXT_PUBLIC_APP_SLUG",
+    "DATABASE_URL_APP",
+    "DATABASE_URL_STRAPI",
+    "BETTER_AUTH_SECRET",
+    "S3_ENDPOINT",
+    "S3_BUCKET"
+  ]
+}

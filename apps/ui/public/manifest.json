@@ -1,0 +1,32 @@
+{
+  "name": "My App — Next.js + Strapi Starter",
+  "short_name": "My App",
+  "description": "Enterprise-grade Next.js + Strapi starter with glassmorphism design, PWA offline support, and mobile-first micro-interactions",
+  "start_url": "/en",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "portrait-primary",
+  "background_color": "#0a0a0f",
+  "theme_color": "#7c3aed",
+  "scope": "/",
+  "lang": "en",
+  "dir": "ltr",
+  "prefer_related_applications": false,
+  "categories": ["business", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.ico",
+      "sizes": "48x48",
+      "type": "image/x-icon"
+    }
+  ],
+  "screenshots": [],
+  "shortcuts": [],
+  "related_applications": []
+}

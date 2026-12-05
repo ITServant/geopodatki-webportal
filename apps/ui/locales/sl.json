@@ -1,0 +1,314 @@
+{
+  "seo": {
+    "metaTitle": "SEO-NASLOV",
+    "metaDescription": "SEO-OPIS",
+    "metaImage": "SEO-SLIKA",
+    "metaRobots": "SEO-ROBOTI",
+    "keywords": "SEO-KLJUČNE_BESEDE",
+    "applicationName": "SEO-IME_APLIKACIJE",
+    "og": {
+      "title": "SEO-OG-NASLOV",
+      "description": "SEO-OG-OPIS",
+      "url": "SEO-OG-URL",
+      "siteName": "SEO-OG-IME_STRANI",
+      "image": "SEO-OG-SLIKA"
+    },
+    "twitter": {
+      "card": "SEO-TWITTER-KARTICA",
+      "title": "SEO-TWITTER-NASLOV",
+      "description": "SEO-TWITTER-OPIS",
+      "siteId": "SEO-TWITTER-ID_STRANI",
+      "creator": "SEO-TWITTER-AVTOR",
+      "creatorId": "SEO-TWITTER-ID_AVTORJA",
+      "imageUrl": "SEO-TWITTER-URL_SLIKE"
+    }
+  },
+
+  "general": {
+    "noOptionsAvailable": "Ni na voljo možnosti",
+    "search": "Iskanje",
+    "loading": "Nalaganje",
+    "cancel": "Prekliči",
+    "close": "Zapri",
+    "submitForm": "Pošlji",
+    "saveChanges": "Shrani spremembe",
+    "back": "Nazaj"
+  },
+
+  "tables": {
+    "previousPage": "Prejšnja stran",
+    "nextPage": "Naslednja stran",
+    "lastPage": "Zadnja stran",
+    "firstPage": "Prva stran",
+    "rowsPerPage": "Vrstic na stran",
+    "pageXOfY": "Stran {x} od {y}",
+    "ascending": "Naraščajoče",
+    "descending": "Padajoče",
+    "noData": "Ni podatkov"
+  },
+
+  "navbar": {
+    "account": "Račun",
+    "actions": {
+      "profile": "Profil",
+      "signOut": "Odjava",
+      "changePassword": "Spremeni geslo",
+      "signIn": "Prijava"
+    }
+  },
+
+  "comps": {
+    "fileInput": {
+      "label": "Izberi datoteko",
+      "dragAndDrop": "Dodaj datoteko s povleci in spusti ali izberi s klikom",
+      "validFileTypes": "Datoteka mora biti v formatu {validFileTypes}",
+      "wrongFileType": "Ta vrsta datoteke ni podprta",
+      "selectedFile": "Izbrana datoteka: {fileName}",
+      "removeFile": "Odstrani datoteko"
+    },
+    "datePicker": {
+      "label": "Izberi datum"
+    },
+    "dateRangePicker": {
+      "label": "Izberi datumski razpon"
+    },
+    "themeToggle": {
+      "label": "Preklopi temo"
+    },
+    "dialog": {
+      "confirmClose": "Ali želite zapreti pogovorno okno? Vse neshranjene spremembe bodo izgubljene."
+    }
+  },
+
+  "errors": {
+    "global": {
+      "title": "Prišlo je do neznane napake",
+      "tryAgain": "Poskusi znova",
+      "invalidContent": "Te vsebine ni mogoče prikazati",
+      "somethingWentWrong": "Nekaj je šlo narobe 🥺"
+    },
+
+    "notFound": {
+      "title": "Stran ni najdena",
+      "description": "Strani, ki jo iščete, ni mogoče najti.",
+      "solution": "Preverite, ali ste vnesli pravilen URL, ali se vrnite na domačo stran.",
+      "redirect": "Pojdi na domačo stran"
+    },
+
+    "forms": {
+      "errorsInForm": "Obrazec vsebuje napake",
+      "checkFormForErrors": "Preverite, ali manjkajo kakšne vrednosti"
+    },
+
+    "zodValidation": {
+      "invalid_type": "Pričakovan tip je {expected}, prejet pa {received}",
+      "invalid_type_received_undefined": "Polje je obvezno",
+      "invalid_literal": "Neveljavna vrednost, pričakovano {expected}",
+      "invalid_union": "Neveljavna vrednost",
+
+      "invalid_string": {
+        "regex": "Neveljaven format"
+      },
+      "too_small": {
+        "string": {
+          "exact": "Niz mora imeti natanko {minimum} znakov",
+          "inclusive": "Niz mora imeti vsaj {minimum} znakov",
+          "not_inclusive": "Niz mora imeti več kot {minimum} znakov"
+        },
+        "number": {
+          "exact": "Vrednost mora biti natanko {minimum}",
+          "inclusive": "Najmanjša vrednost je {minimum}",
+          "not_inclusive": "Število mora biti večje od {minimum}"
+        }
+      },
+      "too_big": {
+        "string": {
+          "exact": "Niz mora imeti natanko {maximum} znakov",
+          "inclusive": "Niz ima lahko največ {maximum} znakov",
+          "not_inclusive": "Niz mora imeti manj kot {maximum} znakov"
+        },
+        "number": {
+          "exact": "Vrednost mora biti natanko {maximum}",
+          "inclusive": "Največja vrednost je {maximum}",
+          "not_inclusive": "Število mora biti manjše od {maximum}"
+        }
+      },
+      "custom": {
+        "password": "Gesli se ne ujemata",
+        "passwordWithNumber": "Niz mora vsebovati vsaj 1 številko",
+        "phoneNumber": "To polje mora vsebovati 9 številk"
+      }
+    }
+  },
+
+  "contactForm": {
+    "name": "Ime in priimek",
+    "namePlaceholder": "Janez Novak",
+    "email": "E-pošta",
+    "emailPlaceholder": "janez.novak@gmail.com",
+    "message": "Sporočilo",
+    "gdpr": "Strinjam se z obdelavo osebnih podatkov",
+    "submit": "Pošlji",
+    "success": "Obrazec je bil uspešno poslan.",
+    "error": "Obrazca ni bilo mogoče poslati. Poskusite znova pozneje.",
+    "gdprLink": "Preberite več o obdelavi osebnih podatkov"
+  },
+
+  "auth": {
+    "signIn": {
+      "status": {
+        "fail": "Prijava ni uspela",
+        "success": "Prijava uspešna",
+        "checkCredentials": "Preverite svoje prijavne podatke"
+      },
+      "errors": {
+        "CredentialsSignin": "Vnesli ste napačne prijavne podatke.",
+        "unexpectedError": "Prijava ni uspela. Poskusite znova pozneje."
+      },
+      "header": "Prijava",
+      "description": "Vnesite svoje prijavne podatke.",
+      "email": "E-pošta",
+      "password": "Geslo",
+      "submit": "Prijava",
+      "signingIn": "Prijavljanje...",
+      "forgotPassword": "Pozabljeno geslo",
+      "createAccount": "Ustvari račun"
+    },
+
+    "register": {
+      "status": {
+        "fail": "Registracija ni uspela",
+        "success": "Registracija uspešna",
+        "checkCredentials": "Preverite svoje podatke"
+      },
+      "errors": {
+        "credentials": "Napačni podatki",
+        "unexpectedError": "Registracija ni uspela. Poskusite znova pozneje.",
+        "emailUsernameTaken": "E-pošta je že v uporabi. Izberite drugo."
+      },
+      "header": "Registracija",
+      "description": "Ustvarite račun za dostop do sistema.",
+      "email": "E-poštni naslov",
+      "password": "Ustvari geslo",
+      "checkPassword": "Potrdi geslo",
+      "submit": "Ustvari račun",
+      "forgotPassword": "Že imate račun? Prijavite se.",
+      "checkEmail": "Sledite navodilom v e-pošti za potrditev e-poštnega naslova.",
+      "signInLinkLinkDescription": "Že imate račun?",
+      "signInLink": "Prijava"
+    },
+
+    "changePassword": {
+      "errors": {
+        "invalidCurrentPassword": "Trenutno geslo se ne ujema",
+        "unexpectedError": "Prišlo je do nepričakovane napake. Poskusite znova pozneje.",
+        "newPasswordSameAsCurrent": "Novo geslo mora biti drugačno od trenutnega gesla"
+      },
+      "successfullyChanged": "Geslo uspešno spremenjeno",
+      "header": "Spremeni geslo",
+      "description": "Izberite novo geslo za prijavo.",
+      "currentPassword": "Trenutno geslo",
+      "password": "Novo geslo",
+      "confirmPassword": "Potrdi novo geslo",
+      "submit": "Spremeni geslo"
+    },
+
+    "accountActivation": {
+      "successfullySet": "Račun uspešno aktiviran. Zdaj se lahko prijavite.",
+      "errors": {
+        "incorrectCodeProvided": "Za vas je bil ustvarjen napačen povezava. Obrnite se na podporo."
+      },
+      "welcome": "Dobrodošli",
+      "activateAccount": "Nov račun je bil ustvarjen z e-pošto {email}.",
+      "invalidLink": "Ta povezava ni veljavna.",
+      "activate": "Aktiviraj račun",
+      "header": "Nastavi geslo",
+      "description": "Izberite geslo za prijavo.",
+      "submit": "Aktiviraj račun",
+      "password": "Novo geslo",
+      "confirmPassword": "Potrdi geslo"
+    },
+
+    "resetPassword": {
+      "successfullySet": "Geslo uspešno spremenjeno.",
+      "header": "Ponastavi geslo",
+      "description": "Izberite novo geslo za prijavo.",
+      "submit": "Nastavi geslo",
+      "password": "Novo geslo",
+      "confirmPassword": "Potrdi geslo",
+      "errors": {
+        "incorrectCodeProvided": "Neveljavna ali potekla koda. Znova zahtevajte ponastavitev gesla."
+      }
+    },
+
+    "forgotPassword": {
+      "passwordChangeEmailSent": "E-pošta z navodili za ponastavitev gesla vam je bila poslana.",
+      "header": "Pozabljeno geslo",
+      "description": "Vnesite e-pošto, ki jo običajno uporabljate za prijavo. Na ta e-poštni naslov bomo poslali navodila za ponastavitev gesla.",
+      "email": "E-pošta",
+      "submit": "Obnovi račun",
+      "errors": {
+        "failedToSendPasswordResetEmail": "Pošiljanje e-pošte za ponastavitev gesla ni uspelo"
+      }
+    },
+
+    "oauth": {
+      "orContinueWith": "Ali nadaljujte z",
+      "signingIn": "Prijavljanje...",
+      "signedInSuccessfully": "Uspešno prijavljeni",
+      "redirecting": "Preusmerjanje...",
+      "errors": {
+        "signInFailed": "Prijava prek OAuth ni uspela"
+      },
+      "withGithub": "Prijava z GitHub"
+    }
+  },
+  "portalShell": {
+    "roles": {
+      "member": "Član",
+      "admin": "Skrbnik",
+      "subtitle": "Delovni prostor portala"
+    },
+    "nav": {
+      "overview": "Pregled",
+      "workspace": "Delovni prostor",
+      "documents": "Dokumenti",
+      "guide": "Navodila",
+      "adminGroup": "Upravljanje",
+      "users": "Uporabniki",
+      "settings": "Nastavitve",
+      "newItem": "Nov vnos"
+    },
+    "sections": {
+      "portal": "Portal",
+      "admin": "Upravljanje"
+    },
+    "mobile": {
+      "more": "Več",
+      "sheetTitle": "Navigacija",
+      "accountTitle": "Račun in seja"
+    },
+    "aria": {
+      "headerNav": "Navigacija portala",
+      "mobileNav": "Mobilna navigacija portala",
+      "moreOptions": "Več možnosti",
+      "closeMenu": "Zapri meni",
+      "elevatedAuth": "Zahteva višjo stopnjo overitve"
+    },
+    "pwa": {
+      "compactLabel": "Namesti",
+      "compactTitle": "Namesti aplikacijo",
+      "eyebrow": "Namizna in mobilna aplikacija",
+      "title": "Namesti aplikacijo",
+      "promptDescription": "Namestite portal neposredno na začetni zaslon za hiter celozaslonski dostop.",
+      "iosDescriptionPrefix": "V brskalniku Safari tapnite",
+      "iosShareLabel": "Deli",
+      "iosAddHomeLabel": "Dodaj na začetni zaslon",
+      "fallbackChromePrefix": "Za namestitev v brskalniku Chrome ali Edge odprite meni brskalnika in izberite",
+      "fallbackChromeAction": "Namesti aplikacijo",
+      "fallbackIosPrefix": "V brskalniku Safari na iOS izberite",
+      "fallbackIosAction": "Dodaj na začetni zaslon",
+      "installButtonLabel": "Namesti aplikacijo"
+    }
+  }
+}

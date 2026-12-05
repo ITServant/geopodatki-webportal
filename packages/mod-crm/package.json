@@ -1,0 +1,52 @@
+{
+  "name": "@itservant/mod-crm",
+  "version": "2.0.0",
+  "type": "module",
+  "files": ["dist"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    },
+    "./migrations": {
+      "types": "./dist/migrations/202611191201_crm_projection.d.ts",
+      "import": "./dist/migrations/202611191201_crm_projection.js",
+      "require": "./dist/migrations/202611191201_crm_projection.js"
+    }
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc -w",
+    "lint": "eslint -c ../../eslint.config.mjs './src/**/*.{ts,tsx,js,mjs}'",
+    "test": "vitest run src/",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@itservant/core": "^2.0.0"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@itservant/core": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ITServant/nextjs-stack-template.git",
+    "directory": "packages/mod-crm"
+  },
+  "engines": {
+    "node": "^24.0.0"
+  }
+}

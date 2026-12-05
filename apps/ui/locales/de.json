@@ -1,0 +1,314 @@
+{
+  "seo": {
+    "metaTitle": "SEO-TITEL",
+    "metaDescription": "SEO-BESCHREIBUNG",
+    "metaImage": "SEO-BILD",
+    "metaRobots": "SEO-ROBOTS",
+    "keywords": "SEO-SCHLÜSSELWÖRTER",
+    "applicationName": "SEO-ANWENDUNGSNAME",
+    "og": {
+      "title": "SEO-OG-TITEL",
+      "description": "SEO-OG-BESCHREIBUNG",
+      "url": "SEO-OG-URL",
+      "siteName": "SEO-OG-SEITENNAME",
+      "image": "SEO-OG-BILD"
+    },
+    "twitter": {
+      "card": "SEO-TWITTER-KARTE",
+      "title": "SEO-TWITTER-TITEL",
+      "description": "SEO-TWITTER-BESCHREIBUNG",
+      "siteId": "SEO-TWITTER-SITE-ID",
+      "creator": "SEO-TWITTER-ERSTELLER",
+      "creatorId": "SEO-TWITTER-ERSTELLER-ID",
+      "imageUrl": "SEO-TWITTER-BILD-URL"
+    }
+  },
+
+  "general": {
+    "noOptionsAvailable": "Keine Optionen verfügbar",
+    "search": "Suche",
+    "loading": "Laden",
+    "cancel": "Abbrechen",
+    "close": "Schließen",
+    "submitForm": "Absenden",
+    "saveChanges": "Änderungen speichern",
+    "back": "Zurück"
+  },
+
+  "tables": {
+    "previousPage": "Vorherige Seite",
+    "nextPage": "Nächste Seite",
+    "lastPage": "Letzte Seite",
+    "firstPage": "Erste Seite",
+    "rowsPerPage": "Zeilen pro Seite",
+    "pageXOfY": "Seite {x} von {y}",
+    "ascending": "Aufsteigend",
+    "descending": "Absteigend",
+    "noData": "Keine Daten"
+  },
+
+  "navbar": {
+    "account": "Konto",
+    "actions": {
+      "profile": "Profil",
+      "signOut": "Abmelden",
+      "changePassword": "Passwort ändern",
+      "signIn": "Anmelden"
+    }
+  },
+
+  "comps": {
+    "fileInput": {
+      "label": "Datei auswählen",
+      "dragAndDrop": "Datei per Drag & Drop hinzufügen oder durch Klicken auswählen",
+      "validFileTypes": "Die Datei muss im Format {validFileTypes} vorliegen",
+      "wrongFileType": "Dieser Dateityp wird nicht unterstützt",
+      "selectedFile": "Ausgewählte Datei: {fileName}",
+      "removeFile": "Datei entfernen"
+    },
+    "datePicker": {
+      "label": "Datum auswählen"
+    },
+    "dateRangePicker": {
+      "label": "Datumsbereich auswählen"
+    },
+    "themeToggle": {
+      "label": "Design umschalten"
+    },
+    "dialog": {
+      "confirmClose": "Möchten Sie den Dialog schließen? Alle nicht gespeicherten Änderungen gehen verloren."
+    }
+  },
+
+  "errors": {
+    "global": {
+      "title": "Ein unbekannter Fehler ist aufgetreten",
+      "tryAgain": "Erneut versuchen",
+      "invalidContent": "Dieser Inhalt konnte nicht angezeigt werden",
+      "somethingWentWrong": "Etwas ist schief gelaufen 🥺"
+    },
+
+    "notFound": {
+      "title": "Seite nicht gefunden",
+      "description": "Die gesuchte Seite wurde nicht gefunden.",
+      "solution": "Bitte überprüfen Sie die eingegebene URL oder kehren Sie zur Startseite zurück.",
+      "redirect": "Zur Startseite"
+    },
+
+    "forms": {
+      "errorsInForm": "Das Formular enthält Fehler",
+      "checkFormForErrors": "Bitte überprüfen Sie, ob Werte fehlen"
+    },
+
+    "zodValidation": {
+      "invalid_type": "Erwarteter Typ ist {expected}, aber {received} erhalten",
+      "invalid_type_received_undefined": "Feld ist erforderlich",
+      "invalid_literal": "Ungültiger Wert, erwartet {expected}",
+      "invalid_union": "Ungültiger Wert",
+
+      "invalid_string": {
+        "regex": "Ungültiges Format"
+      },
+      "too_small": {
+        "string": {
+          "exact": "Die Zeichenfolge muss genau {minimum} Zeichen lang sein",
+          "inclusive": "Die Zeichenfolge muss mindestens {minimum} Zeichen lang sein",
+          "not_inclusive": "Die Zeichenfolge muss mehr als {minimum} Zeichen lang sein"
+        },
+        "number": {
+          "exact": "Der Wert muss genau {minimum} sein",
+          "inclusive": "Der Mindestwert ist {minimum}",
+          "not_inclusive": "Die Zahl muss größer als {minimum} sein"
+        }
+      },
+      "too_big": {
+        "string": {
+          "exact": "Die Zeichenfolge muss genau {maximum} Zeichen lang sein",
+          "inclusive": "Die Zeichenfolge darf höchstens {maximum} Zeichen lang sein",
+          "not_inclusive": "Die Zeichenfolge muss weniger als {maximum} Zeichen lang sein"
+        },
+        "number": {
+          "exact": "Der Wert muss genau {maximum} sein",
+          "inclusive": "Der Höchstwert ist {maximum}",
+          "not_inclusive": "Die Zahl muss kleiner als {maximum} sein"
+        }
+      },
+      "custom": {
+        "password": "Passwörter stimmen nicht überein",
+        "passwordWithNumber": "Die Zeichenfolge muss mindestens 1 Zahl enthalten",
+        "phoneNumber": "Dieses Feld muss 9 Zahlen enthalten"
+      }
+    }
+  },
+
+  "contactForm": {
+    "name": "Vor- und Nachname",
+    "namePlaceholder": "Max Mustermann",
+    "email": "E-Mail",
+    "emailPlaceholder": "max.mustermann@gmail.com",
+    "message": "Nachricht",
+    "gdpr": "Ich stimme der Verarbeitung personenbezogener Daten zu",
+    "submit": "Senden",
+    "success": "Das Formular wurde erfolgreich gesendet.",
+    "error": "Das Formular konnte nicht gesendet werden. Bitte versuchen Sie es später erneut.",
+    "gdprLink": "Mehr über die Verarbeitung personenbezogener Daten erfahren"
+  },
+
+  "auth": {
+    "signIn": {
+      "status": {
+        "fail": "Anmeldung fehlgeschlagen",
+        "success": "Anmeldung erfolgreich",
+        "checkCredentials": "Bitte überprüfen Sie Ihre Anmeldedaten"
+      },
+      "errors": {
+        "CredentialsSignin": "Sie haben falsche Anmeldedaten eingegeben.",
+        "unexpectedError": "Anmeldung fehlgeschlagen. Bitte versuchen Sie es später erneut."
+      },
+      "header": "Anmelden",
+      "description": "Geben Sie Ihre Anmeldedaten ein.",
+      "email": "E-Mail",
+      "password": "Passwort",
+      "submit": "Anmelden",
+      "signingIn": "Sie werden angemeldet...",
+      "forgotPassword": "Passwort vergessen",
+      "createAccount": "Konto erstellen"
+    },
+
+    "register": {
+      "status": {
+        "fail": "Registrierung fehlgeschlagen",
+        "success": "Registrierung erfolgreich",
+        "checkCredentials": "Bitte überprüfen Sie Ihre Anmeldedaten"
+      },
+      "errors": {
+        "credentials": "Falsche Anmeldedaten",
+        "unexpectedError": "Registrierung fehlgeschlagen. Bitte versuchen Sie es später erneut.",
+        "emailUsernameTaken": "E-Mail wird bereits verwendet. Bitte wählen Sie eine andere."
+      },
+      "header": "Registrierung",
+      "description": "Erstellen Sie ein Konto, um auf das System zuzugreifen.",
+      "email": "E-Mail-Adresse",
+      "password": "Passwort erstellen",
+      "checkPassword": "Passwort bestätigen",
+      "submit": "Konto erstellen",
+      "forgotPassword": "Bereits ein Konto? Anmelden.",
+      "checkEmail": "Folgen Sie den Anweisungen in Ihrer E-Mail, um Ihre E-Mail-Adresse zu bestätigen.",
+      "signInLinkLinkDescription": "Bereits ein Konto?",
+      "signInLink": "Anmelden"
+    },
+
+    "changePassword": {
+      "errors": {
+        "invalidCurrentPassword": "Aktuelles Passwort stimmt nicht überein",
+        "unexpectedError": "Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es später erneut.",
+        "newPasswordSameAsCurrent": "Das neue Passwort muss sich vom aktuellen Passwort unterscheiden"
+      },
+      "successfullyChanged": "Passwort erfolgreich geändert",
+      "header": "Passwort ändern",
+      "description": "Wählen Sie ein neues Passwort für die Anmeldung.",
+      "currentPassword": "Aktuelles Passwort",
+      "password": "Neues Passwort",
+      "confirmPassword": "Neues Passwort bestätigen",
+      "submit": "Passwort ändern"
+    },
+
+    "accountActivation": {
+      "successfullySet": "Konto erfolgreich aktiviert. Sie können sich jetzt anmelden.",
+      "errors": {
+        "incorrectCodeProvided": "Ein falscher Link wurde für Sie generiert. Kontaktieren Sie den Support."
+      },
+      "welcome": "Willkommen",
+      "activateAccount": "Ein neues Konto wurde mit der E-Mail {email} erstellt.",
+      "invalidLink": "Dieser Link ist nicht gültig.",
+      "activate": "Konto aktivieren",
+      "header": "Passwort festlegen",
+      "description": "Wählen Sie ein Passwort für die Anmeldung.",
+      "submit": "Konto aktivieren",
+      "password": "Neues Passwort",
+      "confirmPassword": "Passwort bestätigen"
+    },
+
+    "resetPassword": {
+      "successfullySet": "Passwort erfolgreich geändert.",
+      "header": "Passwort zurücksetzen",
+      "description": "Wählen Sie ein neues Passwort für die Anmeldung.",
+      "submit": "Passwort festlegen",
+      "password": "Neues Passwort",
+      "confirmPassword": "Passwort bestätigen",
+      "errors": {
+        "incorrectCodeProvided": "Ungültiger oder abgelaufener Code. Bitte fordern Sie erneut ein Passwort-Reset an."
+      }
+    },
+
+    "forgotPassword": {
+      "passwordChangeEmailSent": "Eine E-Mail mit Anweisungen zum Zurücksetzen des Passworts wurde an Sie gesendet.",
+      "header": "Passwort vergessen",
+      "description": "Geben Sie die E-Mail ein, die Sie normalerweise für die Anmeldung verwenden. Wir senden Anweisungen zum Zurücksetzen des Passworts an diese E-Mail.",
+      "email": "E-Mail",
+      "submit": "Konto wiederherstellen",
+      "errors": {
+        "failedToSendPasswordResetEmail": "Senden der E-Mail zum Zurücksetzen des Passworts fehlgeschlagen"
+      }
+    },
+
+    "oauth": {
+      "orContinueWith": "Oder fortfahren mit",
+      "signingIn": "Sie werden angemeldet...",
+      "signedInSuccessfully": "Erfolgreich angemeldet",
+      "redirecting": "Weiterleitung...",
+      "errors": {
+        "signInFailed": "OAuth-Anmeldung fehlgeschlagen"
+      },
+      "withGithub": "Mit GitHub anmelden"
+    }
+  },
+  "portalShell": {
+    "roles": {
+      "member": "Mitglied",
+      "admin": "Administrator",
+      "subtitle": "Portal-Arbeitsbereich"
+    },
+    "nav": {
+      "overview": "Übersicht",
+      "workspace": "Arbeitsbereich",
+      "documents": "Dokumente",
+      "guide": "Anleitung",
+      "adminGroup": "Verwaltung",
+      "users": "Benutzer",
+      "settings": "Einstellungen",
+      "newItem": "Neuer Eintrag"
+    },
+    "sections": {
+      "portal": "Portal",
+      "admin": "Verwaltung"
+    },
+    "mobile": {
+      "more": "Mehr",
+      "sheetTitle": "Navigation",
+      "accountTitle": "Konto und Sitzung"
+    },
+    "aria": {
+      "headerNav": "Portal-Navigation",
+      "mobileNav": "Mobile Portal-Navigation",
+      "moreOptions": "Weitere Optionen",
+      "closeMenu": "Menü schließen",
+      "elevatedAuth": "Erfordert erhöhte Authentifizierung"
+    },
+    "pwa": {
+      "compactLabel": "Installieren",
+      "compactTitle": "App installieren",
+      "eyebrow": "Desktop- und Mobil-App",
+      "title": "App installieren",
+      "promptDescription": "Installieren Sie das Portal direkt auf Ihrem Startbildschirm für schnellen Vollbildzugriff.",
+      "iosDescriptionPrefix": "Tippen Sie in Safari auf",
+      "iosShareLabel": "Teilen",
+      "iosAddHomeLabel": "Zum Home-Bildschirm",
+      "fallbackChromePrefix": "Öffnen Sie zur Installation in Chrome oder Edge das Browser-Menü und wählen Sie",
+      "fallbackChromeAction": "App installieren",
+      "fallbackIosPrefix": "Wählen Sie in Safari unter iOS",
+      "fallbackIosAction": "Zum Home-Bildschirm",
+      "installButtonLabel": "App installieren"
+    }
+  }
+}

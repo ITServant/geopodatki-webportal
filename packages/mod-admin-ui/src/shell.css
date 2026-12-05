@@ -1,0 +1,45 @@
+/*
+ * Optional token contract & fallback variables for @itservant/mod-admin-ui/shell.
+ *
+ * External Tailwind v4 consumers should add:
+ *   @source "../node_modules/@itservant/mod-admin-ui/dist";
+ * to their main CSS file (e.g. globals.css) so utility classes inside the
+ * package bundle are scanned and generated.
+ */
+
+:root {
+  --surface-page: oklch(0.99 0.002 90);
+  --surface-raised: oklch(0.97 0.004 90);
+  --surface-overlay: oklch(0.94 0.006 90);
+  --text-primary: oklch(0.16 0.01 90);
+  --text-secondary: oklch(0.42 0.01 90);
+  --text-muted: oklch(0.56 0.01 90);
+  --accent: var(--color-brand, oklch(0.541 0.245 293.5));
+  --border-hairline: oklch(0.88 0.005 90 / 80%);
+  --border-gold: oklch(0.68 0.14 85 / 35%);
+}
+
+.dark,
+[data-theme="dark"] {
+  --surface-page: oklch(0.145 0.005 90);
+  --surface-raised: oklch(0.19 0.006 90);
+  --surface-overlay: oklch(0.24 0.008 90);
+  --text-primary: oklch(0.97 0.003 90);
+  --text-secondary: oklch(0.76 0.008 90);
+  --text-muted: oklch(0.58 0.008 90);
+  --accent: var(--color-brand, oklch(0.689 0.18 293.5));
+  --border-hairline: oklch(1 0 0 / 12%);
+  --border-gold: oklch(0.76 0.12 85 / 35%);
+}
+
+@theme inline {
+  --color-surface-page: var(--surface-page);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-overlay: var(--surface-overlay);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-accent-brand: var(--accent);
+  --color-hairline: var(--border-hairline);
+  --color-gold-hairline: var(--border-gold);
+}

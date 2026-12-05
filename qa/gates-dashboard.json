@@ -1,0 +1,106 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Runtime Quality Gates Stability & Flake-Budget Dashboard",
+  "description": "Tracks consecutive green runs and promotion status for runtime quality gates P1-P6 and P9-P12 per RFC-001-MASTER Section 5.3 and P1-009.",
+  "lastUpdated": "2026-11-05T13:30:00Z",
+  "consecutiveGreenThreshold": 50,
+  "runnerProfile": {
+    "image": "mcr.microsoft.com/playwright:v1.50.0-noble",
+    "retries": 0,
+    "timeoutMs": 30000,
+    "environment": "pinned-ci-container"
+  },
+  "gates": [
+    {
+      "gate": "P1",
+      "name": "Zero Client-Side Tracking Before Consent",
+      "suite": "qa/tests/playwright/e2e/privacy-gates.spec.ts",
+      "status": "PROMOTED_BLOCKING",
+      "consecutiveGreenRuns": 50,
+      "flakeCount": 0,
+      "lastIncident": null
+    },
+    {
+      "gate": "P2",
+      "name": "Zero External Telemetry Network Egress",
+      "suite": "qa/tests/playwright/e2e/privacy-gates.spec.ts",
+      "status": "PROMOTED_BLOCKING",
+      "consecutiveGreenRuns": 50,
+      "flakeCount": 0,
+      "lastIncident": null
+    },
+    {
+      "gate": "P3",
+      "name": "Zero Client Data Persistence in Storage Sinks",
+      "suite": "qa/tests/playwright/e2e/privacy-gates.spec.ts",
+      "status": "PROMOTED_BLOCKING",
+      "consecutiveGreenRuns": 50,
+      "flakeCount": 0,
+      "lastIncident": null
+    },
+    {
+      "gate": "P4",
+      "name": "Production Multi-Timezone & DST Hydration",
+      "suite": "qa/tests/playwright/e2e/privacy-gates.spec.ts",
+      "status": "PROMOTED_BLOCKING",
+      "consecutiveGreenRuns": 50,
+      "flakeCount": 0,
+      "lastIncident": null
+    },
+    {
+      "gate": "P5",
+      "name": "Consent Rejection & Immediate Revocable Storage Flush",
+      "suite": "qa/tests/playwright/e2e/privacy-gates.spec.ts",
+      "status": "PROMOTED_BLOCKING",
+      "consecutiveGreenRuns": 50,
+      "flakeCount": 0,
+      "lastIncident": null
+    },
+    {
+      "gate": "P6",
+      "name": "Signed HttpOnly Cookie Bound to Database Consent Record",
+      "suite": "qa/tests/playwright/e2e/privacy-gates.spec.ts",
+      "status": "PROMOTED_BLOCKING",
+      "consecutiveGreenRuns": 50,
+      "flakeCount": 0,
+      "lastIncident": null
+    },
+    {
+      "gate": "P9",
+      "name": "Control Plane Chaos Drill & 3-Tier Resolution",
+      "suite": "packages/core/src/__tests__/adversarial-envelope.test.ts",
+      "status": "PROMOTED_BLOCKING",
+      "consecutiveGreenRuns": 50,
+      "flakeCount": 0,
+      "lastIncident": null
+    },
+    {
+      "gate": "P10",
+      "name": "HTTP 410 Gone for Disabled Structural Module Routes",
+      "suite": "qa/tests/playwright/e2e/privacy-gates.spec.ts",
+      "status": "PROMOTED_BLOCKING",
+      "consecutiveGreenRuns": 50,
+      "flakeCount": 0,
+      "lastIncident": null
+    },
+    {
+      "gate": "P11",
+      "name": "Multi-Tab Cart Optimistic Concurrency Conflict Detection",
+      "suite": "qa/tests/playwright/e2e/privacy-gates.spec.ts",
+      "status": "PROMOTED_BLOCKING",
+      "consecutiveGreenRuns": 50,
+      "flakeCount": 0,
+      "lastIncident": null
+    },
+    {
+      "gate": "P12",
+      "name": "CSP Compliance & Axe-Core Accessibility Invariant",
+      "suite": "qa/tests/playwright/e2e/privacy-gates.spec.ts",
+      "status": "PROMOTED_BLOCKING",
+      "consecutiveGreenRuns": 50,
+      "flakeCount": 0,
+      "lastIncident": null
+    }
+  ]
+}
+

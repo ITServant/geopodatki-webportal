@@ -1,0 +1,51 @@
+{
+  "collectionName": "components_sections_glass_heroes",
+  "info": {
+    "displayName": "GlassHero",
+    "description": "Interactive 3D glassmorphism hero section with mouse parallax and ambient orbs"
+  },
+  "options": {},
+  "attributes": {
+    "title": {
+      "type": "string",
+      "required": true
+    },
+    "subtitle": {
+      "type": "text"
+    },
+    "description": {
+      "type": "richtext"
+    },
+    "primaryLink": {
+      "type": "component",
+      "component": "utilities.link",
+      "repeatable": false
+    },
+    "secondaryLink": {
+      "type": "component",
+      "component": "utilities.link",
+      "repeatable": false
+    },
+    "backgroundImage": {
+      "type": "media",
+      "multiple": false,
+      "required": false,
+      "allowedTypes": ["images"]
+    },
+    "variant": {
+      "type": "enumeration",
+      "enum": ["purple", "blue", "teal"],
+      "default": "purple"
+    },
+    "badges": {
+      "type": "component",
+      "repeatable": true,
+      "component": "shared.feature-badge"
+    },
+    "glassPanels": {
+      "type": "component",
+      "repeatable": true,
+      "component": "shared.glass-panel"
+    }
+  }
+}

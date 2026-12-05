@@ -1,0 +1,15 @@
+{
+  "id": "policy-cnil-exempt",
+  "version": "2026.1",
+  "mode": "cnil-exempt",
+  "analyticsExemptFromOptIn": true,
+  "allowedStorageKeys": {
+    "essential": [
+      "NEXT_LOCALE"
+    ],
+    "analytics": [],
+    "marketing": []
+  },
+  "retentionDays": 365
+}
+

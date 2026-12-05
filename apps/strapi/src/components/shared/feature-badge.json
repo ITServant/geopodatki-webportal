@@ -1,0 +1,20 @@
+{
+  "collectionName": "components_shared_feature_badges",
+  "info": {
+    "displayName": "FeatureBadge",
+    "description": "A floating status pill/badge for the GlassHero"
+  },
+  "options": {},
+  "attributes": {
+    "label": {
+      "type": "string",
+      "required": true
+    },
+    "icon": {
+      "type": "media",
+      "allowedTypes": ["images"],
+      "multiple": false,
+      "required": false
+    }
+  }
+}
