@@ -11,7 +11,12 @@ export function MarketingChromeSwitch({
 }) {
   const pathname = usePathname()
 
-  if (pathname === "/portal" || pathname.startsWith("/portal/")) {
+  if (
+    pathname === "/" ||
+    pathname === "/pravno" ||
+    pathname === "/portal" ||
+    pathname.startsWith("/portal/")
+  ) {
     return null
   }
 

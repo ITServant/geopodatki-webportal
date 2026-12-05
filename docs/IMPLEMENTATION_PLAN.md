@@ -47,6 +47,20 @@
 
 ---
 
+## Phase 0.5 — Live Teaser & Two-Track Waitlist (`geopodatki.si`)
+
+- **Dependencies:** Phase 0 (domain + edge routing). Runs in parallel with Phase 1a so search indexing and lead capture start immediately.
+- **Packages / Files:** `apps/ui` (`(marketing)/page.tsx`, `(marketing)/pravno/page.tsx`, `robots.ts`, `sitemap.ts`, `api/crm/leads/route.ts`), `@itservant/mod-forms`, `@itservant/mod-crm`, `@itservant/mod-consent`, `@itservant/mod-telemetry`.
+- **Technical Tasks:**
+  1. Publish dark, high-contrast geospatial teaser at `/` with Slovenian hero, _informativni prikaz_ badge, interactive "5-Second Aha!" mock parcel preview card, and `/pravno` legal/CC BY 4.0 attribution route.
+  2. Wire two-track waitlist form (`owner_waitlist` for _Lastniki nepremičnin_, `pro_partner_waitlist` for _Geodeti, arhitekti, nepremičninske agencije_) into `@itservant/mod-forms` / `@itservant/mod-crm` with GDPR consent and anonymized Umami tracking.
+  3. Configure `robots.ts` and `sitemap.ts` for immediate indexing of `/` and `/pravno`.
+- **Exit Criteria:**
+  - `/` and `/pravno` render statically/cleanly without requiring Strapi runtime; `robots.txt` and `sitemap.xml` expose `/`.
+  - Both waitlist tracks validate and dispatch normalized payloads to `/api/crm/leads`.
+
+---
+
 ## Phase 1a — Core Geo Plane, ETL & Free-Tier Map (Zero External Blockers)
 
 - **Dependencies:** Phase 0.
@@ -55,7 +69,7 @@
   1. Create Drizzle schemas for `cadastre`, `cadastre_stg`, and `cadastre_meta` (`snapshot_registry`, `parcel_redirect`, `parcel_change_log`, `activate_snapshot()`).
   2. Build GURS KN / RPE / PIS ETL pipeline into `cadastre_stg` with strict column allow-lists, hardened PII kill-switch regex (`/(^|_)(ime|priimek|lastnik\w*|imetnik\w*|owner|naziv|emso|davcna|maticna|rojstvo)(_|$)/i`), `PARCELE_H` redirect population, `*_H` delta logging, and `address_search` trigram index.
   3. Build PMTiles (`ko`, `parcels`, `buildings`, `nrp`) preserving compact `ko` + `st` keys on `parcels`, plus CI check decoding a `z15` tile (`< 500 KB` mean size, `ko` + `st` present).
-  4. Build MapLibre dark UI in `apps/ui` with zero-DB map clicks (`queryRenderedFeatures`), parcel inspector, and `/api/search/suggest` rate-limiting (`60 req/min` anon IP, `600 req/min` B2B key).
+  4. Build MapLibre dark UI in `apps/ui` with zero-DB map clicks (`queryRenderedFeatures`), **"5-Second Aha!" Free Parcel Inspector** (_Urejenost meje_ badge, _STAVBE_ vs. _STAVBE_OBRIS_ overlay on `DOF025`, _Namenska raba (NRP)_ percentage split bar, plus blurred/locked _GZ-1C časovni pogoj_ / _Mnenjedajalci_ / _ZKGJI_ preview rows), and `/api/search/suggest` rate-limiting (`60 req/min` anon IP, `600 req/min` B2B key).
 - **Exit Criteria:**
   - Any Slovenian address resolves to its parcel sheet in `< 1 s`; map clicks execute zero PostgreSQL queries.
   - `cadastre_meta.activate_snapshot()` swaps staging to live without dropping `parcel_public_view` OIDs.
@@ -102,6 +116,7 @@
 - **Exit Criteria:**
   - Identical `ElaborateV1` + exporter version yields identical SHA-256 artifact hashes.
   - Minimax sandbox test verifies `InvoiceNumber` alignment, 2-call B2C invoicing, EOR attachment, and zero-gap nightly reconciliation.
+  - **Professional Field Validation Gate (Phase 2/3):** Practicing Slovenian _geodeti_ and _arhitekti_ validate generated `.dxf` (AutoCAD/QGIS `EPSG:3794` D96/TM check) and `.pdf` elaborate outputs on **3 real parcels** (Ljubljana urban infill, Kočevje rural extension, Koper coastal OPPN) before public launch.
 
 ---
 

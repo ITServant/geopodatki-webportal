@@ -77,7 +77,7 @@ export async function generateStaticParams({
 }
 
 export async function generateMetadata(
-  props: PageProps<"/[locale]/[[...rest]]">
+  props: PageProps<"/[locale]/[...rest]">
 ) {
   const params = await props.params
   const locale = params.locale
@@ -91,7 +91,7 @@ export async function generateMetadata(
 }
 
 export default function StaticStrapiPage(
-  props: PageProps<"/[locale]/[[...rest]]">
+  props: PageProps<"/[locale]/[...rest]">
 ) {
   const params = use(props.params)
   if (!isValidLocale(params.locale)) {

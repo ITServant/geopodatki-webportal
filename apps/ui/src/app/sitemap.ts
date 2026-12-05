@@ -19,22 +19,41 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     return []
   }
 
-  if (!getEnvVar("APP_PUBLIC_URL")) {
+  const baseUrl = getEnvVar("APP_PUBLIC_URL")
+  if (!baseUrl) {
     return []
   }
+
+  const rootUrl = new URL("/", baseUrl)
+  const pravnoUrl = new URL("/pravno", baseUrl)
+
+  const staticRoutes: MetadataRoute.Sitemap = [
+    {
+      url: rootUrl.href,
+      changeFrequency: "weekly",
+      priority: 1,
+    },
+    {
+      url: pravnoUrl.href,
+      changeFrequency: "monthly",
+      priority: 0.4,
+    },
+  ]
 
   const promises = routing.locales.map((locale) =>
     generateLocalizedSitemap(locale)
   )
   const results = await Promise.allSettled(promises)
 
-  return results
+  const dynamicRoutes = results
     .filter((result) => result.status === "fulfilled")
     .reduce((acc, curr) => {
       acc.push(...curr.value)
 
       return acc
     }, [] as MetadataRoute.Sitemap)
+
+  return [...staticRoutes, ...dynamicRoutes]
 }
 
 /**

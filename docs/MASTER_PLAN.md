@@ -300,6 +300,17 @@ Python `ezdxf` CLI subprocess in `apps/worker` consumes `ElaborateV1` (`0m / 25m
 
 ## 6. Frontend, Caching, Capacity & Rate-Limit Baseline
 
+- **Phase 0.5 — Live Teaser & Two-Track Waitlist (`geopodatki.si`):**
+  - Deployed immediately after Phase 0 infra so domain indexing and lead capture run in parallel with Phase 1a.
+  - Two waitlist tracks routed into `@itservant/mod-crm` via `@itservant/mod-forms`, with GDPR consent (`@itservant/mod-consent`) and anonymized Umami tracking (`@itservant/mod-telemetry`):
+    - **Track A (`owner_waitlist`):** _Lastniki nepremičnin_ — pre-launch alert for free cadastral lookup and GZ-1C legalization pre-check.
+    - **Track B (`pro_partner_waitlist`):** _Geodeti, arhitekti, nepremičninske agencije_ — early B2B Pro DXF/PDF access and partner lead-routing network.
+- **Phase 1a UX Specification — "5-Second Aha!" Free Parcel Inspector:**
+  - Every free parcel click surfaces three immediate high-signal indicators above the locked paywall preview:
+    1. _Urejenost meje_ badge (`UREJENA` green / `NEUREJENA` amber / `DELNO_UREJENA` amber).
+    2. Visual _STAVBE_ vs. _STAVBE_OBRIS_ outline overlay over `DOF025` orthophoto (highlighting potential unregistered extensions).
+    3. Graphical _Namenska raba (NRP)_ percentage split bar.
+  - Directly below: blurred/locked preview rows (_GZ-1C časovni pogoj_, _Mnenjedajalci_, _Komunalna infrastruktura ZKGJI_) with CTA to unlock DXF/PDF.
 - **PMTiles Attribute Preservation & CI Check:** Parcel PMTiles use compact keys (`ko`, `st`). A CI check decodes a `z15` tile to assert every parcel feature retains `ko` + `st` and mean tile size stays `< 500 KB`.
 - **Zero-DB Map Clicks & Granular ISR:** MapLibre clicks read `ko`/`st` via `queryRenderedFeatures` (zero PG queries). Public SEO routes (`/parcela/[ko]/[st]`, `/obcina/[slug]`, `/k.o./[slug]`) read `parcel_public_view` with `parcel:<eid>` cache tags (`use cache`) and `JSON-LD` `Place`/`Dataset` markup.
 - **Capacity & Rate-Limit Baseline (Steady → 20× Peak):**

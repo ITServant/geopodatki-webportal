@@ -5,6 +5,8 @@ import { z } from "zod"
 const LeadCaptureSchema = z.object({
   name: z.string().trim().min(1).max(160),
   email: z.string().trim().email(),
+  track: z.enum(["owner_waitlist", "pro_partner_waitlist"]).optional(),
+  consentAccepted: z.boolean().optional(),
   vatCountry: z.string().trim().length(2).optional(),
   vatId: z.string().trim().max(32).optional(),
   source: z.string().trim().max(64).optional(),
@@ -41,6 +43,8 @@ export async function POST(req: NextRequest) {
       lead: {
         name: parsed.data.name,
         email: parsed.data.email,
+        track: parsed.data.track ?? "owner_waitlist",
+        consentAccepted: parsed.data.consentAccepted ?? false,
         vatCountry: vatCountry ?? null,
         vatId: vatId ?? null,
         vatFormatValid,
