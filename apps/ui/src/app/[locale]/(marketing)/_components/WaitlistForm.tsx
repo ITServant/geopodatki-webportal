@@ -12,6 +12,7 @@ export function WaitlistForm() {
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [vatId, setVatId] = useState("")
+  const [website, setWebsite] = useState("")
   const [consentAccepted, setConsentAccepted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
@@ -34,6 +35,7 @@ export function WaitlistForm() {
         email: email.trim(),
         track,
         consentAccepted,
+        website,
         source: `phase0_5_${track}`,
       }
 
@@ -130,6 +132,17 @@ export function WaitlistForm() {
       </div>
 
       <div className="mt-4 space-y-3">
+        <div className="hidden" aria-hidden="true">
+          <label htmlFor="waitlist-website">Website</label>
+          <input
+            id="waitlist-website"
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+          />
+        </div>
         <div>
           <label
             htmlFor="waitlist-name"

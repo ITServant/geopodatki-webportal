@@ -1,23 +1,68 @@
 import { validateVatFormat } from "@itservant/mod-crm"
+import { getAppDb, sql } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
+
+import { getEnvVar } from "@/lib/env-vars"
+
+const BRAND_ID = "geopodatki"
+const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000
+const RATE_LIMIT_MAX_REQUESTS = 10
+
+const ipRequests = new Map<string, number[]>()
 
 const LeadCaptureSchema = z.object({
   name: z.string().trim().min(1).max(160),
   email: z.string().trim().email(),
-  track: z.enum(["owner_waitlist", "pro_partner_waitlist"]).optional(),
-  consentAccepted: z.boolean().optional(),
+  track: z
+    .enum(["owner_waitlist", "pro_partner_waitlist"])
+    .default("owner_waitlist"),
+  consentAccepted: z.literal(true),
   vatCountry: z.string().trim().length(2).optional(),
   vatId: z.string().trim().max(32).optional(),
   source: z.string().trim().max(64).optional(),
+  website: z.string().max(0).optional(),
 })
 
+function isRateLimited(ip: string): boolean {
+  const now = Date.now()
+  const windowStart = now - RATE_LIMIT_WINDOW_MS
+  const recent = (ipRequests.get(ip) ?? []).filter((ts) => ts > windowStart)
+
+  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+    ipRequests.set(ip, recent)
+
+    return true
+  }
+
+  recent.push(now)
+  ipRequests.set(ip, recent)
+
+  return false
+}
+
+function getClientIp(req: NextRequest): string {
+  const forwarded = req.headers.get("x-forwarded-for")
+  if (forwarded) {
+    return forwarded.split(",", 1)[0]?.trim() || "unknown"
+  }
+
+  return req.headers.get("x-real-ip")?.trim() || "unknown"
+}
+
 /**
- * Starter CRM lead-capture endpoint wired to `@itservant/mod-crm`.
- * Validates lead payload + optional EU/SI VAT format and returns normalized lead data
- * ready for persistence via `createCrmAccount` or Strapi outbox dispatch.
+ * First-party CRM lead-capture endpoint wired to `@repo/db` (`DATABASE_URL_APP`)
+ * and `@itservant/mod-crm` (`mod_crm.contacts`, `mod_crm.contact_identities`, `mod_crm.activities`).
  */
 export async function POST(req: NextRequest) {
+  const clientIp = getClientIp(req)
+  if (isRateLimited(clientIp)) {
+    return NextResponse.json(
+      { error: "Too many requests. Please try again later." },
+      { status: 429 }
+    )
+  }
+
   let body: unknown
   try {
     body = await req.json()
@@ -33,24 +78,145 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const { vatCountry, vatId } = parsed.data
+  const dbUrl = getEnvVar("DATABASE_URL_APP")
+  if (!dbUrl) {
+    return NextResponse.json(
+      { error: "Database configuration missing" },
+      { status: 500 }
+    )
+  }
+
+  const normalizedEmail = parsed.data.email.toLowerCase()
+  const nowDate = new Date()
+  const consentTimestamp = nowDate.toISOString()
+  const { vatCountry, vatId, track } = parsed.data
   const vatFormatValid =
     vatId && vatCountry ? validateVatFormat(vatCountry, vatId) : null
+  const externalRefId = `${normalizedEmail}:${track}`
+  const summary = JSON.stringify({
+    track,
+    source: parsed.data.source ?? `phase0_5_${track}`,
+    consentAccepted: true,
+    consentTimestamp,
+    vatCountry: vatCountry ?? null,
+    vatId: vatId ?? null,
+    vatFormatValid,
+  })
 
-  return NextResponse.json(
-    {
-      ok: true,
-      lead: {
-        name: parsed.data.name,
-        email: parsed.data.email,
-        track: parsed.data.track ?? "owner_waitlist",
-        consentAccepted: parsed.data.consentAccepted ?? false,
-        vatCountry: vatCountry ?? null,
-        vatId: vatId ?? null,
-        vatFormatValid,
-        source: parsed.data.source ?? "web",
+  try {
+    const db = getAppDb(dbUrl)
+    const result = await db.transaction(async (tx) => {
+      const existingIdentity = await tx.execute<{ contact_id: string }>(sql`
+        SELECT contact_id
+        FROM mod_crm.contact_identities
+        WHERE brand_id = ${BRAND_ID}
+          AND kind = 'email'
+          AND value_normalized = ${normalizedEmail}
+        LIMIT 1
+      `)
+
+      let contactId = existingIdentity.rows[0]?.contact_id
+
+      if (!contactId) {
+        const insertedContact = await tx.execute<{ id: string }>(sql`
+          INSERT INTO mod_crm.contacts (
+            brand_id,
+            full_name,
+            primary_email,
+            lifecycle_stage,
+            consent_audit_id
+          )
+          VALUES (
+            ${BRAND_ID},
+            ${parsed.data.name},
+            ${normalizedEmail},
+            'lead',
+            ${consentTimestamp}
+          )
+          RETURNING id
+        `)
+        contactId = insertedContact.rows[0]?.id
+
+        if (!contactId) {
+          throw new Error("Failed to insert CRM contact")
+        }
+
+        await tx.execute(sql`
+          INSERT INTO mod_crm.contact_identities (
+            brand_id,
+            contact_id,
+            kind,
+            value_normalized,
+            source_module
+          )
+          VALUES (
+            ${BRAND_ID},
+            ${contactId}::uuid,
+            'email',
+            ${normalizedEmail},
+            'mod-forms'
+          )
+          ON CONFLICT (brand_id, kind, value_normalized) DO NOTHING
+        `)
+      } else {
+        await tx.execute(sql`
+          UPDATE mod_crm.contacts
+          SET last_interaction_at = now()
+          WHERE id = ${contactId}::uuid
+        `)
+      }
+
+      const activityInsert = await tx.execute<{ id: string }>(sql`
+        INSERT INTO mod_crm.activities (
+          brand_id,
+          contact_id,
+          source_module,
+          activity_type,
+          external_ref_id,
+          summary
+        )
+        VALUES (
+          ${BRAND_ID},
+          ${contactId}::uuid,
+          'mod-forms',
+          ${track},
+          ${externalRefId},
+          ${summary}
+        )
+        ON CONFLICT (brand_id, source_module, external_ref_id) DO NOTHING
+        RETURNING id
+      `)
+
+      const isNew = Boolean(activityInsert.rows[0]?.id)
+
+      return { contactId, isNew }
+    })
+
+    return NextResponse.json(
+      {
+        ok: true,
+        alreadyRegistered: !result.isNew,
+        lead: {
+          contactId: result.contactId,
+          name: parsed.data.name,
+          email: normalizedEmail,
+          track,
+          consentAccepted: true,
+          consentTimestamp,
+          vatCountry: vatCountry ?? null,
+          vatId: vatId ?? null,
+          vatFormatValid,
+          source: parsed.data.source ?? `phase0_5_${track}`,
+        },
       },
-    },
-    { status: 202 }
-  )
+      { status: result.isNew ? 201 : 200 }
+    )
+  } catch (error) {
+    console.error("Failed to persist CRM waitlist lead:", error)
+
+    return NextResponse.json(
+      { error: "Failed to persist lead" },
+      { status: 500 }
+    )
+  }
 }

@@ -15,6 +15,7 @@ export const env = createEnv({
    */
   server: {
     APP_PUBLIC_URL: z.string().url().optional(),
+    DATABASE_URL_APP: z.string().optional(),
     DEBUG_STATIC_PARAMS_GENERATION: optionalZodBoolean(),
     SHOW_NON_BLOCKING_ERRORS: optionalZodBoolean(),
     DEBUG_STRAPI_CLIENT_API_CALLS: optionalZodBoolean(),

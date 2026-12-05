@@ -13,13 +13,15 @@ export default function robots(): MetadataRoute.Robots {
 
   const baseUrl = getEnvVar("APP_PUBLIC_URL")
   if (!baseUrl) {
-    return { rules: { userAgent: "*", allow: "/" } }
+    return {
+      rules: { userAgent: "*", allow: ["/", "/pravno"], disallow: "/api/" },
+    }
   }
 
   const sitemapUrl = new URL("./sitemap.xml", baseUrl)
 
   return {
-    rules: { userAgent: "*", allow: "/" },
+    rules: { userAgent: "*", allow: ["/", "/pravno"], disallow: "/api/" },
     sitemap: sitemapUrl.href,
   }
 }
