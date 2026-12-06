@@ -891,6 +891,9 @@ importers:
 
   packages/mod-cadastre:
     dependencies:
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(knex@3.0.1(pg@8.21.0))(kysely@0.29.5)(pg@8.21.0)
       zod:
         specifier: 'catalog:'
         version: 4.4.3

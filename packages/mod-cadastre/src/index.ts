@@ -3,4 +3,39 @@ export {
   ParcelSummaryV1Schema,
   type ParcelSummaryV1,
 } from "./contracts/parcel-summary-v1.js"
+export {
+  ElaborateV1Schema,
+  type ElaborateV1,
+} from "./contracts/elaborate-v1.js"
 export { PRIMER_PRIKAZA_PARCELS } from "./fixtures/primer-prikaza.js"
+export {
+  PII_COLUMN_TRIPWIRE_RE,
+  assertNoPiiColumns,
+  hasPiiColumnName,
+} from "./guards/pii-tripwire.js"
+export {
+  FeatureFlaggedDofEpochProvider,
+  selectEvidenceClass,
+  type DofEpochId,
+  type DofEpochProvider,
+  type DofEpochResult,
+  type EvidenceClassInput,
+} from "./adapters/dof-epochs.js"
+export {
+  PartialHazardAdapter,
+  type ArsoHazardLookup,
+  type ArsoHazardProvider,
+} from "./adapters/arso-hazards.js"
+export {
+  cadastre,
+  cadastreMeta,
+  cadastreStg,
+  cadastreStgTables,
+  cadastreTables,
+  legalizationCutoff,
+  opnRule,
+  parcelChangeLog,
+  parcelPublicView,
+  parcelRedirect,
+  snapshotRegistry,
+} from "./db/schema.js"

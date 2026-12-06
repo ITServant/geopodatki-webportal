@@ -4,14 +4,16 @@ import { setRequestLocale } from "next-intl/server"
 
 import { Logo } from "@/components/brand/Logo"
 import { ThemeToggle } from "@/components/theme/ThemeToggle"
+import { loadMdxDocument } from "@/lib/mdx-content"
 import { Link } from "@/lib/navigation"
 
 export const dynamic = "force-static"
 
+const pravnoDoc = loadMdxDocument("pravno")
+
 export const metadata: Metadata = {
-  title: "Pravno obvestilo in viri podatkov | geopodatki.si",
-  description:
-    "Pravno obvestilo, omejitev odgovornosti za GZ-1C informativno preverjanje ter navedba virov javnih prostorskih podatkov (CC BY 4.0).",
+  title: `${pravnoDoc.frontmatter.title} | geopodatki.si`,
+  description: pravnoDoc.frontmatter.description,
 }
 
 export default async function PravnoPage({
@@ -42,33 +44,29 @@ export default async function PravnoPage({
         </div>
 
         <h1 className="text-[clamp(2.35rem,4.8vw,3.65rem)] leading-[1.08] font-extrabold tracking-[-0.025em] text-[var(--gp-ink)]">
-          Pravno obvestilo in viri podatkov
+          {pravnoDoc.frontmatter.title}
         </h1>
 
-        <section className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
-          <h2 className="text-[clamp(1.65rem,3vw,2.25rem)] leading-tight font-bold text-[var(--gp-ink)]">
-            Informativni značaj prikazov
-          </h2>
-          <p className="text-[1.125rem] leading-[1.6] text-[var(--gp-ink-muted)]">
-            Vsi prikazi, ocene stanja in preverjanja pred legalizacijo po GZ-1C
-            so izključno informativne narave in ne nadomeščajo uradne geodetske
-            izmere, lokacijske informacije, pravnega mnenja ali upravne odločbe
-            pristojnega organa.
-          </p>
-        </section>
-
-        <section className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
-          <h2 className="text-[clamp(1.65rem,3vw,2.25rem)] leading-tight font-bold text-[var(--gp-ink)]">
-            Navedba virov javnih podatkov (CC BY 4.0)
-          </h2>
-          <p className="text-[1.125rem] leading-[1.6] text-[var(--gp-ink-muted)]">
-            Prostorski podatki temeljijo na javno dostopnih evidencah Geodetske
-            uprave Republike Slovenije (GURS — Kataster nepremičnin, DOF025,
-            RPE) in Ministrstva za naravne vire in prostor (MNVP — PIS), ki se
-            uporabljajo pod pogoji licence Creative Commons Priznanje avtorstva
-            4.0 (CC BY 4.0).
-          </p>
-        </section>
+        {pravnoDoc.sections.map((section) => (
+          <section
+            key={section.heading}
+            className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm"
+          >
+            {section.heading ? (
+              <h2 className="text-[clamp(1.65rem,3vw,2.25rem)] leading-tight font-bold text-[var(--gp-ink)]">
+                {section.heading}
+              </h2>
+            ) : null}
+            {section.paragraphs.map((paragraph) => (
+              <p
+                key={`${section.heading}-${paragraph.slice(0, 24)}`}
+                className="text-[1.125rem] leading-[1.6] text-[var(--gp-ink-muted)]"
+              >
+                {paragraph}
+              </p>
+            ))}
+          </section>
+        ))}
 
         <footer className="border-t border-[var(--gp-line)] pt-4 text-sm text-[var(--gp-ink-muted)]">
           Developed by ITServant | Engineered. Deployed. Served.

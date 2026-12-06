@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "prebuild": "node scripts/build-search-index.mjs",
     "build": "NODE_OPTIONS=--max-old-space-size=4096 next build",
     "build:static": "NEXT_OUTPUT=export NODE_OPTIONS=--max-old-space-size=4096 next build",
     "dev": "next dev",
