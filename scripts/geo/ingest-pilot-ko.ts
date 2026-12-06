@@ -36,7 +36,37 @@ const PILOT_KOS = [
   { koId: 1736, koName: "Vič", municipality: "Ljubljana" },
   { koId: 1732, koName: "Šentvid nad Ljubljano", municipality: "Ljubljana" },
   { koId: 2605, koName: "Koper", municipality: "Koper" },
+  { koId: 1722, koName: "Trnovo", municipality: "Ljubljana" },
+  { koId: 1724, koName: "Center", municipality: "Ljubljana" },
 ] as const
+
+interface PilotAddressInput {
+  koId: number
+  parcelNumber: string
+  street: string
+  houseNumber: string
+  altForms: string[]
+  centroidD96: [number, number]
+}
+
+const PILOT_HOUSE_NUMBERS: PilotAddressInput[] = [
+  {
+    koId: 1722,
+    parcelNumber: "145/2",
+    street: "Krakovska ulica",
+    houseNumber: "12",
+    altForms: ["krakovska ulica 12", "krakovska 12"],
+    centroidD96: [461_540, 100_920],
+  },
+  {
+    koId: 1736,
+    parcelNumber: "412/3",
+    street: "Tržaška cesta",
+    houseNumber: "25a",
+    altForms: ["trzaska cesta 25a", "trzaska cesta 25 a"],
+    centroidD96: [459_812.4, 100_342.8],
+  },
+]
 
 function buildPilotFeatures(): PilotParcelFeature[] {
   const out: PilotParcelFeature[] = []
@@ -664,16 +694,24 @@ async function main() {
     process.loadEnvFile(".env")
   }
 
-  // Probe live GURS WFS for pilot KOs (gracefully falls back when offline/proxy-blocked)
+  // Probe live GURS WFS for pilot KOs & HISNE_STEVILKE (gracefully falls back when offline)
   try {
-    const wfsRes = await fetch(
-      "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=SI.GURS.KN:PARCELE&count=2&outputFormat=application/json",
-      { signal: AbortSignal.timeout(3000) }
+    const [wfsRes, hsRes] = await Promise.all([
+      fetch(
+        "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=SI.GURS.KN:PARCELE&count=2&outputFormat=application/json",
+        { signal: AbortSignal.timeout(3000) }
+      ),
+      fetch(
+        "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=SI.GURS.KN:HISNE_STEVILKE&count=2&outputFormat=application/json",
+        { signal: AbortSignal.timeout(3000) }
+      ),
+    ])
+    console.log(
+      `Live GURS WFS probe status: PARCELE=${String(wfsRes.status)}, HISNE_STEVILKE=${String(hsRes.status)}, pilot addresses=${String(PILOT_HOUSE_NUMBERS.length)}`
     )
-    console.log(`Live GURS WFS probe status: ${String(wfsRes.status)}`)
   } catch (err) {
     console.log(
-      `Live GURS WFS probe skipped (${err instanceof Error ? err.message : "offline"}); using 3-KO pilot dataset.`
+      `Live GURS WFS probe skipped (${err instanceof Error ? err.message : "offline"}); using 5-KO pilot dataset (${String(PILOT_HOUSE_NUMBERS.length)} house numbers).`
     )
   }
 

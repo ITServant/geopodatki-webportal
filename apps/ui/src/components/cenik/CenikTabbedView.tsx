@@ -96,57 +96,88 @@ export function CenikTabbedView({
           <section
             role="tabpanel"
             aria-label="Cenik za zasebnike"
-            className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+            className="space-y-6"
           >
-            {consumerItems.map((item) => (
-              <div
-                key={item.sku}
-                className={`gp-price relative flex flex-col justify-between rounded-2xl border bg-[var(--gp-surface)] p-6 shadow-sm ${
-                  item.highlighted
-                    ? "border-[var(--gp-accent)] ring-1 ring-[var(--gp-accent)]/20"
-                    : "border-[var(--gp-line)]"
-                }`}
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
-                      {item.nameSl}
-                    </h2>
-                    {item.highlighted ? (
-                      <span className="shrink-0 rounded-full bg-[var(--gp-accent)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gp-accent-contrast)]">
-                        Najbolj priljubljeno
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
-                    {formatEur(item.amountEur)}
-                  </p>
-                  <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                    {nonVatLabel}
-                  </p>
-                  <ul className="mt-4 list-none space-y-2 text-sm text-[var(--gp-ink-muted)]">
-                    {item.featuresSl.map((feat) => (
-                      <li key={feat} className="flex items-start gap-2">
-                        <Check
-                          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-status-ok)]"
-                          aria-hidden="true"
-                        />
-                        <span>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <Link
-                  href={item.sku === "summary_free" ? "/" : `/?sku=${item.sku}`}
-                  className="mt-6 inline-flex justify-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+            {consumerItems
+              .filter((item) => item.sku === "summary_free")
+              .map((freeItem) => (
+                <div
+                  key={freeItem.sku}
+                  className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--gp-status-ok)]/40 bg-[var(--gp-surface)] p-5 shadow-sm sm:flex-row sm:items-center"
                 >
-                  {item.sku === "summary_free"
-                    ? "Odprite zemljevid"
-                    : "Izberite"}
-                </Link>
-              </div>
-            ))}
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+                        {freeItem.nameSl}
+                      </h2>
+                      <span className="gp-num rounded-full bg-[var(--gp-status-ok)] px-2.5 py-0.5 text-xs font-semibold text-[var(--gp-status-contrast)]">
+                        {formatEur(freeItem.amountEur)} · Brez prijave
+                      </span>
+                    </div>
+                    <p className="text-sm text-[var(--gp-ink-muted)]">
+                      {freeItem.featuresSl.join(" · ")}
+                    </p>
+                  </div>
+                  <Link
+                    href="/"
+                    className="inline-flex shrink-0 justify-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-5 py-2 text-sm font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+                  >
+                    Odprite zemljevid
+                  </Link>
+                </div>
+              ))}
+
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+              {consumerItems
+                .filter((item) => item.sku !== "summary_free")
+                .map((item) => (
+                  <div
+                    key={item.sku}
+                    className={`gp-price relative flex flex-col justify-between rounded-2xl border bg-[var(--gp-surface)] p-6 shadow-sm ${
+                      item.highlighted
+                        ? "border-[var(--gp-accent)] ring-1 ring-[var(--gp-accent)]/20"
+                        : "border-[var(--gp-line)]"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+                          {item.nameSl}
+                        </h2>
+                        {item.highlighted ? (
+                          <span className="shrink-0 rounded-full bg-[var(--gp-accent)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gp-accent-contrast)]">
+                            Najbolj priljubljeno
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
+                        {formatEur(item.amountEur)}
+                      </p>
+                      <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+                        {nonVatLabel}
+                      </p>
+                      <ul className="mt-4 list-none space-y-2 text-sm text-[var(--gp-ink-muted)]">
+                        {item.featuresSl.map((feat) => (
+                          <li key={feat} className="flex items-start gap-2">
+                            <Check
+                              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-status-ok)]"
+                              aria-hidden="true"
+                            />
+                            <span>{feat}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <Link
+                      href={`/?sku=${item.sku}`}
+                      className="mt-6 inline-flex justify-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+                    >
+                      Izberite
+                    </Link>
+                  </div>
+                ))}
+            </div>
           </section>
         ) : (
           <div

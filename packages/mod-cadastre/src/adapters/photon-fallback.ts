@@ -1,5 +1,8 @@
 export interface PhotonHit {
   name: string
+  street: string | null
+  housenumber: string | null
+  placeType: string | null
   city: string | null
   postcode: string | null
   lat: number
@@ -15,6 +18,7 @@ interface PhotonFeatureCollection {
       name?: string
       street?: string
       housenumber?: string
+      type?: string
       city?: string
       locality?: string
       district?: string
@@ -23,6 +27,22 @@ interface PhotonFeatureCollection {
       osm_id?: number
     }
   }[]
+}
+
+export function parseTrailingHouseNumber(query: string): {
+  streetPart: string
+  houseNumber: string | null
+} {
+  const clean = query.trim().replaceAll(/\s+/g, " ")
+  const match = /^(.*?\D)\s+(\d+(?:\s*[a-zA-Z])?)$/.exec(clean)
+  if (!match) {
+    return { streetPart: clean, houseNumber: null }
+  }
+
+  return {
+    streetPart: match[1]!.trim(),
+    houseNumber: match[2]!.replaceAll(/\s+/g, "").toLowerCase(),
+  }
 }
 
 export class PhotonFallbackClient {
@@ -69,7 +89,7 @@ export class PhotonFallbackClient {
       const payload = (await response.json()) as PhotonFeatureCollection
       const features = Array.isArray(payload.features) ? payload.features : []
 
-      return features
+      const hits = features
         .filter((f) => {
           const props = f.properties
           const hasLabel =
@@ -88,10 +108,13 @@ export class PhotonFallbackClient {
             .filter(Boolean)
             .join(" ")
             .trim()
-          const label = props.name?.trim() || streetLine
+          const label = streetLine || props.name?.trim() || ""
 
           return {
             name: label,
+            street: props.street ?? null,
+            housenumber: props.housenumber ?? null,
+            placeType: props.type ?? null,
             city: props.city ?? props.locality ?? props.district ?? null,
             postcode: props.postcode ?? null,
             lon: Number(coords[0]),
@@ -100,6 +123,20 @@ export class PhotonFallbackClient {
             osmId: typeof props.osm_id === "number" ? props.osm_id : null,
           }
         })
+
+      const { houseNumber } = parseTrailingHouseNumber(normalized)
+      if (!houseNumber) {
+        return hits
+      }
+
+      return [...hits].sort((a, b) => {
+        const aNorm = a.housenumber?.replaceAll(/\s+/g, "").toLowerCase() ?? ""
+        const bNorm = b.housenumber?.replaceAll(/\s+/g, "").toLowerCase() ?? ""
+        const aScore = aNorm === houseNumber ? 2 : aNorm ? 1 : 0
+        const bScore = bNorm === houseNumber ? 2 : bNorm ? 1 : 0
+
+        return bScore - aScore
+      })
     } catch {
       return []
     } finally {

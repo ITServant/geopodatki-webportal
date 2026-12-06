@@ -57,6 +57,32 @@ import {
 interface PendingLocation {
   label: string
   coords: [number, number] | null
+  isStreetOnly?: boolean
+  streetBase?: string
+}
+
+function syncUrlState(params: {
+  q?: string | null
+  ko?: number | null
+  st?: string | null
+  coords?: [number, number] | null
+}): void {
+  if (typeof window === "undefined") return
+  const url = new URL(window.location.href)
+  for (const k of ["q", "ko", "st", "lat", "lon"]) {
+    url.searchParams.delete(k)
+  }
+  if (params.q) url.searchParams.set("q", params.q)
+  if (params.ko !== null && params.ko !== undefined) {
+    url.searchParams.set("ko", String(params.ko))
+  }
+  if (params.st) url.searchParams.set("st", params.st)
+  if (params.coords) {
+    const [lon, lat] = toWgs84(params.coords)
+    url.searchParams.set("lon", lon.toFixed(6))
+    url.searchParams.set("lat", lat.toFixed(6))
+  }
+  window.history.replaceState(null, "", url.href)
 }
 
 interface HoveredParcelInfo {
@@ -85,14 +111,14 @@ interface PilotExampleItem {
 const PILOT_EXAMPLES: PilotExampleItem[] = [
   {
     title: "Ljubljana — družinska hiša",
-    subtitle: "k.o. Vič · 842 m² · stavbno zemljišče",
+    subtitle: "k.o. Vič · 648 m² · stavbno zemljišče",
     koId: 1736,
-    parcelNumber: "412/5",
-    coordsWgs84: toWgs84(PRIMER_PRIKAZA_PARCELS[1]!.centroidD96TM),
-    parcel: PRIMER_PRIKAZA_PARCELS[1]!,
+    parcelNumber: "412/3",
+    coordsWgs84: toWgs84(PRIMER_PRIKAZA_PARCELS[0]!.centroidD96TM),
+    parcel: PRIMER_PRIKAZA_PARCELS[0]!,
   },
   {
-    title: "Podeželje — mešana raba",
+    title: "Šentvid — zazidljiva parcela",
     subtitle: "k.o. Šentvid · 760 m² · urejena meja",
     koId: 1732,
     parcelNumber: "108/2",
@@ -110,13 +136,13 @@ const PILOT_EXAMPLES: PilotExampleItem[] = [
     },
   },
   {
-    title: "Obala — zazidljiva parcela",
+    title: "Obala — Koper",
     subtitle: "k.o. Koper · 615 m² · stanovanjsko",
     koId: 2605,
     parcelNumber: "845/1",
     coordsWgs84: toWgs84([398_950, 46_180]),
     parcel: {
-      ...PRIMER_PRIKAZA_PARCELS[1]!,
+      ...PRIMER_PRIKAZA_PARCELS[0]!,
       eid: "10010000260508451",
       koId: 2605,
       koName: "Koper",
@@ -284,6 +310,8 @@ export function MapPortalClient({
   const [sheetState, setSheetState] = useState<"peek" | "expanded" | "closed">(
     initialSample || initialQuery || hasExplicitCoords ? "peek" : "closed"
   )
+  const [houseNumberInput, setHouseNumberInput] = useState("")
+  const [houseSearchBusy, setHouseSearchBusy] = useState(false)
 
   const mergeModeRef = useRef(mergeMode)
   useEffect(() => {
@@ -327,8 +355,14 @@ export function MapPortalClient({
     (parcel: ParcelSummaryV1, coords?: [number, number] | null) => {
       setMatchedParcel(parcel)
       setPendingLocation(null)
-      flyToCoordinates(coords ?? parcel.centroidD96TM, 16.8)
+      const targetCoords = coords ?? parcel.centroidD96TM
+      flyToCoordinates(targetCoords, 16.8)
       updateSelectedSketch(mapRef.current, parcel.centroidD96TM)
+      syncUrlState({
+        ko: parcel.koId,
+        st: parcel.parcelNumber,
+        coords: targetCoords,
+      })
       setSheetState("peek")
     },
     [flyToCoordinates]
@@ -349,13 +383,55 @@ export function MapPortalClient({
       }
       updateSelectedSketch(mapRef.current, null)
       setMatchedParcel(null)
+      const isStreetOnly =
+        item.kind === "street" &&
+        !item.housenumber &&
+        !/\b\d+[a-zA-Z]?\b/.test(item.addressLabel)
+      const streetBase =
+        item.street || item.addressLabel.split(",", 1)[0]?.trim() || ""
+      setHouseNumberInput("")
       setPendingLocation({
         label: item.addressLabel,
         coords: item.centroid ? toWgs84(item.centroid) : null,
+        isStreetOnly,
+        streetBase,
+      })
+      syncUrlState({
+        q: item.addressLabel,
+        ko: item.koId,
+        st: item.parcelNumber,
+        coords: item.centroid,
       })
       setSheetState("peek")
     },
     [flyToCoordinates, selectSampleParcel]
+  )
+
+  const handleHouseNumberLookup = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault()
+      const num = houseNumberInput.trim()
+      const base = pendingLocation?.streetBase?.trim()
+      if (!num || !base) return
+      setHouseSearchBusy(true)
+      try {
+        const res = await fetch(
+          `/api/search/suggest?q=${encodeURIComponent(`${base} ${num}`)}&limit=3`
+        )
+        if (res.ok) {
+          const data = (await res.json()) as {
+            suggestions?: OmniboxSuggestion[]
+          }
+          const best = data.suggestions?.[0]
+          if (best) {
+            handleSelectSuggestion(best)
+          }
+        }
+      } finally {
+        setHouseSearchBusy(false)
+      }
+    },
+    [handleSelectSuggestion, houseNumberInput, pendingLocation]
   )
 
   const resetToWelcome = useCallback(() => {
@@ -364,6 +440,7 @@ export function MapPortalClient({
     setMergedParcels([])
     syncSelectedFeatureStates([])
     updateSelectedSketch(mapRef.current, null)
+    syncUrlState({})
     setSheetState("closed")
     mapRef.current?.fitBounds(SLOVENIA_BOUNDS, { padding: 28 })
   }, [syncSelectedFeatureStates])
@@ -521,6 +598,10 @@ export function MapPortalClient({
       setMatchedParcel(null)
       setPendingLocation({
         label: "Izbrana točka na zemljevidu",
+        coords: [e.lngLat.lng, e.lngLat.lat],
+      })
+      syncUrlState({
+        q: "Izbrana točka na zemljevidu",
         coords: [e.lngLat.lng, e.lngLat.lat],
       })
       setSheetState("peek")
@@ -799,6 +880,37 @@ export function MapPortalClient({
             Za to območje podrobni katastrski sloj še dodajamo — oglejte si
             enega od primerov z vsemi podatki.
           </div>
+
+          {pendingLocation.isStreetOnly && pendingLocation.streetBase ? (
+            <form
+              onSubmit={(e) => {
+                void handleHouseNumberLookup(e)
+              }}
+              className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-3.5"
+            >
+              <label className="block text-xs font-semibold text-[var(--gp-ink)]">
+                Dodajte hišno številko za natančen zadetek parcele
+                <div className="mt-1.5 flex gap-2">
+                  <input
+                    type="text"
+                    value={houseNumberInput}
+                    onChange={(e) => {
+                      setHouseNumberInput(e.target.value)
+                    }}
+                    placeholder="Npr. 12 ali 12a"
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-1.5 text-sm text-[var(--gp-ink)]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={houseSearchBusy}
+                    className="rounded-lg bg-[var(--gp-accent-strong)] px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)] disabled:opacity-60"
+                  >
+                    {houseSearchBusy ? "Iščemo..." : "Poišči"}
+                  </button>
+                </div>
+              </label>
+            </form>
+          ) : null}
 
           <div className="flex flex-col gap-2">
             {PILOT_EXAMPLES.slice(0, 2).map((ex) => (

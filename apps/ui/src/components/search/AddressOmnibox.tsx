@@ -7,6 +7,9 @@ import { useRouter } from "@/lib/navigation"
 
 export interface OmniboxSuggestion {
   source: "gurs" | "photon"
+  kind?: "house" | "street" | "parcel"
+  street?: string | null
+  housenumber?: string | null
   eid: string | null
   koId: number | null
   koName: string | null
@@ -30,10 +33,13 @@ function classifySuggestion(item: OmniboxSuggestion): {
     }
   }
 
-  const hasHouseNumber = /\b\d+[a-zA-Z]?\b/.test(item.addressLabel)
+  const hasHouseNumber =
+    item.kind === "house" ||
+    Boolean(item.housenumber) ||
+    /\b\d+[a-zA-Z]?\b/.test(item.addressLabel)
 
   return {
-    kindLabel: hasHouseNumber ? "Naslov" : "Kraj / ulica",
+    kindLabel: hasHouseNumber ? "Hišna številka" : "Ulica",
     subLabel: item.source === "photon" ? "Naslovni register" : "GURS",
   }
 }

@@ -64,6 +64,9 @@ describe("Sprint S1 adapters, GURS ETL & derive stage", () => {
     expect(hits).toEqual([
       {
         name: "Prešernov trg",
+        street: null,
+        housenumber: null,
+        placeType: null,
         city: "Ljubljana",
         postcode: "1000",
         lon: 14.5058,

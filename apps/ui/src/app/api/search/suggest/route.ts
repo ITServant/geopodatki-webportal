@@ -103,14 +103,18 @@ export async function GET(req: NextRequest) {
         Math.max(1, maxItems - gursResults.length)
       )
       const seen = new Set(suggestions.map((s) => s.addressLabel.toLowerCase()))
+      const photonItems: AddressSuggestion[] = []
       for (const hit of hits) {
         const label = [hit.name, hit.postcode, hit.city]
           .filter(Boolean)
           .join(", ")
         if (!label || seen.has(label.toLowerCase())) continue
         seen.add(label.toLowerCase())
-        suggestions.push({
+        photonItems.push({
           source: "photon",
+          kind: hit.housenumber ? "house" : "street",
+          street: hit.street,
+          housenumber: hit.housenumber,
           eid: null,
           koId: null,
           koName: null,
@@ -119,7 +123,12 @@ export async function GET(req: NextRequest) {
           centroid: [hit.lon, hit.lat],
         })
       }
-      suggestions = suggestions.slice(0, maxItems)
+      const houseHits = photonItems.filter((item) => item.kind === "house")
+      const otherPhoton = photonItems.filter((item) => item.kind !== "house")
+      suggestions = [...houseHits, ...suggestions, ...otherPhoton].slice(
+        0,
+        maxItems
+      )
     } catch {
       // Keep GURS / offline suggestions if Photon is temporarily unreachable
     }
