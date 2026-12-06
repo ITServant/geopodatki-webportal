@@ -93,3 +93,20 @@
 2. **Token & Inline-Color Lint Guard:** Fails if `--gp-*` custom properties or inline hex/Tailwind palette colors appear outside `tokens.css` (and allowed SVG/theme meta).
 3. **Naming Guard Test:** Scans `apps/ui/src/app` routes, `sitemap.ts`, and `(marcom)` UI copy for banned terms (`elaborat`, `izvod`).
 4. **Bundle & Runtime Budgets:** `size-limit` budgets (`≤ 120 KB` landing, `≤ 220 KB` map), CLS `< 0.1`, zero theme-flash on initial paint, and Playwright `axe-core` WCAG 2.1 AA across Light/Dark × `375×812` / `1440×900`.
+5. **Zero-Emoji & Locale Guard:** Fails if Unicode emojis appear in `apps/ui/src/**` or if unbuilt locales (`en`, `de`) emit `hreflang` or `200` responses.
+6. **PII & Fixture Guard:** Fails if `<FeatureCollection` appears under `fixtures/` or if PII columns/attributes match the GURS tripwire regex.
+7. **Command Discipline Guard:** Fails if any operator mutation bypasses `packages/mod-ops` command handlers or `ops.command_event`.
+8. **Price Immutability & Single-Source Guard:** Verifies `pricing.price_version` blocks `UPDATE`/`DELETE` and greps `apps/ui/content/cenik*` for hardcoded `€` / currency literals.
+9. **Kernel-DDL Guard (`scripts/ci/assert-no-kernel-ddl.ts`):** Fails if any application migration alters kernel-owned tables in `kernel.manifest.json`.
+10. **Route-Naming & Admin Isolation Guard:** Fails if `apps/ui` defines any `/admin` route or unredirected banned route segments.
+11. **`noindex` Guard:** Verifies `/ponudba/[token]`, `/analiza/*`, and `/moje/*` emit `noindex` metadata and `robots.ts` `Disallow` rules.
+12. **Content Integrity Guard:** Validates all `apps/ui/content/**/*.mdx` frontmatter via Zod and verifies `apps/ui/public/search-index.json` parity at build time.
+13. **Attribution Presence Guard:** Verifies checkout metadata and `ops.order_ext` persistence include `order_id`, `price_version_id`, and cookie-free `acquisition`.
+
+---
+
+## 7. Commercial & Operator Surfaces
+
+- **Segmented Control (`.gp-seg`):** Content segmentation only (never a VAT mode toggle). Two `<a>` elements styled as one control (`role="group"`, `aria-current="page"` on the active link) linking `/cenik/zasebniki` and `/cenik/podjetja` so both targets remain crawlable; active item uses `--gp-surface` on `--gp-surface-muted`. Never a JS-only toggle.
+- **Price Card (`.gp-price`):** `--gp-surface` panel, `1px` `--gp-line`, `border-radius: 12px`; single all-in amount in `.gp-num` at `clamp(1.75rem, 4vw, 2.5rem)` (`700` weight); directly under the amount render `13px` `--gp-ink-muted` label `Cena je končna. Nismo zavezanci za DDV.` (never a gross/net toggle); feature list `14px` `--gp-ink-muted` with check icons in `--gp-status-ok`; CTA uses `--gp-accent-strong` + `--gp-accent-contrast`.
+- **Operator Surfaces (`apps/control-plane` / `ops.geopodatki.si`):** Dense operational tables and drawers (`@itservant/mod-admin-ui`), zero glassmorphism (`backdrop-filter: none`), monospace IDs/hashes/amounts (`--font-mono` + `.gp-num`), and explicit typed confirmation on destructive or irreversible commands (`tax_regime.switch`, `invoice.void_and_credit`, `order.refund`).

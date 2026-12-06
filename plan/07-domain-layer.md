@@ -1,5 +1,7 @@
 # 07 — Domain Layer Architecture & Hexagonal Ports
 
+> **`geopodatki.si` Domain Packages:** `packages/mod-cadastre`, `packages/mod-accounting-minimax`, and `packages/mod-ops` (command registry, `ops.*`, `pricing.*`) follow the same hexagonal ports pattern; Strapi CMS adapters are replaced by MDX-as-code + `mod-ops` Drizzle repositories (`ADR-0001`, `ADR-0002`, `ADR-0004`).
+
 ## 1. Zero I/O Invariant in Domain Packages
 
 All code residing in `packages/mod-*/src/domain/` must be 100% pure TypeScript:

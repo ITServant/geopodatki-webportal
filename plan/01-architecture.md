@@ -1,5 +1,7 @@
 # 01 — System Architecture & Deployment Topology
 
+> **`geopodatki.si` Alignment (`ADR-0001`, `ADR-0002`, `ADR-0004`):** The Content Plane is implemented via **MDX-as-code** (`apps/ui/content/**/*.mdx` + build-time `search-index.json` / Orama) rather than Strapi v5. Operator mutations execute through `packages/mod-ops` on `apps/control-plane` (`ops.geopodatki.si`), and spatial reference data lives in `geopodatki_geo` (`PostGIS`).
+
 ## 1. The Four Planes of Execution
 
 The platform kernel enforces strict separation between four operational planes:

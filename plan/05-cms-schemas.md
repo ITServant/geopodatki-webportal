@@ -1,5 +1,7 @@
 # 05 — CMS Schemas & Content Plane Governance
 
+> **Superseded for `geopodatki.si` (`ADR-0001`, `ADR-0004`):** Strapi v5 is dropped for `geopodatki.si` (Stage A docs applied; Stage B removes `apps/strapi` after `B10`). Editorial, legal, and guide content lives in `apps/ui/content/**/*.mdx` with Zod frontmatter schemas and build-time Orama `public/search-index.json`; operational entities (`ops.company`, `ops.offer`, `pricing.*`, `cadastre_meta.opn_rule`) live in Drizzle schemas under `packages/mod-ops` and `packages/mod-cadastre`.
+
 ## 1. Upstream Kernel Meta-Types
 
 The Upstream Kernel Strapi instance maintains strictly industry-agnostic metadata schemas:

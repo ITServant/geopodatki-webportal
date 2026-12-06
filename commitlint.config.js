@@ -9,7 +9,17 @@ module.exports = {
         await import("@commitlint/config-pnpm-scopes")
       const [level, applicable, scopes] =
         await pnpmScopesConfig.rules["scope-enum"](ctx)
-      const extraScopes = ["fixtures", "mod-cadastre", "mod-accounting-minimax"]
+      const extraScopes = [
+        "fixtures",
+        "mod-cadastre",
+        "mod-accounting-minimax",
+        "master",
+        "impl",
+        "design",
+        "adr",
+        "ci",
+        "plan",
+      ]
 
       return [
         level,

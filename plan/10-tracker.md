@@ -1,6 +1,8 @@
 # 10 — Master Execution Tracker Index
 
-The authoritative, single source of truth for all phase-by-phase execution tasks, gate checklists, and commit hashes is maintained directly in **Section 7** of the Master RFC:
+> **`geopodatki.si` Project Tracker:** Project phases (`Phase 0`, `Phase 0.5`, `Phase 1a`, `Phase 1b`, `Phase 1.5`, `Phase 2–5`), blockers (`B1–B14`), and exit criteria live in [`docs/IMPLEMENTATION_PLAN.md`](../docs/IMPLEMENTATION_PLAN.md).
+
+The authoritative, single source of truth for all upstream kernel execution tasks, gate checklists, and commit hashes is maintained directly in **Section 7** of the Master RFC:
 
 👉 **[Master Platform Execution Tracker (`rfc-core-standardization-and-modular-harvesting.md#7-master-execution-tracker--phase-by-phase-tasklist`)](./rfc-core-standardization-and-modular-harvesting.md#7-master-execution-tracker--phase-by-phase-tasklist)**
 

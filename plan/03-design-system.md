@@ -1,5 +1,7 @@
 # 03 — Design System & Visual Architecture
 
+> **`geopodatki.si` Contract:** See [`docs/DESIGN_SYSTEM.md`](../docs/DESIGN_SYSTEM.md) for the authoritative `geopodatki.si` light-first token contract (`apps/ui/src/styles/tokens.css`), `Manrope` + `IBM Plex Mono`, **Asymmetric Geo-Data Datum Ring** brand mark (`§2`), commercial & operator surfaces (`§7`), and CI gates `1–13`.
+
 ## 1. Three-Layer Token Pipeline (TailwindCSS v4)
 
 The platform design system (`packages/design-system`) establishes an unopinionated, variable-driven foundation with three distinct token layers:

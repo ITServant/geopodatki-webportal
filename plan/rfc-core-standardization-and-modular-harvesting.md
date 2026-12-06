@@ -1,5 +1,7 @@
 # Master Platform RFC & Execution Tracker: Core Platform Standardization, Modular Architecture & Control Plane Integration (v2.1 — Red-Team Hardened SSOT)
 
+> **Project Overlay (`geopodatki.si`):** This upstream kernel RFC is preserved for historical kernel provenance. For `geopodatki.si` product architecture, Strapi removal (`ADR-0001`), `mod-ops` (`ADR-0002`), non-VAT pricing (`ADR-0003`, `ADR-0007`), and MDX-as-code (`ADR-0004`), see [`docs/MASTER_PLAN.md`](../docs/MASTER_PLAN.md) and [`docs/IMPLEMENTATION_PLAN.md`](../docs/IMPLEMENTATION_PLAN.md).
+
 **Document ID**: `RFC-001-MASTER`  
 **Version**: `2.1.0` (Supersedes `v2.0.0` after Principal Red-Team Audit; v2.0 snippets for pricing, checkout, envelope, migrations and gates are superseded)  
 **Author**: Lead Architect (ITServant Platform Engineering)  

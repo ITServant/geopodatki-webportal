@@ -4,25 +4,32 @@
 
 ---
 
-## Governance: Blocker Register (`B1–B9`) & Role Matrix
+## Governance: Blocker Register (`B1–B14`) & Role Matrix
 
 ### Blocker Register
 
-| ID   | Blocker                                                                                             | Owner                                | Phase Gate   | Graceful Fallback                                                                                              |
-| :--- | :-------------------------------------------------------------------------------------------------- | :----------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------- |
-| `B1` | Commercial licence for historical DOF archive (`1997_2001`, `2006`)                                 | Legal / Product                      | Phase 0 / 1b | Default `DOF_ARCHIVE_ENABLED=false`; Phase 1 builds against public `DOF025` (`2021_2023`) and Class B evidence |
-| `B2` | Minimax support confirmation on `CustomActionIssuedInvoice` + ZDavPR EOR                            | Engineering / Ops                    | Phase 0 / 3  | Scaffold behind `MINIMAX_ENABLED=false`; Phase 3 activates live invoicing after sign-off                       |
-| `B3` | Tax advisor memo on ZDDV-1 Art. 29 (22% SI DDV default)                                             | Tax Advisor                          | Phase 0 / 2  | Hold live Stripe production checkout until signed memo is archived                                             |
-| `B4` | ARSO production MapServer service name replacing `_test`                                            | Engineering                          | Phase 0 / 4  | `hazardsCompleteness = 'partial'` with explicit `"ni podatka"` rows                                            |
-| `B5` | ARSO seismic $a_g/g$ format confirmation (vector vs. COG raster)                                    | Engineering                          | Phase 0 / 4  | COG raster sampler fallback in `packages/mod-cadastre`                                                         |
-| `B6` | URSZR / ZKGJI shelter, siren & Seveso feed access                                                   | Engineering / Ops                    | Phase 0 / 4  | Nullable fields + `hazardsCompleteness` indicator                                                              |
-| `B7` | Accountant sign-off on `accounting.invoice_sequence` ownership & ZDavPR Art. 9 offline EOR fallback | Accountant                           | Phase 0 / 3  | Required before `MINIMAX_ENABLED=true`                                                                         |
-| `B8` | Data/liability lawyer sign-off on GZ-1C safe-harbor copy & `potentialBlockers` framing              | Data/Liability Lawyer                | Phase 1b     | Required before public launch of legalization pre-check                                                        |
-| `B9` | `opn_rule` curation & sign-off for pilot municipalities (Ljubljana, Koper)                          | _Pooblaščeni prostorski načrtovalec_ | Phase 4      | Rules marked `unverified` until signed off                                                                     |
+| ID    | Blocker                                                                                                                | Owner                                | Phase Gate    | Graceful Fallback                                                                                              |
+| :---- | :--------------------------------------------------------------------------------------------------------------------- | :----------------------------------- | :------------ | :------------------------------------------------------------------------------------------------------------- |
+| `B1`  | Commercial licence for historical DOF archive (`1997_2001`, `2006`)                                                    | Legal / Product                      | Phase 0 / 1b  | Default `DOF_ARCHIVE_ENABLED=false`; Phase 1 builds against public `DOF025` (`2021_2023`) and Class B evidence |
+| `B2`  | Minimax support confirmation on `CustomActionIssuedInvoice` + ZDavPR EOR                                               | Engineering / Ops                    | Phase 0 / 3   | Scaffold behind `MINIMAX_ENABLED=false`; Phase 3 activates live invoicing after sign-off                       |
+| `B3`  | Accountant memo: non-VAT invoice wording, threshold monitoring, normiranec vs. actual-cost check                       | Accountant / Tax Advisor             | Phase 0 / 1.5 | Hold live production checkout until signed memo is archived                                                    |
+| `B4`  | ARSO production MapServer service name replacing `_test`                                                               | Engineering                          | Phase 0 / 4   | `hazardsCompleteness = 'partial'` with explicit `"ni podatka"` rows                                            |
+| `B5`  | ARSO seismic $a_g/g$ format confirmation (vector vs. COG raster)                                                       | Engineering                          | Phase 0 / 4   | COG raster sampler fallback in `packages/mod-cadastre`                                                         |
+| `B6`  | URSZR / ZKGJI shelter, siren & Seveso feed access                                                                      | Engineering / Ops                    | Phase 0 / 4   | Nullable fields + `hazardsCompleteness` indicator                                                              |
+| `B7`  | Accountant sign-off on `accounting.invoice_sequence` ownership & ZDavPR Art. 9 offline EOR fallback                    | Accountant                           | Phase 0 / 3   | Required before `MINIMAX_ENABLED=true`                                                                         |
+| `B8`  | Data/liability lawyer sign-off on GZ-1C safe-harbor copy & `potentialBlockers` framing                                 | Data/Liability Lawyer                | Phase 1b      | Required before public launch of legalization pre-check                                                        |
+| `B9`  | `opn_rule` curation & sign-off for pilot municipalities (Ljubljana, Koper)                                             | _Pooblaščeni prostorski načrtovalec_ | Phase 4       | Rules marked `unverified` until signed off                                                                     |
+| `B10` | Stage B decoupling of 61 `apps/ui/src` `@repo/strapi-types` imports & `apps/ui/Dockerfile` before `rm -rf apps/strapi` | Engineering                          | Phase 1.5     | Keep `apps/strapi` on disk during Stage A docs work so `geopodatki-ui` Coolify builds stay green               |
+| `B11` | Cloudflare Access policy & `ops.geopodatki.si` DNS/origin wiring for `apps/control-plane`                              | Ops / Infrastructure                 | Phase 1.5     | Local/staging control-plane testing behind VPN until Cloudflare Access is active                               |
+| `B12` | Confirm whether kernel `@itservant/mod-commerce` supports recurring / Stripe Billing                                   | Engineering                          | Phase 1.5     | Use `mod-ops` subscription state machine + Stripe Billing adapter if kernel lacks recurring support            |
+| `B13` | Dunning grace-window & seat proration policy sign-off                                                                  | Product / Ops                        | Phase 1.5     | Default configurable windows in `ops.policy`; block subscription launch until signed off                       |
+| `B14` | Confirm current Slovenian calendar-year VAT registration threshold (`60 000` EUR seeded, 80 % alert)                   | Accountant                           | Phase 1.5     | Seeded `vat_threshold_eur = 60000` (`_preveriti pri računovodji_`) with `80%` alert in `ops.revenue_ytd`       |
 
 ### Role & Mandate Matrix
 
-- **Tax Advisor / Accountant:** ZDDV-1 Art. 29 memo (`B3`), `accounting.invoice_sequence` & ZDavPR Art. 9 sign-off (`B7`).
+- **Tax Advisor / Accountant:** Non-VAT invoice wording, threshold monitoring (`B14`), normiranec vs. actual-cost memo (`B3`), `accounting.invoice_sequence` & ZDavPR Art. 9 sign-off (`B7`).
+- **Operator (`ops.geopodatki.si`):** Executes `mod-ops` commands (`company.verify`, `order.mark_bank_paid`, `offer.create`, `opn_rule.publish`), monitors `ops.revenue_ytd`, and performs monthly VAT threshold desk-checks.
+- **Approver (`ops.geopodatki.si`):** Two-person sign-off for `refund_approval_threshold_eur`, `tax_regime.switch`, and `invoice.void_and_credit`.
 - **Data / Liability Lawyer:** GZ-1C safe-harbor copy, `potentialBlockers` non-assertive framing (`B8`), CC BY 4.0 compliance.
 - **_Pooblaščeni prostorski načrtovalec_:** Curate and sign off `cadastre_meta.opn_rule` (`reviewed_by`, `reviewed_at`, `confidence`) for Ljubljana & Koper (`B9`).
 - **Partner _Geodet_ & Partner _Arhitekt_:** Validate DXF `EPSG:3794` layer fidelity, `ezdxf` tolerances, and `recommendedNextSteps` lead-routing hooks.
@@ -50,13 +57,14 @@
 ## Phase 0.5 — Live Teaser & Two-Track Waitlist (`geopodatki.si`)
 
 - **Dependencies:** Phase 0 (domain + edge routing). Runs in parallel with Phase 1a so search indexing and lead capture start immediately.
-- **Packages / Files:** `apps/ui` (`(marketing)/page.tsx`, `(marketing)/pravno/page.tsx`, `robots.ts`, `sitemap.ts`, `api/crm/leads/route.ts`), `@itservant/mod-forms`, `@itservant/mod-crm`, `@itservant/mod-consent`, `@itservant/mod-telemetry`.
+- **Packages / Files:** `apps/ui` (`(marcom)/page.tsx`, `(marcom)/pravno/page.tsx`, `content/**/*.mdx`, `robots.ts`, `sitemap.ts`, `api/crm/leads/route.ts`), `@itservant/mod-forms`, `@itservant/mod-crm`, `@itservant/mod-consent`, `@itservant/mod-telemetry`.
 - **Technical Tasks:**
-  1. Publish dark, high-contrast geospatial teaser at `/` with Slovenian hero, _informativni prikaz_ badge, interactive "5-Second Aha!" mock parcel preview card, and `/pravno` legal/CC BY 4.0 attribution route.
-  2. Wire two-track waitlist form (`owner_waitlist` for _Lastniki nepremičnin_, `pro_partner_waitlist` for _Geodeti, arhitekti, nepremičninske agencije_) into `@itservant/mod-forms` / `@itservant/mod-crm` with GDPR consent and anonymized Umami tracking.
-  3. Configure `robots.ts` and `sitemap.ts` for immediate indexing of `/` and `/pravno`.
+  1. Publish the production landing shell at `/` (light-first, tokens from `DESIGN_SYSTEM.md`), _informativni prikaz_ badge, `Primer prikaza` card backed by a Zod-validated `ParcelSummaryV1` fixture, and `/pravno` rendered from MDX.
+  2. Stand up the MDX content pipeline (`apps/ui/content/**/*.mdx`, Zod frontmatter validation, prebuild → `apps/ui/public/search-index.json` for Orama client search).
+  3. Wire two-track waitlist form (`owner_waitlist` for _Lastniki nepremičnin_, `pro_partner_waitlist` for _Geodeti, arhitekti, nepremičninske agencije_) with `utm_*` attribution capture into `@itservant/mod-forms` / `@itservant/mod-crm`, GDPR consent, and anonymized Umami tracking.
+  4. Configure `robots.ts` and `sitemap.ts` for immediate indexing of `/` and `/pravno`.
 - **Exit Criteria:**
-  - `/` and `/pravno` render statically/cleanly without requiring Strapi runtime; `robots.txt` and `sitemap.xml` expose `/`.
+  - `/` and `/pravno` render cleanly with zero CMS runtime dependency; `robots.txt` and `sitemap.xml` expose `/`.
   - Both waitlist tracks validate and dispatch normalized payloads to `/api/crm/leads`.
 
 ---
@@ -69,7 +77,7 @@
   1. Create Drizzle schemas for `cadastre`, `cadastre_stg`, and `cadastre_meta` (`snapshot_registry`, `parcel_redirect`, `parcel_change_log`, `activate_snapshot()`).
   2. Build GURS KN / RPE / PIS ETL pipeline into `cadastre_stg` with strict column allow-lists, hardened PII kill-switch regex (`/(^|_)(ime|priimek|lastnik\w*|imetnik\w*|owner|naziv|emso|davcna|maticna|rojstvo)(_|$)/i`), `PARCELE_H` redirect population, `*_H` delta logging, `address_search` trigram index, and `derive` stage tables (`cadastre.parcel_geometry`, `cadastre.parcel_terrain` from GURS DMR / `GERK.NAGIB_AVG` fallback, `cadastre.parcel_utility_proximity` with `opuscenost = false`).
   3. Build PMTiles (`ko`, `parcels`, `buildings`, `nrp`) preserving compact `ko` + `st` keys on `parcels`, plus CI check decoding a `z15` tile (`< 500 KB` mean size, `ko` + `st` present).
-  4. Build MapLibre dark UI in `apps/ui` with zero-DB map clicks (`queryRenderedFeatures`), **"5-Second Aha!" Free Parcel Inspector** (_Urejenost meje_ badge, _STAVBE_ vs. _STAVBE_OBRIS_ overlay on `DOF025`, _Namenska raba (NRP)_ percentage split bar, plus blurred/locked _GZ-1C časovni pogoj_ / _Mnenjedajalci_ / _ZKGJI_ preview rows), `/povzetek/[ko]/[st]` (free L2 parcel summary, no login, SSR `< 300 ms`, indexable, `JSON-LD Place`), `/povzetek/[ko]/[st]/pdf` (free 2-page PDF, watermark `"informativni povzetek"`, rate-limit `5/IP/day`), and `/api/search/suggest` rate-limiting (`60 req/min` anon IP, `600 req/min` B2B key).
+  4. Build MapLibre UI in `apps/ui` (light-first default; light/dark basemap styles are theme tokens) with zero-DB map clicks (`queryRenderedFeatures`), **"5-Second Aha!" Free Parcel Inspector** (_Urejenost meje_ badge, _STAVBE_ vs. _STAVBE_OBRIS_ overlay on `DOF025`, _Namenska raba (NRP)_ percentage split bar, plus blurred/locked _GZ-1C časovni pogoj_ / _Mnenjedajalci_ / _ZKGJI_ preview rows), `/povzetek/[ko]/[st]` (free L2 parcel summary, no login, SSR `< 300 ms`, indexable, `JSON-LD Place`), `/povzetek/[ko]/[st]/pdf` (free 2-page PDF, watermark `"informativni povzetek"`, rate-limit `5/IP/day`), and `/api/search/suggest` rate-limiting (`60 req/min` anon IP, `600 req/min` B2B key).
 - **Exit Criteria:**
   - Any Slovenian address resolves to its parcel sheet in `< 1 s`; map clicks execute zero PostgreSQL queries.
   - `cadastre_meta.activate_snapshot()` swaps staging to live without dropping `parcel_public_view` OIDs.
@@ -92,13 +100,30 @@
 
 ---
 
+## Phase 1.5 — Operator Control Plane, Pricing & Commerce Core
+
+- **Dependencies:** Phase 1b & `B3`, `B10`, `B11`, `B12`, `B13`, `B14`.
+- **Packages / Files:** `packages/mod-ops` (new), `apps/control-plane`, `apps/ui`.
+- **Technical Tasks:**
+  1. Create Drizzle schemas & migrations for `ops.*` (`command`, `command_event`, `command_approval`, `order_ext`, `policy`, `company`, `offer`, `offer_line`, `revenue_ytd`) and `pricing.*` (`product`, `price_version` with immutability trigger, `promo`, `promo_redemption`).
+  2. Implement `packages/mod-ops` Command Set v1, idempotency, two-person approvals, `ops.company` trigram autocomplete + `company.verify` / `company.merge` / `company.mark_stale`, VAT-threshold dashboard (`ops.revenue_ytd` + 80 % alert), and read-only SQL gateway.
+  3. Build public pricing pages `/cenik/zasebniki` and `/cenik/podjetja` (backed by `pricing.price_version` with `tax_regime = 'non_vat'`, rendering `Cena je končna. Nismo zavezanci za DDV.`), custom offer route `/ponudba/[token]` (`noindex`), and `bank_transfer` checkout flow (`awaiting_bank_transfer` + `order.mark_bank_paid`).
+  4. Extend `apps/control-plane` (`ops.geopodatki.si`, Cloudflare Access) using `@itservant/mod-admin-ui` primitives.
+- **Exit Criteria:**
+  - `pricing.price_version` blocks `UPDATE`/`DELETE`; `ops.command_event` blocks `UPDATE`/`DELETE`.
+  - Approval guard passes both `require_second_approver = false` (solo self-approval requires non-empty `reason` and writes `self_approved = true` + `ops.command_event`) and `require_second_approver = true` (rejects `approver_id = command.actor_id`).
+  - `/cenik/zasebniki` and `/cenik/podjetja` read amounts exclusively from `pricing.price_version` and contain zero EUR literals in MDX.
+  - Read-only SQL gateway rejects non-`SELECT` statements and enforces timeout + row cap.
+
+---
+
 ## Phase 2 — DXF v1 / GPKG Export & Stripe One-Off Checkout
 
-- **Dependencies:** Phase 1b & `B3` (tax sign-off for live checkout).
-- **Packages / Files:** `packages/mod-cadastre`, `packages/mod-commerce`, `apps/worker`, `apps/ui`.
+- **Dependencies:** Phase 1.5 & `B3` (accountant memo archived before live production checkout).
+- **Packages / Files:** `packages/mod-cadastre`, `packages/mod-commerce`, `packages/mod-ops`, `apps/worker`, `apps/ui`.
 - **Technical Tasks:**
   1. Implement Python `ezdxf` CLI subprocess (`apps/worker`) consuming `ElaborateV1` JSON, outputting AutoCAD R2018 UTF-8 `.dxf` in `EPSG:3794` (`PARCELE` through `OPOZORILO` layer table, `0m/25m/100m` buffers, `opuscenost = false` filter) and `.gpkg` sidecar.
-  2. Wire `@itservant/mod-commerce` Stripe one-off checkout and RustFS `geopodatki-exports` (`dxf/`, `gpkg/`) short-lived presigned delivery.
+  2. Wire `@itservant/mod-commerce` Stripe one-off checkout (`order` binds `price_version_id`; checkout metadata carries `order_id`, `price_version_id`, `acquisition`), bank transfer fallback, and RustFS `geopodatki-exports` (`dxf/`, `gpkg/`) short-lived presigned delivery.
   3. Build `/moje/parcele` workspace (favourites, rejected hidden on map, compare ≤ 5, asking price + listing URL, merge into one _gradbena parcela_).
 - **Exit Criteria:**
   - `ezdxf` audit passes on generated DXFs with `EPSG:3794` coordinates, Slovenian UTF-8 diacritics, and zero `opuscenost = true` entities.
@@ -106,29 +131,29 @@
 
 ---
 
-## Phase 3 — PDF Elaborate v1, Content Hashing & Live Minimax Invoicing
+## Phase 3 — Poročilo (PDF) Renderer, Content Hashing & Live Minimax Invoicing
 
 - **Dependencies:** Phase 2 & `B2`, `B7` (Minimax EOR + invoice sequence sign-off).
-- **Packages / Files:** `packages/mod-cadastre`, `packages/mod-accounting-minimax`, `apps/worker`, `apps/ui`.
+- **Packages / Files:** `packages/mod-cadastre`, `packages/mod-accounting-minimax`, `packages/mod-ops`, `apps/worker`, `apps/ui`.
 - **Technical Tasks:**
-  1. Build deterministic Chromium PDF Elaborate v1 renderer from `ElaborateV1` JSON (CC BY 4.0 attribution, `|areaDeltaPct| > 1%` callout, `"ni na voljo"` / `"ni podatka"` explicit rows, GZ-1C safe-harbor copy, guided _eZK_ handoff).
+  1. Build deterministic Chromium `Poročilo (PDF)` renderer from `ElaborateV1` JSON (CC BY 4.0 attribution, `|areaDeltaPct| > 1%` callout, `"ni na voljo"` / `"ni podatka"` explicit rows, GZ-1C safe-harbor copy, guided _eZK_ handoff).
   2. Implement SHA-256 content-addressed artifact caching (`dxf/`, `pdf/`, `gpkg/`).
-  3. Enable `MINIMAX_ENABLED=true`: single-flight OAuth2 advisory lock (`pg_try_advisory_lock`), generic B2C customer (2 API calls/order), ZDavPR EOR gate, and nightly gap + reconciliation job.
+  3. Enable `MINIMAX_ENABLED=true` with non-taxpayer config (`Cena je končna. Nismo zavezanci za DDV.`): single-flight OAuth2 advisory lock (`pg_try_advisory_lock`), generic B2C customer (2 API calls/order), ZDavPR EOR gate, and nightly gap + reconciliation job. Issued invoices are never edited; corrections execute solely via `invoice.void_and_credit`.
 - **Exit Criteria:**
   - Identical `ElaborateV1` + exporter version yields identical SHA-256 artifact hashes.
   - Minimax sandbox test verifies `InvoiceNumber` alignment, 2-call B2C invoicing, EOR attachment, and zero-gap nightly reconciliation.
-  - **Professional Field Validation Gate (Phase 2/3):** Practicing Slovenian _geodeti_ and _arhitekti_ validate generated `.dxf` (AutoCAD/QGIS `EPSG:3794` D96/TM check) and `.pdf` elaborate outputs on **3 real parcels** (Ljubljana urban infill, Kočevje rural extension, Koper coastal OPPN) before public launch.
+  - **Professional Field Validation Gate (Phase 2/3):** Practicing Slovenian _geodeti_ and _arhitekti_ validate generated `.dxf` (AutoCAD/QGIS `EPSG:3794` D96/TM check) and `.pdf` _poročilo_ outputs on **3 real parcels** (Ljubljana urban infill, Kočevje rural extension, Koper coastal OPPN) before public launch.
 
 ---
 
 ## Phase 4 — Seismic, Flood, Heritage, Civil Protection & OPN Admin Editor
 
 - **Dependencies:** Phase 1b & `B4`, `B5`, `B6`, `B9`.
-- **Packages / Files:** `packages/mod-cadastre`, `packages/mod-admin-ui`, `apps/strapi`, `apps/worker`, `apps/ui`.
+- **Packages / Files:** `packages/mod-cadastre`, `packages/mod-admin-ui`, `packages/mod-ops`, `apps/control-plane`, `apps/worker`, `apps/ui`.
 - **Technical Tasks:**
   1. Ingest ARSO seismic ($a_g/g$ vector or COG raster sampler fallback), flood, landslide, VVO, Natura 2000, `eVRD`, `ZGS`, `MKGP` `K1/K2`/`GERK`, `DRSI/DARS` road corridors, and URSZR shelters/sirens/Seveso zones.
   2. Wire intersections into `ElaborateV1.hazardsAndCivilProtection` and dynamic `mnenjedajalci` triggers.
-  3. Build `opn_rule` Admin UI editor (`citation_text`, `citation_locator`, `confidence`, `source_url`, `valid_from/to`, `reviewed_by`) in `@itservant/mod-admin-ui` + Evidence Class `A–D` telemetry widget.
+  3. Build `opn_rule` editor in `apps/control-plane` (`@itservant/mod-admin-ui`, authored solely via `opn_rule.publish`, storing `citation_text`, `citation_locator`, `confidence`, `source_url`, `valid_from/to`, `reviewed_by`) + Evidence Class `A–D` telemetry widget.
   4. Curate and sign off pilot OPN/EUP/PEUP rules for **Ljubljana** and **Koper**.
   5. Activate and load-test Minimax Tier A (`<900` calls/24h) → Tier B (`IssuedInvoicePosting` aggregate) spike circuit breaker.
 - **Exit Criteria:**
@@ -140,12 +165,12 @@
 ## Phase 5 — B2B Pro, `spremembe na parceli` Watchlist & CRM Lead Routing
 
 - **Dependencies:** Phase 3 & Phase 4.
-- **Packages / Files:** `packages/mod-cadastre`, `packages/mod-commerce`, `packages/mod-crm`, `packages/mod-forms`, `apps/strapi`, `apps/worker`, `apps/ui`.
+- **Packages / Files:** `packages/mod-cadastre`, `packages/mod-commerce`, `packages/mod-crm`, `packages/mod-forms`, `packages/mod-ops`, `apps/control-plane`, `apps/worker`, `apps/ui`.
 - **Technical Tasks:**
-  1. Implement B2B Pro subscription tier with atomic PostgreSQL quota enforcement, scoped API keys, and batch CSV → DXF/GPKG exports.
+  1. Implement B2B subscription tiers (`b2b_pro_monthly`, `b2b_pro_plus_monthly`, `b2b_studio_monthly`, `b2b_enterprise`, `credits_10`, `credits_25`) with atomic PostgreSQL quota enforcement, scoped API keys, DXF fair-use cap (`200/day`), and batch CSV → DXF/GPKG exports.
   2. Expose `cadastre_meta.parcel_change_log` as a `spremembe na parceli` watchlist feed for B2B subscribers.
-  3. Wire `recommendedNextSteps[]` hooks into `@itservant/mod-crm` + `@itservant/mod-forms` lead routing (_geodet_, _arhitekt_, _projektant_, _odvetnik_) and publish `/partnerji` directory, `/api` docs, and white-label export (own logo + `.docx`).
-  4. Publish Strapi v5 programmatic Slovenian regulatory & legalization guides (`/vodnik/*`).
+  3. Wire `recommendedNextSteps[]` hooks into `@itservant/mod-crm` + `@itservant/mod-forms` lead routing (_geodet_, _arhitekt_, _projektant_, _odvetnik_) and publish `/partnerji` directory, `/api-docs` (`mod-ops` OpenAPI), and Studio/Enterprise agency tier (offer UI, `/ponudba/[token]` accept flow, white-label own logo + `.docx`).
+  4. Publish programmatic Slovenian regulatory & legalization guides as MDX in `apps/ui/content/vodnik/*` indexed into `public/search-index.json`.
 - **Exit Criteria:**
   - Concurrent quota-decrement tests verify zero over-allocation.
   - End-to-end lead submission creates a CRM record with zero GURS PII leakage.

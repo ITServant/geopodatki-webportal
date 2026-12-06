@@ -8,20 +8,32 @@
 
 ### 1.1 Monorepo & Kernel Integrity
 
-- **Baseline:** `stack-template` Tier-2 profile (`profiles/tier2.json`): Next.js 16 App Router (`apps/ui`), React 19, Strapi v5 (`apps/strapi`), background worker (`apps/worker`), Control Plane (`apps/control-plane`), Docusaurus (`apps/docs`), and Playwright QA (`qa/tests/playwright`).
+- **Baseline:** `stack-template` Tier-2 profile (`profiles/tier2.json`): Next.js 16 App Router (`apps/ui`), React 19, background worker (`apps/worker`), Operator Control Plane (`apps/control-plane` on dedicated origin `ops.geopodatki.si`, Cloudflare Access), and Playwright QA (`qa/tests/playwright`). `apps/strapi` (Strapi v5) is dropped (`ADR-0001`); `apps/docs` (Docusaurus) is deferred and generated from `mod-ops` command OpenAPI into `apps/ui/api-docs`.
 - **Kernel Preservation:** `kernel.manifest.json` and all signed kernel packages (`@itservant/core`, `@itservant/mod-geo`, `@itservant/mod-commerce`, `@itservant/mod-admin-ui`, `@itservant/mod-crm`, `@itservant/mod-forms`, `@itservant/mod-consent`, `@itservant/mod-telemetry`, etc.) remain **untouched**.
 - **New Domain Workspaces:**
   - `packages/mod-cadastre` (`@itservant/mod-cadastre`): GURS KN / RPE / PIS / ARSO / URSZR / eVRD / GERK ETL adapters, `ElaborateV1` Zod contract, GZ-1C legalization readiness evaluator, and DXF/PDF/GPKG export orchestration.
   - `packages/mod-accounting-minimax` (`@itservant/mod-accounting-minimax`): Minimax OAuth2/REST client, authoritative `accounting.invoice_sequence`, ZDavPR EOR fiscalization gate, Tier A / Tier B circuit breaker, and nightly reconciliation.
+  - `packages/mod-ops` (`@itservant/mod-ops`): Operator command registry, idempotency, two-person approvals, kernel read/port adapters, immutable audit log (`ops.command` / `ops.command_event`), pricing & offer engine (`pricing.*`, `ops.offer`), company cache (`ops.company`), and read-only SQL gateway.
+
+### 1.1b Architectural Invariants
+
+1. **Kernel Read-Only:** Signed kernel packages listed in `kernel.manifest.json` are never modified and no application migration may alter kernel-owned DDL tables (`scripts/ci/assert-no-kernel-ddl.ts`).
+2. **One Write Path:** Every operator mutation executes through a named, Zod-validated, idempotent `mod-ops` command recording an append-only `ops.command_event` audit row (`ADR-0002`).
+3. **Immutable Prices:** Published `pricing.price_version` rows are immutable (`UPDATE`/`DELETE` blocked by PostgreSQL trigger); price or tax-regime changes publish a new version (`ADR-0003`).
+4. **Issued Invoices Never Edited:** Once `accounting.invoice_sequence` issues a number, invoices are immutable; corrections occur exclusively via `invoice.void_and_credit`.
+5. **Payment → Entitlement Never Blocked:** Accounting, Minimax, or company-verification failures never block payment confirmation or customer entitlement/download.
+6. **No PII in Geo Plane:** `geopodatki_geo` never stores personal names, tax IDs, or owner metadata (enforced by allow-list + CI tripwire regex).
+7. **Atomic Geo Cutover:** Production geo-plane swaps occur exclusively via `cadastre_meta.activate_snapshot()` inside a single transaction.
+8. **No `/admin` in `apps/ui`:** Public `apps/ui` exposes zero `/admin` routes; all operator workflows live on `apps/control-plane` (`ops.geopodatki.si`).
 
 ### 1.2 Dual-Database Split (`coolify-db`, PostgreSQL 16)
 
 Two isolated PostgreSQL 16 databases separate transactional state from reproducible spatial reference data:
 
-| Database         | Env Var            | Extensions                                     | Schemas / Contents                                                                                                                                                                                                                       | Backup Policy                                                                     |
-| :--------------- | :----------------- | :--------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------- |
-| `geopodatki_app` | `DATABASE_URL_APP` | Standard PG16                                  | Strapi v5 (`DATABASE_URL_STRAPI`), `@itservant/mod-commerce`, `@itservant/mod-accounting-minimax` (`accounting.invoice_sequence`), curated `opn_rule` table (synced to `geopodatki_geo` via transactional outbox), B2B quotas & API keys | **Included** in daily `pg_dump` + WAL archiving                                   |
-| `geopodatki_geo` | `DATABASE_URL_GEO` | `postgis`, `pg_trgm`, `unaccent`, `btree_gist` | `cadastre`, `cadastre_stg`, `cadastre_meta` (`legalization_cutoff`, `snapshot_registry`, `opn_rule`, `parcel_change_log`), `address_search`, `parcel_public_view`, `parcel_redirect`, hazard & zoning overlays                           | **Excluded** from daily SQL dumps (100% reproducible from `geopodatki-snapshots`) |
+| Database         | Env Var            | Extensions                                     | Schemas / Contents                                                                                                                                                                                             | Backup Policy                                                                     |
+| :--------------- | :----------------- | :--------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------- |
+| `geopodatki_app` | `DATABASE_URL_APP` | Standard PG16, `pg_trgm`                       | `@itservant/mod-commerce`, `@itservant/mod-accounting-minimax` (`accounting.invoice_sequence`), `ops.*`, `pricing.*`, B2B quotas & API keys, `mod_crm`                                                         | **Included** in daily `pg_dump` + WAL archiving                                   |
+| `geopodatki_geo` | `DATABASE_URL_GEO` | `postgis`, `pg_trgm`, `unaccent`, `btree_gist` | `cadastre`, `cadastre_stg`, `cadastre_meta` (`legalization_cutoff`, `snapshot_registry`, `opn_rule`, `parcel_change_log`), `address_search`, `parcel_public_view`, `parcel_redirect`, hazard & zoning overlays | **Excluded** from daily SQL dumps (100% reproducible from `geopodatki-snapshots`) |
 
 - **Atomic Snapshot Cutover (`cadastre_meta.activate_snapshot()`):**
   - ETL loads new upstream releases into `cadastre_stg` tables, validates row counts, geometries, and PII guardrails, persists `*_H` delta events into `cadastre_meta.parcel_change_log`, and executes `cadastre_meta.activate_snapshot()` inside a single transaction using table-rename semantics that preserve OIDs on `parcel_public_view`.
@@ -53,6 +65,7 @@ Two isolated PostgreSQL 16 databases separate transactional state from reproduci
 - **Canonical Parcel Redirects (`VW_NEP_PARCELE_H` / `KN_PARCELE_H`):** Persist historical parcel merges and splits into `cadastre_meta.parcel_redirect` so `/povzetek/[ko]/[st]` issues HTTP `301` redirects to successor parcels (durable-URL SEO moat).
 - **Retention Foundation (`spremembe na parceli`):** Persist ETL delta events from `*_H` history views into `cadastre_meta.parcel_change_log` so Phase 5 B2B subscribers can watch parcels for zoning, restriction, or boundary changes.
 - **Curated `cadastre_meta.opn_rule` Provenance (Non-Negotiable):**
+  - `opn_rule` lives exclusively in `cadastre_meta` (`geopodatki_geo`) and is authored solely through the `opn_rule.publish` command in `mod-ops`.
   - Columns: `rule_id`, `municipality_id`, `eup_code`, `nrp_code`, `parameter`, `value`, `source_act`, `citation_text` (verbatim quote), `citation_locator` (article/paragraph/page), `confidence` (`'verbatim' | 'derived' | 'curated' | 'unverified'`), `source_doc`, `source_url`, `uradni_list_ref`, `valid_from`, `valid_to`, `reviewed_by` (_pooblaščeni prostorski načrtovalec_), `reviewed_at`.
 
 ### 2.2 PII Kill-Switch & Fixture Guardrails
@@ -327,17 +340,270 @@ Python `ezdxf` CLI subprocess in `apps/worker` consumes `ElaborateV1` (`0m / 25m
 
 ---
 
-## 5. Accounting & Tax Architecture (`@itservant/mod-accounting-minimax`)
+## 5. Tax & Fiscalization Architecture (non-VAT payer)
+
+`geopodatki.si` operates initially as a Slovenian non-VAT payer (_nismo zavezanci za DDV_). All customer-facing prices are all-in final amounts (`tax_regime = 'non_vat'`, `vat_rate IS NULL`), with zero VAT line, zero VIES, and zero OSS logic (`ADR-0007`).
 
 - **Authoritative Invoice Number Ownership:** `accounting.invoice_sequence` in `geopodatki_app` generates gap-free invoice numbers via `SELECT ... FOR UPDATE` inside the `ISSUED` transaction (verified by a nightly gap check). `InvoiceNumber` is passed into Minimax in `Tier A` so `Tier A` and `Tier B` never diverge.
 - **Tier B as Primary Spike Steady-State:**
   - Single-flight OAuth2 token manager uses `pg_try_advisory_lock`.
   - Generic B2C customer record requires 2 API calls/order (500 orders/day hard ceiling; breaker trips at `900` calls/24h = 450 orders/day).
   - Under a 20× legalization spike (~800 orders/day), **Tier B** (`IssuedInvoicePosting` aggregate posting) is the primary operating mode while our application issues invoices and verifies FURS EOR directly.
-- **ZDavPR & ZDDV-1 Invariants:**
-  - Stripe card payments require FURS **EOR** fiscalization (ZDavPR Art. 2), with ZDavPR Art. 9 2-working-day offline EOR fallback documented for accountant sign-off.
-  - Default **22% SI DDV** under ZDDV-1 Art. 29 (immovable-property-linked spatial services).
-  - **Non-Blocking Invariant:** Payment → entitlement/download is **never** blocked by accounting or Minimax API failures.
+- **Five Regulatory & Financial Invariants (Non-VAT Regime):**
+  1. **Non-VAT Invoice Clause:** Every issued invoice renders `Cena je končna. Nismo zavezanci za DDV.` with zero VAT breakdown.
+  2. **Fiscalization (ZDavPR) Still Applies:** ZDavPR is independent of VAT status. Card/Stripe payments are treated as cash-equivalent (_gotovina_) and require FURS **EOR** fiscalization (ZDavPR Art. 2), with ZDavPR Art. 9 2-working-day offline EOR fallback documented for accountant sign-off.
+  3. **No Input VAT Deduction:** Hosting, Stripe fees, Minimax, and font/tooling expenses are full gross costs; margin models use gross costs.
+  4. **Threshold Monitoring (`ops.revenue_ytd`):** Crossing the annual Slovenian VAT registration threshold (seeded at `60000` EUR in `ops.policy`, _preveriti pri računovodji_) triggers mandatory mid-year registration. `ops.revenue_ytd` tracks calendar-year `order.paid` totals, alerts at `80%`, and transitions via `tax_regime.switch` (publishing new `tax_regime = 'vat'` price versions without altering historical orders or schema).
+  5. **e-Invoicing (ZIERDED):** Mandatory domestic B2B e-invoicing from `1. 1. 2028` applies to all PRS-registered business entities regardless of VAT status.
+- **Non-Blocking Invariant:** Payment → entitlement/download is **never** blocked by accounting, Minimax API, or company-verification failures.
+
+---
+
+## X. Operator Control Plane (`ops.geopodatki.si`)
+
+`apps/control-plane` (1,646 LOC verified baseline, extending `@itservant/mod-admin-ui` with Refine as headless fallback; Directus, Payload, and ToolJet explicitly rejected) runs on a dedicated origin (`ops.geopodatki.si`) behind Cloudflare Access and enforces §1.1b Architectural Invariants.
+
+### X.1 `ops.*` Schema (`geopodatki_app`)
+
+```sql
+CREATE SCHEMA IF NOT EXISTS ops;
+
+CREATE TABLE ops.command (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  command_name    text NOT NULL,
+  idempotency_key text NOT NULL UNIQUE,
+  actor_id        text NOT NULL,
+  actor_role      text NOT NULL,
+  payload         jsonb NOT NULL,
+  status          text NOT NULL CHECK (status IN ('pending','awaiting_approval','executed','failed','rejected')),
+  result          jsonb,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  executed_at     timestamptz
+);
+
+CREATE TABLE ops.command_event (
+  id          bigserial PRIMARY KEY,
+  command_id  uuid NOT NULL REFERENCES ops.command(id),
+  event_type  text NOT NULL,
+  actor_id    text NOT NULL,
+  detail      jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+-- Append-only: REVOKE UPDATE, DELETE ON ops.command_event FROM app_role;
+
+CREATE TABLE ops.command_approval (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  command_id    uuid NOT NULL REFERENCES ops.command(id),
+  approver_id   text NOT NULL,
+  self_approved boolean NOT NULL DEFAULT false,
+  decision      text NOT NULL CHECK (decision IN ('approved','rejected')),
+  reason        text,
+  decided_at    timestamptz NOT NULL DEFAULT now(),
+  CHECK (approver_id <> ''),
+  UNIQUE (command_id, approver_id)
+);
+
+CREATE TABLE ops.order_ext (
+  order_id         uuid PRIMARY KEY,
+  tax_regime       text NOT NULL CHECK (tax_regime IN ('non_vat','vat')),
+  payment_method   text NOT NULL CHECK (payment_method IN ('card','bank_transfer')),
+  payment_state    text NOT NULL CHECK (payment_state IN ('pending','awaiting_bank_transfer','paid','failed','refunded')),
+  price_version_id uuid NOT NULL,
+  acquisition      jsonb NOT NULL DEFAULT '{}'::jsonb,
+  company_id       uuid,
+  created_at       timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE ops.policy (
+  key         text PRIMARY KEY,
+  value       jsonb NOT NULL,
+  updated_by  text NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+-- Initial seeds:
+--   refund_approval_threshold_eur = 500
+--   refund_auto_limit_eur         = 50
+--   bank_transfer_term_days       = 15
+--   dxf_fair_use_per_day          = 200
+--   vat_threshold_eur             = 60000  -- (preveriti pri računovodji)
+--   vat_threshold_alert_pct       = 80
+--   require_second_approver       = false  -- solo-operator launch default; flip to true once a second operator/approver is onboarded
+
+CREATE TABLE ops.company (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  legal_name          text NOT NULL,
+  normalized_name     text NOT NULL,          -- lower, unaccented, legal-form stripped
+  tax_number          text,                   -- davčna št. (normalized: strip whitespace & leading 'SI')
+  is_vat_payer        boolean,                -- nullable until verified via company.verify
+  registration_number text,                   -- matična št.
+  legal_form          text,
+  address             text,
+  postal_code         text,
+  city                text,
+  country_code        char(2) NOT NULL DEFAULT 'SI',
+  status              text NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending','verified','rejected','stale')),
+  source              text NOT NULL CHECK (source IN ('manual','prs_public','customer_self','import')),
+  verified_by         text,
+  verified_at         timestamptz,
+  contact_id          text,                   -- mod_crm
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  CHECK (tax_number IS NULL OR country_code <> 'SI' OR tax_number ~ '^[0-9]{8}$')
+);
+CREATE UNIQUE INDEX ops_company_country_tax_uidx ON ops.company (country_code, tax_number) WHERE tax_number IS NOT NULL;
+CREATE INDEX ON ops.company USING gin (normalized_name gin_trgm_ops);
+
+CREATE VIEW ops.revenue_ytd AS
+SELECT
+  date_trunc('year', o.created_at) AS calendar_year,
+  SUM(pv.amount)                   AS ytd_eur,
+  COUNT(*)                         AS paid_orders
+FROM ops.order_ext o
+JOIN pricing.price_version pv ON pv.id = o.price_version_id
+WHERE o.payment_state = 'paid'
+GROUP BY 1;
+```
+
+### X.2 Command Set v1, Roles & Read-Only SQL Gateway
+
+- **Command Set v1 (`packages/mod-ops`):** `price_version.publish`, `offer.create`, `offer.send`, `offer.accept`, `order.mark_bank_paid`, `order.refund`, `invoice.void_and_credit`, `opn_rule.publish`, `company.verify`, `company.merge`, `company.mark_stale`, `tax_regime.switch`.
+- **Roles & Approval Modes:** `Operator` (standard mutations within `ops.policy` limits), `Approver` (sign-off on `refund_approval_threshold_eur`, `tax_regime.switch`, `invoice.void_and_credit`), `Viewer` (read-only dashboards + SQL gateway).
+  - When `require_second_approver = true`: database trigger / `mod-ops` guard strictly enforces `approver_id <> command.actor_id` for `refund_approval_threshold_eur`, `tax_regime.switch`, and `invoice.void_and_credit`.
+  - When `require_second_approver = false` (solo launch): the same commands still require an explicit second-step confirmation with mandatory non-empty `reason`, writing an `ops.command_approval` row with `self_approved = true` and an append-only `ops.command_event` audit row so the audit trail never breaks and solo ops never deadlock.
+- **Read-Only SQL Gateway:** Parameterized, `SET TRANSACTION READ ONLY`, statement timeout `5s`, row cap `1000`, audited in `ops.command_event`.
+- **Free-First Company Lookup Policy & `tax_number` Normalization:** `mod-ops` strips whitespace and leading `SI` (case-insensitive) from `tax_number` before insert/lookup so `SI12345678` and `12345678` resolve identically (`ops_company_country_tax_uidx`). Signup and checkout use type-ahead over `ops.company` → free-text fallback (`status = 'pending'`) → async operator verification against public PRS/Sodni register (`company.verify`, setting `is_vat_payer`). Never block signup, checkout, or entitlement on a registry call; paid AJPES ePRS integration is deferred until `> 200` verified B2B accounts.
+- **VAT Threshold Monitoring:** `ops.revenue_ytd` alerts at `vat_threshold_alert_pct` (`80%` of `vat_threshold_eur`, _preveriti pri računovodji_), backed by a monthly operator desk-check.
+
+---
+
+## Y. Pricing, Offers & Payment Methods
+
+```sql
+CREATE SCHEMA IF NOT EXISTS pricing;
+
+CREATE TABLE pricing.product (
+  sku         text PRIMARY KEY,
+  segment     text NOT NULL CHECK (segment IN ('consumer','business','credits')),
+  name_sl     text NOT NULL,
+  active      boolean NOT NULL DEFAULT true,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE pricing.price_version (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  sku            text NOT NULL REFERENCES pricing.product(sku),
+  amount         numeric(10,2) NOT NULL CHECK (amount >= 0),
+  currency       char(3) NOT NULL DEFAULT 'EUR',
+  tax_regime     text NOT NULL CHECK (tax_regime IN ('non_vat','vat')),
+  vat_rate       numeric(5,2),
+  billing_period text CHECK (billing_period IN ('one_off','monthly','annual')),
+  effective_from timestamptz NOT NULL DEFAULT now(),
+  published_by   text NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  CHECK ((tax_regime = 'non_vat' AND vat_rate IS NULL) OR (tax_regime = 'vat' AND vat_rate > 0))
+);
+-- Immutability trigger: block UPDATE and DELETE on pricing.price_version (ADR-0003).
+
+CREATE TABLE ops.offer (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  token           text NOT NULL UNIQUE,
+  company_id      uuid REFERENCES ops.company(id),
+  status          text NOT NULL CHECK (status IN ('draft','sent','accepted','expired','cancelled')),
+  valid_until     timestamptz NOT NULL,
+  created_by      text NOT NULL,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE ops.offer_line (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  offer_id         uuid NOT NULL REFERENCES ops.offer(id) ON DELETE CASCADE,
+  price_version_id uuid NOT NULL REFERENCES pricing.price_version(id),
+  quantity         integer NOT NULL CHECK (quantity > 0),
+  custom_note      text
+);
+```
+
+### Y.1 Consumer Rate Card (`segment = 'consumer'`, all-in)
+
+| SKU              | Price     | Contents                                                                                                                 |
+| :--------------- | :-------- | :----------------------------------------------------------------------------------------------------------------------- |
+| `summary_free`   | `0,00 €`  | Map, `/povzetek`, both areas, land use, NRP %, existing FZ, geometry, terrain, utility proximity, watermarked 2-page PDF |
+| `pdf_report`     | `14,90 €` | Full analiza: hazards, legalization screen, OPN rules + citations, mnenjedajalci, next steps, cost warnings              |
+| `dxf_only`       | `9,90 €`  | DXF (D96/TM) + GPKG, 100 m buffer                                                                                        |
+| `bundle_pdf_dxf` | `19,90 €` | Report + DXF + GPKG                                                                                                      |
+| `pack_3_bundles` | `49,00 €` | 3 × `bundle_pdf_dxf`, 18 % off, 12-month validity                                                                        |
+
+### Y.2 Business Rate Card (`segment = 'business'`, all-in, no DDV) & Credits
+
+| SKU                    | Price/mo   | Contents                                                                                                                                       |
+| :--------------------- | :--------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
+| `b2b_pro_monthly`      | `49,00 €`  | `8` reports/mo (`6,13 €/report` effective), unlimited DXF (fair-use 200/day), API 1 000 req/mo, 1 seat, 10 parcel watchlist                    |
+| `b2b_pro_plus_monthly` | `99,00 €`  | `25` reports/mo (`3,96 €/report` effective), batch CSV→DXF (50/job), API 5 000 req/mo, 3 seats, 50 watchlist, 1 white-label template           |
+| `b2b_studio_monthly`   | `189,00 €` | `60` reports/mo (`3,15 €/report` effective), batch 200/job, API 20 000 req/mo, 5 seats, 250 watchlist, white-label + `.docx`, priority support |
+| `b2b_enterprise`       | offer only | Volume, SLA, SSO, integration, dedicated support, invoicing on terms                                                                           |
+
+- **Annual Billing & Zero Rollover:** `×10` monthly (two months free), billed upfront. **Monthly subscription report quotas reset each billing cycle with zero rollover** (positioning `credits_10` / `credits_25` as 24-month no-commitment packs for irregular buyers).
+- **Overage Beyond Quota:** Pro `7,50 €`, Pro+ `6,50 €`, Studio `5,50 €` per report. DXF over fair-use (`200/day`) is blocked, never billed.
+- **Credits (`segment = 'credits'`, 24-month expiry, no auto-renew, no VAT line):** `credits_10` = `129,00 €` (`12,90 €/report`, 13 % off); `credits_25` = `289,00 €` (`11,56 €/report`, 22 % off).
+- **White-Label Rule:** White-label export exists only inside `b2b_studio_monthly` (`189,00 €/mo`) and `b2b_enterprise` (and `1` template in `b2b_pro_plus_monthly`); no standalone white-label SKU exists.
+- **DXF Packaging Rule:** DXF appears only as `dxf_only` (`9,90 €`) and inside `bundle_pdf_dxf` (`19,90 €`) / `pack_3_bundles` (`49,00 €`) — no third consumer DXF variant.
+
+### Y.3 Entitlement Matrix
+
+| Capability            | `free` | `pro`                | `pro_plus`           | `studio`             | `enterprise`   |
+| :-------------------- | :----- | :------------------- | :------------------- | :------------------- | :------------- |
+| Monthly reports       | —      | `8` (zero rollover)  | `25` (zero rollover) | `60` (zero rollover) | custom         |
+| Report overage        | —      | `7,50 €`             | `6,50 €`             | `5,50 €`             | contract       |
+| DXF fair-use cap      | —      | 200/day (hard block) | 200/day (hard block) | 200/day (hard block) | custom         |
+| Batch CSV→DXF         | —      | —                    | 50/job               | 200/job              | custom         |
+| API requests/mo       | —      | 1 000                | 5 000                | 20 000               | custom         |
+| Seats                 | 1      | 1                    | 3                    | 5                    | custom         |
+| Watchlist parcels     | —      | 10                   | 50                   | 250                  | custom         |
+| White-label / `.docx` | —      | —                    | 1 template           | full + `.docx`       | full + `.docx` |
+
+Generated from a single TypeScript capability table in `packages/mod-ops`; never duplicated manually. Monthly subscription report quotas reset each billing cycle with zero rollover.
+
+### Y.4 Subscription Lifecycle
+
+`trialing` → `active` → `past_due` → `suspended` → `cancelled` → `expired`. Transitions execute via `mod-ops` subscription commands with configurable dunning grace windows and seat proration rules. Monthly subscription report quotas reset each billing cycle with zero rollover.
+
+### Y.5 Promos (`pricing.promo` & `pricing.promo_redemption`)
+
+```sql
+CREATE TABLE pricing.promo (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  code            text NOT NULL UNIQUE,
+  discount_type   text NOT NULL CHECK (discount_type IN ('percent','fixed_eur')),
+  discount_value  numeric(10,2) NOT NULL CHECK (discount_value > 0),
+  max_redemptions integer,
+  valid_from      timestamptz NOT NULL DEFAULT now(),
+  valid_to        timestamptz,
+  active          boolean NOT NULL DEFAULT true
+);
+
+CREATE TABLE pricing.promo_redemption (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  promo_id    uuid NOT NULL REFERENCES pricing.promo(id),
+  order_id    uuid NOT NULL,
+  redeemed_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (promo_id, order_id)
+);
+```
+
+### Y.6 Single-Source-of-Truth, Checkout & Attribution Rules
+
+- **Prices Live Only in `pricing.price_version`:** MDX content files may not hardcode EUR prices; CI greps `apps/ui/content/cenik*` for `€` / currency literals.
+- **Public Pricing & Offer Routes:** `/cenik/zasebniki` (consumer one-off + packs) and `/cenik/podjetja` (business plans + credits), linked by crawlable `<a>` segmented control (`.gp-seg`). Both render `Cena je končna. Nismo zavezanci za DDV.` Custom offers render at `/ponudba/[token]` (`noindex`).
+- **Payment Methods & Attribution (`ADR-0005`, `ADR-0006`):** `payment_method ∈ {'card', 'bank_transfer'}` (`awaiting_bank_transfer` settled via `order.mark_bank_paid` within `bank_transfer_term_days`). Cookie-free `acquisition` (`utm_*` + referrer) is captured at checkout and persisted on `ops.order_ext.acquisition` + Stripe metadata (`order_id`, `price_version_id`, `acquisition`).
+
+---
+
+## Z. Content, Docs, Search & Organizations
+
+- **MDX-as-Code (`ADR-0004`):** Editorial, legal, and guide content lives in `apps/ui/content/**/*.mdx` validated at build time by Zod frontmatter schemas. A one-off Strapi migration script imports any legacy records before Stage B deletion of `apps/strapi`.
+- **Build-Time Search (`public/search-index.json` + Orama):** Prebuild compiles `apps/ui/content/**/*.mdx` into `apps/ui/public/search-index.json` queried client-side by Orama (`~15 KB gz`). Pagefind is deferred until static export (Pagefind requires prerendered HTML and is unreliable against ISR/SSR).
+- **Sitemap:** `sitemap.ts` merges filesystem MDX routes with dynamic database generators (`parcel_public_view`, municipalities, cadastral communities).
+- **Organizations & Seats:** `ops.company` → `account` → `ops.seat` with invite flow and seat counts enforced by `§Y.3` entitlements.
 
 ---
 
@@ -356,8 +622,9 @@ Python `ezdxf` CLI subprocess in `apps/worker` consumes `ElaborateV1` (`0m / 25m
   - Directly below: blurred/locked preview rows (_GZ-1C časovni pogoj_, _Mnenjedajalci_, _Komunalna infrastruktura ZKGJI_) with CTA to unlock DXF/PDF.
 - **PMTiles Attribute Preservation & CI Check:** Parcel PMTiles use compact keys (`ko`, `st`). A CI check decodes a `z15` tile to assert every parcel feature retains `ko` + `st` and mean tile size stays `< 500 KB`.
 - **Routes & Information Architecture (Free Summary vs. Paid Analysis):**
-  - **Free Summary Layer (L2, Indexable):** `/povzetek/[ko]/[st]` (no login, SSR `< 300 ms`, `JSON-LD Place`, `parcel:<eid>` cache tag) + `/povzetek/[ko]/[st]/pdf` (free 2-page PDF, watermark `"informativni povzetek"`, rate-limit `5/IP/day`), `/izracun` (public parcel-agnostic profitability calculator, all rates user-editable, labelled `"vaše predpostavke"`), `/iskalnik` (criteria search over `parcel_public_view`: NRP code, area range, boundary status, legalization class, utility presence, slope range, min inscribed-rectangle dimension), `/obcina/[slug]`, `/k.o./[slug]`, `/vodnik/*`.
-  - **Paid & Workspace Layer (L3, `Disallow` in `robots.ts`):** `/analiza/[ko]/[st]` + `/dokument.pdf` + `/skica.dxf` + `/skica.gpkg` (paid L3 _poročilo o nepremičnini_), `/moje/parcele` (favourites, rejected hidden on map, compare ≤ 5, asking price + listing URL, merge into one _gradbena parcela_), `/partnerji` directory, `/api` docs, white-label export (own logo + `.docx`).
+  - **Free Summary Layer (L2, Indexable):** `/povzetek/[ko]/[st]` (no login, SSR `< 300 ms`, `JSON-LD Place`, `parcel:<eid>` cache tag) + `/povzetek/[ko]/[st]/pdf` (free 2-page PDF, watermark `"informativni povzetek"`, rate-limit `5/IP/day`), `/izracun` (public parcel-agnostic profitability calculator, all rates user-editable, labelled `"vaše predpostavke"`), `/iskalnik` (criteria search over `parcel_public_view`: NRP code, area range, boundary status, legalization class, utility presence, slope range, min inscribed-rectangle dimension), `/obcina/[slug]`, `/k.o./[slug]`, `/vodnik/*`, `/cenik/zasebniki`, `/cenik/podjetja`.
+  - **Paid, Offer & Workspace Layer (L3, `Disallow` in `robots.ts` / `noindex`):** `/analiza/[ko]/[st]` + `/dokument.pdf` + `/skica.dxf` + `/skica.gpkg` (paid L3 _poročilo o nepremičnini_), `/ponudba/[token]` (`noindex`), `/moje/parcele` (favourites, rejected hidden on map, compare ≤ 5, asking price + listing URL, merge into one _gradbena parcela_), `/partnerji` directory, `/api-docs` (`mod-ops` OpenAPI), white-label export (own logo + `.docx`, Studio/Enterprise only).
+  - **Operator Origin (Separate):** `ops.geopodatki.si` (`apps/control-plane`, Cloudflare Access, never linked from `apps/ui`, zero `/admin` routes in `apps/ui`).
 - **Naming Guard (Mandatory UI/URL/Copy Rule):** Never render `"elaborat"` or `"izvod"` in UI, URLs, or user-facing copy — both are regulated terms. Free = `"povzetek"`, paid = `"analiza"` / `"poročilo o nepremičnini"`.
 - **AI Crawler Policy (`robots.ts` & `/llms.txt`):** `robots.ts` allows AI crawlers on `/`, `/povzetek/*`, `/obcina/*`, `/k.o./*`, `/vodnik/*` and disallows `/analiza/*`, `/moje/*`, `/api/*`. Publish `/llms.txt` pointing at the free summary layer.
 - **Zero-DB Map Clicks & Granular ISR:** MapLibre clicks read `ko`/`st` via `queryRenderedFeatures` (zero PG queries). Public SEO routes (`/povzetek/[ko]/[st]`, `/obcina/[slug]`, `/k.o./[slug]`) read `parcel_public_view` with `parcel:<eid>` cache tags (`use cache`) and `JSON-LD` `Place`/`Dataset` markup.
@@ -374,7 +641,7 @@ Full specification in [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md):
 
 - **Single Token Contract (`apps/ui/src/styles/tokens.css`):** Light-first default (`#FAFAF9` paper, `#FFFFFF` surface, `#E2E8F0` `--gp-line`, `#64748B` `--gp-line-control`, `#C8431A` `--gp-accent`, `#A83612` `--gp-accent-strong` / `#FFFFFF` contrast) and Dark mode (`#0B111A` bg, `#131C2B` surface, `#F97316` accent, `#0B111A` contrast).
 - **Map Palette:** Neutral grey parcels/buildings, desaturated NRP tints (`≤ 18%`), hatch-only restrictions, `--gp-accent` exclusive to selected parcel + primary CTA, and multi-channel status badges (`#0F766E` / `#B45309` / `#B91C1C` with icon + label).
-- **Brand Mark (`ge◎podatki`):** Inline SVG (`apps/ui/src/components/brand/Logo.tsx`) with size-specific redraws (`16px` ring+dot; `24px`/`32px+` with N/E/S/W datum ticks and `≥ 8`-unit clearance), optical kerning (`e→◎ -0.020em`, `◎→p -0.055em`), plus `icon.svg`, `favicon.ico`, `apple-icon.png` (`180×180`), `icon-192.png`, `icon-512.png`, and `maskable-512.png` (`20%` safe padding).
+- **Brand Mark (`ge◎podatki`):** Inline SVG (`apps/ui/src/components/brand/Logo.tsx`, strictly `ge◎podatki` with no `.si` suffix) using the locked **Asymmetric Geo-Data Datum Ring**: bold circular datum ring matching `Manrope 800` stem weight (`1.03×` x-height overshoot), zero protruding ticks, zero inner concentric ring, constructed from a **270° primary arc** (`currentColor`) + **90° North-East quadrant arc** (`var(--gp-accent)`) + solid center datum dot (`var(--gp-accent)`), `2.2` stroke width at `16px` favicon scale, optical kerning (`e→◎ -0.015em`, `◎→p -0.045em`), plus `icon.svg`, `favicon.ico`, `apple-icon.png` (`180×180`), `icon-192.png`, `icon-512.png`, and `maskable-512.png` (`20%` safe padding). See `DESIGN_SYSTEM.md §2` (single source of truth).
 - **Typography & Surfaces:** `Manrope` + `IBM Plex Mono` (`tabular-nums` via `.gp-num`), zero `backdrop-filter` when `[data-map-moving="true"]`, scroll-condensing `.gp-nav` pill (`82%` opacity + `blur(14px) saturate(180%)`), `.gp-map-overlay` (`94%`), and opaque `.gp-sheet` (`100dvh`, `env(safe-area-inset-bottom)`).
 - **Slovenian-Only Launch & Formatters:** `SUPPORTED_LOCALES = ["sl"]` (`404` on `/en` and `/de`, zero unbuilt `hreflang`), formal _vikanje_, sentence case, naming guard, and `apps/ui/src/lib/format-si.ts` (`dd. mm. yyyy`, 24h, `m`/`m²`/`km`/`°C`, decimal comma).
 - **Parcel Summary Contract (`ParcelSummaryV1`):** Shared Zod contract in `packages/mod-cadastre` (or shared contract module) backing the free `/povzetek/[ko]/[st]` summary and `(marcom)` preview card (`Primer prikaza`).
