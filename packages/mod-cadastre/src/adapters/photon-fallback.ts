@@ -13,7 +13,11 @@ interface PhotonFeatureCollection {
     geometry?: { coordinates?: [number, number] }
     properties?: {
       name?: string
+      street?: string
+      housenumber?: string
       city?: string
+      locality?: string
+      district?: string
       postcode?: string
       osm_type?: string
       osm_id?: number
@@ -53,7 +57,7 @@ export class PhotonFallbackClient {
     }, this.timeoutMs)
 
     try {
-      const url = `${this.baseUrl}/api/search?q=${encodeURIComponent(normalized)}&limit=${String(limit)}`
+      const url = `${this.baseUrl}/api?q=${encodeURIComponent(normalized)}&limit=${String(limit)}`
       const response = await this.fetchFn(url, {
         signal: controller.signal,
         headers: { accept: "application/json" },
@@ -66,19 +70,29 @@ export class PhotonFallbackClient {
       const features = Array.isArray(payload.features) ? payload.features : []
 
       return features
-        .filter(
-          (f) =>
+        .filter((f) => {
+          const props = f.properties
+          const hasLabel =
+            typeof props?.name === "string" || typeof props?.street === "string"
+
+          return (
             Array.isArray(f.geometry?.coordinates) &&
             f.geometry.coordinates.length >= 2 &&
-            typeof f.properties?.name === "string"
-        )
+            hasLabel
+          )
+        })
         .map((f) => {
           const coords = f.geometry?.coordinates ?? [0, 0]
           const props = f.properties ?? {}
+          const streetLine = [props.street, props.housenumber]
+            .filter(Boolean)
+            .join(" ")
+            .trim()
+          const label = props.name?.trim() || streetLine
 
           return {
-            name: props.name ?? "",
-            city: props.city ?? null,
+            name: label,
+            city: props.city ?? props.locality ?? props.district ?? null,
             postcode: props.postcode ?? null,
             lon: Number(coords[0]),
             lat: Number(coords[1]),

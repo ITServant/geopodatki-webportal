@@ -95,27 +95,34 @@ export async function GET(req: NextRequest) {
   let suggestions: AddressSuggestion[] = [...gursResults]
 
   const photonUrl = process.env.PHOTON_INTERNAL_URL?.trim()
-  if (gursResults.length < 3 && photonUrl) {
-    const photon = new PhotonFallbackClient({ baseUrl: photonUrl })
-    const hits = await photon.search(q, maxItems - gursResults.length)
-    const seen = new Set(suggestions.map((s) => s.addressLabel.toLowerCase()))
-    for (const hit of hits) {
-      const label = [hit.name, hit.postcode, hit.city]
-        .filter(Boolean)
-        .join(", ")
-      if (!label || seen.has(label.toLowerCase())) continue
-      seen.add(label.toLowerCase())
-      suggestions.push({
-        source: "photon",
-        eid: null,
-        koId: null,
-        koName: null,
-        parcelNumber: null,
-        addressLabel: label,
-        centroid: [hit.lon, hit.lat],
-      })
+  if (gursResults.length < 5 && photonUrl) {
+    try {
+      const photon = new PhotonFallbackClient({ baseUrl: photonUrl })
+      const hits = await photon.search(
+        q,
+        Math.max(1, maxItems - gursResults.length)
+      )
+      const seen = new Set(suggestions.map((s) => s.addressLabel.toLowerCase()))
+      for (const hit of hits) {
+        const label = [hit.name, hit.postcode, hit.city]
+          .filter(Boolean)
+          .join(", ")
+        if (!label || seen.has(label.toLowerCase())) continue
+        seen.add(label.toLowerCase())
+        suggestions.push({
+          source: "photon",
+          eid: null,
+          koId: null,
+          koName: null,
+          parcelNumber: null,
+          addressLabel: label,
+          centroid: [hit.lon, hit.lat],
+        })
+      }
+      suggestions = suggestions.slice(0, maxItems)
+    } catch {
+      // Keep GURS / offline suggestions if Photon is temporarily unreachable
     }
-    suggestions = suggestions.slice(0, maxItems)
   }
 
   return NextResponse.json({ suggestions })

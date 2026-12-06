@@ -38,6 +38,20 @@
   --gp-map-nrp-residential: rgb(15 118 110 / 0.16);
   --gp-map-nrp-agri: rgb(180 83 9 / 0.16);
   --gp-map-nrp-road: rgb(100 116 139 / 0.16);
+  --gp-map-water: #DBEAFE;
+  --gp-map-waterway: #93C5FD;
+  --gp-map-forest: #E5ECE4;
+  --gp-map-farmland: #F2F0E6;
+  --gp-map-park: #E2F2E6;
+  --gp-map-residential: #F1EFEA;
+  --gp-map-road-motorway: #D99B72;
+  --gp-map-road-primary: #CBD5E1;
+  --gp-map-road-secondary: #DCE3EC;
+  --gp-map-road-minor: #E9EEF4;
+  --gp-map-road-path: #CBD5E1;
+  --gp-map-boundary: #94A3B8;
+  --gp-map-label-ink: #334155;
+  --gp-map-label-halo: #FAFAF9;
 }
 
 [data-theme="dark"] {
@@ -78,6 +92,20 @@
   --gp-map-nrp-residential: rgb(15 118 110 / 0.18);
   --gp-map-nrp-agri: rgb(180 83 9 / 0.18);
   --gp-map-nrp-road: rgb(148 163 184 / 0.16);
+  --gp-map-water: #14263D;
+  --gp-map-waterway: #1E3A5F;
+  --gp-map-forest: #12211C;
+  --gp-map-farmland: #1B2018;
+  --gp-map-park: #142821;
+  --gp-map-residential: #151F2E;
+  --gp-map-road-motorway: #9A5A32;
+  --gp-map-road-primary: #3B4D66;
+  --gp-map-road-secondary: #2B3A4F;
+  --gp-map-road-minor: #1F2B3D;
+  --gp-map-road-path: #334155;
+  --gp-map-boundary: #475569;
+  --gp-map-label-ink: #CBD5E1;
+  --gp-map-label-halo: #0B111A;
 }
 
 .gp-num {

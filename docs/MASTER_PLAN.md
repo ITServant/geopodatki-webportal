@@ -622,11 +622,15 @@ CREATE TABLE pricing.promo_redemption (
   - Two waitlist tracks routed into `@itservant/mod-crm` via `@itservant/mod-forms`, with GDPR consent (`@itservant/mod-consent`) and anonymized Umami tracking (`@itservant/mod-telemetry`):
     - **Track A (`owner_waitlist`):** _Lastniki nepremičnin_ — pre-launch alert for free cadastral lookup and GZ-1C legalization pre-check.
     - **Track B (`pro_partner_waitlist`):** _Geodeti, arhitekti, nepremičninske agencije_ — early B2B Pro DXF/PDF access and partner lead-routing network.
-- **Address-First, Map-First, Mobile-First Entry (`<AddressOmnibox/>`):**
-  - Every primary user flow starts from a single `<AddressOmnibox/>` (`"Vnesite naslov, kraj ali št. parcele..."`) in the `/` hero and floating on `/zemljevid`, backed by GURS `cadastre.address_search` + `vm209` Photon fallback (`PHOTON_INTERNAL_URL`) or direct map tap—never requiring users to know `k.o.` or parcel numbers upfront.
-- **Decluttered Navigation & Tabbed Pricing:**
-  - Primary `<MarcomHeader/>` shows **Zemljevid**, **Cenik**, and **Vodnik**; power-user tools (`/iskalnik`, `/izracun`, `/partnerji`, `/api-docs`) live in a secondary footer/tools section.
-  - `/cenik` renders an instant client-side segmented pill switching between `Zasebniki` and `Podjetja` (updating `?tab=` via `history.replaceState` without reload, with `/cenik/zasebniki` and `/cenik/podjetja` deep-linking to the active tab).
+- **Map-First Homepage (`/`):**
+  - The root route `/` opens directly into the full-viewport (`100dvh`) interactive MapLibre GL JS portal backed by `slovenia.pmtiles` with a prominent floating `<AddressOmnibox/>` search engine front and center, plus a compact, dismissible first-visit value pill explaining what `geopodatki.si` does in 3 seconds. `/zemljevid` renders the identical map view preserving query parameters (`?q=&lat=&lon=&ko=&st=`).
+- **Zero-Jargon Address-First Entry (`<AddressOmnibox/>`):**
+  - Users enter a plain Slovenian street address, locality, or landmark (resolved via GURS `cadastre.address_search` + `vm209` Photon fallback at `PHOTON_INTERNAL_URL`), or tap anywhere on the map for vacant plots—never requiring users to know `k.o.` or parcel numbers upfront.
+- **Honest "Free Means Truly Free" Contract (Zero Bait-and-Switch):**
+  - Every free feature—address search, map click inspection, `/povzetek/[ko]/[st]`, and the 2-page watermarked `informativni povzetek` PDF download—is 100% accessible with **zero login, zero email gate, and zero subscription trap**.
+  - Paid deliverables (`Poročilo o nepremičnini` `14,90 €`, `DXF + GPKG` `9,90 €`, `Paket` `19,90 €`, and B2B plans on `/cenik`) are presented transparently upfront with `"Cena je končna. Nismo zavezanci za DDV."`.
+- **Mobile-First & Decluttered Shell:**
+  - Thumb-friendly bottom sheet on mobile (`< 768px`) / floating side card on desktop, unified `/cenik` tab pill (`Zasebniki` | `Podjetja` updating `?tab=` via `history.replaceState` without reload, with `/cenik/zasebniki` and `/cenik/podjetja` deep-linking to the active tab), and simplified primary navigation (`Iskalnik / Zemljevid` on `/`, `Cenik`, `Vodnik`, with power-user tools `/iskalnik`, `/izracun`, and `/partnerji` grouped under _Napredna orodja_).
 - **Phase 1a UX Specification — "5-Second Aha!" Free Parcel Inspector:**
   - Every free parcel click surfaces three immediate high-signal indicators above the locked paywall preview:
     1. _Urejenost meje_ badge (`UREJENA` green / `NEUREJENA` amber / `DELNO_UREJENA` amber).

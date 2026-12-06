@@ -29,9 +29,11 @@ export function formatTime24(input: Date | string): string {
 }
 
 function formatNumberSI(value: number, maximumFractionDigits = 2): string {
+  const safeMax = Math.max(0, Math.min(20, Math.trunc(maximumFractionDigits)))
+  const minDigits = safeMax > 0 && !Number.isSafeInteger(value) ? 1 : 0
   const formatter = new Intl.NumberFormat(SI_LOCALE, {
-    minimumFractionDigits: Number.isSafeInteger(value) ? 0 : 1,
-    maximumFractionDigits,
+    minimumFractionDigits: minDigits,
+    maximumFractionDigits: safeMax,
   })
 
   return formatter.format(value)

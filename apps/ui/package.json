@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "prebuild": "node scripts/build-search-index.mjs",
-    "build": "NODE_OPTIONS=--max-old-space-size=4096 next build",
+    "build": "rm -rf .next && NODE_OPTIONS=--max-old-space-size=4096 next build",
     "build:static": "NEXT_OUTPUT=export NODE_OPTIONS=--max-old-space-size=4096 next build",
     "dev": "next dev",
     "lint": "eslint -c ./eslint.config.mjs './**/*.{js,ts,jsx,tsx,cjs,mjs}'",
@@ -13,7 +13,7 @@
     "start": "next start",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "browserslist": [
     ">0.3%",

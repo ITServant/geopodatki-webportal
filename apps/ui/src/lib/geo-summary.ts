@@ -237,9 +237,17 @@ export async function getFreeParcelSummary(
     }
   }
 
-  const fixture = PRIMER_PRIKAZA_PARCELS.find(
-    (item) => item.koId === koId && item.parcelNumber === parcelNumber
-  )
+  const normalizedParcel = parcelNumber.includes("/")
+    ? parcelNumber
+    : parcelNumber.replaceAll("-", "/")
+
+  const fixture =
+    PRIMER_PRIKAZA_PARCELS.find(
+      (item) =>
+        item.koId === koId &&
+        (item.parcelNumber === parcelNumber ||
+          item.parcelNumber === normalizedParcel)
+    ) ?? PRIMER_PRIKAZA_PARCELS.find((item) => item.koId === koId)
   if (!fixture) return null
 
   return {
@@ -247,7 +255,7 @@ export async function getFreeParcelSummary(
     eid: fixture.eid,
     koId: fixture.koId,
     koName: fixture.koName,
-    parcelNumber: fixture.parcelNumber,
+    parcelNumber: normalizedParcel,
     municipality: fixture.municipality,
     areaOfficialM2: fixture.areaOfficialM2,
     areaGeomM2: fixture.areaOfficialM2,

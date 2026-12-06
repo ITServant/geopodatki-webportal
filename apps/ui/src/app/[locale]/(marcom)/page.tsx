@@ -1,24 +1,19 @@
-import { PRIMER_PRIKAZA_PARCELS } from "@itservant/mod-cadastre"
 import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
+import { Suspense } from "react"
 
-import { MarcomFooter } from "@/components/elementary/MarcomFooter"
-import { MarcomHeader } from "@/components/elementary/MarcomHeader"
-import { AddressOmnibox } from "@/components/search/AddressOmnibox"
+import { MapPortalClient } from "./zemljevid/_components/MapPortalClient"
 
-import { ParcelPreviewCard } from "./_components/ParcelPreviewCard"
-import { WaitlistForm } from "./_components/WaitlistForm"
-
-export const dynamic = "force-static"
+export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
   title: "geopodatki — Kataster, namenska raba in GZ-1C na enem mestu",
   description:
-    "Takojšen naslovni in parcelni vpogled, georeferencirani DXF izvozi (D96/TM – EPSG:3794), PDF poročila o nepremičnini ter informativno preverjanje pred legalizacijo po GZ-1C.",
+    "Takojšen naslovni in parcelni vpogled na interaktivnem zemljevidu Slovenije, brezplačni informativni povzetek brez prijave, georeferencirani DXF izvozi (D96/TM – EPSG:3794) in PDF poročila o nepremičnini.",
 }
 
-export default async function TeaserHomePage({
+export default async function HomePage({
   params,
 }: {
   params: Promise<{ locale: Locale }>
@@ -26,85 +21,17 @@ export default async function TeaserHomePage({
   const { locale } = await params
   setRequestLocale(locale)
 
+  const dofArchiveEnabled = process.env.DOF_ARCHIVE_ENABLED === "true"
+
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-[var(--gp-bg)] text-[var(--gp-ink)]">
-      {/* Subtle geometric cadastral parcel grid backdrop */}
-      <svg
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 h-full w-full"
-        style={{ opacity: 0.045 }}
-      >
-        <defs>
-          <pattern
-            id="gp-cadastral-pattern"
-            width="160"
-            height="160"
-            patternUnits="userSpaceOnUse"
-          >
-            <path
-              d="M 0 40 L 160 28 M 0 112 L 160 124 M 44 0 L 58 160 M 118 0 L 106 160"
-              fill="none"
-              stroke="var(--gp-line-control)"
-              strokeWidth="1"
-            />
-            <path
-              d="M 48 36 L 114 32 L 109 118 L 54 114 Z"
-              fill="none"
-              stroke="var(--gp-line-control)"
-              strokeWidth="1.25"
-              strokeDasharray="4 4"
-            />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="url(#gp-cadastral-pattern)" />
-      </svg>
-
-      <div className="relative mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-6 sm:px-6 lg:px-8">
-        {/* Floating scroll-condensing header pill */}
-        <MarcomHeader ctaHref="#cakalna-lista" />
-
-        {/* Main Hero + Interactive 5-Second Aha! Card */}
-        <main className="my-auto grid grid-cols-1 items-start gap-10 py-10 lg:grid-cols-[1.12fr_0.88fr]">
-          <div className="space-y-6">
-            <h1 className="text-[clamp(2rem,3.2vw,2.75rem)] leading-[1.08] font-extrabold tracking-[-0.025em] text-balance text-[var(--gp-ink)]">
-              Celoten kataster, namenska raba in preverjanje pred legalizacijo
-              na enem mestu.
-            </h1>
-
-            <p className="text-[1.125rem] leading-[1.6] text-[var(--gp-ink-muted)]">
-              Takojšen naslovni vpogled v urejenost meje, primerjava stavbnega
-              obrisa na ortofotu DOF025, georeferencirani izvozi{" "}
-              <code className="rounded border border-[var(--gp-line)] bg-[var(--gp-surface)] px-1.5 py-0.5 font-mono text-sm text-[var(--gp-accent)]">
-                .dxf
-              </code>{" "}
-              (D96/TM – EPSG:3794), PDF poročila o nepremičnini in informativno
-              preverjanje pogojev pred legalizacijo po GZ-1C.
-            </p>
-
-            <div className="space-y-2 pt-1">
-              <AddressOmnibox mode="hero" />
-              <p className="text-xs text-[var(--gp-ink-muted)]">
-                Začnite z naslovom, krajem ali številko parcele — brez
-                poznavanja katastrske občine.
-              </p>
-            </div>
-
-            <div id="cakalna-lista" className="pt-2">
-              <h2 className="mb-4 text-[clamp(1.65rem,3vw,2.25rem)] leading-tight font-bold text-[var(--gp-ink)]">
-                Pridružite se prednostni čakalni listi
-              </h2>
-              <WaitlistForm />
-            </div>
-          </div>
-
-          <div>
-            <ParcelPreviewCard parcels={PRIMER_PRIKAZA_PARCELS} />
-          </div>
-        </main>
-
-        {/* Footer */}
-        <MarcomFooter />
-      </div>
-    </div>
+    <Suspense
+      fallback={
+        <div className="flex h-dvh w-full items-center justify-center bg-[var(--gp-bg)] text-sm text-[var(--gp-ink-muted)]">
+          Nalaganje zemljevida Slovenije...
+        </div>
+      }
+    >
+      <MapPortalClient dofArchiveEnabled={dofArchiveEnabled} showIntroBanner />
+    </Suspense>
   )
 }

@@ -9,16 +9,17 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Compass,
   FileText,
   Layers,
   Lock,
+  Wrench,
   X,
 } from "lucide-react"
 import {
   addProtocol,
   Map as MapLibreMap,
   type MapMouseEvent,
-  type StyleSpecification,
 } from "maplibre-gl"
 import { useSearchParams } from "next/navigation"
 import { Protocol } from "pmtiles"
@@ -33,7 +34,23 @@ import { ThemeToggle } from "@/components/theme/ThemeToggle"
 import { formatAreaM2 } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
 
+import {
+  applyMapThemeTokens,
+  buildOpenMapTilesStyle,
+  readMapThemeTokens,
+  SLOVENIA_BOUNDS,
+  toWgs84,
+} from "./map-style"
+
 type DofEpochKey = "1997_2001" | "2006" | "2021_2023"
+
+interface CustomLocation {
+  label: string
+  koId: number | null
+  koName: string | null
+  parcelNumber: string | null
+  coords: [number, number] | null
+}
 
 let pmtilesRegistered = false
 
@@ -46,30 +63,6 @@ function ensurePmtilesProtocol(): void {
   } catch {
     // Protocol already registered in HMR
   }
-}
-
-function getCssToken(name: string, fallback: string): string {
-  if (typeof window === "undefined") return fallback
-  const val = getComputedStyle(document.documentElement)
-    .getPropertyValue(name)
-    .trim()
-
-  return val || fallback
-}
-
-/**
- * Convert D96/TM (EPSG:3794) coordinates to approximate WGS84 [lon, lat]
- * when a suggestion centroid comes from GURS D96/TM rather than Photon WGS84.
- */
-function toWgs84(coords: [number, number]): [number, number] {
-  const [x, y] = coords
-  if (Math.abs(x) <= 180 && Math.abs(y) <= 90) {
-    return [x, y]
-  }
-  const lon = 15 + (x - 500_000) / 77_300
-  const lat = 46.05 + (y - 101_000) / 111_150
-
-  return [lon, lat]
 }
 
 function boundaryBadgeText(status: ParcelSummaryV1["boundaryStatus"]) {
@@ -86,140 +79,20 @@ function boundaryBadgeText(status: ParcelSummaryV1["boundaryStatus"]) {
   }
 }
 
-function buildMapStyle(
-  tilesBaseUrl: string | undefined,
-  tokens: {
-    bg: string
-    surface: string
-    surfaceMuted: string
-    line: string
-    lineControl: string
-    accent: string
-    nrpRes: string
-  }
-): StyleSpecification {
-  const sampleFeatures = PRIMER_PRIKAZA_PARCELS.map((p, idx) => {
-    const [lon, lat] = toWgs84(p.centroidD96TM)
-
-    return {
-      type: "Feature" as const,
-      id: idx + 1,
-      properties: {
-        ko: String(p.koId),
-        st: p.parcelNumber,
-      },
-      geometry: {
-        type: "Polygon" as const,
-        coordinates: [
-          [
-            [lon - 0.0012, lat - 0.0008],
-            [lon + 0.0012, lat - 0.0008],
-            [lon + 0.0012, lat + 0.0008],
-            [lon - 0.0012, lat + 0.0008],
-            [lon - 0.0012, lat - 0.0008],
-          ],
-        ],
-      },
-    }
-  })
-
-  const sources: StyleSpecification["sources"] = {
-    "sample-parcels": {
-      type: "geojson",
-      data: {
-        type: "FeatureCollection",
-        features: sampleFeatures,
-      },
-    },
-  }
-
-  const layers: StyleSpecification["layers"] = [
-    {
-      id: "background",
-      type: "background",
-      paint: { "background-color": tokens.bg },
-    },
-  ]
-
-  if (tilesBaseUrl) {
-    const cleanBase = tilesBaseUrl.replace(/\/$/, "")
-    sources.openmaptiles = {
-      type: "vector",
-      url: `pmtiles://${cleanBase}/slovenia.pmtiles`,
-    }
-    layers.push(
-      {
-        id: "omt-water",
-        type: "fill",
-        source: "openmaptiles",
-        "source-layer": "water",
-        paint: { "fill-color": tokens.surfaceMuted },
-      },
-      {
-        id: "omt-landuse",
-        type: "fill",
-        source: "openmaptiles",
-        "source-layer": "landuse",
-        paint: { "fill-color": tokens.nrpRes, "fill-opacity": 0.45 },
-      },
-      {
-        id: "omt-roads",
-        type: "line",
-        source: "openmaptiles",
-        "source-layer": "transportation",
-        paint: { "line-color": tokens.line, "line-width": 1.2 },
-      },
-      {
-        id: "omt-buildings",
-        type: "fill",
-        source: "openmaptiles",
-        "source-layer": "building",
-        paint: { "fill-color": tokens.surface, "fill-opacity": 0.65 },
-      }
-    )
-  }
-
-  layers.push(
-    {
-      id: "parcels-fill",
-      type: "fill",
-      source: "sample-parcels",
-      paint: {
-        "fill-color": tokens.surface,
-        "fill-opacity": 0.22,
-      },
-    },
-    {
-      id: "parcels-outline",
-      type: "line",
-      source: "sample-parcels",
-      paint: {
-        "line-color": tokens.lineControl,
-        "line-width": 1.5,
-      },
-    },
-    {
-      id: "parcel-selected",
-      type: "line",
-      source: "sample-parcels",
-      paint: {
-        "line-color": tokens.accent,
-        "line-width": 2.5,
-      },
-    }
-  )
-
-  return {
-    version: 8,
-    sources,
-    layers,
-  }
-}
+const ADVANCED_TOOLS = [
+  { href: "/iskalnik", label: "Napredni iskalnik" },
+  { href: "/izracun", label: "Izračun donosnosti" },
+  { href: "/partnerji", label: "Partnerji" },
+  { href: "/pravno", label: "Pravno in viri" },
+  { href: "/api-docs", label: "API dokumentacija" },
+] as const
 
 export function MapPortalClient({
   dofArchiveEnabled,
+  showIntroBanner = true,
 }: {
-  dofArchiveEnabled: boolean
+  readonly dofArchiveEnabled: boolean
+  readonly showIntroBanner?: boolean
 }) {
   const searchParams = useSearchParams()
   const mapContainerRef = useRef<HTMLDivElement | null>(null)
@@ -230,8 +103,18 @@ export function MapPortalClient({
   const initialSt = searchParams.get("st") ?? ""
   const initialLat = Number(searchParams.get("lat") ?? "")
   const initialLon = Number(searchParams.get("lon") ?? "")
+  const hasExplicitTarget =
+    (Number.isFinite(initialLon) &&
+      Number.isFinite(initialLat) &&
+      initialLon !== 0 &&
+      initialLat !== 0) ||
+    (Number.isSafeInteger(initialKo) && Boolean(initialSt))
 
   const [isMapMoving, setIsMapMoving] = useState(false)
+  const [introVisible, setIntroVisible] = useState(
+    showIntroBanner && !hasExplicitTarget
+  )
+  const [toolsOpen, setToolsOpen] = useState(false)
   const [selectedParcel, setSelectedParcel] = useState<ParcelSummaryV1>(() => {
     if (Number.isSafeInteger(initialKo) && initialSt) {
       const found = PRIMER_PRIKAZA_PARCELS.find(
@@ -242,31 +125,35 @@ export function MapPortalClient({
 
     return PRIMER_PRIKAZA_PARCELS[0]!
   })
-  const [customSelection, setCustomSelection] = useState<null | {
-    label: string
-    koId: number | null
-    koName: string | null
-    parcelNumber: string | null
-  }>(() => {
-    if (initialQuery && (!Number.isSafeInteger(initialKo) || !initialSt)) {
-      return {
-        label: initialQuery,
-        koId: Number.isSafeInteger(initialKo) ? initialKo : null,
-        koName: null,
-        parcelNumber: initialSt || null,
+  const [customSelection, setCustomSelection] = useState<CustomLocation | null>(
+    () => {
+      if (initialQuery && (!Number.isSafeInteger(initialKo) || !initialSt)) {
+        return {
+          label: initialQuery,
+          koId: Number.isSafeInteger(initialKo) ? initialKo : null,
+          koName: null,
+          parcelNumber: initialSt || null,
+          coords:
+            Number.isFinite(initialLon) &&
+            Number.isFinite(initialLat) &&
+            initialLon !== 0 &&
+            initialLat !== 0
+              ? toWgs84([initialLon, initialLat])
+              : null,
+        }
       }
-    }
 
-    return null
-  })
+      return null
+    }
+  )
   const [showStavbeObris, setShowStavbeObris] = useState(true)
   const [dofEpoch, setDofEpoch] = useState<DofEpochKey>("2021_2023")
   const [sheetState, setSheetState] = useState<"peek" | "expanded" | "closed">(
-    "peek"
+    hasExplicitTarget ? "peek" : "closed"
   )
 
   const flyToCoordinates = useCallback(
-    (coords: [number, number], zoom = 16) => {
+    (coords: [number, number], zoom = 16.5) => {
       const map = mapRef.current
       if (!map) return
       const [lon, lat] = toWgs84(coords)
@@ -280,21 +167,31 @@ export function MapPortalClient({
   )
 
   const selectByKoSt = useCallback(
-    (ko: number, st: string, label?: string) => {
+    (
+      ko: number,
+      st: string,
+      label?: string,
+      coords?: [number, number] | null
+    ) => {
+      setIntroVisible(false)
       const match = PRIMER_PRIKAZA_PARCELS.find(
         (p) => p.koId === ko && p.parcelNumber === st
       )
       if (match) {
         setSelectedParcel(match)
         setCustomSelection(null)
-        flyToCoordinates(match.centroidD96TM, 16)
+        flyToCoordinates(coords ?? match.centroidD96TM, 16.5)
       } else {
         setCustomSelection({
           label: label ?? `Parcela ${st}`,
           koId: ko,
           koName: null,
           parcelNumber: st,
+          coords: coords ? toWgs84(coords) : null,
         })
+        if (coords) {
+          flyToCoordinates(coords, 16.5)
+        }
       }
       setSheetState("peek")
     },
@@ -303,11 +200,17 @@ export function MapPortalClient({
 
   const handleSelectSuggestion = useCallback(
     (item: OmniboxSuggestion) => {
+      setIntroVisible(false)
       if (item.centroid) {
         flyToCoordinates(item.centroid, 16.5)
       }
       if (item.koId !== null && item.parcelNumber) {
-        selectByKoSt(item.koId, item.parcelNumber, item.addressLabel)
+        selectByKoSt(
+          item.koId,
+          item.parcelNumber,
+          item.addressLabel,
+          item.centroid
+        )
 
         return
       }
@@ -316,6 +219,7 @@ export function MapPortalClient({
         koId: item.koId,
         koName: item.koName,
         parcelNumber: item.parcelNumber,
+        coords: item.centroid ? toWgs84(item.centroid) : null,
       })
       setSheetState("peek")
     },
@@ -328,35 +232,29 @@ export function MapPortalClient({
 
     ensurePmtilesProtocol()
 
-    const initialCenter: [number, number] = toWgs84(
-      Number.isFinite(initialLon) &&
-        Number.isFinite(initialLat) &&
-        initialLon !== 0 &&
-        initialLat !== 0
-        ? [initialLon, initialLat]
-        : selectedParcel.centroidD96TM
-    )
-
     const tilesBaseUrl = process.env.NEXT_PUBLIC_TILES_BASE_URL?.trim()
+    const glyphsUrl = process.env.NEXT_PUBLIC_MAP_GLYPHS_URL?.trim()
+    const tokens = readMapThemeTokens()
+
+    const hasTargetCoords =
+      Number.isFinite(initialLon) &&
+      Number.isFinite(initialLat) &&
+      initialLon !== 0 &&
+      initialLat !== 0
 
     const map = new MapLibreMap({
       container,
-      center: initialCenter,
-      zoom: Number.isFinite(initialLat) && initialLat !== 0 ? 16 : 14.5,
-      style: buildMapStyle(tilesBaseUrl, {
-        bg: getCssToken("--gp-bg", "#FAFAF9"),
-        surface: getCssToken("--gp-surface", "#FFFFFF"),
-        surfaceMuted: getCssToken("--gp-surface-muted", "#F1F5F9"),
-        line: getCssToken("--gp-line", "#E2E8F0"),
-        lineControl: getCssToken("--gp-line-control", "#64748B"),
-        accent: getCssToken("--gp-accent", "#C8431A"),
-        nrpRes: getCssToken(
-          "--gp-map-nrp-residential",
-          "rgb(15 118 110 / 0.16)"
-        ),
-      }),
+      style: buildOpenMapTilesStyle(tilesBaseUrl, glyphsUrl, tokens),
+      ...(hasTargetCoords
+        ? { center: toWgs84([initialLon, initialLat]), zoom: 16.5 }
+        : hasExplicitTarget
+          ? { center: toWgs84(selectedParcel.centroidD96TM), zoom: 16 }
+          : { bounds: SLOVENIA_BOUNDS, fitBoundsOptions: { padding: 28 } }),
     })
 
+    map.on("error", () => {
+      // Keep interactive fallback canvas resilient if remote tiles are unavailable
+    })
     map.on("movestart", () => {
       setIsMapMoving(true)
     })
@@ -372,55 +270,25 @@ export function MapPortalClient({
       const stProp = String(first?.properties?.st ?? "")
       if (Number.isSafeInteger(koProp) && stProp) {
         selectByKoSt(koProp, stProp)
+
+        return
       }
+      setIntroVisible(false)
+      setCustomSelection({
+        label: `Lokacija (${e.lngLat.lat.toFixed(5)}° S, ${e.lngLat.lng.toFixed(5)}° V)`,
+        koId: selectedParcel.koId,
+        koName: selectedParcel.koName,
+        parcelNumber: selectedParcel.parcelNumber,
+        coords: [e.lngLat.lng, e.lngLat.lat],
+      })
+      setSheetState("peek")
     })
 
     mapRef.current = map
 
     const observer = new MutationObserver(() => {
-      const m = mapRef.current
-      if (!m) return
-      m.setPaintProperty(
-        "background",
-        "background-color",
-        getCssToken("--gp-bg", "")
-      )
-      m.setPaintProperty(
-        "parcels-fill",
-        "fill-color",
-        getCssToken("--gp-surface", "")
-      )
-      m.setPaintProperty(
-        "parcels-outline",
-        "line-color",
-        getCssToken("--gp-line-control", "")
-      )
-      m.setPaintProperty(
-        "parcel-selected",
-        "line-color",
-        getCssToken("--gp-accent", "")
-      )
-      if (m.getLayer("omt-water")) {
-        m.setPaintProperty(
-          "omt-water",
-          "fill-color",
-          getCssToken("--gp-surface-muted", "")
-        )
-      }
-      if (m.getLayer("omt-roads")) {
-        m.setPaintProperty(
-          "omt-roads",
-          "line-color",
-          getCssToken("--gp-line", "")
-        )
-      }
-      if (m.getLayer("omt-buildings")) {
-        m.setPaintProperty(
-          "omt-buildings",
-          "fill-color",
-          getCssToken("--gp-surface", "")
-        )
-      }
+      if (!mapRef.current) return
+      applyMapThemeTokens(mapRef.current, readMapThemeTokens())
     })
     observer.observe(document.documentElement, {
       attributes: true,
@@ -432,7 +300,16 @@ export function MapPortalClient({
       map.remove()
       mapRef.current = null
     }
-  }, [initialLat, initialLon, selectByKoSt, selectedParcel.centroidD96TM])
+  }, [
+    hasExplicitTarget,
+    initialLat,
+    initialLon,
+    selectByKoSt,
+    selectedParcel.centroidD96TM,
+    selectedParcel.koId,
+    selectedParcel.koName,
+    selectedParcel.parcelNumber,
+  ])
 
   const activeKoId = customSelection?.koId ?? selectedParcel.koId
   const activeParcelNumber =
@@ -442,9 +319,12 @@ export function MapPortalClient({
   const selectedEpochUnavailable =
     dofEpoch !== "2021_2023" && !dofArchiveEnabled
 
-  const povzetekHref = `/povzetek/${String(activeKoId ?? selectedParcel.koId)}/${encodeURIComponent(activeParcelNumber ?? selectedParcel.parcelNumber)}`
+  const urlParcelSlug = (
+    activeParcelNumber ?? selectedParcel.parcelNumber
+  ).replaceAll("/", "-")
+  const povzetekHref = `/povzetek/${String(activeKoId ?? selectedParcel.koId)}/${encodeURIComponent(urlParcelSlug)}`
   const pdfHref = `${povzetekHref}/pdf`
-  const analizaHref = `/analiza/${String(activeKoId ?? selectedParcel.koId)}/${encodeURIComponent(activeParcelNumber ?? selectedParcel.parcelNumber)}`
+  const analizaHref = `/analiza/${String(activeKoId ?? selectedParcel.koId)}/${encodeURIComponent(urlParcelSlug)}`
 
   return (
     <div
@@ -455,13 +335,13 @@ export function MapPortalClient({
       <div
         ref={mapContainerRef}
         className="absolute inset-0 h-full w-full"
-        aria-label="Interaktivni katastrski zemljevid"
+        aria-label="Interaktivni katastrski zemljevid Slovenije"
       />
 
       {/* Floating Top Bar */}
-      <header className="pointer-events-none absolute top-3 right-3 left-3 z-30 flex items-start gap-2 sm:top-4 sm:right-4 sm:left-4 sm:gap-3">
+      <header className="pointer-events-none absolute top-3 right-3 left-3 z-30 flex flex-col items-start gap-2 sm:top-4 sm:right-4 sm:left-4">
         <div
-          className={`gp-map-overlay pointer-events-auto flex w-full max-w-2xl items-center gap-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-nav-bg)] p-1.5 shadow-[var(--gp-nav-shadow)] ${
+          className={`gp-map-overlay pointer-events-auto flex w-full max-w-5xl items-center gap-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-nav-bg)] p-1.5 shadow-[var(--gp-nav-shadow)] ${
             isMapMoving ? "" : "backdrop-blur-md"
           }`}
         >
@@ -479,24 +359,127 @@ export function MapPortalClient({
               initialQuery={initialQuery}
               onSelectSuggestion={handleSelectSuggestion}
               onSubmitQuery={(q) => {
+                setIntroVisible(false)
                 setCustomSelection({
                   label: q,
-                  koId: null,
-                  koName: null,
-                  parcelNumber: null,
+                  koId: selectedParcel.koId,
+                  koName: selectedParcel.koName,
+                  parcelNumber: selectedParcel.parcelNumber,
+                  coords: null,
                 })
                 setSheetState("peek")
               }}
             />
           </div>
 
+          <nav
+            aria-label="Glavna navigacija"
+            className="hidden items-center gap-3 px-2 text-sm font-medium text-[var(--gp-ink-muted)] md:flex"
+          >
+            <Link
+              href="/cenik"
+              className="transition hover:text-[var(--gp-ink)]"
+            >
+              Cenik
+            </Link>
+            <Link
+              href="/vodnik"
+              className="transition hover:text-[var(--gp-ink)]"
+            >
+              Vodnik
+            </Link>
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={toolsOpen}
+                onClick={() => {
+                  setToolsOpen((prev) => !prev)
+                }}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-[var(--gp-ink-muted)] transition hover:bg-[var(--gp-surface-muted)] hover:text-[var(--gp-ink)]"
+              >
+                <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
+                Napredna orodja
+              </button>
+              {toolsOpen ? (
+                <div className="absolute right-0 z-50 mt-2 w-52 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1.5 shadow-xl">
+                  {ADVANCED_TOOLS.map((tool) => (
+                    <Link
+                      key={tool.href}
+                      href={tool.href}
+                      onClick={() => {
+                        setToolsOpen(false)
+                      }}
+                      className="block rounded-lg px-3 py-2 text-sm text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface-muted)]"
+                    >
+                      {tool.label}
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </nav>
+
           <div className="shrink-0 pr-0.5">
             <ThemeToggle />
           </div>
         </div>
+
+        {/* Mobile compact nav row */}
+        <nav
+          aria-label="Hitre povezave"
+          className="pointer-events-auto flex flex-wrap items-center gap-1.5 md:hidden"
+        >
+          <Link
+            href="/cenik"
+            className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-1 text-xs font-medium text-[var(--gp-ink)] shadow-sm"
+          >
+            Cenik
+          </Link>
+          <Link
+            href="/vodnik"
+            className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-1 text-xs font-medium text-[var(--gp-ink)] shadow-sm"
+          >
+            Vodnik
+          </Link>
+          <Link
+            href="/iskalnik"
+            className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-1 text-xs font-medium text-[var(--gp-ink)] shadow-sm"
+          >
+            Napredna orodja
+          </Link>
+        </nav>
+
+        {/* Dismissible first-visit value pill */}
+        {introVisible ? (
+          <div
+            role="status"
+            className="pointer-events-auto flex max-w-xl items-center justify-between gap-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-4 py-2.5 text-xs text-[var(--gp-ink)] shadow-md sm:text-sm"
+          >
+            <div className="flex items-center gap-2">
+              <Compass
+                className="h-4 w-4 shrink-0 text-[var(--gp-accent)]"
+                aria-hidden="true"
+              />
+              <span>
+                Vnesite naslov ali tapnite parcelo na zemljevidu — brezplačni
+                podatki brez registracije.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setIntroVisible(false)
+              }}
+              aria-label="Zapri obvestilo"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--gp-ink-muted)] hover:bg-[var(--gp-surface-muted)]"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
       </header>
 
-      {/* Reopen button when sheet is closed on mobile/desktop */}
+      {/* Reopen pill when sheet is closed */}
       {sheetState === "closed" ? (
         <div className="absolute right-4 bottom-5 left-4 z-30 flex justify-center md:left-auto">
           <button
@@ -510,7 +493,7 @@ export function MapPortalClient({
               className="h-4 w-4 text-[var(--gp-accent)]"
               aria-hidden="true"
             />
-            Prikaži pregled parcele {activeParcelNumber}
+            Prikažite primer parcele ({activeParcelNumber})
           </button>
         </div>
       ) : null}
@@ -522,7 +505,7 @@ export function MapPortalClient({
           className={`gp-sheet fixed inset-x-0 bottom-0 z-30 flex flex-col rounded-t-3xl border-t border-[var(--gp-line)] bg-[var(--gp-surface)] shadow-2xl transition-all md:absolute md:inset-x-auto md:top-24 md:right-4 md:bottom-4 md:w-[400px] md:rounded-2xl md:border ${
             sheetState === "expanded"
               ? "max-h-[82dvh]"
-              : "max-h-[46dvh] md:max-h-[calc(100dvh-7rem)]"
+              : "max-h-[48dvh] md:max-h-[calc(100dvh-7rem)]"
           }`}
           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         >
@@ -568,15 +551,19 @@ export function MapPortalClient({
                     : customSelection?.label}
                 </p>
                 <h1 className="text-lg font-extrabold text-[var(--gp-ink)] sm:text-xl">
-                  {activeParcelNumber ? (
+                  {customSelection?.label ?? (
                     <>
                       Parcela{" "}
                       <span className="gp-num">{activeParcelNumber}</span>
                     </>
-                  ) : (
-                    (customSelection?.label ?? "Izbrana lokacija")
                   )}
                 </h1>
+                {customSelection?.coords ? (
+                  <p className="gp-num mt-0.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                    WGS84: {customSelection.coords[1].toFixed(5)}°,{" "}
+                    {customSelection.coords[0].toFixed(5)}°
+                  </p>
+                ) : null}
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
@@ -715,34 +702,35 @@ export function MapPortalClient({
                   className="h-3.5 w-3.5 text-[var(--gp-accent)]"
                   aria-hidden="true"
                 />
-                Zaklenjeni podatki v poročilu o nepremičnini
+                Plačljivi podatki v poročilu o nepremičnini
               </p>
               <p className="text-xs text-[var(--gp-ink-muted)]">
                 GZ-1C časovni pogoj, mnenjedajalci, komunalna infrastruktura
-                ZKGJI in georeferenciran DXF (EPSG:3794).
+                ZKGJI in georeferenciran DXF (EPSG:3794). Cena je končna. Nismo
+                zavezanci za DDV.
               </p>
             </div>
 
-            {/* One-tap action buttons */}
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            {/* Honest Zero-Login Free Tier + Transparent Paid Action Buttons */}
+            <div className="flex flex-col gap-2 pt-1">
               <Link
                 href={povzetekHref}
                 className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-center text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-bg)] sm:text-sm"
               >
-                Povzetek
+                Odprite povzetek (brezplačno)
               </Link>
               <a
                 href={pdfHref}
                 className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-center text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-bg)] sm:text-sm"
               >
                 <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                PDF (brezplačno)
+                Prenesite PDF (brezplačno, brez prijave)
               </a>
               <Link
                 href={analizaHref}
-                className="col-span-2 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
               >
-                Celotna analiza / DXF
+                Celotna analiza in DXF (od 9,90 €)
               </Link>
             </div>
           </div>
