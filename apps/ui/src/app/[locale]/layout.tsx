@@ -17,15 +17,15 @@ import { ServerProviders } from "@/components/providers/ServerProviders"
 import TrackingScripts from "@/components/providers/TrackingScripts"
 import { Toaster } from "@/components/ui/sonner"
 import { debugStaticParams } from "@/lib/build"
-import { fontRoboto } from "@/lib/fonts"
+import { fontIbmPlexMono, fontManrope } from "@/lib/fonts"
 import { isValidLocale, routing } from "@/lib/navigation"
 import { cn } from "@/lib/styles"
 
 export const viewport: Viewport = {
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+    { media: "(prefers-color-scheme: light)", color: "#FAFAF9" },
+    { media: "(prefers-color-scheme: dark)", color: "#0B111A" },
   ],
 }
 
@@ -85,19 +85,24 @@ export default async function RootLayout({
 
   const csrConfig = buildCsrConfig()
 
+  const themeInitScript =
+    '(function(){try{var t=localStorage.getItem("gp-theme");if(t==="dark"||t==="light"){document.documentElement.dataset.theme=t;}else{document.documentElement.dataset.theme="light";}}catch(e){document.documentElement.dataset.theme="light";}})();'
+
   return (
     <html lang={locale} suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#7c3aed" />
+        <meta name="theme-color" content="#C8431A" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="My App" />
+        <meta name="apple-mobile-web-app-title" content="geopodatki.si" />
       </head>
       <body
         className={cn(
-          "min-h-screen font-sans antialiased",
-          fontRoboto.variable
+          "min-h-screen bg-[var(--gp-bg)] font-sans text-[var(--gp-ink)] antialiased",
+          fontManrope.variable,
+          fontIbmPlexMono.variable
         )}
       >
         <script

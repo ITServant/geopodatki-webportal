@@ -149,3 +149,18 @@
 - **Exit Criteria:**
   - Concurrent quota-decrement tests verify zero over-allocation.
   - End-to-end lead submission creates a CRM record with zero GURS PII leakage.
+
+---
+
+## Amendment 2 — Brand, Design System & Shell Gates
+
+- **Scope:** Applies across Phase 0.5 `(marcom)` teaser and all subsequent Phase 1a–5 UI surfaces (`docs/DESIGN_SYSTEM.md`).
+- **Tasks:**
+  1. Lock `apps/ui/src/styles/tokens.css` (Light-first default + `[data-theme="dark"]`, `.gp-nav`, `.gp-map-overlay`, `.gp-sheet`, `.gp-num`) and zero-flash theme initialization.
+  2. Implement `ge◎podatki` inline SVG (`apps/ui/src/components/brand/Logo.tsx`) and generate `icon.svg`, `favicon.ico`, `apple-icon.png`, `icon-192.png`, `icon-512.png`, `maskable-512.png`.
+  3. Enforce `SUPPORTED_LOCALES = ["sl"]` (`404` on `/en` and `/de`, zero unbuilt `hreflang`), `Manrope` + `IBM Plex Mono`, and `apps/ui/src/lib/format-si.ts`.
+  4. Back the `(marcom)` preview card (_Primer prikaza_) with a Zod-validated `ParcelSummaryV1` fixture.
+- **CI Exit Criteria:**
+  - Token contrast-matrix unit test passes WCAG 2.1 AA for Light and Dark modes.
+  - Token/naming lint guards pass (no `--gp-*` or inline hex outside `tokens.css`; no `elaborat`/`izvod` in UI/URLs).
+  - `size-limit` budgets (`≤ 120 KB` landing, `≤ 220 KB` map), CLS `< 0.1`, zero theme-flash, and Playwright `axe-core` WCAG 2.1 AA (`Light/Dark` × `375×812` / `1440×900`) pass.

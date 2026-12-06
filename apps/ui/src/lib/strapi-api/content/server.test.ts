@@ -40,30 +40,36 @@ describe("getLocaleFallbackChain", () => {
   it("defaults to sl,en when LOCALE_FALLBACKS is not set", () => {
     getEnvVarMock.mockReturnValue(undefined)
 
-    expect(getLocaleFallbackChain("de")).toEqual(["sl", "en"])
+    expect(getLocaleFallbackChain("de" as unknown as Locale)).toEqual([
+      "sl",
+      "en",
+    ])
   })
 
   it("excludes the requested locale from the chain", () => {
     getEnvVarMock.mockReturnValue("de,sl,en")
 
-    expect(getLocaleFallbackChain("de")).toEqual(["sl", "en"])
+    expect(getLocaleFallbackChain("de" as unknown as Locale)).toEqual([
+      "sl",
+      "en",
+    ])
   })
 
   it("returns an empty array when the chain contains only the requested locale", () => {
     getEnvVarMock.mockReturnValue("de")
 
-    expect(getLocaleFallbackChain("de")).toEqual([])
+    expect(getLocaleFallbackChain("de" as unknown as Locale)).toEqual([])
   })
 
   it("respects the env var override", () => {
     getEnvVarMock.mockReturnValue("en")
 
-    expect(getLocaleFallbackChain("de")).toEqual(["en"])
+    expect(getLocaleFallbackChain("de" as unknown as Locale)).toEqual(["en"])
   })
 
   it("returns an empty array when the chain is empty", () => {
     getEnvVarMock.mockReturnValue("")
 
-    expect(getLocaleFallbackChain("de")).toEqual([])
+    expect(getLocaleFallbackChain("de" as unknown as Locale)).toEqual([])
   })
 })

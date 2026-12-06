@@ -2,6 +2,8 @@ import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
+import { Logo } from "@/components/brand/Logo"
+import { ThemeToggle } from "@/components/theme/ThemeToggle"
 import { Link } from "@/lib/navigation"
 
 export const dynamic = "force-static"
@@ -21,21 +23,30 @@ export default async function PravnoPage({
   setRequestLocale(locale)
 
   return (
-    <div className="min-h-screen bg-[#060A12] px-4 py-12 text-slate-200 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8">
       <div className="mx-auto max-w-3xl space-y-6">
-        <Link
-          href="/"
-          className="inline-block font-mono text-xs text-cyan-400 hover:underline"
-        >
-          ← Nazaj na geopodatki.si
-        </Link>
+        <header className="gp-nav sticky top-4 z-30 flex items-center justify-between rounded-full px-5 py-3">
+          <Link href="/" className="inline-flex items-center">
+            <Logo markSize={24} />
+          </Link>
+          <ThemeToggle />
+        </header>
 
-        <h1 className="text-2xl font-bold text-white">
+        <div className="pt-4">
+          <Link
+            href="/"
+            className="inline-block font-mono text-xs font-medium text-[var(--gp-accent)] hover:underline"
+          >
+            ← Nazaj na geopodatki.si
+          </Link>
+        </div>
+
+        <h1 className="text-2xl font-bold text-[var(--gp-ink)]">
           Pravno obvestilo in viri podatkov
         </h1>
 
-        <section className="space-y-2 rounded-xl border border-slate-800 bg-slate-950 p-5 text-sm leading-relaxed text-slate-300">
-          <h2 className="font-semibold text-white">
+        <section className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 text-sm leading-relaxed text-[var(--gp-ink-muted)] shadow-sm">
+          <h2 className="font-semibold text-[var(--gp-ink)]">
             Informativni značaj prikazov
           </h2>
           <p>
@@ -46,8 +57,8 @@ export default async function PravnoPage({
           </p>
         </section>
 
-        <section className="space-y-2 rounded-xl border border-slate-800 bg-slate-950 p-5 text-sm leading-relaxed text-slate-300">
-          <h2 className="font-semibold text-white">
+        <section className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 text-sm leading-relaxed text-[var(--gp-ink-muted)] shadow-sm">
+          <h2 className="font-semibold text-[var(--gp-ink)]">
             Navedba virov javnih podatkov (CC BY 4.0)
           </h2>
           <p>
@@ -59,7 +70,7 @@ export default async function PravnoPage({
           </p>
         </section>
 
-        <footer className="pt-4 text-xs text-slate-500">
+        <footer className="border-t border-[var(--gp-line)] pt-4 text-xs text-[var(--gp-ink-muted)]">
           Developed by ITServant | Engineered. Deployed. Served.
         </footer>
       </div>

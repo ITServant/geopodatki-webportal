@@ -1,0 +1,67 @@
+const SI_LOCALE = "sl-SI"
+
+function toValidDate(input: Date | string): Date {
+  const date = input instanceof Date ? input : new Date(input)
+  if (Number.isNaN(date.getTime())) {
+    throw new RangeError(`Invalid date value: ${String(input)}`)
+  }
+
+  return date
+}
+
+/** Format date as `dd. mm. yyyy` (Slovenian standard). */
+export function formatDateSI(input: Date | string): string {
+  const d = toValidDate(input)
+  const day = String(d.getDate()).padStart(2, "0")
+  const month = String(d.getMonth() + 1).padStart(2, "0")
+  const year = d.getFullYear()
+
+  return `${day}. ${month}. ${year}`
+}
+
+/** Format time in 24-hour `HH:mm` format. */
+export function formatTime24(input: Date | string): string {
+  const d = toValidDate(input)
+  const hours = String(d.getHours()).padStart(2, "0")
+  const minutes = String(d.getMinutes()).padStart(2, "0")
+
+  return `${hours}:${minutes}`
+}
+
+function formatNumberSI(value: number, maximumFractionDigits = 2): string {
+  const formatter = new Intl.NumberFormat(SI_LOCALE, {
+    minimumFractionDigits: Number.isSafeInteger(value) ? 0 : 1,
+    maximumFractionDigits,
+  })
+
+  return formatter.format(value)
+}
+
+/** Format area in square meters with Slovenian decimal comma (`m²`). */
+export function formatAreaM2(squareMeters: number): string {
+  return `${formatNumberSI(squareMeters, 2)} m²`
+}
+
+/** Format distance: `< 1000 m` as `m`, `>= 1000 m` as `km` with Slovenian decimal comma. */
+export function formatDistanceKm(meters: number): string {
+  if (Math.abs(meters) < 1000) {
+    return `${formatNumberSI(meters, 0)} m`
+  }
+
+  return `${formatNumberSI(meters / 1000, 2)} km`
+}
+
+/** Format temperature in degrees Celsius (`°C`) with Slovenian decimal comma. */
+export function formatTempC(celsius: number): string {
+  return `${formatNumberSI(celsius, 1)} °C`
+}
+
+/** Format currency in EUR with Slovenian decimal comma. */
+export function formatEur(amount: number): string {
+  const formatter = new Intl.NumberFormat(SI_LOCALE, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+
+  return `${formatter.format(amount)} €`
+}

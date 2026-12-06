@@ -1,28 +1,46 @@
 {
-  "name": "My App — Next.js + Strapi Starter",
-  "short_name": "My App",
-  "description": "Enterprise-grade Next.js + Strapi starter with glassmorphism design, PWA offline support, and mobile-first micro-interactions",
-  "start_url": "/en",
+  "name": "geopodatki.si",
+  "short_name": "geopodatki",
+  "description": "Kataster nepremičnin, namenska raba in informativno preverjanje pred legalizacijo po GZ-1C.",
+  "start_url": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone"],
   "orientation": "portrait-primary",
-  "background_color": "#0a0a0f",
-  "theme_color": "#7c3aed",
+  "background_color": "#FAFAF9",
+  "theme_color": "#C8431A",
   "scope": "/",
-  "lang": "en",
+  "lang": "sl",
   "dir": "ltr",
   "prefer_related_applications": false,
   "categories": ["business", "productivity", "utilities"],
   "icons": [
     {
-      "src": "/favicon.svg",
+      "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/favicon.ico",
-      "sizes": "48x48",
+      "sizes": "32x32",
       "type": "image/x-icon"
     }
   ],

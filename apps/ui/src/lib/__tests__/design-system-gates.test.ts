@@ -1,0 +1,138 @@
+import fs from "node:fs"
+import path from "node:path"
+
+import { describe, expect, it } from "vitest"
+
+const UI_ROOT = path.resolve(__dirname, "../../..")
+
+function parseHex(hex: string): [number, number, number] {
+  const clean = hex.replace("#", "")
+
+  return [
+    Number.parseInt(clean.slice(0, 2), 16),
+    Number.parseInt(clean.slice(2, 4), 16),
+    Number.parseInt(clean.slice(4, 6), 16),
+  ]
+}
+
+function relativeLuminance(hex: string): number {
+  const [r, g, b] = parseHex(hex).map((c) => {
+    const s = c / 255
+
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  })
+
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+}
+
+function contrastRatio(hex1: string, hex2: string): number {
+  const l1 = relativeLuminance(hex1)
+  const l2 = relativeLuminance(hex2)
+  const lighter = Math.max(l1, l2)
+  const darker = Math.min(l1, l2)
+
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+function extractTokens(block: string): Record<string, string> {
+  const tokens: Record<string, string> = {}
+  for (const match of block.matchAll(/(--gp-[\w-]+):\s*(#[0-9A-Fa-f]{6});/g)) {
+    tokens[match[1]!] = match[2]!
+  }
+
+  return tokens
+}
+
+describe("design system CI gates", () => {
+  it("passes WCAG 2.1 AA contrast matrix for Light and Dark tokens", () => {
+    const css = fs.readFileSync(
+      path.join(UI_ROOT, "src/styles/tokens.css"),
+      "utf8"
+    )
+    const rootMatch = css.match(/:root\s*\{([\s\S]*?)\n\}/)
+    const darkMatch = css.match(/\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)
+    expect(rootMatch).not.toBeNull()
+    expect(darkMatch).not.toBeNull()
+
+    const light = extractTokens(rootMatch![1]!)
+    const dark = extractTokens(darkMatch![1]!)
+
+    for (const palette of [light, dark]) {
+      expect(
+        contrastRatio(palette["--gp-ink"]!, palette["--gp-bg"]!)
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(
+        contrastRatio(palette["--gp-ink"]!, palette["--gp-surface"]!)
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(
+        contrastRatio(palette["--gp-ink-muted"]!, palette["--gp-surface"]!)
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(
+        contrastRatio(palette["--gp-accent-contrast"]!, palette["--gp-accent"]!)
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(
+        contrastRatio(
+          palette["--gp-status-contrast"]!,
+          palette["--gp-status-ok"]!
+        )
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(
+        contrastRatio(
+          palette["--gp-status-contrast"]!,
+          palette["--gp-status-warn"]!
+        )
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(
+        contrastRatio(
+          palette["--gp-status-contrast"]!,
+          palette["--gp-status-danger"]!
+        )
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(
+        contrastRatio(palette["--gp-line-control"]!, palette["--gp-surface"]!)
+      ).toBeGreaterThanOrEqual(3)
+    }
+  })
+
+  it("forbids --gp-* declarations and inline hex colors in (marcom) and brand components", () => {
+    const filesToCheck = [
+      "src/app/[locale]/(marcom)/page.tsx",
+      "src/app/[locale]/(marcom)/pravno/page.tsx",
+      "src/app/[locale]/(marcom)/_components/ParcelPreviewCard.tsx",
+      "src/app/[locale]/(marcom)/_components/WaitlistForm.tsx",
+      "src/components/brand/Logo.tsx",
+      "src/components/theme/ThemeToggle.tsx",
+    ]
+
+    for (const rel of filesToCheck) {
+      const content = fs.readFileSync(path.join(UI_ROOT, rel), "utf8")
+      expect(content).not.toMatch(/--gp-[\w-]+\s*:/)
+      expect(content).not.toMatch(/#[0-9A-Fa-f]{3,8}\b/)
+    }
+  })
+
+  it("enforces naming guard (no elaborat/izvod) in routes, SEO, and (marcom) copy", () => {
+    const filesToCheck = [
+      "src/app/[locale]/(marcom)/page.tsx",
+      "src/app/[locale]/(marcom)/pravno/page.tsx",
+      "src/app/[locale]/(marcom)/_components/ParcelPreviewCard.tsx",
+      "src/app/[locale]/(marcom)/_components/WaitlistForm.tsx",
+      "src/app/robots.ts",
+      "src/app/sitemap.ts",
+      "public/llms.txt",
+    ]
+
+    for (const rel of filesToCheck) {
+      const content = fs.readFileSync(path.join(UI_ROOT, rel), "utf8")
+      expect(content.toLowerCase()).not.toMatch(/elaborat|izvod/)
+    }
+  })
+
+  it("restricts public launch to Slovenian locale only", () => {
+    const nav = fs.readFileSync(
+      path.join(UI_ROOT, "src/lib/navigation.ts"),
+      "utf8"
+    )
+    expect(nav).toMatch(/SUPPORTED_LOCALES\s*=\s*\["sl"\]/)
+  })
+})

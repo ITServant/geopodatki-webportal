@@ -1,0 +1,125 @@
+/* geopodatki.si — Single-File CSS Token Contract */
+
+:root {
+  color-scheme: light;
+
+  /* Surface & Paper */
+  --gp-bg: #FAFAF9;
+  --gp-surface: #FFFFFF;
+  --gp-surface-muted: #F1F5F9;
+
+  /* Ink & Borders */
+  --gp-ink: #0F172A;
+  --gp-ink-muted: #475569;
+  --gp-line: #E2E8F0;
+  --gp-line-control: #64748B;
+
+  /* Brand Accent (Selected Parcel & Primary CTA) */
+  --gp-accent: #C8431A;
+  --gp-accent-strong: #A83612;
+  --gp-accent-contrast: #FFFFFF;
+
+  /* Multi-Channel Status Badges (always paired with icon + label) */
+  --gp-status-ok: #0F766E;
+  --gp-status-warn: #B45309;
+  --gp-status-danger: #B91C1C;
+  --gp-status-contrast: #FFFFFF;
+
+  /* Glassmorphism & Map Surfaces */
+  --gp-nav-bg: rgb(255 255 255 / 0.82);
+  --gp-map-overlay-bg: rgb(255 255 255 / 0.94);
+
+  /* Map Palette (Neutral Grey Base + <=18% Desaturated NRP Tints) */
+  --gp-map-grid: #E2E8F0;
+  --gp-map-parcel-stroke: #64748B;
+  --gp-map-parcel-fill: rgb(148 163 184 / 0.14);
+  --gp-map-building-fill: rgb(100 116 139 / 0.24);
+  --gp-map-nrp-residential: rgb(15 118 110 / 0.16);
+  --gp-map-nrp-agri: rgb(180 83 9 / 0.16);
+  --gp-map-nrp-road: rgb(100 116 139 / 0.16);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surface & Paper */
+  --gp-bg: #0B111A;
+  --gp-surface: #131C2B;
+  --gp-surface-muted: #1E293B;
+
+  /* Ink & Borders */
+  --gp-ink: #F8FAFC;
+  --gp-ink-muted: #94A3B8;
+  --gp-line: #1E293B;
+  --gp-line-control: #64748B;
+
+  /* Brand Accent */
+  --gp-accent: #F97316;
+  --gp-accent-strong: #EA580C;
+  --gp-accent-contrast: #0B111A;
+
+  /* Multi-Channel Status Badges */
+  --gp-status-ok: #0F766E;
+  --gp-status-warn: #B45309;
+  --gp-status-danger: #B91C1C;
+  --gp-status-contrast: #FFFFFF;
+
+  /* Glassmorphism & Map Surfaces */
+  --gp-nav-bg: rgb(19 28 43 / 0.82);
+  --gp-map-overlay-bg: rgb(19 28 43 / 0.94);
+
+  /* Map Palette */
+  --gp-map-grid: #1E293B;
+  --gp-map-parcel-stroke: #94A3B8;
+  --gp-map-parcel-fill: rgb(148 163 184 / 0.12);
+  --gp-map-building-fill: rgb(148 163 184 / 0.24);
+  --gp-map-nrp-residential: rgb(15 118 110 / 0.18);
+  --gp-map-nrp-agri: rgb(180 83 9 / 0.18);
+  --gp-map-nrp-road: rgb(148 163 184 / 0.16);
+}
+
+.gp-num {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes gp-nav-condense {
+  from {
+    padding-block: 0.75rem;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+  }
+  to {
+    padding-block: 0.5rem;
+    box-shadow: 0 8px 24px rgb(15 23 42 / 0.1);
+  }
+}
+
+.gp-nav {
+  background-color: var(--gp-nav-bg);
+  border: 1px solid var(--gp-line);
+  backdrop-filter: blur(14px) saturate(180%);
+  -webkit-backdrop-filter: blur(14px) saturate(180%);
+  animation-name: gp-nav-condense;
+  animation-fill-mode: both;
+  animation-timeline: scroll();
+  animation-range: 0px 140px;
+}
+
+.gp-map-overlay {
+  background-color: var(--gp-map-overlay-bg);
+  border: 1px solid var(--gp-line);
+  backdrop-filter: blur(14px) saturate(180%);
+  -webkit-backdrop-filter: blur(14px) saturate(180%);
+}
+
+[data-map-moving="true"] .gp-nav,
+[data-map-moving="true"] .gp-map-overlay {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.gp-sheet {
+  background-color: var(--gp-surface);
+  border-top: 1px solid var(--gp-line);
+  max-height: 100dvh;
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}

@@ -5,19 +5,16 @@ import { defineRouting } from "next-intl/routing"
 
 import { getEnvVar } from "@/lib/env-vars"
 
-export const routing = defineRouting({
-  // A list of all locales that are supported (kept alphabetical)
-  locales: ["de", "en", "sl"],
+export const SUPPORTED_LOCALES = ["sl"] as const
 
-  // Used when no locale matches. Slovenian is served at the unprefixed root
-  // (`/`), while German and English live at `/de` and `/en`.
+export const routing = defineRouting({
+  // Slovenian-only public launch: /en and /de return 404, zero unbuilt hreflang.
+  locales: [...SUPPORTED_LOCALES],
+
   defaultLocale: "sl",
 
   localePrefix: "as-needed",
 
-  // Always resolve unprefixed paths to the default locale. Without this,
-  // next-intl uses the NEXT_LOCALE cookie (set when visiting /en or /de) to
-  // detect the locale and would redirect `/` back to `/en` after visiting it.
   localeDetection: false,
 })
 

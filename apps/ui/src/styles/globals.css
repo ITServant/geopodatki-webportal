@@ -3,6 +3,7 @@
 @import "@repo/design-system/glass.css";
 @import "@repo/design-system/custom-styles.css";
 @import "@itservant/mod-admin-ui/shell.css";
+@import "./tokens.css";
 
 @source "../../../packages/mod-admin-ui/src";
 

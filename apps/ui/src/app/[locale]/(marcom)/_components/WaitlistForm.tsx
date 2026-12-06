@@ -71,16 +71,19 @@ export function WaitlistForm() {
 
   if (submitted) {
     return (
-      <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 p-6 text-center">
-        <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-400" />
-        <h3 className="mt-3 text-lg font-semibold text-white">
+      <div className="rounded-2xl border border-[var(--gp-status-ok)] bg-[var(--gp-surface)] p-6 text-center shadow-sm">
+        <CheckCircle2
+          className="mx-auto h-8 w-8 text-[var(--gp-status-ok)]"
+          aria-hidden="true"
+        />
+        <h3 className="mt-3 text-lg font-semibold text-[var(--gp-ink)]">
           Prijava je zabeležena
         </h3>
-        <p className="mt-1.5 text-sm text-slate-300">
+        <p className="mt-1.5 text-sm text-[var(--gp-ink-muted)]">
           Obvestili vas bomo takoj, ko odpremo{" "}
           {track === "owner_waitlist"
-            ? "brezplačni katastrski vpogled in GZ-1C preverjanje."
-            : "B2B Pro dostop do DXF/PDF izvozov in partnerske mreže."}
+            ? "brezplačni katastrski povzetek in GZ-1C preverjanje."
+            : "B2B Pro dostop do DXF/PDF analiz in partnerske mreže."}
         </p>
       </div>
     )
@@ -89,7 +92,7 @@ export function WaitlistForm() {
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-slate-800 bg-slate-950/90 p-6 shadow-xl"
+      className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm"
     >
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <button
@@ -97,15 +100,20 @@ export function WaitlistForm() {
           onClick={() => setTrack("owner_waitlist")}
           className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition ${
             track === "owner_waitlist"
-              ? "border-cyan-500/60 bg-cyan-500/10 text-white"
-              : "border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700"
+              ? "border-[var(--gp-accent)] bg-[var(--gp-surface-muted)] text-[var(--gp-ink)]"
+              : "border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)] hover:border-[var(--gp-line-control)]"
           }`}
         >
-          <Home className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" />
+          <Home
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-accent)]"
+            aria-hidden="true"
+          />
           <div>
-            <div className="text-xs font-semibold">Lastniki nepremičnin</div>
-            <div className="mt-0.5 text-[11px] text-slate-400">
-              Brezplačen vpogled in GZ-1C predpreverjanje
+            <div className="text-xs font-semibold text-[var(--gp-ink)]">
+              Lastniki nepremičnin
+            </div>
+            <div className="mt-0.5 text-[11px] text-[var(--gp-ink-muted)]">
+              Brezplačen povzetek in GZ-1C predpreverjanje
             </div>
           </div>
         </button>
@@ -115,16 +123,19 @@ export function WaitlistForm() {
           onClick={() => setTrack("pro_partner_waitlist")}
           className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition ${
             track === "pro_partner_waitlist"
-              ? "border-emerald-500/60 bg-emerald-500/10 text-white"
-              : "border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700"
+              ? "border-[var(--gp-accent)] bg-[var(--gp-surface-muted)] text-[var(--gp-ink)]"
+              : "border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)] hover:border-[var(--gp-line-control)]"
           }`}
         >
-          <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+          <Building2
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-accent)]"
+            aria-hidden="true"
+          />
           <div>
-            <div className="text-xs font-semibold">
+            <div className="text-xs font-semibold text-[var(--gp-ink)]">
               Geodeti, arhitekti in agencije
             </div>
-            <div className="mt-0.5 text-[11px] text-slate-400">
+            <div className="mt-0.5 text-[11px] text-[var(--gp-ink-muted)]">
               Zgodnji B2B Pro DXF/PDF dostop in povpraševanja
             </div>
           </div>
@@ -143,10 +154,11 @@ export function WaitlistForm() {
             onChange={(e) => setWebsite(e.target.value)}
           />
         </div>
+
         <div>
           <label
             htmlFor="waitlist-name"
-            className="block text-xs font-medium text-slate-300"
+            className="block text-xs font-medium text-[var(--gp-ink)]"
           >
             Ime in priimek ali podjetje
           </label>
@@ -157,14 +169,14 @@ export function WaitlistForm() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Janez Novak"
-            className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-sm text-[var(--gp-ink)] placeholder:text-[var(--gp-ink-muted)] focus:border-[var(--gp-accent)] focus:outline-none"
           />
         </div>
 
         <div>
           <label
             htmlFor="waitlist-email"
-            className="block text-xs font-medium text-slate-300"
+            className="block text-xs font-medium text-[var(--gp-ink)]"
           >
             E-poštni naslov
           </label>
@@ -175,7 +187,7 @@ export function WaitlistForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="ime@podjetje.si"
-            className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-sm text-[var(--gp-ink)] placeholder:text-[var(--gp-ink-muted)] focus:border-[var(--gp-accent)] focus:outline-none"
           />
         </div>
 
@@ -183,7 +195,7 @@ export function WaitlistForm() {
           <div>
             <label
               htmlFor="waitlist-vat"
-              className="block text-xs font-medium text-slate-300"
+              className="block text-xs font-medium text-[var(--gp-ink)]"
             >
               Davčna številka (neobvezno, za B2B Pro)
             </label>
@@ -193,17 +205,17 @@ export function WaitlistForm() {
               value={vatId}
               onChange={(e) => setVatId(e.target.value)}
               placeholder="SI12345678"
-              className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+              className="gp-num mt-1 w-full rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 font-mono text-sm text-[var(--gp-ink)] placeholder:text-[var(--gp-ink-muted)] focus:border-[var(--gp-accent)] focus:outline-none"
             />
           </div>
         ) : null}
 
-        <label className="flex items-start gap-2.5 pt-1 text-xs text-slate-400">
+        <label className="flex items-start gap-2.5 pt-1 text-xs text-[var(--gp-ink-muted)]">
           <input
             type="checkbox"
             checked={consentAccepted}
             onChange={(e) => setConsentAccepted(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-slate-700 bg-slate-900 text-cyan-500 focus:ring-cyan-500"
+            className="mt-0.5 h-4 w-4 rounded border-[var(--gp-line-control)] accent-[var(--gp-accent)]"
           />
           <span>
             Strinjam se z obdelavo podatkov za enkratno obvestilo ob zagonu
@@ -213,7 +225,7 @@ export function WaitlistForm() {
       </div>
 
       {errorMsg ? (
-        <p className="mt-3 text-xs text-rose-400" role="alert">
+        <p className="mt-3 text-xs text-[var(--gp-status-danger)]" role="alert">
           {errorMsg}
         </p>
       ) : null}
@@ -221,15 +233,15 @@ export function WaitlistForm() {
       <button
         type="submit"
         disabled={submitting}
-        className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
+        className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--gp-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent-strong)] disabled:opacity-60"
       >
         {submitting ? (
           <>
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             Pošiljanje prijave...
           </>
         ) : (
-          "Prijavi se na obvestilo ob zagonu"
+          "Prijavite se na obvestilo ob zagonu"
         )}
       </button>
     </form>

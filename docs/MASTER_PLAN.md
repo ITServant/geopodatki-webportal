@@ -365,3 +365,16 @@ Python `ezdxf` CLI subprocess in `apps/worker` consumes `ElaborateV1` (`0m / 25m
   - **Export Worker (`apps/worker`):** `4 vCPU / 4 GB, Chromium ×2` (steady) → `8 vCPU / 8 GB, Chromium ×4` (20× peak), queue-depth alert at `> 50`.
   - **Geo DB (`geopodatki_geo`):** `8 vCPU / 32 GB` + read replica for exports and ISR reads; ETL runs on an isolated worker.
   - **`/api/search/suggest`:** `60 req/min` per IP (anonymous), `600 req/min` (B2B API key).
+
+---
+
+## 7. Amendment 2 — Brand, Design System & Shell
+
+Full specification in [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md):
+
+- **Single Token Contract (`apps/ui/src/styles/tokens.css`):** Light-first default (`#FAFAF9` paper, `#FFFFFF` surface, `#E2E8F0` `--gp-line`, `#64748B` `--gp-line-control`, `#C8431A` `--gp-accent`, `#A83612` `--gp-accent-strong` / `#FFFFFF` contrast) and Dark mode (`#0B111A` bg, `#131C2B` surface, `#F97316` accent, `#0B111A` contrast).
+- **Map Palette:** Neutral grey parcels/buildings, desaturated NRP tints (`≤ 18%`), hatch-only restrictions, `--gp-accent` exclusive to selected parcel + primary CTA, and multi-channel status badges (`#0F766E` / `#B45309` / `#B91C1C` with icon + label).
+- **Brand Mark (`ge◎podatki`):** Inline SVG (`apps/ui/src/components/brand/Logo.tsx`) with size-specific redraws (`16px` ring+dot; `24px`/`32px+` with N/E/S/W datum ticks and `≥ 8`-unit clearance), optical kerning (`e→◎ -0.020em`, `◎→p -0.055em`), plus `icon.svg`, `favicon.ico`, `apple-icon.png` (`180×180`), `icon-192.png`, `icon-512.png`, and `maskable-512.png` (`20%` safe padding).
+- **Typography & Surfaces:** `Manrope` + `IBM Plex Mono` (`tabular-nums` via `.gp-num`), zero `backdrop-filter` when `[data-map-moving="true"]`, scroll-condensing `.gp-nav` pill (`82%` opacity + `blur(14px) saturate(180%)`), `.gp-map-overlay` (`94%`), and opaque `.gp-sheet` (`100dvh`, `env(safe-area-inset-bottom)`).
+- **Slovenian-Only Launch & Formatters:** `SUPPORTED_LOCALES = ["sl"]` (`404` on `/en` and `/de`, zero unbuilt `hreflang`), formal _vikanje_, sentence case, naming guard, and `apps/ui/src/lib/format-si.ts` (`dd. mm. yyyy`, 24h, `m`/`m²`/`km`/`°C`, decimal comma).
+- **Parcel Summary Contract (`ParcelSummaryV1`):** Shared Zod contract in `packages/mod-cadastre` (or shared contract module) backing the free `/povzetek/[ko]/[st]` summary and `(marcom)` preview card (`Primer prikaza`).

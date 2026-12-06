@@ -17,7 +17,13 @@ const ALLOW_ROUTES = [
   "/iskalnik",
 ]
 
-const DISALLOW_ROUTES = ["/analiza/*", "/moje/*", "/api/*"]
+const DISALLOW_ROUTES = [
+  "/analiza/*",
+  "/moje/*",
+  "/api/*",
+  "/*/analiza/*",
+  "/*/moje/*",
+]
 
 export default function robots(): MetadataRoute.Robots {
   if (!isProduction()) {
