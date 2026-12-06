@@ -36,10 +36,9 @@ export function CenikTabbedView({
   }
 
   return (
-    <div className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-6xl space-y-8">
-        <MarcomHeader />
-
+    <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+      <MarcomHeader />
+      <div className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4 pt-2">
           <div>
             <h1 className="text-[clamp(2rem,4vw,3rem)] font-extrabold tracking-[-0.025em]">
@@ -97,7 +96,7 @@ export function CenikTabbedView({
           <section
             role="tabpanel"
             aria-label="Cenik za zasebnike"
-            className="grid gap-4 md:grid-cols-3 lg:grid-cols-5"
+            className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
           >
             {consumerItems.map((item) => (
               <div
@@ -152,7 +151,7 @@ export function CenikTabbedView({
             aria-label="Cenik za podjetja"
             className="space-y-8"
           >
-            <section className="grid gap-4 md:grid-cols-3">
+            <section className="grid grid-cols-1 gap-6 md:grid-cols-3">
               {businessPlans.map((item) => (
                 <div
                   key={item.sku}

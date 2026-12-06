@@ -4,10 +4,9 @@ import { notFound } from "next/navigation"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
-import { Logo } from "@/components/brand/Logo"
-import { ThemeToggle } from "@/components/theme/ThemeToggle"
+import { MarcomFooter } from "@/components/elementary/MarcomFooter"
+import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { formatDateSI, formatEur } from "@/lib/format-si"
-import { Link } from "@/lib/navigation"
 import { loadOfferByToken } from "@/lib/pricing-loader"
 
 export const dynamic = "force-dynamic"
@@ -43,15 +42,9 @@ export default async function PonudbaTokenPage({
   )
 
   return (
-    <div className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-3xl space-y-6">
-        <header className="gp-nav sticky top-4 z-30 mx-auto flex w-full max-w-6xl items-center justify-between rounded-full border border-[var(--gp-line)] bg-[var(--gp-nav-bg)] px-5 py-2.5 shadow-[var(--gp-nav-shadow)] backdrop-blur-md">
-          <Link href="/" className="inline-flex items-center">
-            <Logo wordmarkPx={27} />
-          </Link>
-          <ThemeToggle />
-        </header>
-
+    <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+      <MarcomHeader />
+      <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div className="pt-2">
           <p className="font-mono text-xs text-[var(--gp-ink-muted)] uppercase">
             Ponudba #{offer.token} · Status:{" "}
@@ -102,6 +95,8 @@ export default async function PonudbaTokenPage({
             </p>
           </div>
         </section>
+
+        <MarcomFooter />
       </div>
     </div>
   )

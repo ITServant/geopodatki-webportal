@@ -31,7 +31,7 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
   {
     sku: "dxf_only",
     segment: "consumer",
-    nameSl: "DXF + GPKG izvoz",
+    nameSl: "DXF + GPKG",
     amountEur: 9.9,
     taxRegime: "non_vat",
     vatRate: null,

@@ -47,10 +47,9 @@ const PARTNER_CATEGORIES = [
 
 export default function PartnerjiPage() {
   return (
-    <div className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-5xl space-y-8">
-        <MarcomHeader />
-
+    <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+      <MarcomHeader />
+      <div className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
         <div className="space-y-2 pt-2">
           <h1 className="text-3xl font-semibold tracking-tight">
             Imenik strokovnih partnerjev

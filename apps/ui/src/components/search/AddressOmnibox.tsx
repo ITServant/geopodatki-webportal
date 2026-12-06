@@ -95,15 +95,19 @@ export function AddressOmnibox({
     }
 
     let cancelled = false
+    const controller = new AbortController()
     const timer = setTimeout(() => {
       setIsLoading(true)
       const load = async () => {
         try {
           const res = await fetch(
-            `/api/search/suggest?q=${encodeURIComponent(trimmed)}&limit=7`
+            `/api/search/suggest?q=${encodeURIComponent(trimmed)}&limit=7`,
+            { signal: controller.signal }
           )
-          if (!res.ok || cancelled) {
-            if (!cancelled) setIsLoading(false)
+          if (!res.ok) {
+            if (!cancelled) {
+              setSuggestions([])
+            }
 
             return
           }
@@ -113,11 +117,13 @@ export function AddressOmnibox({
           if (!cancelled) {
             setSuggestions(data.suggestions ?? [])
             setActiveIndex(-1)
-            setIsLoading(false)
           }
         } catch {
-          if (!cancelled) {
+          if (!cancelled && !controller.signal.aborted) {
             setSuggestions([])
+          }
+        } finally {
+          if (!cancelled) {
             setIsLoading(false)
           }
         }
@@ -127,6 +133,7 @@ export function AddressOmnibox({
 
     return () => {
       cancelled = true
+      controller.abort()
       clearTimeout(timer)
     }
   }, [query])
@@ -299,11 +306,16 @@ export function AddressOmnibox({
         ) : null}
       </form>
 
-      {isOpen && (suggestions.length > 0 || isLoading) ? (
-        <div className="absolute right-0 left-0 z-50 mt-2 overflow-hidden rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] shadow-lg">
+      {isOpen && query.trim().length >= 2 ? (
+        <div className="absolute right-0 left-0 z-50 mt-2 overflow-hidden rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] shadow-xl">
           {isLoading && suggestions.length === 0 ? (
             <p className="px-4 py-3 text-sm text-[var(--gp-ink-muted)]">
               Iščemo naslove in parcele...
+            </p>
+          ) : suggestions.length === 0 ? (
+            <p className="px-4 py-3 text-sm text-[var(--gp-ink-muted)]">
+              Ni najdenih zadetkov. Poskusite z drugim naslovom ali kliknite na
+              zemljevid.
             </p>
           ) : (
             <ul

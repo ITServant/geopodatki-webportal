@@ -157,9 +157,19 @@ export function buildOpenMapTilesStyle(
   }
 
   const cleanBase = tilesBaseUrl?.replace(/\/$/, "")
-  const vectorUrl = cleanBase
+  const sameOriginProxy =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/api/tiles/slovenia.pmtiles`
+      : "/api/tiles/slovenia.pmtiles"
+  const useDirectPublicUrl = Boolean(
+    cleanBase &&
+    (cleanBase.startsWith("https://") ||
+      (typeof window !== "undefined" &&
+        cleanBase.startsWith(window.location.origin)))
+  )
+  const vectorUrl = useDirectPublicUrl
     ? `pmtiles://${cleanBase}/slovenia.pmtiles`
-    : "https://tiles.openfreemap.org/planet"
+    : `pmtiles://${sameOriginProxy}`
 
   sources.openmaptiles = {
     type: "vector",
@@ -187,6 +197,22 @@ export function buildOpenMapTilesStyle(
         "line-width": 1.2,
         "line-dasharray": [4, 2],
       },
+    },
+    {
+      id: "omt-landcover-wood",
+      type: "fill",
+      source: "openmaptiles",
+      "source-layer": "landcover",
+      filter: ["in", "class", "wood", "forest"],
+      paint: { "fill-color": tokens.forest, "fill-opacity": 0.75 },
+    },
+    {
+      id: "omt-landcover-grass",
+      type: "fill",
+      source: "openmaptiles",
+      "source-layer": "landcover",
+      filter: ["in", "class", "grass", "farmland", "wetland"],
+      paint: { "fill-color": tokens.farmland, "fill-opacity": 0.6 },
     },
     {
       id: "omt-landuse-farmland",
@@ -357,51 +383,68 @@ export function buildOpenMapTilesStyle(
         "line-width": 2.5,
       },
     },
-    {
-      id: "omt-road-labels",
-      type: "symbol",
-      source: "openmaptiles",
-      "source-layer": "transportation_name",
-      minzoom: 13,
-      layout: {
-        "symbol-placement": "line",
-        "text-field": ["coalesce", ["get", "name:sl"], ["get", "name"]],
-        "text-font": ["Noto Sans Regular"],
-        "text-size": 11,
-      },
-      paint: {
-        "text-color": tokens.labelInk,
-        "text-halo-color": tokens.labelHalo,
-        "text-halo-width": 1.2,
-      },
-    },
-    {
-      id: "omt-place-labels",
-      type: "symbol",
-      source: "openmaptiles",
-      "source-layer": "place",
-      filter: ["in", "class", "city", "town", "village", "suburb", "hamlet"],
-      layout: {
-        "text-field": ["coalesce", ["get", "name:sl"], ["get", "name"]],
-        "text-font": ["Noto Sans Regular"],
-        "text-size": ["match", ["get", "class"], "city", 15, "town", 13, 11],
-      },
-      paint: {
-        "text-color": tokens.labelInk,
-        "text-halo-color": tokens.labelHalo,
-        "text-halo-width": 1.5,
-      },
-    },
   ]
 
-  return {
+  if (glyphsUrl) {
+    layers.push(
+      {
+        id: "omt-road-labels",
+        type: "symbol",
+        source: "openmaptiles",
+        "source-layer": "transportation_name",
+        minzoom: 13,
+        layout: {
+          "symbol-placement": "line",
+          "text-field": [
+            "coalesce",
+            ["get", "name:latin"],
+            ["get", "name:sl"],
+            ["get", "name"],
+          ],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 11,
+        },
+        paint: {
+          "text-color": tokens.labelInk,
+          "text-halo-color": tokens.labelHalo,
+          "text-halo-width": 1.2,
+        },
+      },
+      {
+        id: "omt-place-labels",
+        type: "symbol",
+        source: "openmaptiles",
+        "source-layer": "place",
+        filter: ["in", "class", "city", "town", "village", "suburb", "hamlet"],
+        layout: {
+          "text-field": [
+            "coalesce",
+            ["get", "name:latin"],
+            ["get", "name:sl"],
+            ["get", "name"],
+          ],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": ["match", ["get", "class"], "city", 15, "town", 13, 11],
+        },
+        paint: {
+          "text-color": tokens.labelInk,
+          "text-halo-color": tokens.labelHalo,
+          "text-halo-width": 1.5,
+        },
+      }
+    )
+  }
+
+  const style: StyleSpecification = {
     version: 8,
-    glyphs:
-      glyphsUrl ||
-      "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
     sources,
     layers,
   }
+  if (glyphsUrl) {
+    style.glyphs = glyphsUrl
+  }
+
+  return style
 }
 
 type MapColorPaintProp =
@@ -420,6 +463,8 @@ export function applyMapThemeTokens(
     ["background", "background-color", tokens.bg],
     ["slovenia-fallback-fill", "fill-color", tokens.surfaceMuted],
     ["slovenia-fallback-line", "line-color", tokens.boundary],
+    ["omt-landcover-wood", "fill-color", tokens.forest],
+    ["omt-landcover-grass", "fill-color", tokens.farmland],
     ["omt-landuse-farmland", "fill-color", tokens.farmland],
     ["omt-landuse-forest", "fill-color", tokens.forest],
     ["omt-landuse-residential", "fill-color", tokens.residential],

@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 
-import { Logo } from "@/components/brand/Logo"
-import { ThemeToggle } from "@/components/theme/ThemeToggle"
+import { MarcomFooter } from "@/components/elementary/MarcomFooter"
+import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { formatDateSI } from "@/lib/format-si"
 import { getGeoPool } from "@/lib/geo-db"
 import { Link } from "@/lib/navigation"
@@ -87,23 +87,9 @@ export default async function SpremembePage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-4xl space-y-6">
-        <header className="gp-nav sticky top-4 z-30 mx-auto flex w-full max-w-6xl items-center justify-between rounded-full border border-[var(--gp-line)] bg-[var(--gp-nav-bg)] px-5 py-2.5 shadow-[var(--gp-nav-shadow)] backdrop-blur-md">
-          <Link href="/" className="inline-flex items-center">
-            <Logo wordmarkPx={27} />
-          </Link>
-          <div className="flex items-center gap-4">
-            <Link
-              href="/moje/parcele"
-              className="text-sm text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-            >
-              Moje parcele
-            </Link>
-            <ThemeToggle />
-          </div>
-        </header>
-
+    <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+      <MarcomHeader />
+      <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div className="space-y-2 pt-2">
           <h1 className="text-2xl font-semibold tracking-tight">
             Spremembe na parceli
@@ -139,6 +125,8 @@ export default async function SpremembePage() {
             </article>
           ))}
         </div>
+
+        <MarcomFooter />
       </div>
     </div>
   )

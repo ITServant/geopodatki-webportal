@@ -1,9 +1,8 @@
 import { B2B_QUOTA_TIERS, NON_VAT_PRICE_LABEL } from "@itservant/mod-ops"
 import type { Metadata } from "next"
 
-import { Logo } from "@/components/brand/Logo"
-import { ThemeToggle } from "@/components/theme/ThemeToggle"
-import { Link } from "@/lib/navigation"
+import { MarcomFooter } from "@/components/elementary/MarcomFooter"
+import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 
 export const metadata: Metadata = {
   title: "API dokumentacija | geopodatki.si",
@@ -19,21 +18,9 @@ export default function ApiDocsPage() {
   ]
 
   return (
-    <div className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-4xl space-y-6">
-        <header className="flex items-center justify-between border-b border-[var(--gp-line)] pb-4">
-          <Logo />
-          <div className="flex items-center gap-4 text-sm">
-            <Link
-              href="/cenik/podjetja"
-              className="text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-            >
-              Cenik za podjetja
-            </Link>
-            <ThemeToggle />
-          </div>
-        </header>
-
+    <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+      <MarcomHeader />
+      <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div className="space-y-2">
           <h1 className="text-2xl font-semibold tracking-tight">
             API dokumentacija (OpenAPI 3.1)
@@ -84,6 +71,8 @@ export default function ApiDocsPage() {
             </tbody>
           </table>
         </div>
+
+        <MarcomFooter />
       </div>
     </div>
   )

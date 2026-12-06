@@ -4,8 +4,8 @@ import { PRIMER_PRIKAZA_PARCELS } from "@itservant/mod-cadastre"
 import { EyeOff, Heart, Layers } from "lucide-react"
 import { useEffect, useState } from "react"
 
-import { Logo } from "@/components/brand/Logo"
-import { ThemeToggle } from "@/components/theme/ThemeToggle"
+import { MarcomFooter } from "@/components/elementary/MarcomFooter"
+import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { formatAreaM2, formatEur } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
 
@@ -117,15 +117,9 @@ export function MojeParceleClient() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-5xl space-y-6">
-        <header className="gp-nav sticky top-4 z-30 mx-auto flex w-full max-w-6xl items-center justify-between rounded-full border border-[var(--gp-line)] bg-[var(--gp-nav-bg)] px-5 py-2.5 shadow-[var(--gp-nav-shadow)] backdrop-blur-md">
-          <Link href="/" className="inline-flex items-center">
-            <Logo wordmarkPx={27} />
-          </Link>
-          <ThemeToggle />
-        </header>
-
+    <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+      <MarcomHeader />
+      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
           <div>
             <h1 className="text-[clamp(1.75rem,3.6vw,2.6rem)] font-extrabold">
@@ -309,6 +303,8 @@ export function MojeParceleClient() {
             </table>
           </section>
         ) : null}
+
+        <MarcomFooter />
       </div>
     </div>
   )

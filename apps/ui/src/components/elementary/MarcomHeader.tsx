@@ -1,45 +1,122 @@
+"use client"
+
+import { ChevronDown, Wrench } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+
 import { Logo } from "@/components/brand/Logo"
 import { ThemeToggle } from "@/components/theme/ThemeToggle"
 import { Link } from "@/lib/navigation"
 
 const NAV_LINKS = [
-  { href: "/zemljevid", label: "Zemljevid" },
+  { href: "/", label: "Zemljevid" },
   { href: "/cenik", label: "Cenik" },
   { href: "/vodnik", label: "Vodnik" },
 ] as const
 
-export function MarcomHeader({ ctaHref }: { readonly ctaHref?: string }) {
+const ADVANCED_TOOLS = [
+  { href: "/iskalnik", label: "Napredni iskalnik" },
+  { href: "/izracun", label: "Izračun donosnosti" },
+  { href: "/partnerji", label: "Partnerji" },
+  { href: "/api-docs", label: "API dokumentacija" },
+] as const
+
+export function MarcomHeader() {
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const onOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setToolsOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", onOutside)
+
+    return () => {
+      document.removeEventListener("mousedown", onOutside)
+    }
+  }, [])
+
   return (
-    <header className="gp-nav sticky top-4 z-30 mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-nav-bg)] px-5 py-2.5 shadow-[var(--gp-nav-shadow)] backdrop-blur-md sm:rounded-full">
-      <Link href="/" className="inline-flex items-center">
-        <Logo wordmarkPx={27} />
-      </Link>
+    <header className="sticky top-0 z-40 h-14 w-full border-b border-[var(--gp-line)] bg-[var(--gp-nav-bg)] backdrop-blur-md">
+      <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
+        {/* Left: Logo */}
+        <Link href="/" className="inline-flex shrink-0 items-center">
+          <Logo wordmarkPx={24} />
+        </Link>
 
-      <nav
-        aria-label="Glavna navigacija"
-        className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-medium text-[var(--gp-ink-muted)] sm:text-sm"
-      >
-        {NAV_LINKS.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className="transition hover:text-[var(--gp-ink)]"
-          >
-            {item.label}
-          </Link>
-        ))}
-      </nav>
+        {/* Center: Primary links (visible on sm+; included in mobile menu below) */}
+        <nav
+          aria-label="Glavna navigacija"
+          className="hidden items-center gap-6 text-sm font-medium text-[var(--gp-ink-muted)] sm:flex"
+        >
+          {NAV_LINKS.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="whitespace-nowrap transition hover:text-[var(--gp-ink)]"
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
 
-      <div className="flex items-center gap-2.5">
-        {ctaHref ? (
-          <a
-            href={ctaHref}
-            className="inline-flex items-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
-          >
-            Prednostni dostop
-          </a>
-        ) : null}
-        <ThemeToggle />
+        {/* Right: Napredna orodja dropdown + ThemeToggle */}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div ref={menuRef} className="relative">
+            <button
+              type="button"
+              aria-expanded={toolsOpen}
+              onClick={() => {
+                setToolsOpen((prev) => !prev)
+              }}
+              className="inline-flex h-9 items-center gap-1 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 text-xs font-medium text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface-muted)] sm:px-3 sm:text-sm"
+            >
+              <Wrench
+                className="h-3.5 w-3.5 text-[var(--gp-accent)]"
+                aria-hidden="true"
+              />
+              <span className="hidden sm:inline">Napredna orodja</span>
+              <span className="sm:hidden">Orodja</span>
+              <ChevronDown
+                className="h-3.5 w-3.5 text-[var(--gp-ink-muted)]"
+                aria-hidden="true"
+              />
+            </button>
+            {toolsOpen ? (
+              <div className="absolute right-0 z-50 mt-2 w-52 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1.5 shadow-xl">
+                <div className="mb-1 border-b border-[var(--gp-line)] pb-1 sm:hidden">
+                  {NAV_LINKS.map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => {
+                        setToolsOpen(false)
+                      }}
+                      className="block rounded-lg px-3 py-2 text-sm font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface-muted)]"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </div>
+                {ADVANCED_TOOLS.map((tool) => (
+                  <Link
+                    key={tool.href}
+                    href={tool.href}
+                    onClick={() => {
+                      setToolsOpen(false)
+                    }}
+                    className="block rounded-lg px-3 py-2 text-sm text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface-muted)]"
+                  >
+                    {tool.label}
+                  </Link>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <ThemeToggle />
+        </div>
       </div>
     </header>
   )
