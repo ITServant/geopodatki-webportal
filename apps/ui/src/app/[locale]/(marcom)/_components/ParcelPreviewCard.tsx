@@ -64,10 +64,10 @@ export function ParcelPreviewCard({ parcels }: { parcels: ParcelSummaryV1[] }) {
       {/* 1. Urejenost meje badge */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-xs text-[var(--gp-ink-muted)]">
-            Primer prikaza · Urejenost meje (GURS KN)
+          <p className="text-sm font-medium text-[var(--gp-ink)]">
+            Urejenost meje (GURS KN)
           </p>
-          <p className="gp-num mt-0.5 font-mono text-sm text-[var(--gp-ink)]">
+          <p className="gp-num mt-0.5 font-mono text-sm text-[var(--gp-ink-muted)]">
             Površina: {formatAreaM2(parcel.areaOfficialM2)} · EPSG:3794
           </p>
         </div>

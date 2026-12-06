@@ -98,6 +98,7 @@ describe("design system CI gates", () => {
     const filesToCheck = [
       "src/app/[locale]/(marcom)/page.tsx",
       "src/app/[locale]/(marcom)/pravno/page.tsx",
+      "src/app/[locale]/(marcom)/brand-preview/page.tsx",
       "src/app/[locale]/(marcom)/_components/ParcelPreviewCard.tsx",
       "src/app/[locale]/(marcom)/_components/WaitlistForm.tsx",
       "src/components/brand/Logo.tsx",
@@ -134,5 +135,32 @@ describe("design system CI gates", () => {
       "utf8"
     )
     expect(nav).toMatch(/SUPPORTED_LOCALES\s*=\s*\["sl"\]/)
+  })
+
+  it("forbids Unicode emojis across apps/ui/src/**", () => {
+    const emojiRe = /[\p{Emoji_Presentation}\u{1F300}-\u{1FAFF}]/u
+    const srcRoot = path.join(UI_ROOT, "src")
+
+    function walk(dir: string): string[] {
+      const files: string[] = []
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name)
+        if (entry.isDirectory()) {
+          files.push(...walk(full))
+        } else if (/\.(ts|tsx|js|jsx|mjs)$/.test(entry.name)) {
+          files.push(full)
+        }
+      }
+
+      return files
+    }
+
+    for (const file of walk(srcRoot)) {
+      const content = fs.readFileSync(file, "utf8")
+      expect(
+        emojiRe.test(content),
+        `Unicode emoji found in ${path.relative(UI_ROOT, file)}`
+      ).toBe(false)
+    }
   })
 })

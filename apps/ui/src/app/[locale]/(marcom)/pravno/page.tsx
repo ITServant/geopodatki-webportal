@@ -24,10 +24,10 @@ export default async function PravnoPage({
 
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-3xl space-y-6">
+      <div className="mx-auto max-w-3xl space-y-7">
         <header className="gp-nav sticky top-4 z-30 flex items-center justify-between rounded-full px-5 py-3">
           <Link href="/" className="inline-flex items-center">
-            <Logo markSize={24} />
+            <Logo wordmarkPx={27} />
           </Link>
           <ThemeToggle />
         </header>
@@ -35,21 +35,21 @@ export default async function PravnoPage({
         <div className="pt-4">
           <Link
             href="/"
-            className="inline-block font-mono text-xs font-medium text-[var(--gp-accent)] hover:underline"
+            className="inline-block font-mono text-sm font-medium text-[var(--gp-accent)] hover:underline"
           >
             ← Nazaj na geopodatki.si
           </Link>
         </div>
 
-        <h1 className="text-2xl font-bold text-[var(--gp-ink)]">
+        <h1 className="text-[clamp(2.35rem,4.8vw,3.65rem)] leading-[1.08] font-extrabold tracking-[-0.025em] text-[var(--gp-ink)]">
           Pravno obvestilo in viri podatkov
         </h1>
 
-        <section className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 text-sm leading-relaxed text-[var(--gp-ink-muted)] shadow-sm">
-          <h2 className="font-semibold text-[var(--gp-ink)]">
+        <section className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+          <h2 className="text-[clamp(1.65rem,3vw,2.25rem)] leading-tight font-bold text-[var(--gp-ink)]">
             Informativni značaj prikazov
           </h2>
-          <p>
+          <p className="text-[1.125rem] leading-[1.6] text-[var(--gp-ink-muted)]">
             Vsi prikazi, ocene stanja in preverjanja pred legalizacijo po GZ-1C
             so izključno informativne narave in ne nadomeščajo uradne geodetske
             izmere, lokacijske informacije, pravnega mnenja ali upravne odločbe
@@ -57,11 +57,11 @@ export default async function PravnoPage({
           </p>
         </section>
 
-        <section className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 text-sm leading-relaxed text-[var(--gp-ink-muted)] shadow-sm">
-          <h2 className="font-semibold text-[var(--gp-ink)]">
+        <section className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+          <h2 className="text-[clamp(1.65rem,3vw,2.25rem)] leading-tight font-bold text-[var(--gp-ink)]">
             Navedba virov javnih podatkov (CC BY 4.0)
           </h2>
-          <p>
+          <p className="text-[1.125rem] leading-[1.6] text-[var(--gp-ink-muted)]">
             Prostorski podatki temeljijo na javno dostopnih evidencah Geodetske
             uprave Republike Slovenije (GURS — Kataster nepremičnin, DOF025,
             RPE) in Ministrstva za naravne vire in prostor (MNVP — PIS), ki se
@@ -70,7 +70,7 @@ export default async function PravnoPage({
           </p>
         </section>
 
-        <footer className="border-t border-[var(--gp-line)] pt-4 text-xs text-[var(--gp-ink-muted)]">
+        <footer className="border-t border-[var(--gp-line)] pt-4 text-sm text-[var(--gp-ink-muted)]">
           Developed by ITServant | Engineered. Deployed. Served.
         </footer>
       </div>

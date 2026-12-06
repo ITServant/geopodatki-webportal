@@ -14,6 +14,7 @@ export function MarketingChromeSwitch({
   if (
     pathname === "/" ||
     pathname === "/pravno" ||
+    pathname === "/brand-preview" ||
     pathname === "/portal" ||
     pathname.startsWith("/portal/")
   ) {

@@ -1,5 +1,6 @@
 "use client"
 
+import { AlertTriangle, CheckCircle2 } from "lucide-react"
 import { useSearchParams } from "next/navigation"
 import { useLocale, useTranslations } from "next-intl"
 import { useEffect } from "react"
@@ -63,7 +64,10 @@ export function OAuthProvider({
 
         {isSuccess && (
           <div className="space-y-2">
-            <p className="text-2xl">🎉</p>
+            <CheckCircle2
+              className="mx-auto h-7 w-7 text-emerald-600"
+              aria-hidden="true"
+            />
             <p className="text-lg font-medium">{t("signedInSuccessfully")}</p>
             <p className="text-muted-foreground text-sm">{t("redirecting")}</p>
           </div>
@@ -71,7 +75,10 @@ export function OAuthProvider({
 
         {isError && (
           <div className="space-y-2">
-            <p className="text-2xl">🚨</p>
+            <AlertTriangle
+              className="mx-auto h-7 w-7 text-rose-600"
+              aria-hidden="true"
+            />
             <p className="text-lg font-medium">{t("errors.signInFailed")}</p>
             <p className="text-muted-foreground text-sm">
               {error?.message || "An unexpected error occurred"}

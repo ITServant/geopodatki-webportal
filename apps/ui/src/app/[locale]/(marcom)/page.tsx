@@ -43,7 +43,7 @@ export default async function TeaserHomePage({
         {/* Floating scroll-condensing header pill */}
         <header className="gp-nav sticky top-4 z-30 flex items-center justify-between rounded-full px-5 py-3">
           <Link href="/" className="inline-flex items-center">
-            <Logo markSize={24} />
+            <Logo wordmarkPx={27} />
           </Link>
 
           <div className="flex items-center gap-2.5">
@@ -59,21 +59,17 @@ export default async function TeaserHomePage({
         </header>
 
         {/* Main Hero + Interactive 5-Second Aha! Card */}
-        <main className="my-auto grid grid-cols-1 items-start gap-10 py-12 lg:grid-cols-12">
-          <div className="space-y-6 lg:col-span-6">
-            <div className="gp-num inline-flex items-center gap-2 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-1 font-mono text-xs text-[var(--gp-ink-muted)]">
-              D96/TM · EPSG:3794 · GURS KN in MNVP OPN
-            </div>
-
-            <h1 className="text-3xl font-bold tracking-tight text-[var(--gp-ink)] sm:text-4xl lg:text-5xl">
+        <main className="my-auto grid grid-cols-1 items-start gap-12 py-14 lg:grid-cols-12">
+          <div className="space-y-7 lg:col-span-6">
+            <h1 className="text-[clamp(2.35rem,4.8vw,3.65rem)] leading-[1.08] font-extrabold tracking-[-0.025em] text-[var(--gp-ink)]">
               Celoten kataster, namenska raba in preverjanje pred legalizacijo
               na enem mestu.
             </h1>
 
-            <p className="text-base leading-relaxed text-[var(--gp-ink-muted)]">
+            <p className="text-[1.125rem] leading-[1.6] text-[var(--gp-ink-muted)]">
               Takojšen naslovni vpogled v urejenost meje, primerjava stavbnega
               obrisa na ortofotu DOF025, georeferencirani izvozi{" "}
-              <code className="rounded border border-[var(--gp-line)] bg-[var(--gp-surface)] px-1.5 py-0.5 font-mono text-xs text-[var(--gp-accent)]">
+              <code className="rounded border border-[var(--gp-line)] bg-[var(--gp-surface)] px-1.5 py-0.5 font-mono text-sm text-[var(--gp-accent)]">
                 .dxf
               </code>{" "}
               (D96/TM – EPSG:3794), PDF poročila o nepremičnini in informativno
@@ -81,7 +77,7 @@ export default async function TeaserHomePage({
             </p>
 
             <div id="cakalna-lista" className="pt-2">
-              <h2 className="mb-3 text-sm font-semibold text-[var(--gp-ink)]">
+              <h2 className="mb-4 text-[clamp(1.65rem,3vw,2.25rem)] leading-tight font-bold text-[var(--gp-ink)]">
                 Pridružite se prednostni čakalni listi
               </h2>
               <WaitlistForm />
@@ -94,7 +90,7 @@ export default async function TeaserHomePage({
         </main>
 
         {/* Footer */}
-        <footer className="mt-8 flex flex-col items-start justify-between gap-4 border-t border-[var(--gp-line)] pt-6 text-xs text-[var(--gp-ink-muted)] sm:flex-row sm:items-center">
+        <footer className="mt-8 flex flex-col items-start justify-between gap-4 border-t border-[var(--gp-line)] pt-6 text-sm text-[var(--gp-ink-muted)] sm:flex-row sm:items-center">
           <div className="space-y-1">
             <p className="font-medium text-[var(--gp-ink)]">
               Developed by ITServant | Engineered. Deployed. Served.
