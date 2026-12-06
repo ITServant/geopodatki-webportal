@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic"
 
 const ALLOW_ROUTES = [
   "/",
+  "/zemljevid",
   "/pravno",
   "/povzetek/*",
   "/obcina/*",

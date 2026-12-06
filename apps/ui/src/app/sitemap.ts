@@ -25,13 +25,49 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }
 
   const rootUrl = new URL("/", baseUrl)
+  const zemljevidUrl = new URL("/zemljevid", baseUrl)
+  const izracunUrl = new URL("/izracun", baseUrl)
+  const iskalnikUrl = new URL("/iskalnik", baseUrl)
   const pravnoUrl = new URL("/pravno", baseUrl)
+  const sampleSummaryUrl = new URL("/povzetek/1736/412%2F3", baseUrl)
+  const sampleObcinaUrl = new URL("/obcina/Ljubljana", baseUrl)
+  const sampleKoUrl = new URL("/k.o./1736", baseUrl)
 
   const staticRoutes: MetadataRoute.Sitemap = [
     {
       url: rootUrl.href,
       changeFrequency: "weekly",
       priority: 1,
+    },
+    {
+      url: zemljevidUrl.href,
+      changeFrequency: "daily",
+      priority: 0.9,
+    },
+    {
+      url: izracunUrl.href,
+      changeFrequency: "monthly",
+      priority: 0.7,
+    },
+    {
+      url: iskalnikUrl.href,
+      changeFrequency: "daily",
+      priority: 0.8,
+    },
+    {
+      url: sampleSummaryUrl.href,
+      changeFrequency: "weekly",
+      priority: 0.7,
+    },
+    {
+      url: sampleObcinaUrl.href,
+      changeFrequency: "weekly",
+      priority: 0.6,
+    },
+    {
+      url: sampleKoUrl.href,
+      changeFrequency: "weekly",
+      priority: 0.6,
     },
     {
       url: pravnoUrl.href,

@@ -55,6 +55,12 @@ export {
   type RawUtilityProximity,
 } from "./etl/derive-metrics.js"
 export {
+  buildElaborateV1,
+  type ElaborateBuildingInput,
+  type ElaborateOpnRuleInput,
+  type ElaborateV1Input,
+} from "./evaluator/build-elaborate-v1.js"
+export {
   buildGursPmtilesArchives,
   buildPmtilesArchive,
   d96tmToWgs84,
