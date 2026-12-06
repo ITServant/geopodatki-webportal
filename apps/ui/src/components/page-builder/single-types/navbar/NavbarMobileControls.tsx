@@ -1,6 +1,5 @@
 "use client"
 
-import type { Data } from "@repo/strapi-types"
 import { Menu, X } from "lucide-react"
 import type { Locale } from "next-intl"
 
@@ -9,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { useNavbarMobile } from "@/hooks/useNavbarMobile"
 import { cn } from "@/lib/styles"
 import type { BetterAuthSessionWithStrapi } from "@/types/better-auth"
+import type { Data } from "@/types/strapi-compat"
 
 export { NavbarMobileProvider } from "@/hooks/useNavbarMobile"
 

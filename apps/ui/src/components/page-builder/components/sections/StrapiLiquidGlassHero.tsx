@@ -1,10 +1,10 @@
 "use client"
 
-import type { Data } from "@repo/strapi-types"
 import Image from "next/image"
 
 import { LiquidGlassSection } from "@/components/glass/LiquidGlassSection"
 import type { PageBuilderComponentProps } from "@/types/general"
+import type { Data } from "@/types/strapi-compat"
 
 export function StrapiLiquidGlassHero({
   component,

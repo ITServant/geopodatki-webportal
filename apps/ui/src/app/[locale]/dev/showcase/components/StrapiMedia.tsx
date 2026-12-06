@@ -1,4 +1,4 @@
-import type { Data } from "@repo/strapi-types"
+import type { Data } from "@/types/strapi-compat"
 
 export const mockImage = {
   id: 1,

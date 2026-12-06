@@ -1,5 +1,4 @@
 import { normalizePageFullPath } from "@repo/shared-data"
-import type { Data } from "@repo/strapi-types"
 import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 
@@ -7,6 +6,7 @@ import { metaRobots } from "@/lib/metadata/constants"
 import { routing } from "@/lib/navigation"
 import type { StrapiLocalization } from "@/types/api"
 import type { NextMetadataTwitterCard, SocialMetadata } from "@/types/general"
+import type { Data } from "@/types/strapi-compat"
 
 export const preprocessSocialMetadata = (
   seo: Data.Component<"seo-utilities.seo"> | null | undefined,
@@ -33,7 +33,7 @@ export const preprocessSocialMetadata = (
       siteId: twitterSeo?.siteId ?? undefined,
       creator: twitterSeo?.creator ?? undefined,
       creatorId: twitterSeo?.creatorId ?? undefined,
-      images: twitterImages?.map((img) => img?.url),
+      images: twitterImages?.map((img: { url?: string }) => img?.url),
     },
     openGraph: {
       siteName: ogSeo?.siteName ?? undefined,

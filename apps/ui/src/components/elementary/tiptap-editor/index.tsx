@@ -1,4 +1,3 @@
-import type { ID } from "@repo/strapi-types"
 import type { JSONContent } from "@tiptap/core"
 import ColorExtension from "@tiptap/extension-color"
 import HighlightExtension from "@tiptap/extension-highlight"
@@ -33,6 +32,7 @@ import { safeJSONParse } from "@/lib/general-helpers"
 import { logger } from "@/lib/logging"
 import { formatStrapiMediaUrl } from "@/lib/strapi-helpers"
 import { cn } from "@/lib/styles"
+import type { ID } from "@/types/strapi-compat"
 
 export type TiptapRichTextProps = {
   content?:

@@ -1,7 +1,6 @@
 import "server-only"
 
 import { strapiCacheTag } from "@repo/shared-data"
-import type { UID } from "@repo/strapi-types"
 import { draftMode } from "next/headers"
 import type { Locale } from "next-intl"
 
@@ -9,6 +8,7 @@ import { getEnvVar } from "@/lib/env-vars"
 import { logNonBlockingError } from "@/lib/logging"
 import { PublicStrapiClient } from "@/lib/strapi-api"
 import type { CustomFetchOptions } from "@/types/general"
+import type { UID } from "@/types/strapi-compat"
 
 /**
  * Returns an ordered fallback chain for a requested locale.

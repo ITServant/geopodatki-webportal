@@ -1,6 +1,5 @@
-import type { Data } from "@repo/strapi-types"
-
 import StrapiFaq from "@/components/page-builder/components/sections/StrapiFaq"
+import type { Data } from "@/types/strapi-compat"
 
 const faqData = {
   id: 1,

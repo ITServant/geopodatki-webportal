@@ -32,6 +32,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const sampleSummaryUrl = new URL("/povzetek/1736/412%2F3", baseUrl)
   const sampleObcinaUrl = new URL("/obcina/Ljubljana", baseUrl)
   const sampleKoUrl = new URL("/k.o./1736", baseUrl)
+  const cenikZasebnikiUrl = new URL("/cenik/zasebniki", baseUrl)
+  const cenikPodjetjaUrl = new URL("/cenik/podjetja", baseUrl)
 
   const staticRoutes: MetadataRoute.Sitemap = [
     {
@@ -43,6 +45,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       url: zemljevidUrl.href,
       changeFrequency: "daily",
       priority: 0.9,
+    },
+    {
+      url: cenikZasebnikiUrl.href,
+      changeFrequency: "weekly",
+      priority: 0.8,
+    },
+    {
+      url: cenikPodjetjaUrl.href,
+      changeFrequency: "weekly",
+      priority: 0.8,
     },
     {
       url: izracunUrl.href,

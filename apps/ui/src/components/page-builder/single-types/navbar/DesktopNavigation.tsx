@@ -1,5 +1,3 @@
-import type { Data } from "@repo/strapi-types"
-
 import StrapiLink from "@/components/page-builder/components/utilities/StrapiLink"
 import {
   NavigationMenu,
@@ -10,6 +8,7 @@ import {
   navigationMenuTriggerStyle,
 } from "@/components/ui/navigation-menu"
 import { cn } from "@/lib/styles"
+import type { Data } from "@/types/strapi-compat"
 
 interface DesktopNavigationProps {
   navbarItems?: Data.ContentType<"api::navbar.navbar">["navbarItems"]

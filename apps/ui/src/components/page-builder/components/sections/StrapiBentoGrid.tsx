@@ -1,10 +1,9 @@
 "use client"
 
-import type { Data } from "@repo/strapi-types"
-
 import { BentoGrid } from "@/components/glass/BentoGrid"
 import { GlassSection } from "@/components/glass/GlassSection"
 import type { PageBuilderComponentProps } from "@/types/general"
+import type { Data } from "@/types/strapi-compat"
 
 const backgroundVariantMap: Record<
   string,

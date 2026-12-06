@@ -1,7 +1,6 @@
-import type { Data } from "@repo/strapi-types"
-
 import { mockImage } from "@/app/[locale]/dev/showcase/components/StrapiMedia"
 import StrapiImageWithCTAButton from "@/components/page-builder/components/sections/StrapiImageWithCTAButton"
+import type { Data } from "@/types/strapi-compat"
 
 const data = {
   id: 1,

@@ -1,12 +1,11 @@
 import "server-only"
 
-import type { Data } from "@repo/strapi-types"
-
 import { GlassCard, GlassCardContent } from "@/components/glass/GlassCard"
 import { GlassSection } from "@/components/glass/GlassSection"
 import { StrapiBasicImage } from "@/components/page-builder/components/utilities/StrapiBasicImage"
 import StrapiLink from "@/components/page-builder/components/utilities/StrapiLink"
 import type { PageBuilderComponentProps } from "@/types/general"
+import type { Data } from "@/types/strapi-compat"
 
 const backgroundVariantMap: Record<
   string,

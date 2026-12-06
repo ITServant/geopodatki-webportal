@@ -33,14 +33,6 @@ RUN ! grep -q 'name: nextjs-stack-template' docker-compose.prod.yml \
   && ! grep -q '"nextjs-stack-template"' package.json \
   || { echo "FAIL: template name not renamed"; exit 1; }
 
-# Materialize generated .d.ts files (symlink may not survive prune)
-# If generated/ is a symlink, replace it with a real directory + copied files.
-# This runs while we still have the full repo in the Docker build context
-RUN set -eux; \
-  rm -rf "packages/strapi-types/generated"; \
-  mkdir -p "packages/strapi-types/generated"; \
-  cp -f apps/strapi/types/generated/*.d.ts "packages/strapi-types/generated/"
-
 # see https://turbo.build/repo/docs/reference/command-line-reference#turbo-prune---scopetarget
 RUN turbo prune ${WORKSPACE} --docker
 

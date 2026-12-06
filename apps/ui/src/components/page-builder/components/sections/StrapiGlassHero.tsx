@@ -1,9 +1,8 @@
 "use client"
 
-import type { Data } from "@repo/strapi-types"
-
 import { InteractiveGlassHero } from "@/components/glass/InteractiveGlassHero"
 import type { PageBuilderComponentProps } from "@/types/general"
+import type { Data } from "@/types/strapi-compat"
 
 export function StrapiGlassHero({
   component,

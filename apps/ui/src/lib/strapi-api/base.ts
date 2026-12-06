@@ -1,5 +1,3 @@
-import type { FindFirst, FindMany, ID, Result, UID } from "@repo/strapi-types"
-
 import { getEnvVar } from "@/lib/env-vars"
 import { isDevelopment } from "@/lib/general-helpers"
 import { logError } from "@/lib/logging"
@@ -11,6 +9,13 @@ import type {
   PageLocalization,
 } from "@/types/api"
 import type { AppError, CustomFetchOptions } from "@/types/general"
+import type {
+  FindFirst,
+  FindMany,
+  ID,
+  Result,
+  UID,
+} from "@/types/strapi-compat"
 
 // Add endpoints here that are queried from the frontend.
 // Mapping of Strapi content type UIDs to API endpoint paths.

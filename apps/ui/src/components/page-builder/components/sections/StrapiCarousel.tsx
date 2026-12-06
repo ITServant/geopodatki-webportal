@@ -1,7 +1,5 @@
 import "server-only"
 
-import type { Data } from "@repo/strapi-types"
-
 import { Container } from "@/components/elementary/Container"
 import { StrapiBasicImage } from "@/components/page-builder/components/utilities/StrapiBasicImage"
 import {
@@ -12,6 +10,7 @@ import {
   CarouselPrevious,
 } from "@/components/ui/carousel"
 import type { PageBuilderComponentProps } from "@/types/general"
+import type { Data } from "@/types/strapi-compat"
 
 export function StrapiCarousel({
   component,

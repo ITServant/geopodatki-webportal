@@ -1,4 +1,3 @@
-import type { UID } from "@repo/strapi-types"
 import { revalidatePath, revalidateTag } from "next/cache"
 import { z } from "zod"
 
@@ -6,6 +5,7 @@ import { addDefaultLocalePathVariants } from "@/lib/cache-paths"
 import { getEnvVar } from "@/lib/env-vars"
 import { logger } from "@/lib/logging"
 import { hasValidBearerToken } from "@/lib/verify-bearer-token"
+import type { UID } from "@/types/strapi-compat"
 
 /**
  * On-demand cache revalidation endpoint triggered by Strapi.

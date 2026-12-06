@@ -1,7 +1,5 @@
 import "server-only"
 
-import type { Data } from "@repo/strapi-types"
-
 import CkEditorRenderer from "@/components/elementary/ck-editor"
 import { Container } from "@/components/elementary/Container"
 import { GlassCard } from "@/components/glass/GlassCard"
@@ -9,6 +7,7 @@ import { StrapiBasicImage } from "@/components/page-builder/components/utilities
 import StrapiLink from "@/components/page-builder/components/utilities/StrapiLink"
 import { cn } from "@/lib/styles"
 import type { PageBuilderComponentProps } from "@/types/general"
+import type { Data } from "@/types/strapi-compat"
 
 export function StrapiContentBlock({
   component,

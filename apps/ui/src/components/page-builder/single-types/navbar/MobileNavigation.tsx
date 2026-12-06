@@ -1,6 +1,5 @@
 "use client"
 
-import type { Data } from "@repo/strapi-types"
 import { AnimatePresence, motion } from "framer-motion"
 import { ChevronLeft, ChevronRight, X } from "lucide-react"
 import { useTranslations, type Locale } from "next-intl"
@@ -13,6 +12,7 @@ import Typography from "@/components/typography"
 import { Button } from "@/components/ui/button"
 import { drawerOverlay, drawerPanel } from "@/lib/motion"
 import type { BetterAuthSessionWithStrapi } from "@/types/better-auth"
+import type { Data } from "@/types/strapi-compat"
 
 interface MobileNavigationProps {
   isOpen: boolean

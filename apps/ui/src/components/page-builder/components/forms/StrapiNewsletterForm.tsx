@@ -1,11 +1,10 @@
 import "server-only"
 
-import type { Data } from "@repo/strapi-types"
-
 import AppLink from "@/components/elementary/AppLink"
 import { Container } from "@/components/elementary/Container"
 import { NewsletterForm } from "@/components/elementary/forms/NewsletterForm"
 import type { PageBuilderComponentProps } from "@/types/general"
+import type { Data } from "@/types/strapi-compat"
 
 export function StrapiNewsletterForm({
   component,

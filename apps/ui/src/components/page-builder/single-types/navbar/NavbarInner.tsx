@@ -1,6 +1,5 @@
 import "server-only"
 
-import type { Data } from "@repo/strapi-types"
 import type { Locale } from "next-intl"
 
 import { Container } from "@/components/elementary/Container"
@@ -16,6 +15,7 @@ import {
   NavbarMobileToggle,
 } from "@/components/page-builder/single-types/navbar/NavbarMobileControls"
 import type { BetterAuthSessionWithStrapi } from "@/types/better-auth"
+import type { Data } from "@/types/strapi-compat"
 
 import { DesktopNavigation } from "./DesktopNavigation"
 

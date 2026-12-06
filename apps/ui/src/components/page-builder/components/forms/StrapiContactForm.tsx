@@ -1,11 +1,10 @@
 import "server-only"
 
-import type { Data } from "@repo/strapi-types"
-
 import { Container } from "@/components/elementary/Container"
 import { ContactForm } from "@/components/elementary/forms/ContactForm"
 import { Typography } from "@/components/typography"
 import type { PageBuilderComponentProps } from "@/types/general"
+import type { Data } from "@/types/strapi-compat"
 
 export function StrapiContactForm({
   component,

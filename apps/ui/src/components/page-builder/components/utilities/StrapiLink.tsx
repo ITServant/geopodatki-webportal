@@ -1,8 +1,8 @@
-import type { Data } from "@repo/strapi-types"
 import type React from "react"
 
 import AppLink from "@/components/elementary/AppLink"
 import { StrapiBasicImage } from "@/components/page-builder/components/utilities/StrapiBasicImage"
+import type { Data } from "@/types/strapi-compat"
 
 export interface StrapiLinkProps {
   readonly component: Data.Component<"utilities.link"> | undefined | null

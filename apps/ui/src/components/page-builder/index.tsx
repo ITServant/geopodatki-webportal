@@ -1,5 +1,3 @@
-import type { UID } from "@repo/strapi-types"
-
 import StrapiContactForm from "@/components/page-builder/components/forms/StrapiContactForm"
 import StrapiNewsletterForm from "@/components/page-builder/components/forms/StrapiNewsletterForm"
 import StrapiAnimatedLogoRow from "@/components/page-builder/components/sections/StrapiAnimatedLogoRow"
@@ -18,6 +16,7 @@ import StrapiImageWithCTAButton from "@/components/page-builder/components/secti
 import StrapiLiquidGlassHero from "@/components/page-builder/components/sections/StrapiLiquidGlassHero"
 import StrapiCkEditorContent from "@/components/page-builder/components/utilities/StrapiCkEditorContent"
 import { StrapiTipTapEditorClient } from "@/components/page-builder/components/utilities/StrapiTipTapEditorClient"
+import type { UID } from "@/types/strapi-compat"
 
 /**
  * Mapping of Strapi Component UID to React Component

@@ -1,4 +1,3 @@
-import type { Data } from "@repo/strapi-types"
 import Image from "next/image"
 
 import { ImgproxyImage } from "@/components/elementary/images/ImgproxyImage"
@@ -6,6 +5,7 @@ import { isImgproxyEnabled } from "@/lib/imgproxy"
 import { formatStrapiMediaUrl } from "@/lib/strapi-helpers"
 import type { StrapiImageMedia } from "@/types/api"
 import type { ImageExtendedProps } from "@/types/next"
+import type { Data } from "@/types/strapi-compat"
 
 export interface BasicImageProps extends Omit<
   ImageExtendedProps,

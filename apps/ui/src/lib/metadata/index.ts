@@ -1,4 +1,3 @@
-import type { UID } from "@repo/strapi-types"
 import { mergeWith } from "lodash"
 import type { Metadata } from "next"
 import type { Locale } from "next-intl"
@@ -20,6 +19,7 @@ import {
 } from "@/lib/metadata/helpers"
 import { fetchSeo } from "@/lib/strapi-api/content/server"
 import type { SocialMetadata } from "@/types/general"
+import type { UID } from "@/types/strapi-compat"
 
 export async function getMetadataFromStrapi({
   fullPath,

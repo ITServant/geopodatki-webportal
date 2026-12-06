@@ -1,0 +1,144 @@
+import { z } from "zod"
+
+export const COMMAND_SET_V1 = [
+  "price_version.publish",
+  "offer.create",
+  "offer.send",
+  "offer.accept",
+  "order.mark_bank_paid",
+  "order.refund",
+  "invoice.void_and_credit",
+  "opn_rule.publish",
+  "company.verify",
+  "company.merge",
+  "company.mark_stale",
+  "tax_regime.switch",
+] as const
+
+export type ModOpsCommandName = (typeof COMMAND_SET_V1)[number]
+
+export const ModOpsCommandInputSchema = z.object({
+  commandName: z.enum(COMMAND_SET_V1),
+  idempotencyKey: z.string().min(4),
+  actorId: z.string().min(1),
+  actorRole: z.enum(["Operator", "Approver", "Viewer", "System"]),
+  payload: z.record(z.string(), z.unknown()),
+})
+
+export type ModOpsCommandInput = z.infer<typeof ModOpsCommandInputSchema>
+
+export interface OpsSqlExecutor {
+  query: <T = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[]
+  ) => Promise<{ rows: T[] }>
+}
+
+/**
+ * Normalizes a Slovenian tax number by removing whitespace and leading `SI` (case-insensitive)
+ * so `SI12345678` and `12345678` resolve identically.
+ */
+export function normalizeSiTaxNumber(
+  rawTaxNumber: string | null | undefined,
+  countryCode = "SI"
+): string | null {
+  if (!rawTaxNumber) return null
+  const compact = rawTaxNumber.replaceAll(/\s+/g, "").toUpperCase()
+  if (!compact) return null
+
+  if (countryCode.toUpperCase() === "SI") {
+    const stripped = compact.startsWith("SI") ? compact.slice(2) : compact
+    if (!/^\d{8}$/.test(stripped)) {
+      throw new Error(
+        "Invalid Slovenian 8-digit tax_number after normalization"
+      )
+    }
+
+    return stripped
+  }
+
+  return compact
+}
+
+export interface ApprovalGuardInput {
+  commandActorId: string
+  approverId: string
+  requireSecondApprover: boolean
+  reason?: string | null
+}
+
+export interface ApprovalGuardResult {
+  approved: boolean
+  selfApproved: boolean
+  reason: string
+}
+
+export function evaluateCommandApproval(
+  input: ApprovalGuardInput
+): ApprovalGuardResult {
+  const isSelf = input.approverId === input.commandActorId
+  if (input.requireSecondApprover && isSelf) {
+    throw new Error(
+      "Two-person approval policy active: approver_id must differ from command actor_id"
+    )
+  }
+
+  const trimmedReason = input.reason?.trim() ?? ""
+  if (isSelf && trimmedReason.length === 0) {
+    throw new Error("Solo self-approval requires a mandatory non-empty reason")
+  }
+
+  return {
+    approved: true,
+    selfApproved: isSelf,
+    reason: trimmedReason || "Approved by second approver",
+  }
+}
+
+export async function executeModOpsCommand(
+  sql: OpsSqlExecutor,
+  rawInput: ModOpsCommandInput
+): Promise<{ commandId: string; status: string; deduplicated: boolean }> {
+  const input = ModOpsCommandInputSchema.parse(rawInput)
+  if (input.actorRole === "Viewer") {
+    throw new Error("Viewer role cannot execute write commands")
+  }
+
+  const existing = await sql.query<{ id: string; status: string }>(
+    `SELECT id, status FROM ops.command WHERE idempotency_key = $1 LIMIT 1`,
+    [input.idempotencyKey]
+  )
+  if (existing.rows[0]) {
+    return {
+      commandId: existing.rows[0].id,
+      status: existing.rows[0].status,
+      deduplicated: true,
+    }
+  }
+
+  const inserted = await sql.query<{ id: string }>(
+    `INSERT INTO ops.command (command_name, idempotency_key, actor_id, actor_role, payload, status, executed_at)
+     VALUES ($1, $2, $3, $4, $5::jsonb, 'executed', now())
+     RETURNING id`,
+    [
+      input.commandName,
+      input.idempotencyKey,
+      input.actorId,
+      input.actorRole,
+      JSON.stringify(input.payload),
+    ]
+  )
+
+  const commandId = inserted.rows[0]?.id ?? "unknown"
+  await sql.query(
+    `INSERT INTO ops.command_event (command_id, event_type, actor_id, detail)
+     VALUES ($1, 'executed', $2, $3::jsonb)`,
+    [
+      commandId,
+      input.actorId,
+      JSON.stringify({ commandName: input.commandName }),
+    ]
+  )
+
+  return { commandId, status: "executed", deduplicated: false }
+}

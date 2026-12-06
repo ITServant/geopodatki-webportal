@@ -1,4 +1,4 @@
-import type { Data } from "@repo/strapi-types"
+import type { Data } from "@/types/strapi-compat"
 
 import { type BasicImageProps, StrapiBasicImage } from "./StrapiBasicImage"
 import { type StrapiLinkProps, StrapiLink } from "./StrapiLink"

@@ -64,8 +64,11 @@ export default function StrapiPageView({ params, searchParams }: Props) {
         </Container>
 
         {content
-          .filter((comp) => comp != null)
-          .map((comp) => {
+          .filter(
+            (comp: null | { __component: string; id: string | number }) =>
+              comp != null
+          )
+          .map((comp: { __component: string; id: string | number }) => {
             const name = comp.__component
             const id = comp.id
             const key = `${name}-${id}`

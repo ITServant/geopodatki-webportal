@@ -1,7 +1,6 @@
-import type { Data } from "@repo/strapi-types"
-
 import { mockImage } from "@/app/[locale]/dev/showcase/components/StrapiMedia"
 import StrapiCarousel from "@/components/page-builder/components/sections/StrapiCarousel"
+import type { Data } from "@/types/strapi-compat"
 
 const data = {
   id: 1,

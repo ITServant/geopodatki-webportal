@@ -1,8 +1,7 @@
-import type { Data } from "@repo/strapi-types"
-
 import CKEditorRenderer from "@/components/elementary/ck-editor"
 import { Container } from "@/components/elementary/Container"
 import type { PageBuilderComponentProps } from "@/types/general"
+import type { Data } from "@/types/strapi-compat"
 
 export function StrapiCkEditorContent({
   component,

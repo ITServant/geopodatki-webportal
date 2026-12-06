@@ -1,4 +1,3 @@
-import type { Result } from "@repo/strapi-types"
 import { betterAuth, type BetterAuthPlugin } from "better-auth"
 import {
   APIError,
@@ -18,6 +17,7 @@ import type {
   BetterAuthSessionWithStrapi,
   BetterAuthUserWithStrapi,
 } from "@/types/better-auth"
+import type { Result } from "@/types/strapi-compat"
 
 export const strapiAuthPlugin = {
   id: "strapi-auth",

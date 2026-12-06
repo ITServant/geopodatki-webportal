@@ -20,9 +20,11 @@ const ALLOW_ROUTES = [
 
 const DISALLOW_ROUTES = [
   "/analiza/*",
+  "/ponudba/*",
   "/moje/*",
   "/api/*",
   "/*/analiza/*",
+  "/*/ponudba/*",
   "/*/moje/*",
 ]
 

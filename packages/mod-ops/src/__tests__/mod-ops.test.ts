@@ -1,0 +1,126 @@
+import { describe, expect, it } from "vitest"
+
+import {
+  BUSINESS_RATE_CARD,
+  COMMAND_SET_V1,
+  CONSUMER_RATE_CARD,
+  CREDITS_RATE_CARD,
+  ENTITLEMENT_MATRIX,
+  evaluateCommandApproval,
+  executeModOpsCommand,
+  executeReadOnlySql,
+  NON_VAT_PRICE_LABEL,
+  normalizeSiTaxNumber,
+} from "../index.js"
+
+describe("mod-ops Phase 1.5 core", () => {
+  it("normalizes SI tax_number consistently for SI12345678 and 12345678", () => {
+    expect(normalizeSiTaxNumber("SI 12345678", "SI")).toBe("12345678")
+    expect(normalizeSiTaxNumber("si12345678", "SI")).toBe("12345678")
+    expect(normalizeSiTaxNumber("12345678", "SI")).toBe("12345678")
+    expect(() => normalizeSiTaxNumber("SI1234", "SI")).toThrow(/8-digit/)
+  })
+
+  it("enforces solo-safe and two-person approval modes", () => {
+    expect(() =>
+      evaluateCommandApproval({
+        commandActorId: "op-1",
+        approverId: "op-1",
+        requireSecondApprover: true,
+        reason: "needed",
+      })
+    ).toThrow(/must differ/)
+
+    expect(() =>
+      evaluateCommandApproval({
+        commandActorId: "op-1",
+        approverId: "op-1",
+        requireSecondApprover: false,
+        reason: " ".repeat(3),
+      })
+    ).toThrow(/non-empty reason/)
+
+    const solo = evaluateCommandApproval({
+      commandActorId: "op-1",
+      approverId: "op-1",
+      requireSecondApprover: false,
+      reason: "Potrjena solo izdaja dobropisa",
+    })
+    expect(solo).toEqual({
+      approved: true,
+      selfApproved: true,
+      reason: "Potrjena solo izdaja dobropisa",
+    })
+  })
+
+  it("executes idempotent commands and writes append-only command_event", async () => {
+    const queries: string[] = []
+    const mockSql = {
+      query: async <T = Record<string, unknown>>(text: string) => {
+        queries.push(text)
+        if (text.includes("RETURNING id")) {
+          return { rows: [{ id: "cmd-uuid-1" } as T] }
+        }
+
+        return { rows: [] }
+      },
+    }
+
+    const res = await executeModOpsCommand(mockSql, {
+      commandName: "company.verify",
+      idempotencyKey: "verify-123",
+      actorId: "op-1",
+      actorRole: "Operator",
+      payload: { companyId: "c-1" },
+    })
+
+    expect(res).toEqual({
+      commandId: "cmd-uuid-1",
+      status: "executed",
+      deduplicated: false,
+    })
+    expect(COMMAND_SET_V1).toHaveLength(12)
+    expect(
+      queries.some((q) => q.includes("INSERT INTO ops.command_event"))
+    ).toBe(true)
+  })
+
+  it("rejects non-SELECT SQL in read-only gateway and caps rows at 1000", async () => {
+    const mockSql = {
+      query: async <T = Record<string, unknown>>(text: string) => {
+        if (text.includes("LIMIT 1001")) {
+          return {
+            rows: Array.from({ length: 1001 }, (_, i) => ({ id: i }) as T),
+          }
+        }
+
+        return { rows: [] }
+      },
+    }
+
+    await expect(
+      executeReadOnlySql(mockSql, "op-1", "DELETE FROM ops.policy")
+    ).rejects.toThrow(/SELECT/)
+
+    const out = await executeReadOnlySql(
+      mockSql,
+      "op-1",
+      "SELECT * FROM ops.company"
+    )
+    expect(out.capped).toBe(true)
+    expect(out.rows).toHaveLength(1000)
+  })
+
+  it("exposes single-source non-VAT rate cards and monotonic B2B quotas with zero rollover", () => {
+    expect(NON_VAT_PRICE_LABEL).toBe("Cena je končna. Nismo zavezanci za DDV.")
+    expect(CONSUMER_RATE_CARD.map((p) => p.amountEur)).toEqual([
+      0, 9.9, 14.9, 19.9, 49,
+    ])
+    expect(BUSINESS_RATE_CARD.map((p) => p.amountEur)).toEqual([49, 99, 189])
+    expect(CREDITS_RATE_CARD.map((p) => p.amountEur)).toEqual([129, 289])
+    expect(ENTITLEMENT_MATRIX.pro.monthlyReports).toBe(8)
+    expect(ENTITLEMENT_MATRIX.pro_plus.monthlyReports).toBe(25)
+    expect(ENTITLEMENT_MATRIX.studio.monthlyReports).toBe(60)
+    expect(ENTITLEMENT_MATRIX.pro.rollover).toBe(false)
+  })
+})

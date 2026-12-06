@@ -1,5 +1,3 @@
-import type { Data } from "@repo/strapi-types"
-
 import { Container } from "@/components/elementary/Container"
 import { TiptapRichText } from "@/components/elementary/tiptap-editor"
 import {
@@ -8,6 +6,7 @@ import {
 } from "@/components/typography/config"
 import { cn } from "@/lib/styles"
 import type { PageBuilderComponentProps } from "@/types/general"
+import type { Data } from "@/types/strapi-compat"
 
 function StrapiTipTapEditorContent({
   component,

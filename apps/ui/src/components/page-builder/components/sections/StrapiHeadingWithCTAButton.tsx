@@ -1,10 +1,9 @@
 import "server-only"
 
-import type { Data } from "@repo/strapi-types"
-
 import { Container } from "@/components/elementary/Container"
 import StrapiLink from "@/components/page-builder/components/utilities/StrapiLink"
 import type { PageBuilderComponentProps } from "@/types/general"
+import type { Data } from "@/types/strapi-compat"
 
 export function StrapiHeadingWithCTAButton({
   component,

@@ -1,6 +1,7 @@
-import type { Data } from "@repo/strapi-types"
 import type { Metadata } from "next"
 import type { Locale } from "next-intl"
+
+import type { Data } from "@/types/strapi-compat"
 
 // Use type safe message keys with `next-intl`
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports
