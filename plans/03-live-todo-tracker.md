@@ -1,22 +1,24 @@
 # Live Todo Tracker — Phase 1 Enhancements
 
+> **Superseded for `geopodatki.si`:** Active phased tracker lives in [`docs/IMPLEMENTATION_PLAN.md`](../docs/IMPLEMENTATION_PLAN.md).
+
 > **Purpose:** Track execution status, current phase, and next steps for the Phase 1 enhancement project. This is a living document — update it as work progresses.
 
 ---
 
 ## 📊 Project Status Overview
 
-| Phase | Status | Started | Completed | Owner |
-|-------|--------|---------|-----------|-------|
-| 🔍 Discovery & Architecture | ✅ Complete | 2026-07-29 | 2026-07-29 | — |
-| 🌐 i18n Subpath Routing | ✅ Complete | — | — | — |
-| 🪟 Glassmorphism UI | ✅ Complete | — | — | — |
-| 📦 Strapi Page Builder Blocks | ✅ Complete | — | — | — |
-| 🎬 Framer Motion Micro-Interactions | ✅ Complete | — | — | — |
-| 📱 PWA & Offline-First | ✅ Complete | — | — | — |
-| 🪄 WebGL Liquid Glass | ✅ Complete | 2026-08-05 | 2026-08-05 | — |
-| 🧪 Testing & QA | ⏳ Pending | — | — | — |
-| 📚 Documentation | ✅ Complete | 2026-07-29 | 2026-07-29 | — |
+| Phase                               | Status      | Started    | Completed  | Owner |
+| ----------------------------------- | ----------- | ---------- | ---------- | ----- |
+| 🔍 Discovery & Architecture         | ✅ Complete | 2026-07-29 | 2026-07-29 | —     |
+| 🌐 i18n Subpath Routing             | ✅ Complete | —          | —          | —     |
+| 🪟 Glassmorphism UI                 | ✅ Complete | —          | —          | —     |
+| 📦 Strapi Page Builder Blocks       | ✅ Complete | —          | —          | —     |
+| 🎬 Framer Motion Micro-Interactions | ✅ Complete | —          | —          | —     |
+| 📱 PWA & Offline-First              | ✅ Complete | —          | —          | —     |
+| 🪄 WebGL Liquid Glass               | ✅ Complete | 2026-08-05 | 2026-08-05 | —     |
+| 🧪 Testing & QA                     | ⏳ Pending  | —          | —          | —     |
+| 📚 Documentation                    | ✅ Complete | 2026-07-29 | 2026-07-29 | —     |
 
 ---
 
@@ -328,16 +330,16 @@
 
 ## 🔄 Known Issues & Blockers
 
-| # | Issue | Status | Notes |
-|---|-------|--------|-------|
-| 1 | `localePrefix: "always"` breaks existing URLs | ✅ Resolved | Final config uses `as-needed` with `sl` as default locale at `/` |
-| 2 | `backdrop-filter` browser compatibility | ✅ Resolved | Verified browserslist targets support `backdrop-filter` |
-| 3 | Strapi schema changes require database migration | ✅ Resolved | `strapi-schema-check` skill used when schema files edited |
-| 4 | Translation files need content | ✅ Resolved | `de.json`, `sl.json`, and `it.json` have translated content |
-| 5 | WebGL context limits (16 per browser) | ⚠️ Active | LiquidGlass wrapper enforces max 1–2 roots per page |
-| 6 | LiquidGlass async init (100–500ms) | ⚠️ Active | CSS glass fallback rendered during init to avoid FOUC |
-| 7 | Tainted canvas from remote images | ⚠️ Active | Must set `crossorigin="anonymous"` on all Strapi images |
-| 8 | Strapi `it` locale + content not created yet | ✅ Resolved | `/it` redirects to Slovenian via locale fallback chain; Italian root placeholder via `strapi:ensure-it` |
+| #   | Issue                                            | Status      | Notes                                                                                                   |
+| --- | ------------------------------------------------ | ----------- | ------------------------------------------------------------------------------------------------------- |
+| 1   | `localePrefix: "always"` breaks existing URLs    | ✅ Resolved | Final config uses `as-needed` with `sl` as default locale at `/`                                        |
+| 2   | `backdrop-filter` browser compatibility          | ✅ Resolved | Verified browserslist targets support `backdrop-filter`                                                 |
+| 3   | Strapi schema changes require database migration | ✅ Resolved | `strapi-schema-check` skill used when schema files edited                                               |
+| 4   | Translation files need content                   | ✅ Resolved | `de.json`, `sl.json`, and `it.json` have translated content                                             |
+| 5   | WebGL context limits (16 per browser)            | ⚠️ Active   | LiquidGlass wrapper enforces max 1–2 roots per page                                                     |
+| 6   | LiquidGlass async init (100–500ms)               | ⚠️ Active   | CSS glass fallback rendered during init to avoid FOUC                                                   |
+| 7   | Tainted canvas from remote images                | ⚠️ Active   | Must set `crossorigin="anonymous"` on all Strapi images                                                 |
+| 8   | Strapi `it` locale + content not created yet     | ✅ Resolved | `/it` redirects to Slovenian via locale fallback chain; Italian root placeholder via `strapi:ensure-it` |
 
 ---
 
@@ -426,5 +428,5 @@ pnpm seed:import      # Import seed data
 
 ---
 
-*Last updated: 2026-08-05*
-*Next review: After any Phase 1 sub-phase is completed*
+_Last updated: 2026-08-05_
+_Next review: After any Phase 1 sub-phase is completed_

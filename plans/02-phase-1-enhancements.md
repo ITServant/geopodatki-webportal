@@ -1,5 +1,7 @@
 # Phase 1 Enhancements: Multilingual i18n + Glassmorphism UI + Strapi Page Builder Blocks + PWA + Framer Motion + WebGL Liquid Glass
 
+> **Superseded for `geopodatki.si`:** Superseded by [`docs/IMPLEMENTATION_PLAN.md`](../docs/IMPLEMENTATION_PLAN.md) (`SUPPORTED_LOCALES = ["sl"]`, light-first `#FAFAF9` design system in `docs/DESIGN_SYSTEM.md`, MDX-as-code replacing Strapi).
+
 > **Purpose:** Define the complete architecture for Phase 1 — migrating to subpath-based i18n (`/en`, `/de`, `/sl`), implementing a glassmorphism design system, extending the Strapi page builder with new dynamic zone components, adding Framer Motion micro-interactions, building an offline-first PWA layer, and integrating optional WebGL liquid glass refraction.
 
 ---
@@ -22,6 +24,7 @@
 ### 1.1 Current State
 
 The existing codebase already has `next-intl` 4.13 installed with:
+
 - **Locales:** `cs`, `en` (configured in `apps/ui/src/lib/navigation.ts`)
 - **Locale Prefix:** `"as-needed"` — default locale (`en`) has no prefix, non-default (`cs`) has `/cs` prefix
 - **Messages:** JSON files in `apps/ui/locales/` (currently `en.json` and `cs.json`)
@@ -30,18 +33,19 @@ The existing codebase already has `next-intl` 4.13 installed with:
 
 ### 1.2 Target State (✅ COMPLETED)
 
-| Property | Current | Target |
-|----------|---------|--------|
-| Locales | `cs`, `en` | `de`, `en`, `it`, `sl` |
-| Locale Prefix | `as-needed` | `as-needed` |
-| URL Pattern | `/about` (en), `/cs/o-nas` (cs) | `/` (sl, default), `/de/ueber-uns`, `/en/about`, `/it/...` |
-| Default Locale | `en` | `sl` |
-| Strapi Locales | cs, en | de, en, it, sl |
-| Messages | en.json, cs.json | de.json, en.json, it.json, sl.json |
+| Property       | Current                         | Target                                                     |
+| -------------- | ------------------------------- | ---------------------------------------------------------- |
+| Locales        | `cs`, `en`                      | `de`, `en`, `it`, `sl`                                     |
+| Locale Prefix  | `as-needed`                     | `as-needed`                                                |
+| URL Pattern    | `/about` (en), `/cs/o-nas` (cs) | `/` (sl, default), `/de/ueber-uns`, `/en/about`, `/it/...` |
+| Default Locale | `en`                            | `sl`                                                       |
+| Strapi Locales | cs, en                          | de, en, it, sl                                             |
+| Messages       | en.json, cs.json                | de.json, en.json, it.json, sl.json                         |
 
 ### 1.3 Implementation Details
 
 #### navigation.ts (`apps/ui/src/lib/navigation.ts`)
+
 ```typescript
 export const routing = defineRouting({
   locales: ["en", "de", "sl"],
@@ -51,6 +55,7 @@ export const routing = defineRouting({
 ```
 
 #### Locale Files Created
+
 - `apps/ui/locales/en.json` — English translations
 - `apps/ui/locales/de.json` — German translations
 - `apps/ui/locales/sl.json` — Slovenian translations
@@ -60,11 +65,11 @@ export const routing = defineRouting({
 
 **Key Decision:** Each locale has its own URL slug.
 
-| Page | English | German | Slovenian |
-|------|---------|--------|-----------|
-| About | `/en/about` | `/de/ueber-uns` | `/sl/o-nas` |
+| Page     | English        | German           | Slovenian      |
+| -------- | -------------- | ---------------- | -------------- |
+| About    | `/en/about`    | `/de/ueber-uns`  | `/sl/o-nas`    |
 | Services | `/en/services` | `/de/leistungen` | `/sl/storitve` |
-| Contact | `/en/contact` | `/de/kontakt` | `/sl/kontakt` |
+| Contact  | `/en/contact`  | `/de/kontakt`    | `/sl/kontakt`  |
 
 The `slug` field on the `page` content type is localized (`"pluginOptions": { "i18n": { "localized": true } }`).
 
@@ -75,6 +80,7 @@ The `slug` field on the `page` content type is localized (`"pluginOptions": { "i
 ### 2.1 Design Philosophy
 
 Glassmorphism is a design style characterized by:
+
 - **Translucent backgrounds** with backdrop blur (`backdrop-filter: blur()`)
 - **Light border accents** (`border: 1px solid rgba(255,255,255,0.2)`)
 - **Subtle shadows** for depth
@@ -84,6 +90,7 @@ Glassmorphism is a design style characterized by:
 ### 2.2 CSS Implementation
 
 #### glass.css (`packages/design-system/src/glass.css`)
+
 ```css
 @layer components {
   .glass {
@@ -133,12 +140,14 @@ Glassmorphism is a design style characterized by:
 ### 2.3 Glassmorphism Layout Components (✅ COMPLETED)
 
 #### GlassCard Component (`apps/ui/src/components/glass/GlassCard.tsx`)
+
 - Polymorphic component supporting `div`, `section`, `article` via `as` prop
 - Configurable blur level (`sm`, `md`, `lg`)
 - Sub-components: `GlassCardHeader`, `GlassCardContent`, `GlassCardFooter`
 - Optimized for mobile-first layout
 
 #### GlassSection Component (`apps/ui/src/components/glass/GlassSection.tsx`)
+
 - Full-width section with gradient background
 - Animated gradient orbs via Framer Motion (`orbFloat` variant)
 - Supports 4 color variants: `purple`, `blue`, `teal`, `none`
@@ -161,13 +170,13 @@ GlassSection (full-width section with Framer Motion animated background orbs)
 
 ### 3.1 New Dynamic Zone Components (✅ COMPLETED)
 
-| Component | UID | Description | Status |
-|-----------|-----|-------------|--------|
-| **Hero** | `sections.hero` | ✅ Already exists | Existing |
-| **FeatureGrid** | `sections.features-list` | ✅ Already exists | Existing |
-| **GlassCardSection** | `sections.glass-card-section` | ✅ Implemented | Phase 1 |
-| **ContentBlock** | `sections.content-block` | ✅ Implemented | Phase 1 |
-| **ContactForm** | `forms.contact-form` | ✅ Already exists | Existing |
+| Component            | UID                           | Description       | Status   |
+| -------------------- | ----------------------------- | ----------------- | -------- |
+| **Hero**             | `sections.hero`               | ✅ Already exists | Existing |
+| **FeatureGrid**      | `sections.features-list`      | ✅ Already exists | Existing |
+| **GlassCardSection** | `sections.glass-card-section` | ✅ Implemented    | Phase 1  |
+| **ContentBlock**     | `sections.content-block`      | ✅ Implemented    | Phase 1  |
+| **ContactForm**      | `forms.contact-form`          | ✅ Already exists | Existing |
 
 ### 3.2 Strapi Schemas Created
 
@@ -178,11 +187,13 @@ GlassSection (full-width section with Framer Motion animated background orbs)
 ### 3.3 React Components Created
 
 #### StrapiGlassCardSection (`apps/ui/src/components/page-builder/components/sections/StrapiGlassCardSection.tsx`)
+
 - Maps Strapi `backgroundVariant` enum to GlassSection color variants
 - Renders a grid of GlassCard components
 - Supports card icon, title, description, and link
 
 #### StrapiContentBlock (`apps/ui/src/components/page-builder/components/sections/StrapiContentBlock.tsx`)
+
 - Flexible content block with image position options (left, right, top, background)
 - Optional glassmorphism wrapper via GlassCard
 - CKEditor rich text rendering
@@ -201,6 +212,7 @@ export const PageContentComponents = {
 ### 3.5 Page Schema Registration
 
 The `glass-card-section` and `content-block` components are registered in the `content` dynamic zone of the `page` schema:
+
 ```json
 "sections.glass-card-section",
 "sections.content-block"
@@ -214,14 +226,14 @@ The `glass-card-section` and `content-block` components are registered in the `c
 
 Created `apps/ui/src/lib/motion.ts` with reusable animation variants:
 
-| Variant | Type | Purpose |
-|---------|------|---------|
-| `fadeSlideUp` | Spring | Cards/sections entering viewport |
-| `tapScale` | Scale | Tap and hover feedback on cards |
-| `staggerContainer` | Stagger | Grid/list child reveal animations |
-| `drawerOverlay` | Opacity | Mobile drawer backdrop |
-| `drawerPanel` | Slide | Mobile navigation drawer slide-in |
-| `orbFloat` | Continuous | Glass section background orbs |
+| Variant            | Type       | Purpose                           |
+| ------------------ | ---------- | --------------------------------- |
+| `fadeSlideUp`      | Spring     | Cards/sections entering viewport  |
+| `tapScale`         | Scale      | Tap and hover feedback on cards   |
+| `staggerContainer` | Stagger    | Grid/list child reveal animations |
+| `drawerOverlay`    | Opacity    | Mobile drawer backdrop            |
+| `drawerPanel`      | Slide      | Mobile navigation drawer slide-in |
+| `orbFloat`         | Continuous | Glass section background orbs     |
 
 ### 4.2 Mobile Drawer Animation (✅ COMPLETED)
 
@@ -277,12 +289,12 @@ Created `apps/ui/src/lib/motion.ts` with reusable animation variants:
 
 Four named caches (prefixed `itservant-*`):
 
-| Cache Name | Strategy | Use Case |
-|-----------|----------|----------|
-| `itservant-static-v1` | Cache-first | JS, CSS, images, fonts |
-| `itservant-pages-v1` | Network-first | HTML page navigations |
-| `itservant-api-v1` | Network-first | Strapi API responses |
-| `itservant-fonts-v1` | Cache-first | Google Fonts, self-hosted fonts |
+| Cache Name            | Strategy      | Use Case                        |
+| --------------------- | ------------- | ------------------------------- |
+| `itservant-static-v1` | Cache-first   | JS, CSS, images, fonts          |
+| `itservant-pages-v1`  | Network-first | HTML page navigations           |
+| `itservant-api-v1`    | Network-first | Strapi API responses            |
+| `itservant-fonts-v1`  | Cache-first   | Google Fonts, self-hosted fonts |
 
 **Strategies Implemented:**
 
@@ -293,6 +305,7 @@ Four named caches (prefixed `itservant-*`):
 3. **Stale-while-revalidate** — Serve cached, update in background. Best for assets that change occasionally.
 
 **Lifecycle:**
+
 - **Install:** Pre-caches critical assets (root, locale root, favicon, manifest)
 - **Activate:** Cleans up old cache versions (anything starting with `itservant-*` not in expected set)
 - **Fetch:** Routes requests to appropriate strategy based on destination and URL
@@ -345,12 +358,14 @@ Integrate [ybouane/liquidglass](https://github.com/ybouane/liquidglass) as an **
 To preserve performance, battery life, and Lighthouse scores across client sites, Liquid Glass is strictly reserved for high-impact marketing surfaces.
 
 **✅ Allowed Use Cases:**
+
 - Primary Hero sections
 - High-tier landing page highlights
 - Key CTA banners
 - Featured product showcases
 
 **❌ Forbidden Use Cases:**
+
 - Repeating card lists
 - Blog post feeds
 - Administrative dashboards
@@ -363,36 +378,42 @@ To preserve performance, battery life, and Lighthouse scores across client sites
 
 The effect must be 100% opt-in and able to gracefully fall back at build-time, edit-time, or runtime.
 
-| Level | Toggle Mechanism | Behavior when Disabled |
-|-------|-----------------|------------------------|
-| Global Build | `NEXT_PUBLIC_ENABLE_LIQUID_GLASS` (env var) | Bypasses WebGL imports completely; renders static CSS glass |
-| CMS Field | `useLiquidRefraction` (Strapi boolean) | Disables WebGL canvas for that section; uses CSS `.glass-card` styling |
-| Accessibility | `prefers-reduced-motion` (OS media query) | Automatically forces standard CSS fallback for motion sensitivity |
-| Hardware | WebGL context creation failure | Silent failover to standard CSS `.glass-card` classes |
+| Level         | Toggle Mechanism                            | Behavior when Disabled                                                 |
+| ------------- | ------------------------------------------- | ---------------------------------------------------------------------- |
+| Global Build  | `NEXT_PUBLIC_ENABLE_LIQUID_GLASS` (env var) | Bypasses WebGL imports completely; renders static CSS glass            |
+| CMS Field     | `useLiquidRefraction` (Strapi boolean)      | Disables WebGL canvas for that section; uses CSS `.glass-card` styling |
+| Accessibility | `prefers-reduced-motion` (OS media query)   | Automatically forces standard CSS fallback for motion sensitivity      |
+| Hardware      | WebGL context creation failure              | Silent failover to standard CSS `.glass-card` classes                  |
 
 ### 6.4 Technical Gotchas & Structural Compliance Rules
 
 These constraints are dictated by the ybouane/liquidglass rendering pipeline and must be followed during component construction:
 
 **Root Sibling Pattern for Backgrounds:**
+
 - The LiquidGlass root element itself is never captured by the shader context. Any background image, gradient, or border placed directly on the root element will be invisible to the glass refraction.
 - **Implementation:** Backgrounds (e.g., animated gradient orbs, background images) must sit in an absolutely positioned sibling element inside the root container.
 
 **Direct Child Enforcement:**
+
 - Glass elements must be direct children of the initialization root. Nested glass elements will be rejected at runtime with a console warning.
 
 **Avoid `:first-child` CSS Selectors:**
+
 - The library prepends a `<canvas>` element as the very first child of every glass node.
 - **Implementation:** Never rely on CSS `:first-child` rules for styling glass elements, as the canvas will occupy index 0.
 
 **Isolated Refraction Channels:**
+
 - Multiple LiquidGlass roots cannot share refraction. Glass in Root A cannot sample content from Root B.
 
 **CORS & Remote Image Headers:**
+
 - Tainted canvases disable the glass effect for the entire root.
 - **Implementation:** All remote images fetched from Strapi or external CDNs must explicitly set `crossorigin="anonymous"`.
 
 **State Updates & `markChanged()`:**
+
 - Do not rely on `data-dynamic` for nested or standard static elements (it forces continuous full-screen re-rasters).
 - **Implementation:** For one-off UI toggles (e.g., expanding a glass card), trigger `instance.markChanged(element)` manually.
 
@@ -430,13 +451,13 @@ Always invoke `instance.destroy()` inside the React `useEffect` cleanup function
 
 Create a new Strapi component `sections.liquid-glass-hero` with:
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `title` | string | ✅ | Hero heading text |
-| `subtitle` | text | ❌ | Supporting text |
-| `backgroundImage` | media | ❌ | Background image (must set crossorigin="anonymous") |
-| `cta` | component (utilities.link) | ❌ | Call-to-action button |
-| `useLiquidRefraction` | boolean | ❌ (default: true) | Toggle WebGL liquid glass effect on/off |
+| Field                 | Type                       | Required           | Description                                         |
+| --------------------- | -------------------------- | ------------------ | --------------------------------------------------- |
+| `title`               | string                     | ✅                 | Hero heading text                                   |
+| `subtitle`            | text                       | ❌                 | Supporting text                                     |
+| `backgroundImage`     | media                      | ❌                 | Background image (must set crossorigin="anonymous") |
+| `cta`                 | component (utilities.link) | ❌                 | Call-to-action button                               |
+| `useLiquidRefraction` | boolean                    | ❌ (default: true) | Toggle WebGL liquid glass effect on/off             |
 
 ---
 
@@ -500,35 +521,45 @@ Phase 1 Implementation Order (✅ COMPLETED):
 ## 8. Expert Recommendations & Potential Bottlenecks
 
 ### 🚨 Bottleneck 1: `next-intl` `localePrefix` Migration
+
 **Resolved.** Changed from `as-needed` to `always`. All routes now include the locale prefix.
 
 ### 🚨 Bottleneck 2: Framer Motion with Polymorphic Components
+
 **Resolved.** Avoid creating `motion(Component)` during render as it resets React state. Use CSS transitions for polymorphic components and Framer Motion only on known element types.
 
 ### 🚨 Bottleneck 3: Service Worker Cache Versioning
+
 **Resolved.** The SW uses a `CACHE_VERSION` constant and cleans up old caches on activation by filtering caches with the `itservant-*` prefix.
 
 ### 🚨 Bottleneck 4: WebGL Context Limits
+
 **⚠️ Active.** Browsers limit WebGL contexts to ~16 per instance. The LiquidGlass wrapper must enforce a max of 1–2 roots per page and clean up via `instance.destroy()` on unmount.
 
 ### 🚨 Bottleneck 5: LiquidGlass Async Initialization
+
 **⚠️ Active.** `LiquidGlass.init()` takes 100–500ms. The wrapper must render CSS glass fallback during init and fade in the WebGL canvas once ready to avoid FOUC.
 
 ### ✅ Recommendation: Regenerate Strapi types
+
 After creating new Strapi schemas, regenerate types:
+
 ```bash
 pnpm generate:types
 ```
 
 ### ✅ Recommendation: Localize the offline page
+
 The offline fallback page currently uses hardcoded English text. Consider adding locale-aware translations using `next-intl`.
 
 ### ✅ Recommendation: Add PWA install prompt
+
 Consider adding a custom "Add to Home Screen" prompt component that detects the `beforeinstallprompt` event.
 
 ### ✅ Recommendation: Set `crossorigin="anonymous"` on all remote images
+
 Tainted canvases disable the liquid glass effect. Ensure all Strapi-served images used inside `LiquidGlassSection` have `crossorigin="anonymous"` set.
 
 ---
 
-*This document is a living blueprint. Update it as implementation progresses and new insights emerge.*
+_This document is a living blueprint. Update it as implementation progresses and new insights emerge._

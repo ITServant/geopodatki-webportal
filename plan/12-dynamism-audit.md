@@ -1,5 +1,7 @@
 # 12 — Dynamism Audit: L0–L8 Editable vs L9 Invariants
 
+> **`geopodatki.si` Override (`ADR-0001`, `ADR-0003`, `ADR-0004`):** `L0–L2` editorial/legal/navigation content is authored as **MDX-as-code** (`apps/ui/content/**/*.mdx`), not Strapi. `L3` product catalog & pricing lives in immutable `pricing.price_version` (`tax_regime ∈ {'non_vat', 'vat'}`) managed via `packages/mod-ops` on `ops.geopodatki.si`.
+
 The platform classifies every piece of application data and logic into a 10-level dynamism hierarchy to determine whether it can be edited without redeployment:
 
 ## L0–L8: Dynamic Surfaces (Editable Without Code Deploy)

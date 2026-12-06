@@ -2,6 +2,8 @@
 
 This document records the universal architectural decisions governing the core kernel and modular workspace packages.
 
+> **`geopodatki.si` Project ADRs:** Project-specific ADRs (`0001-drop-strapi` through `0007-non-vat-regime`) live in [`docs/adr/`](../docs/adr/README.md).
+
 ## Universal Core Decisions
 
 ### ADR-001: Pure TypeScript Domain Layer
