@@ -13,6 +13,7 @@
   "dependencies": {
     "@itservant/core": "workspace:*",
     "@itservant/mod-accounting-vasco": "workspace:*",
+    "@itservant/mod-cadastre": "workspace:*",
     "@itservant/mod-commerce": "workspace:*",
     "@itservant/mod-crm": "workspace:*",
     "@itservant/mod-forms": "workspace:*",

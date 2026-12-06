@@ -2,10 +2,16 @@ import {
   capiRetryHandler,
   consentRetentionPurgeHandler,
   geoPrecomputeCentroidsHandler,
+  type JobHandlerContext,
   orderExpireHandler,
   type SqlExecutor,
   WorkerRunner,
 } from "@itservant/core/worker"
+import {
+  ingestGursSnapshot,
+  runDeriveStageAndActivate,
+  type GursSnapshotBatch,
+} from "@itservant/mod-cadastre"
 import { createLogging } from "@repo/logging"
 
 const { logger } = createLogging({
@@ -25,6 +31,7 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
       "geo.precompute_centroids",
       "mod-consent/capi-retry",
       "capi.retry",
+      "ingest-gurs",
     ],
     idleIntervalMs: 5000,
     busyIntervalMs: 250,
@@ -60,6 +67,23 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
 
   runner.registerHandler("capi.retry", capiRetryHandler)
   runner.registerHandler("mod-consent/capi-retry", capiRetryHandler)
+
+  runner.registerHandler("ingest-gurs", async (ctx: JobHandlerContext) => {
+    const batch = ctx.job.payload as unknown as GursSnapshotBatch
+    const ingestSql = {
+      query: async <T = Record<string, unknown>>(
+        text: string,
+        params?: unknown[]
+      ) => {
+        const rows = await ctx.sql<T>(text, params)
+
+        return { rows: [...rows] }
+      },
+    }
+
+    await ingestGursSnapshot(ingestSql, batch)
+    await runDeriveStageAndActivate(ingestSql, batch.snapshotId)
+  })
 
   return runner
 }

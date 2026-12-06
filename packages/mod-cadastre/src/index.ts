@@ -27,6 +27,34 @@ export {
   type ArsoHazardProvider,
 } from "./adapters/arso-hazards.js"
 export {
+  FeatureFlaggedUrszrAdapter,
+  type UrszrCivilProtectionProvider,
+  type UrszrHazardLookup,
+} from "./adapters/urszr-hazards.js"
+export {
+  PhotonFallbackClient,
+  type PhotonHit,
+} from "./adapters/photon-fallback.js"
+export {
+  GURS_LAYER_ALLOWLISTS,
+  ingestGursSnapshot,
+  sanitizeLayerRow,
+  type GursHistoryDelta,
+  type GursIngestSqlExecutor,
+  type GursLayerName,
+  type GursSnapshotBatch,
+} from "./etl/gurs-loader.js"
+export {
+  computeParcelGeometryMetrics,
+  filterActiveUtilities,
+  resolveParcelTerrain,
+  runDeriveStageAndActivate,
+  type DerivedParcelGeometry,
+  type ParcelGeometryInput,
+  type ParcelTerrainInput,
+  type RawUtilityProximity,
+} from "./etl/derive-metrics.js"
+export {
   cadastre,
   cadastreMeta,
   cadastreStg,

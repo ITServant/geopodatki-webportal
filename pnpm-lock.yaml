@@ -618,6 +618,9 @@ importers:
       '@itservant/mod-accounting-vasco':
         specifier: workspace:*
         version: link:../../packages/mod-accounting-vasco
+      '@itservant/mod-cadastre':
+        specifier: workspace:*
+        version: link:../../packages/mod-cadastre
       '@itservant/mod-commerce':
         specifier: workspace:*
         version: link:../../packages/mod-commerce

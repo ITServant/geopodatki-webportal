@@ -30,10 +30,10 @@
 
 Two isolated PostgreSQL 16 databases separate transactional state from reproducible spatial reference data:
 
-| Database         | Env Var            | Extensions                                     | Schemas / Contents                                                                                                                                                                                             | Backup Policy                                                                     |
-| :--------------- | :----------------- | :--------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------- |
-| `geopodatki_app` | `DATABASE_URL_APP` | Standard PG16, `pg_trgm`                       | `@itservant/mod-commerce`, `@itservant/mod-accounting-minimax` (`accounting.invoice_sequence`), `ops.*`, `pricing.*`, B2B quotas & API keys, `mod_crm`                                                         | **Included** in daily `pg_dump` + WAL archiving                                   |
-| `geopodatki_geo` | `DATABASE_URL_GEO` | `postgis`, `pg_trgm`, `unaccent`, `btree_gist` | `cadastre`, `cadastre_stg`, `cadastre_meta` (`legalization_cutoff`, `snapshot_registry`, `opn_rule`, `parcel_change_log`), `address_search`, `parcel_public_view`, `parcel_redirect`, hazard & zoning overlays | **Excluded** from daily SQL dumps (100% reproducible from `geopodatki-snapshots`) |
+| Database         | Env Var            | Extensions                                     | Schemas / Contents                                                                                                                                                                                          | Backup Policy                                                                                       |
+| :--------------- | :----------------- | :--------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
+| `geopodatki_app` | `DATABASE_URL_APP` | Standard PG16, `pg_trgm`                       | `@itservant/mod-commerce`, `@itservant/mod-accounting-minimax` (`accounting.invoice_sequence`), `ops.*`, `pricing.*`, B2B quotas & API keys, `mod_crm`                                                      | **Included** in daily `pg_dump` + WAL archiving                                                     |
+| `geopodatki_geo` | `DATABASE_URL_GEO` | `postgis`, `pg_trgm`, `unaccent`, `btree_gist` | Dedicated `postgis/postgis:16-3.4` container on `coolify-db` port `5433` (`cadastre`, `cadastre_stg`, `cadastre_meta`, `address_search`, `parcel_public_view`, `parcel_redirect`, hazard & zoning overlays) | **Excluded** from daily `pg_dump` backups on `5432` (100% reproducible from `geopodatki-snapshots`) |
 
 - **Atomic Snapshot Cutover (`cadastre_meta.activate_snapshot()`):**
   - ETL loads new upstream releases into `cadastre_stg` tables, validates row counts, geometries, and PII guardrails, persists `*_H` delta events into `cadastre_meta.parcel_change_log`, and executes `cadastre_meta.activate_snapshot()` inside a single transaction using table-rename semantics that preserve OIDs on `parcel_public_view`.
@@ -48,6 +48,14 @@ Two isolated PostgreSQL 16 databases separate transactional state from reproduci
 - **Cloudflare Edge Rules (`*.pmtiles`):**
   - Configure a Cloudflare Cache Rule to **bypass edge cache** on `*.pmtiles` origin fetches, with a Cloudflare Worker handling PMTiles header and directory edge caching.
   - **Mandatory Verification:** Confirm HTTP `206 Partial Content` byte-range requests (`Range: bytes=0-511`) succeed end-to-end and **zero gzip/brotli compression** (`Content-Encoding` absent) is applied to `.pmtiles` responses.
+
+### 1.4 Shared Homelab Geospatial Host (`vm209` — `192.168.200.209`)
+
+- **Isolation Boundary:** `vm209` runs the standalone _ŠankFinder_ / `geo.sluga.me` stack (`32 GB` disk) and is **never** used to run `geopodatki.si` ETL or export workers.
+- **Read-Only Internal LAN Assets Available to `geopodatki.si`:**
+  1. **OpenMapTiles Base Map (`slovenia.pmtiles`, `249 MB`):** Copied into RustFS `geopodatki-tiles` as the cartographic context basemap underneath GURS cadastral/NRP PMTiles.
+  2. **Photon Geocoder (`http://192.168.200.209:2322`):** Optional secondary locality/landmark fallback when GURS `cadastre.address_search` returns no house-number hit (guarded by `PHOTON_INTERNAL_URL`; returns `[]` cleanly if unset/unreachable).
+  3. **Valhalla Router (`http://192.168.200.209:8002`):** Optional internal road-distance enrichment (guarded by `VALHALLA_INTERNAL_URL`; returns `null` if unset/unreachable). Commercial TomTom feeds are explicitly excluded.
 
 ---
 
