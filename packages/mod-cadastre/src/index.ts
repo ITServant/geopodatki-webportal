@@ -72,6 +72,7 @@ export {
   encodeMvtTile,
   extractPmtilesTile,
   lonLatToTileXY,
+  wgs84ToD96tm,
   type DecodedMvtFeature,
   type DecodedMvtTile,
   type PmtilesArchive,

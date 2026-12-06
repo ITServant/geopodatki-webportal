@@ -109,7 +109,7 @@ export default async function SpremembePage() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Link
-                  href={`/povzetek/${String(row.ko_id)}/${encodeURIComponent(row.parcel_number)}`}
+                  href={`/povzetek/${String(row.ko_id)}/${encodeURIComponent(row.parcel_number.replaceAll("/", "-"))}`}
                   className="font-mono text-sm font-semibold underline-offset-4 hover:underline"
                 >
                   k.o. {row.ko_id} · parcela {row.parcel_number}

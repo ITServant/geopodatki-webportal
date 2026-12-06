@@ -1,9 +1,6 @@
 "use client"
 
-import {
-  PRIMER_PRIKAZA_PARCELS,
-  type ParcelSummaryV1,
-} from "@itservant/mod-cadastre"
+import type { ParcelSummaryV1 } from "@itservant/mod-cadastre"
 import {
   AlertTriangle,
   ArrowLeft,
@@ -42,6 +39,11 @@ import {
   type OmniboxSuggestion,
 } from "@/components/search/AddressOmnibox"
 import { formatAreaM2 } from "@/lib/format-si"
+import type {
+  BuildingSummaryItem,
+  GeoJsonPolygonFeature,
+  ParcelLookupResult,
+} from "@/lib/gurs-wfs"
 import { Link } from "@/lib/navigation"
 
 import {
@@ -116,7 +118,7 @@ const PILOT_EXAMPLES: PilotExampleItem[] = [
     parcelNumber: "699",
     coordsWgs84: toWgs84([459_889.03, 100_607.03]),
     parcel: {
-      ...PRIMER_PRIKAZA_PARCELS[0]!,
+      schemaVersion: "1.0",
       eid: "100100000277540800",
       koId: 1723,
       koName: "Vič",
@@ -125,6 +127,18 @@ const PILOT_EXAMPLES: PilotExampleItem[] = [
       areaOfficialM2: 494,
       boundaryStatus: "UREJENA",
       centroidD96TM: [459_889.03, 100_607.03],
+      hasUnregisteredExtension: false,
+      extensionDeltaPct: 0,
+      dofEpoch: "DOF025",
+      snapshotDate: "2026-12-01",
+      nrpSplit: [
+        {
+          code: "SSse",
+          label: "Stanovanjsko zemljišče",
+          pct: 100,
+          tone: "residential",
+        },
+      ],
     },
   },
   {
@@ -134,7 +148,7 @@ const PILOT_EXAMPLES: PilotExampleItem[] = [
     parcelNumber: "1048/2",
     coordsWgs84: toWgs84([458_383.31, 107_522.93]),
     parcel: {
-      ...PRIMER_PRIKAZA_PARCELS[0]!,
+      schemaVersion: "1.0",
       eid: "100100000279606518",
       koId: 1753,
       koName: "Vižmarje",
@@ -143,6 +157,18 @@ const PILOT_EXAMPLES: PilotExampleItem[] = [
       areaOfficialM2: 493,
       boundaryStatus: "UREJENA",
       centroidD96TM: [458_383.31, 107_522.93],
+      hasUnregisteredExtension: false,
+      extensionDeltaPct: 0,
+      dofEpoch: "DOF025",
+      snapshotDate: "2026-12-01",
+      nrpSplit: [
+        {
+          code: "SSse",
+          label: "Stanovanjsko zemljišče",
+          pct: 100,
+          tone: "residential",
+        },
+      ],
     },
   },
   {
@@ -152,7 +178,7 @@ const PILOT_EXAMPLES: PilotExampleItem[] = [
     parcelNumber: "100/7",
     coordsWgs84: toWgs84([398_791.68, 45_795.31]),
     parcel: {
-      ...PRIMER_PRIKAZA_PARCELS[0]!,
+      schemaVersion: "1.0",
       eid: "100100000323504255",
       koId: 2606,
       koName: "Semedela",
@@ -161,6 +187,18 @@ const PILOT_EXAMPLES: PilotExampleItem[] = [
       areaOfficialM2: 483,
       boundaryStatus: "UREJENA",
       centroidD96TM: [398_791.68, 45_795.31],
+      hasUnregisteredExtension: false,
+      extensionDeltaPct: 0,
+      dofEpoch: "DOF025",
+      snapshotDate: "2026-12-01",
+      nrpSplit: [
+        {
+          code: "SSse",
+          label: "Stanovanjsko zemljišče",
+          pct: 100,
+          tone: "residential",
+        },
+      ],
     },
   },
 ]
@@ -206,15 +244,8 @@ function findSampleParcel(
       ex.koId === koId &&
       (ex.parcelNumber === parcelNumber || ex.parcelNumber === normalized)
   )
-  if (fromExample) return fromExample.parcel
 
-  return (
-    PRIMER_PRIKAZA_PARCELS.find(
-      (p) =>
-        p.koId === koId &&
-        (p.parcelNumber === parcelNumber || p.parcelNumber === normalized)
-    ) ?? null
-  )
+  return fromExample?.parcel ?? null
 }
 
 function haversineKm(
@@ -249,16 +280,91 @@ function formatSelectedParcelsCount(count: number): string {
 }
 
 function buildBuildabilitySummary(parcel: ParcelSummaryV1): string {
-  const primary = parcel.nrpSplit[0]
-  if (!primary) return "Preverite podrobnosti namenske rabe"
-  if (primary.code.startsWith("S")) {
-    return `${String(primary.pct)} % stavbno zemljišče`
-  }
-  if (primary.code.startsWith("K")) {
-    return `${String(primary.pct)} % kmetijsko zemljišče`
+  if (parcel.nrpSplit.length === 0) {
+    return "Namenska raba: podatek se še preverja v občinskem aktu"
   }
 
-  return `${String(primary.pct)} % ${primary.label.toLowerCase()}`
+  return parcel.nrpSplit
+    .map((seg) => {
+      if (seg.code.startsWith("S")) {
+        return `${String(seg.pct)} % stavbno zemljišče`
+      }
+      if (seg.code.startsWith("K")) {
+        return `${String(seg.pct)} % kmetijsko`
+      }
+      if (seg.code.startsWith("G")) {
+        return `${String(seg.pct)} % gozdno`
+      }
+
+      return `${String(seg.pct)} % ${seg.label.toLowerCase()}`
+    })
+    .join(" · ")
+}
+
+async function fetchStreetHouseChips(
+  streetBase: string,
+  coords: [number, number] | null
+): Promise<OmniboxSuggestion[]> {
+  const params = new URLSearchParams({ q: streetBase, limit: "10" })
+  if (coords) {
+    params.set("lon", String(coords[0]))
+    params.set("lat", String(coords[1]))
+    params.set("maxDistKm", "5")
+  }
+  const res = await fetch(`/api/search/suggest?${params.toString()}`)
+  if (!res.ok) return []
+  const data = (await res.json()) as { suggestions?: OmniboxSuggestion[] }
+  const seenNums = new Set<string>()
+  const chips: OmniboxSuggestion[] = []
+  for (const item of data.suggestions ?? []) {
+    const hn = item.housenumber?.trim()
+    if (!hn || seenNums.has(hn)) continue
+    seenNums.add(hn)
+    chips.push(item)
+    if (chips.length >= 6) break
+  }
+
+  return chips
+}
+
+function updateActiveParcelGeo(
+  map: MapLibreMap | null,
+  parcelGeo: GeoJsonPolygonFeature | null,
+  buildingGeos: GeoJsonPolygonFeature[],
+  neighborGeos: GeoJsonPolygonFeature[]
+): void {
+  if (!map) return
+  const activeSrc = map.getSource("active-parcel-geo") as
+    | GeoJSONSource
+    | undefined
+  if (activeSrc) {
+    const features: GeoJsonPolygonFeature[] = []
+    if (parcelGeo) {
+      features.push({
+        ...parcelGeo,
+        properties: { ...parcelGeo.properties, layerKind: "parcel" },
+      })
+    }
+    for (const b of buildingGeos) {
+      features.push({
+        ...b,
+        properties: { ...b.properties, layerKind: "building" },
+      })
+    }
+    activeSrc.setData({
+      type: "FeatureCollection",
+      features,
+    } as unknown as Parameters<GeoJSONSource["setData"]>[0])
+  }
+  const neighborSrc = map.getSource("live-neighbors-geo") as
+    | GeoJSONSource
+    | undefined
+  if (neighborSrc) {
+    neighborSrc.setData({
+      type: "FeatureCollection",
+      features: neighborGeos,
+    } as unknown as Parameters<GeoJSONSource["setData"]>[0])
+  }
 }
 
 function updateSelectedSketch(
@@ -336,6 +442,9 @@ export function MapPortalClient({
   const [matchedParcel, setMatchedParcel] = useState<ParcelSummaryV1 | null>(
     initialSample
   )
+  const [matchedBuildings, setMatchedBuildings] = useState<
+    BuildingSummaryItem[] | null
+  >(null)
   const [pendingLocation, setPendingLocation] =
     useState<PendingLocation | null>(() => {
       if (initialSample) return null
@@ -354,7 +463,21 @@ export function MapPortalClient({
   const [houseNumberInput, setHouseNumberInput] = useState("")
   const [houseSearchBusy, setHouseSearchBusy] = useState(false)
   const [houseSearchError, setHouseSearchError] = useState<string | null>(null)
+  const [streetHouseChips, setStreetHouseChips] = useState<OmniboxSuggestion[]>(
+    []
+  )
   const [searchInputQuery, setSearchInputQuery] = useState(initialQuery)
+  const houseInputRef = useRef<HTMLInputElement | null>(null)
+  const pendingGeoRef = useRef<ParcelLookupResult | null>(null)
+  const initialMountRef = useRef({
+    initialKo,
+    initialSt,
+    initialLon,
+    initialLat,
+    initialQuery,
+    hasExplicitCoords,
+    initialSample,
+  })
 
   const mergeModeRef = useRef(mergeMode)
   useEffect(() => {
@@ -394,16 +517,71 @@ export function MapPortalClient({
     []
   )
 
+  const lookupAndHighlightParcel = useCallback(
+    async (
+      query:
+        | { ko: number; st: string; preserveLabel?: string }
+        | { lon: number; lat: number; preserveLabel?: string }
+    ): Promise<ParcelLookupResult | null> => {
+      try {
+        const params = new URLSearchParams()
+        if ("ko" in query) {
+          params.set("ko", String(query.ko))
+          params.set("st", query.st)
+        } else {
+          params.set("lon", String(query.lon))
+          params.set("lat", String(query.lat))
+        }
+        const res = await fetch(`/api/parcels/lookup?${params.toString()}`)
+        if (!res.ok) return null
+        const data = (await res.json()) as ParcelLookupResult
+        setMatchedParcel(data.parcel)
+        setMatchedBuildings(data.buildings)
+        setPendingLocation(null)
+        setHouseSearchError(null)
+        if (!query.preserveLabel) {
+          setSearchInputQuery(
+            `${data.parcel.koName} (${String(data.parcel.koId)}), parcela ${data.parcel.parcelNumber}`
+          )
+        }
+        pendingGeoRef.current = data
+        updateSelectedSketch(mapRef.current, data.parcel.centroidD96TM)
+        updateActiveParcelGeo(
+          mapRef.current,
+          data.parcelGeometry,
+          data.buildingGeometries,
+          data.neighborParcels
+        )
+        const targetWgs = toWgs84(data.parcel.centroidD96TM)
+        if ("ko" in query && mapRef.current) {
+          flyToCoordinates(targetWgs, 17.2)
+        }
+        syncUrlState({
+          ko: data.parcel.koId,
+          st: data.parcel.parcelNumber,
+          coords: targetWgs,
+        })
+        setSheetState("peek")
+
+        return data
+      } catch {
+        return null
+      }
+    },
+    [flyToCoordinates]
+  )
+
   const selectSampleParcel = useCallback(
     (parcel: ParcelSummaryV1, coords?: [number, number] | null) => {
       setMatchedParcel(parcel)
+      setMatchedBuildings(null)
       setPendingLocation(null)
       setHouseSearchError(null)
       setSearchInputQuery(
         `${parcel.koName} (${String(parcel.koId)}), parcela ${parcel.parcelNumber}`
       )
       const targetCoords = coords ?? parcel.centroidD96TM
-      flyToCoordinates(targetCoords, 16.8)
+      flyToCoordinates(targetCoords, 17.2)
       updateSelectedSketch(mapRef.current, parcel.centroidD96TM)
       syncUrlState({
         ko: parcel.koId,
@@ -411,8 +589,13 @@ export function MapPortalClient({
         coords: targetCoords,
       })
       setSheetState("peek")
+      void lookupAndHighlightParcel({
+        ko: parcel.koId,
+        st: parcel.parcelNumber,
+        preserveLabel: parcel.parcelNumber,
+      })
     },
-    [flyToCoordinates]
+    [flyToCoordinates, lookupAndHighlightParcel]
   )
 
   const handleSelectSuggestion = useCallback(
@@ -420,7 +603,7 @@ export function MapPortalClient({
       setHouseSearchError(null)
       setSearchInputQuery(item.addressLabel)
       if (item.centroid) {
-        flyToCoordinates(item.centroid, 16.8)
+        flyToCoordinates(item.centroid, 17.2)
       }
       if (item.koId !== null && item.parcelNumber) {
         const sample = findSampleParcel(item.koId, item.parcelNumber)
@@ -429,12 +612,46 @@ export function MapPortalClient({
 
           return
         }
+        void lookupAndHighlightParcel({
+          ko: item.koId,
+          st: item.parcelNumber,
+          preserveLabel: item.addressLabel,
+        })
+
+        return
       }
-      updateSelectedSketch(mapRef.current, null)
-      setMatchedParcel(null)
       const isStreetOnly =
         (item.kind === "street" || item.kind === "settlement") &&
         !item.housenumber?.trim()
+      const isHouse = item.kind === "house" || Boolean(item.housenumber?.trim())
+
+      if (isHouse && item.centroid) {
+        const [lon, lat] = toWgs84(item.centroid)
+        setMatchedParcel(null)
+        setMatchedBuildings(null)
+        setPendingLocation({
+          label: item.addressLabel,
+          coords: [lon, lat],
+          isStreetOnly: false,
+        })
+        syncUrlState({
+          q: item.addressLabel,
+          coords: [lon, lat],
+        })
+        setSheetState("peek")
+        void lookupAndHighlightParcel({
+          lon,
+          lat,
+          preserveLabel: item.addressLabel,
+        })
+
+        return
+      }
+
+      updateSelectedSketch(mapRef.current, null)
+      updateActiveParcelGeo(mapRef.current, null, [], [])
+      setMatchedParcel(null)
+      setMatchedBuildings(null)
       const streetBase =
         item.street || item.addressLabel.split(",", 1)[0]?.trim() || ""
       setHouseNumberInput("")
@@ -452,7 +669,7 @@ export function MapPortalClient({
       })
       setSheetState("peek")
     },
-    [flyToCoordinates, selectSampleParcel]
+    [flyToCoordinates, lookupAndHighlightParcel, selectSampleParcel]
   )
 
   const handleHouseNumberLookup = useCallback(
@@ -525,16 +742,50 @@ export function MapPortalClient({
 
   const resetToWelcome = useCallback(() => {
     setMatchedParcel(null)
+    setMatchedBuildings(null)
     setPendingLocation(null)
     setHouseSearchError(null)
+    setStreetHouseChips([])
     setSearchInputQuery("")
     setMergedParcels([])
     syncSelectedFeatureStates([])
     updateSelectedSketch(mapRef.current, null)
+    updateActiveParcelGeo(mapRef.current, null, [], [])
     syncUrlState({})
     setSheetState("closed")
     mapRef.current?.fitBounds(SLOVENIA_BOUNDS, { padding: 28 })
   }, [syncSelectedFeatureStates])
+
+  useEffect(() => {
+    const streetBase = pendingLocation?.streetBase?.trim()
+    if (!pendingLocation?.isStreetOnly || !streetBase) {
+      return
+    }
+    const timer = setTimeout(() => {
+      houseInputRef.current?.focus()
+    }, 60)
+
+    let cancelled = false
+
+    const loadChips = async () => {
+      try {
+        const chips = await fetchStreetHouseChips(
+          streetBase,
+          pendingLocation.coords
+        )
+        if (!cancelled) setStreetHouseChips(chips)
+      } catch {
+        if (!cancelled) setStreetHouseChips([])
+      }
+    }
+
+    loadChips()
+
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [pendingLocation])
 
   useEffect(() => {
     if (mapRef.current) {
@@ -552,13 +803,14 @@ export function MapPortalClient({
     const glyphsUrl = process.env.NEXT_PUBLIC_MAP_GLYPHS_URL?.trim()
     const tokens = readMapThemeTokens()
 
+    const init = initialMountRef.current
     const map = new MapLibreMap({
       container,
       style: buildOpenMapTilesStyle(tilesBaseUrl, glyphsUrl, tokens),
-      ...(hasExplicitCoords
-        ? { center: toWgs84([initialLon, initialLat]), zoom: 16.8 }
-        : initialSample
-          ? { center: toWgs84(initialSample.centroidD96TM), zoom: 16.5 }
+      ...(init.hasExplicitCoords
+        ? { center: toWgs84([init.initialLon, init.initialLat]), zoom: 16.8 }
+        : init.initialSample
+          ? { center: toWgs84(init.initialSample.centroidD96TM), zoom: 16.5 }
           : { bounds: SLOVENIA_BOUNDS, fitBoundsOptions: { padding: 28 } }),
     })
 
@@ -573,15 +825,56 @@ export function MapPortalClient({
     })
 
     // 60 FPS GPU hover highlight via setFeatureState (zero DB queries)
-    map.on("mousemove", "kn-parcels-fill", (e: MapMouseEvent) => {
-      map.getCanvas().style.cursor = "pointer"
-      const feat = map.queryRenderedFeatures(e.point, {
-        layers: ["kn-parcels-fill"],
-      })[0]
-      if (!feat) return
-      const fId = feat.id ?? feat.properties?.id
-      if (fId !== undefined && hoveredIdRef.current !== fId) {
-        if (hoveredIdRef.current !== null) {
+    const hoverLayers = [
+      "kn-parcels-fill",
+      "live-neighbors-fill",
+      "live-parcel-fill",
+      "live-buildings-fill",
+    ]
+    for (const layerId of hoverLayers) {
+      map.on("mousemove", layerId, (e: MapMouseEvent) => {
+        map.getCanvas().style.cursor = "pointer"
+        if (
+          layerId !== "kn-parcels-fill" &&
+          layerId !== "live-neighbors-fill"
+        ) {
+          return
+        }
+        const feat = map.queryRenderedFeatures(e.point, {
+          layers: [layerId],
+        })[0]
+        if (!feat) return
+        if (layerId === "kn-parcels-fill") {
+          const fId = feat.id ?? feat.properties?.id
+          if (fId !== undefined && hoveredIdRef.current !== fId) {
+            if (hoveredIdRef.current !== null) {
+              map.setFeatureState(
+                {
+                  source: "kn_parcels",
+                  sourceLayer: "parcels",
+                  id: hoveredIdRef.current,
+                },
+                { hover: false }
+              )
+            }
+            hoveredIdRef.current = fId
+            map.setFeatureState(
+              { source: "kn_parcels", sourceLayer: "parcels", id: fId },
+              { hover: true }
+            )
+          }
+        }
+        setHoveredParcel({
+          st: String(feat.properties?.st ?? ""),
+          area: Number(feat.properties?.area ?? 0),
+          x: e.point.x,
+          y: e.point.y,
+        })
+      })
+
+      map.on("mouseleave", layerId, () => {
+        map.getCanvas().style.cursor = ""
+        if (layerId === "kn-parcels-fill" && hoveredIdRef.current !== null) {
           map.setFeatureState(
             {
               source: "kn_parcels",
@@ -590,40 +883,15 @@ export function MapPortalClient({
             },
             { hover: false }
           )
+          hoveredIdRef.current = null
         }
-        hoveredIdRef.current = fId
-        map.setFeatureState(
-          { source: "kn_parcels", sourceLayer: "parcels", id: fId },
-          { hover: true }
-        )
-      }
-      setHoveredParcel({
-        st: String(feat.properties?.st ?? ""),
-        area: Number(feat.properties?.area ?? 0),
-        x: e.point.x,
-        y: e.point.y,
+        setHoveredParcel(null)
       })
-    })
-
-    map.on("mouseleave", "kn-parcels-fill", () => {
-      map.getCanvas().style.cursor = ""
-      if (hoveredIdRef.current !== null) {
-        map.setFeatureState(
-          {
-            source: "kn_parcels",
-            sourceLayer: "parcels",
-            id: hoveredIdRef.current,
-          },
-          { hover: false }
-        )
-        hoveredIdRef.current = null
-      }
-      setHoveredParcel(null)
-    })
+    }
 
     map.on("click", (e: MapMouseEvent) => {
       const features = map.queryRenderedFeatures(e.point, {
-        layers: ["kn-parcels-fill"],
+        layers: ["kn-parcels-fill", "live-neighbors-fill", "live-parcel-fill"],
       })
       const first = features[0]
       const fId = first?.id ?? first?.properties?.id
@@ -631,7 +899,12 @@ export function MapPortalClient({
       const stProp = String(first?.properties?.st ?? "")
       const areaProp = Number(first?.properties?.area ?? 0)
 
-      if (first && fId !== undefined && mergeModeRef.current) {
+      if (
+        first &&
+        first.layer?.id === "kn-parcels-fill" &&
+        fId !== undefined &&
+        mergeModeRef.current
+      ) {
         setMergedParcels((prev) => {
           const exists = prev.some((p) => p.id === Number(fId))
           const next = exists
@@ -656,7 +929,7 @@ export function MapPortalClient({
       }
 
       if (Number.isSafeInteger(koProp) && stProp) {
-        if (fId !== undefined) {
+        if (first?.layer?.id === "kn-parcels-fill" && fId !== undefined) {
           syncSelectedFeatureStates([fId])
         }
         const found = findSampleParcel(koProp, stProp)
@@ -666,20 +939,44 @@ export function MapPortalClient({
           return
         }
         const dynamicParcel: ParcelSummaryV1 = {
-          ...PRIMER_PRIKAZA_PARCELS[0]!,
-          eid: `10010000${String(koProp)}00001`,
+          schemaVersion: "1.0",
+          eid: String(
+            first?.properties?.eid ?? `10010000${String(koProp)}00001`
+          ),
           koId: koProp,
           koName: String(first?.properties?.ko_name ?? String(koProp)),
           municipality: String(first?.properties?.municipality ?? "Slovenija"),
           parcelNumber: stProp,
-          areaOfficialM2: areaProp || 680,
+          areaOfficialM2: areaProp,
           boundaryStatus:
             Number(first?.properties?.urejena ?? 1) === 1
               ? "UREJENA"
               : "NEUREJENA",
           centroidD96TM: toApproxD96(e.lngLat.lng, e.lngLat.lat),
+          hasUnregisteredExtension: false,
+          extensionDeltaPct: 0,
+          dofEpoch: "DOF025",
+          snapshotDate: "2026-12-01",
+          nrpSplit: [],
         }
-        selectSampleParcel(dynamicParcel, [e.lngLat.lng, e.lngLat.lat])
+        setMatchedParcel(dynamicParcel)
+        setMatchedBuildings(null)
+        setPendingLocation(null)
+        setHouseSearchError(null)
+        setSearchInputQuery(
+          `${dynamicParcel.koName} (${String(dynamicParcel.koId)}), parcela ${dynamicParcel.parcelNumber}`
+        )
+        syncUrlState({
+          ko: dynamicParcel.koId,
+          st: dynamicParcel.parcelNumber,
+          coords: [e.lngLat.lng, e.lngLat.lat],
+        })
+        setSheetState("peek")
+        void lookupAndHighlightParcel({
+          ko: koProp,
+          st: stProp,
+          preserveLabel: stProp,
+        })
 
         return
       }
@@ -687,6 +984,7 @@ export function MapPortalClient({
       syncSelectedFeatureStates([])
       updateSelectedSketch(map, null)
       setMatchedParcel(null)
+      setMatchedBuildings(null)
       setPendingLocation({
         label: "Izbrana točka na zemljevidu",
         coords: [e.lngLat.lng, e.lngLat.lat],
@@ -696,9 +994,44 @@ export function MapPortalClient({
         coords: [e.lngLat.lng, e.lngLat.lat],
       })
       setSheetState("peek")
+      void lookupAndHighlightParcel({
+        lon: e.lngLat.lng,
+        lat: e.lngLat.lat,
+      })
     })
 
     mapRef.current = map
+
+    map.once("load", () => {
+      const pending = pendingGeoRef.current
+      if (pending) {
+        updateSelectedSketch(map, pending.parcel.centroidD96TM)
+        updateActiveParcelGeo(
+          map,
+          pending.parcelGeometry,
+          pending.buildingGeometries,
+          pending.neighborParcels
+        )
+        flyToCoordinates(pending.parcel.centroidD96TM, 17.2)
+      }
+    })
+
+    const initTimer = setTimeout(() => {
+      if (Number.isSafeInteger(init.initialKo) && init.initialSt) {
+        void lookupAndHighlightParcel({
+          ko: init.initialKo,
+          st: init.initialSt,
+          preserveLabel: init.initialSt,
+        })
+      } else if (init.hasExplicitCoords && !init.initialSample) {
+        const [wgsLon, wgsLat] = toWgs84([init.initialLon, init.initialLat])
+        void lookupAndHighlightParcel({
+          lon: wgsLon,
+          lat: wgsLat,
+          preserveLabel: init.initialQuery || undefined,
+        })
+      }
+    }, 0)
 
     const observer = new MutationObserver(() => {
       if (!mapRef.current) return
@@ -710,15 +1043,14 @@ export function MapPortalClient({
     })
 
     return () => {
+      clearTimeout(initTimer)
       observer.disconnect()
       map.remove()
       mapRef.current = null
     }
   }, [
-    hasExplicitCoords,
-    initialLat,
-    initialLon,
-    initialSample,
+    flyToCoordinates,
+    lookupAndHighlightParcel,
     selectSampleParcel,
     syncSelectedFeatureStates,
   ])
@@ -795,35 +1127,49 @@ export function MapPortalClient({
                 Stavbe na parceli
               </p>
               <p className="mt-1 text-sm font-semibold text-[var(--gp-ink)]">
-                Evidentirano v katastru
+                {matchedBuildings === null
+                  ? "Evidentirano v katastru"
+                  : matchedBuildings.length === 0
+                    ? "Brez evidentiranih stavb"
+                    : matchedBuildings.length === 1
+                      ? `1 stavba${matchedBuildings[0]?.yearBuilt ? ` (leto ${String(matchedBuildings[0].yearBuilt)})` : ""}`
+                      : `${String(matchedBuildings.length)} stavb na parceli`}
               </p>
             </div>
           </div>
 
           {/* Buildability bar */}
           <div className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
               <span className="font-semibold text-[var(--gp-ink)]">
                 Ali je zazidljivo?
               </span>
-              <span className="font-medium text-[var(--gp-status-ok)]">
+              <span
+                className={
+                  matchedParcel.nrpSplit.length > 0
+                    ? "font-medium text-[var(--gp-status-ok)]"
+                    : "font-medium text-[var(--gp-ink-muted)]"
+                }
+              >
                 {buildBuildabilitySummary(matchedParcel)}
               </span>
             </div>
-            <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--gp-surface-muted)]">
-              {matchedParcel.nrpSplit.map((seg, idx) => (
-                <div
-                  key={seg.code}
-                  style={{
-                    width: `${String(seg.pct)}%`,
-                    backgroundColor:
-                      idx === 0
-                        ? "var(--gp-status-ok)"
-                        : "var(--gp-line-control)",
-                  }}
-                />
-              ))}
-            </div>
+            {matchedParcel.nrpSplit.length > 0 ? (
+              <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--gp-surface-muted)]">
+                {matchedParcel.nrpSplit.map((seg, idx) => (
+                  <div
+                    key={seg.code}
+                    style={{
+                      width: `${String(seg.pct)}%`,
+                      backgroundColor:
+                        idx === 0
+                          ? "var(--gp-status-ok)"
+                          : "var(--gp-line-control)",
+                    }}
+                  />
+                ))}
+              </div>
+            ) : null}
           </div>
 
           {/* Utilities proximity */}
@@ -867,9 +1213,11 @@ export function MapPortalClient({
               </p>
               <p>
                 NRP:{" "}
-                {matchedParcel.nrpSplit
-                  .map((s) => `${s.code} (${String(s.pct)} %)`)
-                  .join(", ")}
+                {matchedParcel.nrpSplit.length > 0
+                  ? matchedParcel.nrpSplit
+                      .map((s) => `${s.code} (${String(s.pct)} %)`)
+                      .join(", ")
+                  : "V preverjanju (občinski akt)"}
               </p>
               <p className="gp-num">
                 D96/TM (EPSG:3794): E {String(matchedParcel.centroidD96TM[0])} ·
@@ -968,48 +1316,10 @@ export function MapPortalClient({
           ) : null}
 
           <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5 text-sm text-[var(--gp-ink-muted)]">
-            Za to območje podrobni katastrski sloj še dodajamo — oglejte si
-            enega od primerov z vsemi podatki.
+            {pendingLocation.isStreetOnly
+              ? "Dodajte hišno številko v zgornjem polju pod iskalnikom ali kliknite neposredno na parcelo na zemljevidu."
+              : "Kliknite na katero koli parcelo na zemljevidu za ogled katastrskih podatkov."}
           </div>
-
-          {pendingLocation.isStreetOnly && pendingLocation.streetBase ? (
-            <form
-              onSubmit={(e) => {
-                void handleHouseNumberLookup(e)
-              }}
-              className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-3.5"
-            >
-              <label className="block text-xs font-semibold text-[var(--gp-ink)]">
-                Dodajte hišno številko za natančen zadetek parcele
-                <div className="mt-1.5 flex gap-2">
-                  <input
-                    type="text"
-                    value={houseNumberInput}
-                    onChange={(e) => {
-                      setHouseNumberInput(e.target.value)
-                    }}
-                    placeholder="Npr. 12 ali 12a"
-                    className="min-w-0 flex-1 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-1.5 text-sm text-[var(--gp-ink)]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={houseSearchBusy}
-                    className="rounded-lg bg-[var(--gp-accent-strong)] px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)] disabled:opacity-60"
-                  >
-                    {houseSearchBusy ? "Iščemo..." : "Poišči"}
-                  </button>
-                </div>
-              </label>
-              {houseSearchError ? (
-                <p
-                  role="status"
-                  className="text-xs leading-relaxed text-[var(--gp-status-warn)]"
-                >
-                  {houseSearchError}
-                </p>
-              ) : null}
-            </form>
-          ) : null}
 
           <div className="flex flex-col gap-2">
             {PILOT_EXAMPLES.slice(0, 2).map((ex) => (
@@ -1114,6 +1424,72 @@ export function MapPortalClient({
 
   const totalMergedArea = mergedParcels.reduce((s, p) => s + p.area, 0)
 
+  const renderHouseNumberSubBar = () => {
+    if (!pendingLocation?.isStreetOnly || !pendingLocation.streetBase) {
+      return null
+    }
+
+    return (
+      <form
+        data-testid="inline-house-bar"
+        onSubmit={(e) => {
+          void handleHouseNumberLookup(e)
+        }}
+        className="mt-2.5 space-y-2 rounded-xl border border-[var(--gp-accent)]/40 bg-[var(--gp-surface-muted)] p-3"
+      >
+        <label className="block text-xs font-semibold text-[var(--gp-ink)]">
+          Dodajte hišno številko za ulico {pendingLocation.streetBase}:
+          <div className="mt-1.5 flex gap-2">
+            <input
+              ref={houseInputRef}
+              type="text"
+              value={houseNumberInput}
+              onChange={(e) => {
+                setHouseNumberInput(e.target.value)
+              }}
+              placeholder="Npr. 1, 5, 12 ali 17"
+              className="min-w-0 flex-1 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-1.5 text-sm text-[var(--gp-ink)]"
+            />
+            <button
+              type="submit"
+              disabled={houseSearchBusy}
+              className="rounded-lg bg-[var(--gp-accent-strong)] px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)] disabled:opacity-60"
+            >
+              {houseSearchBusy ? "Iščemo..." : "Poišči"}
+            </button>
+          </div>
+        </label>
+        {streetHouseChips.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-[var(--gp-ink-muted)]">
+              Predlogi:
+            </span>
+            {streetHouseChips.map((chip) => (
+              <button
+                key={`${chip.addressLabel}-${String(chip.housenumber ?? "")}`}
+                type="button"
+                onClick={() => {
+                  handleSelectSuggestion(chip)
+                }}
+                className="gp-num rounded-md border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-2 py-0.5 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
+              >
+                {chip.housenumber}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {houseSearchError ? (
+          <p
+            role="status"
+            className="text-xs leading-relaxed text-[var(--gp-status-warn)]"
+          >
+            {houseSearchError}
+          </p>
+        ) : null}
+      </form>
+    )
+  }
+
   return (
     <div
       data-map-moving={isMapMoving ? "true" : "false"}
@@ -1134,12 +1510,14 @@ export function MapPortalClient({
               onSelectSuggestion={handleSelectSuggestion}
               onSubmitQuery={(q) => {
                 setMatchedParcel(null)
+                setMatchedBuildings(null)
                 setHouseSearchError(null)
                 setSearchInputQuery(q)
                 setPendingLocation({ label: q, coords: null })
                 setSheetState("peek")
               }}
             />
+            {renderHouseNumberSubBar()}
           </div>
           <div className="flex-1 overflow-y-auto p-5">
             {renderInspectorContent()}
@@ -1163,12 +1541,14 @@ export function MapPortalClient({
                 onSelectSuggestion={handleSelectSuggestion}
                 onSubmitQuery={(q) => {
                   setMatchedParcel(null)
+                  setMatchedBuildings(null)
                   setHouseSearchError(null)
                   setSearchInputQuery(q)
                   setPendingLocation({ label: q, coords: null })
                   setSheetState("peek")
                 }}
               />
+              {renderHouseNumberSubBar()}
             </div>
 
             <div

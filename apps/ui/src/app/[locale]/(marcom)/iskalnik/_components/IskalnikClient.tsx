@@ -287,7 +287,7 @@ export function IskalnikClient({
                     Poglejte na zemljevidu
                   </Link>
                   <Link
-                    href={`/povzetek/${String(r.ko_id)}/${encodeURIComponent(r.parcel_number)}`}
+                    href={`/povzetek/${String(r.ko_id)}/${encodeURIComponent(r.parcel_number.replaceAll("/", "-"))}`}
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
                   >
                     <FileText className="h-3.5 w-3.5" aria-hidden="true" />

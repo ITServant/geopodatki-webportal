@@ -112,7 +112,7 @@ export default async function KoPage({ params }: PageProps) {
             {parcels.map((p) => (
               <Link
                 key={p.eid}
-                href={`/povzetek/${String(p.ko_id)}/${encodeURIComponent(p.parcel_number)}`}
+                href={`/povzetek/${String(p.ko_id)}/${encodeURIComponent(p.parcel_number.replaceAll("/", "-"))}`}
                 className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 hover:border-[var(--gp-accent)]"
               >
                 <p className="font-mono text-xs text-[var(--gp-ink-muted)]">

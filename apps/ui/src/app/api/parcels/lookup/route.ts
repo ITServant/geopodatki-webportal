@@ -1,0 +1,57 @@
+import { NextResponse, type NextRequest } from "next/server"
+
+import { lookupParcelByCoords, lookupParcelByKoSt } from "@/lib/gurs-wfs"
+
+export async function GET(req: NextRequest) {
+  const koParam = req.nextUrl.searchParams.get("ko")
+  const stParam = req.nextUrl.searchParams.get("st")
+
+  if (koParam && stParam) {
+    const koId = Number(koParam)
+    if (!Number.isSafeInteger(koId) || koId <= 0) {
+      return NextResponse.json(
+        { error: "Neveljavna številka katastrske občine." },
+        { status: 400 }
+      )
+    }
+    const result = await lookupParcelByKoSt(koId, stParam.trim())
+    if (!result) {
+      return NextResponse.json(
+        { error: "Parcela ni bila najdena." },
+        { status: 404 }
+      )
+    }
+
+    return NextResponse.json(result, {
+      headers: { "Cache-Control": "public, max-age=3600" },
+    })
+  }
+
+  const latParam = req.nextUrl.searchParams.get("lat")
+  const lonParam = req.nextUrl.searchParams.get("lon")
+  const lat = Number(latParam)
+  const lon = Number(lonParam)
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    lat === 0 ||
+    lon === 0
+  ) {
+    return NextResponse.json(
+      { error: "Podajte parameter ko+st ali lat+lon." },
+      { status: 400 }
+    )
+  }
+
+  const result = await lookupParcelByCoords(lon, lat)
+  if (!result) {
+    return NextResponse.json(
+      { error: "Na tej lokaciji ni bilo najdene parcele." },
+      { status: 404 }
+    )
+  }
+
+  return NextResponse.json(result, {
+    headers: { "Cache-Control": "public, max-age=3600" },
+  })
+}

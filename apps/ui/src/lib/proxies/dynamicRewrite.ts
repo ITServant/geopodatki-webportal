@@ -8,7 +8,18 @@ const dynamicPrefix = "dynamic"
 /**
  * Ignores requests to certain paths, allowing them to be handled by other middleware or routes.
  */
-const ignoredPaths = ["/api", "/dev", "/auth"]
+const ignoredPaths = [
+  "/api",
+  "/dev",
+  "/auth",
+  "/zemljevid",
+  "/povzetek",
+  "/analiza",
+  "/iskalnik",
+  "/cenik",
+  "/izracun",
+  "/moje",
+]
 
 /**
  * Removes the locale prefix from the pathname if present, returning the path without the locale segment.
@@ -49,6 +60,7 @@ export const dynamicRewrite = (
   }
 
   if (
+    pathWithoutLocale === "/" ||
     ignoredPaths.some((path) => pathWithoutLocale.startsWith(path)) ||
     !search
   ) {

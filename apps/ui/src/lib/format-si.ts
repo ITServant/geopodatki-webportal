@@ -50,6 +50,11 @@ export function formatDecimalSI(value: number, fractionDigits = 2): string {
   return formatter.format(value)
 }
 
+/** Normalize parcel number slashes (`701/5` -> `701-5`) for safe URL path segments. */
+export function formatParcelUrlSlug(parcelNumber: string): string {
+  return parcelNumber.trim().replaceAll("/", "-")
+}
+
 /** Format area in square meters with Slovenian decimal comma (`m²`). */
 export function formatAreaM2(squareMeters: number): string {
   return `${formatNumberSI(squareMeters, 2)} m²`

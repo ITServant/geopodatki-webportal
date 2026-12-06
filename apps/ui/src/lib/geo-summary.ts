@@ -5,6 +5,7 @@ import {
 } from "@itservant/mod-cadastre"
 
 import { getGeoPool } from "./geo-db"
+import { lookupParcelByKoSt } from "./gurs-wfs"
 
 export interface AddressSuggestion {
   source: "gurs" | "photon"
@@ -244,41 +245,65 @@ export async function getFreeParcelSummary(
     ? parcelNumber
     : parcelNumber.replaceAll("-", "/")
 
-  const fixture =
-    PRIMER_PRIKAZA_PARCELS.find(
-      (item) =>
-        item.koId === koId &&
-        (item.parcelNumber === parcelNumber ||
-          item.parcelNumber === normalizedParcel)
-    ) ?? PRIMER_PRIKAZA_PARCELS.find((item) => item.koId === koId)
-  if (!fixture) return null
+  const fixture = PRIMER_PRIKAZA_PARCELS.find(
+    (item) =>
+      item.koId === koId &&
+      (item.parcelNumber === parcelNumber ||
+        item.parcelNumber === normalizedParcel)
+  )
+  if (fixture) {
+    return {
+      kind: "found",
+      eid: fixture.eid,
+      koId: fixture.koId,
+      koName: fixture.koName,
+      parcelNumber: normalizedParcel,
+      municipality: fixture.municipality,
+      areaOfficialM2: fixture.areaOfficialM2,
+      areaGeomM2: fixture.areaOfficialM2,
+      areaDeltaPct: 0,
+      boundaryStatus: fixture.boundaryStatus,
+      centroidD96X: fixture.centroidD96TM[0],
+      centroidD96Y: fixture.centroidD96TM[1],
+      existingFz: 0.24,
+      elevM: 298,
+      slopeDeg: 1.4,
+      aspect: "J",
+      nrpSplit: fixture.nrpSplit.map((n) => ({
+        code: n.code,
+        label: n.label,
+        pct: n.pct,
+      })),
+      utilities: [
+        { kind: "cesta", nearestDistanceM: 4, operator: "Občina" },
+        { kind: "vodovod", nearestDistanceM: 6, operator: "Javni vodovod" },
+      ],
+      cacheTag: `parcel:${fixture.eid}`,
+    }
+  }
+
+  const live = await lookupParcelByKoSt(koId, normalizedParcel)
+  if (!live) return null
 
   return {
     kind: "found",
-    eid: fixture.eid,
-    koId: fixture.koId,
-    koName: fixture.koName,
-    parcelNumber: normalizedParcel,
-    municipality: fixture.municipality,
-    areaOfficialM2: fixture.areaOfficialM2,
-    areaGeomM2: fixture.areaOfficialM2,
+    eid: live.parcel.eid,
+    koId: live.parcel.koId,
+    koName: live.parcel.koName,
+    parcelNumber: live.parcel.parcelNumber,
+    municipality: live.parcel.municipality,
+    areaOfficialM2: live.parcel.areaOfficialM2,
+    areaGeomM2: live.parcel.areaOfficialM2,
     areaDeltaPct: 0,
-    boundaryStatus: fixture.boundaryStatus,
-    centroidD96X: fixture.centroidD96TM[0],
-    centroidD96Y: fixture.centroidD96TM[1],
-    existingFz: 0.24,
-    elevM: 298,
-    slopeDeg: 1.4,
-    aspect: "J",
-    nrpSplit: fixture.nrpSplit.map((n) => ({
-      code: n.code,
-      label: n.label,
-      pct: n.pct,
-    })),
-    utilities: [
-      { kind: "cesta", nearestDistanceM: 4, operator: "Občina" },
-      { kind: "vodovod", nearestDistanceM: 6, operator: "Javni vodovod" },
-    ],
-    cacheTag: `parcel:${fixture.eid}`,
+    boundaryStatus: live.parcel.boundaryStatus,
+    centroidD96X: live.parcel.centroidD96TM[0],
+    centroidD96Y: live.parcel.centroidD96TM[1],
+    existingFz: null,
+    elevM: null,
+    slopeDeg: null,
+    aspect: null,
+    nrpSplit: live.parcel.nrpSplit,
+    utilities: [],
+    cacheTag: `parcel:${live.parcel.eid}`,
   }
 }

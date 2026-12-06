@@ -76,7 +76,7 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
 
   if (result.kind === "redirect") {
     permanentRedirect(
-      `/povzetek/${String(result.newKoId)}/${encodeURIComponent(result.newParcelNumber)}`
+      `/povzetek/${String(result.newKoId)}/${encodeURIComponent(result.newParcelNumber.replaceAll("/", "-"))}`
     )
   }
 
@@ -278,14 +278,14 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
           </div>
           <div className="flex flex-wrap gap-3">
             <a
-              href={`/povzetek/${String(result.koId)}/${encodeURIComponent(result.parcelNumber)}/pdf`}
+              href={`/povzetek/${String(result.koId)}/${encodeURIComponent(result.parcelNumber.replaceAll("/", "-"))}/pdf`}
               className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-4 py-2 text-sm font-semibold text-[var(--gp-ink)] hover:bg-[var(--gp-bg)]"
             >
               <FileDown className="h-4 w-4" aria-hidden="true" />
               Prenesite brezplačni PDF
             </a>
             <Link
-              href={`/analiza/${String(result.koId)}/${encodeURIComponent(result.parcelNumber)}`}
+              href={`/analiza/${String(result.koId)}/${encodeURIComponent(result.parcelNumber.replaceAll("/", "-"))}`}
               className="inline-flex items-center rounded-full bg-[var(--gp-accent)] px-5 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent-strong)]"
             >
               Odklenite poročilo o nepremičnini

@@ -75,11 +75,12 @@ export async function GET(
   }
 
   if (summary.kind === "redirect") {
+    const slug = encodeURIComponent(
+      summary.newParcelNumber.replaceAll("/", "-")
+    )
+
     return NextResponse.redirect(
-      new URL(
-        `/povzetek/${String(summary.newKoId)}/${encodeURIComponent(summary.newParcelNumber)}/pdf`,
-        req.url
-      ),
+      new URL(`/povzetek/${String(summary.newKoId)}/${slug}/pdf`, req.url),
       301
     )
   }

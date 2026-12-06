@@ -154,7 +154,7 @@ export function MojeParceleClient() {
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
-                      href={`/povzetek/${String(item.koId)}/${encodeURIComponent(item.parcelNumber)}`}
+                      href={`/povzetek/${String(item.koId)}/${encodeURIComponent(item.parcelNumber.replaceAll("/", "-"))}`}
                       className="font-bold hover:text-[var(--gp-accent)]"
                     >
                       Parcela{" "}

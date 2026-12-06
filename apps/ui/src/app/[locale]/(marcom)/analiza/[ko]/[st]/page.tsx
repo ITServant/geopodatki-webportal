@@ -49,7 +49,7 @@ export default async function AnalizaPage({
   }
   if (summary.kind === "redirect") {
     permanentRedirect(
-      `/analiza/${String(summary.newKoId)}/${encodeURIComponent(summary.newParcelNumber)}`
+      `/analiza/${String(summary.newKoId)}/${encodeURIComponent(summary.newParcelNumber.replaceAll("/", "-"))}`
     )
   }
 

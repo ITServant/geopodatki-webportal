@@ -101,6 +101,60 @@ export function d96tmToWgs84(
   return [(lonRad * 180) / Math.PI, (latRad * 180) / Math.PI]
 }
 
+/**
+ * Forward Transverse Mercator from WGS84 [lon, lat] to EPSG:3794 (Slovenia D96/TM) [E, N].
+ * Ellipsoid: GRS80, lon0 = 15° E, k0 = 0.9999, FE = 500000, FN = -5000000.
+ */
+export function wgs84ToD96tm(lon: number, lat: number): [number, number] {
+  const a = 6_378_137
+  const f = 1 / 298.257222101
+  const e2 = 2 * f - f * f
+  const ep2 = e2 / (1 - e2)
+  const k0 = 0.9999
+  const lon0 = (15 * Math.PI) / 180
+
+  const latRad = (lat * Math.PI) / 180
+  const lonRad = (lon * Math.PI) / 180
+  const sinLat = Math.sin(latRad)
+  const cosLat = Math.cos(latRad)
+  const tanLat = Math.tan(latRad)
+
+  const n = a / Math.sqrt(1 - e2 * sinLat * sinLat)
+  const t = tanLat * tanLat
+  const c = ep2 * cosLat * cosLat
+  const A = cosLat * (lonRad - lon0)
+
+  const M =
+    a *
+    ((1 - e2 / 4 - (3 * e2 * e2) / 64 - (5 * e2 * e2 * e2) / 256) * latRad -
+      ((3 * e2) / 8 + (3 * e2 * e2) / 32 + (45 * e2 * e2 * e2) / 1024) *
+        Math.sin(2 * latRad) +
+      ((15 * e2 * e2) / 256 + (45 * e2 * e2 * e2) / 1024) *
+        Math.sin(4 * latRad) -
+      ((35 * e2 * e2 * e2) / 3072) * Math.sin(6 * latRad))
+
+  const easting =
+    500_000 +
+    k0 *
+      n *
+      (A +
+        ((1 - t + c) * Math.pow(A, 3)) / 6 +
+        ((5 - 18 * t + t * t + 72 * c - 58 * ep2) * Math.pow(A, 5)) / 120)
+
+  const northing =
+    -5_000_000 +
+    k0 *
+      (M +
+        n *
+          tanLat *
+          ((A * A) / 2 +
+            ((5 - t + 9 * c + 4 * c * c) * Math.pow(A, 4)) / 24 +
+            ((61 - 58 * t + t * t + 600 * c - 330 * ep2) * Math.pow(A, 6)) /
+              720))
+
+  return [Math.round(easting * 100) / 100, Math.round(northing * 100) / 100]
+}
+
 export function lonLatToTileXY(
   lon: number,
   lat: number,

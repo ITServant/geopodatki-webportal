@@ -1,4 +1,4 @@
-import type { NextRequest, NextResponse } from "next/server"
+import { NextResponse, type NextRequest } from "next/server"
 import createMiddleware from "next-intl/middleware"
 
 import { routing } from "@/lib/navigation"
@@ -14,6 +14,20 @@ import { withSecurityHeaders } from "@/lib/proxies/securityHeaders"
 // https://next-intl-docs.vercel.app/docs/getting-started/app-router
 const intlProxy = createMiddleware(routing)
 
+const SUBPARCEL_SLASH_RE =
+  /^(\/(?:sl|de|en))?\/(povzetek|analiza)\/(\d+)\/([^/]+)\/([^/]+)(\/(?:pdf|dokument\.pdf|skica\.dxf|skica\.gpkg))?\/?$/
+
+function normalizeSubparcelSlash(req: NextRequest): NextResponse | null {
+  const match = SUBPARCEL_SLASH_RE.exec(req.nextUrl.pathname)
+  if (!match) return null
+  const [, localePrefix = "", routeKind, ko, mainSt, subSt, suffix = ""] = match
+  if (!mainSt || !subSt) return null
+  const url = req.nextUrl.clone()
+  url.pathname = `${localePrefix}/${routeKind}/${ko}/${mainSt}-${subSt}${suffix}`
+
+  return NextResponse.redirect(url, 308)
+}
+
 // Ordered guards run before the intl fallback; the first to return a response
 // wins. Each returns null to defer to the next.
 const proxies: ((
@@ -21,6 +35,7 @@ const proxies: ((
 ) => NextResponse | null | Promise<NextResponse | null>)[] = [
   basicAuth,
   httpsRedirect,
+  normalizeSubparcelSlash,
   disabledModulesProxy,
   authSitemap,
   redirectsProxy,
