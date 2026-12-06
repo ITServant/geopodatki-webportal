@@ -6,6 +6,7 @@ import {
   CommandCenterClient,
   type TenantRow,
 } from "@/components/CommandCenterClient"
+import { OpsConsolePanel } from "@/components/OpsConsolePanel"
 import {
   cpAdvisoryAlerts,
   cpHeartbeats,
@@ -129,11 +130,14 @@ export default async function ControlPlanePage() {
   }
 
   return (
-    <CommandCenterClient
-      controlPlaneUrl={controlPlaneUrl}
-      umamiBaseUrl={umamiBaseUrl}
-      tenants={tenants}
-      alerts={alerts}
-    />
+    <div className="min-h-screen bg-[#0B0C0E] pb-12">
+      <CommandCenterClient
+        controlPlaneUrl={controlPlaneUrl}
+        umamiBaseUrl={umamiBaseUrl}
+        tenants={tenants}
+        alerts={alerts}
+      />
+      <OpsConsolePanel />
+    </div>
   )
 }

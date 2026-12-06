@@ -14,6 +14,8 @@
   },
   "dependencies": {
     "@itservant/core": "workspace:*",
+    "@itservant/mod-admin-ui": "workspace:*",
+    "@itservant/mod-ops": "workspace:*",
     "@itservant/mod-telemetry": "workspace:*",
     "@repo/db": "workspace:*",
     "@repo/design-system": "workspace:*",

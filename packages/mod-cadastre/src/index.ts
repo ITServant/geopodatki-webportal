@@ -55,6 +55,10 @@ export {
   type RawUtilityProximity,
 } from "./etl/derive-metrics.js"
 export {
+  canonicalizeElaborateV1,
+  computeArtifactSha256,
+} from "./export/content-hash.js"
+export {
   buildElaborateV1,
   type ElaborateBuildingInput,
   type ElaborateOpnRuleInput,

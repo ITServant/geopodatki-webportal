@@ -1,3 +1,9 @@
+import { execFile } from "node:child_process"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { promisify } from "node:util"
+
 import {
   capiRetryHandler,
   consentRetentionPurgeHandler,
@@ -9,11 +15,15 @@ import {
 } from "@itservant/core/worker"
 import {
   buildGursPmtilesArchives,
+  computeArtifactSha256,
+  type ElaborateV1,
   ingestGursSnapshot,
   runDeriveStageAndActivate,
   type GursSnapshotBatch,
 } from "@itservant/mod-cadastre"
 import { createLogging } from "@repo/logging"
+
+const execFileAsync = promisify(execFile)
 
 const { logger } = createLogging({
   serviceName: "worker",
@@ -34,6 +44,8 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
       "capi.retry",
       "ingest-gurs",
       "build-pmtiles",
+      "export-dxf",
+      "export-gpkg",
     ],
     idleIntervalMs: 5000,
     busyIntervalMs: 250,
@@ -111,6 +123,46 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
       })),
     })
   })
+
+  const runCadastreExport = async (ctx: JobHandlerContext) => {
+    const payload = ctx.job.payload as {
+      elaborate: ElaborateV1
+      exporterVersion?: string
+    }
+    const exporterVersion = payload.exporterVersion ?? "1.0.0"
+    const contentHash = computeArtifactSha256(
+      payload.elaborate,
+      exporterVersion
+    )
+    const dir = await mkdtemp(path.join(tmpdir(), "gp-export-"))
+    try {
+      const inputJson = path.join(dir, "elaborate.json")
+      const dxfOut = path.join(dir, `${contentHash}.dxf`)
+      const gpkgOut = path.join(dir, `${contentHash}.gpkg`)
+      await writeFile(inputJson, JSON.stringify(payload.elaborate), "utf8")
+      const scriptPath = path.resolve(
+        import.meta.dirname ?? ".",
+        "../python/export_dxf.py"
+      )
+      await execFileAsync("python3", [
+        scriptPath,
+        "--input",
+        inputJson,
+        "--dxf-out",
+        dxfOut,
+        "--gpkg-out",
+        gpkgOut,
+        "--exporter-version",
+        exporterVersion,
+      ])
+      logger.info("Generated DXF/GPKG export", { contentHash, exporterVersion })
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }
+
+  runner.registerHandler("export-dxf", runCadastreExport)
+  runner.registerHandler("export-gpkg", runCadastreExport)
 
   return runner
 }

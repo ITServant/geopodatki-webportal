@@ -104,6 +104,12 @@ importers:
       '@itservant/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@itservant/mod-admin-ui':
+        specifier: workspace:*
+        version: link:../../packages/mod-admin-ui
+      '@itservant/mod-ops':
+        specifier: workspace:*
+        version: link:../../packages/mod-ops
       '@itservant/mod-telemetry':
         specifier: workspace:*
         version: link:../../packages/mod-telemetry
@@ -926,6 +932,9 @@ importers:
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.13.2
       typescript:
         specifier: 'catalog:'
         version: 6.0.3

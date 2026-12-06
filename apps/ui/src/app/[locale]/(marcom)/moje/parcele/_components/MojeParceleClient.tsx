@@ -1,0 +1,275 @@
+"use client"
+
+import { PRIMER_PRIKAZA_PARCELS } from "@itservant/mod-cadastre"
+import { EyeOff, Heart, Layers } from "lucide-react"
+import { useState } from "react"
+
+import { Logo } from "@/components/brand/Logo"
+import { ThemeToggle } from "@/components/theme/ThemeToggle"
+import { formatAreaM2, formatEur } from "@/lib/format-si"
+import { Link } from "@/lib/navigation"
+
+interface WorkspaceParcel {
+  eid: string
+  koId: number
+  koName: string
+  parcelNumber: string
+  municipality: string
+  areaOfficialM2: number
+  favourite: boolean
+  rejected: boolean
+  askingPriceEur: string
+  listingUrl: string
+  selectedForCompare: boolean
+  selectedForMerge: boolean
+}
+
+export function MojeParceleClient() {
+  const [items, setItems] = useState<WorkspaceParcel[]>(() =>
+    PRIMER_PRIKAZA_PARCELS.map((p, idx) => ({
+      eid: p.eid,
+      koId: p.koId,
+      koName: p.koName,
+      parcelNumber: p.parcelNumber,
+      municipality: p.municipality,
+      areaOfficialM2: p.areaOfficialM2,
+      favourite: idx === 0,
+      rejected: false,
+      askingPriceEur: idx === 0 ? "145000" : "",
+      listingUrl: "",
+      selectedForCompare: idx < 2,
+      selectedForMerge: false,
+    }))
+  )
+  const [hideRejectedOnMap, setHideRejectedOnMap] = useState(true)
+
+  const compared = items.filter((i) => i.selectedForCompare).slice(0, 5)
+  const merged = items.filter((i) => i.selectedForMerge)
+  const mergedTotalArea = merged.reduce((sum, p) => sum + p.areaOfficialM2, 0)
+
+  const toggleField = (
+    eid: string,
+    field: "favourite" | "rejected" | "selectedForCompare" | "selectedForMerge"
+  ) => {
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.eid !== eid) return item
+        if (
+          field === "selectedForCompare" &&
+          !item.selectedForCompare &&
+          prev.filter((p) => p.selectedForCompare).length >= 5
+        ) {
+          return item
+        }
+
+        switch (field) {
+          case "favourite":
+            return { ...item, favourite: !item.favourite }
+          case "rejected":
+            return { ...item, rejected: !item.rejected }
+          case "selectedForCompare":
+            return { ...item, selectedForCompare: !item.selectedForCompare }
+          case "selectedForMerge":
+            return { ...item, selectedForMerge: !item.selectedForMerge }
+        }
+      })
+    )
+  }
+
+  return (
+    <div className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-5xl space-y-6">
+        <header className="gp-nav sticky top-4 z-30 mx-auto flex w-full max-w-6xl items-center justify-between rounded-full border border-[var(--gp-line)] bg-[var(--gp-nav-bg)] px-5 py-2.5 shadow-[var(--gp-nav-shadow)] backdrop-blur-md">
+          <Link href="/" className="inline-flex items-center">
+            <Logo wordmarkPx={27} />
+          </Link>
+          <ThemeToggle />
+        </header>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+          <div>
+            <h1 className="text-[clamp(1.75rem,3.6vw,2.6rem)] font-extrabold">
+              Moje parcele
+            </h1>
+            <p className="text-sm text-[var(--gp-ink-muted)]">
+              Priljubljene parcele, primerjava do 5 parcel, opombe o ceni ter
+              združitev v gradbeno parcelo.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setHideRejectedOnMap((prev) => !prev)
+            }}
+            className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-4 py-2 text-xs font-semibold"
+          >
+            <EyeOff className="h-4 w-4" aria-hidden="true" />
+            Skrij zavrnjene na zemljevidu:{" "}
+            {hideRejectedOnMap ? "Vključeno" : "Izključeno"}
+          </button>
+        </div>
+
+        <section className="space-y-3">
+          {items
+            .filter((item) => !(hideRejectedOnMap && item.rejected))
+            .map((item) => (
+              <div
+                key={item.eid}
+                className="grid gap-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 sm:grid-cols-[1fr_auto]"
+              >
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/povzetek/${String(item.koId)}/${encodeURIComponent(item.parcelNumber)}`}
+                      className="font-bold hover:text-[var(--gp-accent)]"
+                    >
+                      Parcela{" "}
+                      <span className="gp-num">{item.parcelNumber}</span> · k.o.{" "}
+                      {item.koName} ({item.koId})
+                    </Link>
+                    <span className="gp-num text-xs text-[var(--gp-ink-muted)]">
+                      {formatAreaM2(item.areaOfficialM2)}
+                    </span>
+                  </div>
+
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <input
+                      type="number"
+                      value={item.askingPriceEur}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setItems((prev) =>
+                          prev.map((p) =>
+                            p.eid === item.eid
+                              ? { ...p, askingPriceEur: val }
+                              : p
+                          )
+                        )
+                      }}
+                      placeholder="Zahtevana cena (EUR)"
+                      className="gp-num rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs"
+                    />
+                    <input
+                      type="url"
+                      value={item.listingUrl}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setItems((prev) =>
+                          prev.map((p) =>
+                            p.eid === item.eid ? { ...p, listingUrl: val } : p
+                          )
+                        )
+                      }}
+                      placeholder="URL oglasa (npr. nepremicnine.net/...)"
+                      className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleField(item.eid, "favourite")
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${
+                      item.favourite
+                        ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
+                        : "bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)]"
+                    }`}
+                  >
+                    <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+                    Priljubljena
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleField(item.eid, "selectedForCompare")
+                    }}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                      item.selectedForCompare
+                        ? "bg-[var(--gp-ink)] text-[var(--gp-bg)]"
+                        : "bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)]"
+                    }`}
+                  >
+                    Primerjaj ({compared.length}/5)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleField(item.eid, "selectedForMerge")
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${
+                      item.selectedForMerge
+                        ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
+                        : "bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)]"
+                    }`}
+                  >
+                    <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                    Gradbena parcela
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleField(item.eid, "rejected")
+                    }}
+                    className="rounded-full bg-[var(--gp-surface-muted)] px-3 py-1 text-xs text-[var(--gp-ink-muted)]"
+                  >
+                    Zavrni
+                  </button>
+                </div>
+              </div>
+            ))}
+        </section>
+
+        {merged.length >= 2 ? (
+          <section className="rounded-2xl border border-[var(--gp-accent)] bg-[var(--gp-surface)] p-5">
+            <h2 className="text-base font-bold">
+              Združena gradbena parcela ({merged.length} parcel)
+            </h2>
+            <p className="gp-num mt-1 text-sm text-[var(--gp-ink-muted)]">
+              Skupna uradna površina: {formatAreaM2(mergedTotalArea)}
+            </p>
+          </section>
+        ) : null}
+
+        {compared.length > 0 ? (
+          <section className="overflow-x-auto rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+            <h2 className="mb-3 text-base font-bold">
+              Primerjava izbranih parcel ({compared.length}/5)
+            </h2>
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--gp-line)] text-[var(--gp-ink-muted)]">
+                  <th className="py-2">Parcela</th>
+                  <th className="py-2">Površina</th>
+                  <th className="py-2">Zahtevana cena</th>
+                </tr>
+              </thead>
+              <tbody>
+                {compared.map((c) => (
+                  <tr
+                    key={c.eid}
+                    className="border-b border-[var(--gp-line)] last:border-0"
+                  >
+                    <td className="py-2 font-semibold">
+                      {c.parcelNumber} ({c.koName})
+                    </td>
+                    <td className="gp-num py-2">
+                      {formatAreaM2(c.areaOfficialM2)}
+                    </td>
+                    <td className="gp-num py-2">
+                      {c.askingPriceEur
+                        ? formatEur(Number(c.askingPriceEur))
+                        : "ni podatka"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        ) : null}
+      </div>
+    </div>
+  )
+}
