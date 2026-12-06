@@ -94,15 +94,20 @@
 }
 
 .gp-nav {
-  background-color: color-mix(in oklab, var(--gp-surface) 88%, transparent);
+  background-color: color-mix(in oklab, var(--gp-surface) 92%, transparent);
   border: 1px solid var(--gp-line);
-  box-shadow: 0 8px 24px -12px rgb(15 23 42 / 0.18);
-  backdrop-filter: saturate(180%) blur(14px);
-  -webkit-backdrop-filter: saturate(180%) blur(14px);
+  box-shadow: 0 10px 28px -12px rgb(15 23 42 / 0.22);
+  backdrop-filter: saturate(180%) blur(16px);
+  -webkit-backdrop-filter: saturate(180%) blur(16px);
   animation-name: gp-nav-condense;
   animation-fill-mode: both;
   animation-timeline: scroll();
   animation-range: 0px 140px;
+}
+
+[data-theme="dark"] .gp-nav {
+  background-color: color-mix(in oklab, var(--gp-surface) 88%, transparent);
+  box-shadow: 0 10px 28px -12px rgb(0 0 0 / 0.55);
 }
 
 .gp-map-overlay {

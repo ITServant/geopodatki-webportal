@@ -281,13 +281,13 @@ export function ParcelPreviewCard({ parcels }: { parcels: ParcelSummaryV1[] }) {
             </span>
           </div>
         </div>
-        <a
-          href="#cakalna-lista"
-          className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--gp-accent)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent-strong)]"
-        >
-          <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-          Odklenite DXF (EPSG:3794) in poročilo o nepremičnini ob zagonu
-        </a>
+        <div className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-medium text-[var(--gp-ink)]">
+          <Lock
+            className="h-3.5 w-3.5 text-[var(--gp-ink-muted)]"
+            aria-hidden="true"
+          />
+          Zaklenjeno: DXF (EPSG:3794) in poročilo o nepremičnini ob zagonu
+        </div>
       </div>
     </div>
   )

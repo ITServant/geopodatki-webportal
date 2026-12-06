@@ -61,7 +61,7 @@ export default async function TeaserHomePage({
 
       <div className="relative mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-6 sm:px-6 lg:px-8">
         {/* Floating scroll-condensing header pill */}
-        <header className="gp-nav sticky top-4 z-30 flex items-center justify-between rounded-full px-5 py-3">
+        <header className="gp-nav sticky top-4 z-30 mx-auto flex w-full max-w-6xl items-center justify-between rounded-full px-5 py-2.5">
           <Link href="/" className="inline-flex items-center">
             <Logo wordmarkPx={27} />
           </Link>
@@ -80,7 +80,7 @@ export default async function TeaserHomePage({
         {/* Main Hero + Interactive 5-Second Aha! Card */}
         <main className="my-auto grid grid-cols-1 items-start gap-10 py-10 lg:grid-cols-[1.12fr_0.88fr]">
           <div className="space-y-6">
-            <h1 className="text-[clamp(2.1rem,3.6vw,3.05rem)] leading-[1.08] font-extrabold tracking-[-0.025em] text-[var(--gp-ink)]">
+            <h1 className="text-[clamp(2rem,3.2vw,2.75rem)] leading-[1.08] font-extrabold tracking-[-0.025em] text-balance text-[var(--gp-ink)]">
               Celoten kataster, namenska raba in preverjanje pred legalizacijo
               na enem mestu.
             </h1>
