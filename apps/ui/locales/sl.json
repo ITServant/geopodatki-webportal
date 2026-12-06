@@ -1,26 +1,26 @@
 {
   "seo": {
-    "metaTitle": "SEO-NASLOV",
-    "metaDescription": "SEO-OPIS",
-    "metaImage": "SEO-SLIKA",
-    "metaRobots": "SEO-ROBOTI",
-    "keywords": "SEO-KLJUČNE_BESEDE",
-    "applicationName": "SEO-IME_APLIKACIJE",
+    "metaTitle": "geopodatki.si — Kataster, namenska raba in GZ-1C na enem mestu",
+    "metaDescription": "Preverite parcelo ali hišo po naslovu. Takojšen brezplačni vpogled v meje, namensko rabo in katastrske podatke GURS.",
+    "metaImage": "",
+    "metaRobots": "index, follow",
+    "keywords": "kataster, parcela, namenska raba, GZ-1C, geopodatki",
+    "applicationName": "geopodatki.si",
     "og": {
-      "title": "SEO-OG-NASLOV",
-      "description": "SEO-OG-OPIS",
-      "url": "SEO-OG-URL",
-      "siteName": "SEO-OG-IME_STRANI",
-      "image": "SEO-OG-SLIKA"
+      "title": "geopodatki.si — Kataster in namenska raba",
+      "description": "Takojšen naslovni in parcelni vpogled na zemljevidu Slovenije.",
+      "url": "https://geopodatki.si",
+      "siteName": "geopodatki.si",
+      "image": ""
     },
     "twitter": {
-      "card": "SEO-TWITTER-KARTICA",
-      "title": "SEO-TWITTER-NASLOV",
-      "description": "SEO-TWITTER-OPIS",
-      "siteId": "SEO-TWITTER-ID_STRANI",
-      "creator": "SEO-TWITTER-AVTOR",
-      "creatorId": "SEO-TWITTER-ID_AVTORJA",
-      "imageUrl": "SEO-TWITTER-URL_SLIKE"
+      "card": "summary",
+      "title": "geopodatki.si — Kataster in namenska raba",
+      "description": "Takojšen naslovni in parcelni vpogled na zemljevidu Slovenije.",
+      "siteId": "",
+      "creator": "geopodatki.si",
+      "creatorId": "",
+      "imageUrl": ""
     }
   },
 
@@ -83,16 +83,16 @@
   "errors": {
     "global": {
       "title": "Prišlo je do neznane napake",
-      "tryAgain": "Poskusi znova",
+      "tryAgain": "Poskusite znova",
       "invalidContent": "Te vsebine ni mogoče prikazati",
-      "somethingWentWrong": "Nekaj je šlo narobe 🥺"
+      "somethingWentWrong": "Prišlo je do napake"
     },
 
     "notFound": {
       "title": "Stran ni najdena",
       "description": "Strani, ki jo iščete, ni mogoče najti.",
-      "solution": "Preverite, ali ste vnesli pravilen URL, ali se vrnite na domačo stran.",
-      "redirect": "Pojdi na domačo stran"
+      "solution": "Preverite, ali ste vnesli pravilen naslov, ali se vrnite na zemljevid.",
+      "redirect": "Pojdite na domačo stran"
     },
 
     "forms": {

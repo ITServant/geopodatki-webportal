@@ -39,14 +39,14 @@ export function CenikTabbedView({
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
       <MarcomHeader />
       <div className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-end justify-between gap-4 pt-2">
-          <div>
-            <h1 className="text-[clamp(2rem,4vw,3rem)] font-extrabold tracking-[-0.025em]">
+        <div className="flex flex-col items-center space-y-4 pt-2 text-center">
+          <div className="space-y-1.5">
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
               {activeTab === "zasebniki"
                 ? "Cenik za zasebnike"
                 : "Cenik za podjetja"}
             </h1>
-            <p className="mt-1 text-base text-[var(--gp-ink-muted)]">
+            <p className="text-sm text-[var(--gp-ink-muted)] sm:text-base">
               {activeTab === "zasebniki"
                 ? "Enkratna naročila brez naročnine."
                 : "Letna naročnina = 10 × mesečna cena (2 meseca brezplačno)."}{" "}
@@ -57,7 +57,7 @@ export function CenikTabbedView({
           <div
             role="tablist"
             aria-label="Izbira cenika"
-            className="gp-seg inline-flex flex-wrap justify-center gap-1 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-1 sm:rounded-full"
+            className="gp-seg inline-flex justify-center gap-1 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-1"
           >
             <button
               type="button"
@@ -66,7 +66,7 @@ export function CenikTabbedView({
               onClick={() => {
                 handleSelectTab("zasebniki")
               }}
-              className={`min-h-[38px] rounded-full px-4 py-1.5 text-sm font-semibold transition ${
+              className={`min-h-[38px] rounded-full px-5 py-1.5 text-sm font-semibold transition ${
                 activeTab === "zasebniki"
                   ? "bg-[var(--gp-surface)] text-[var(--gp-ink)] shadow-sm"
                   : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
@@ -81,7 +81,7 @@ export function CenikTabbedView({
               onClick={() => {
                 handleSelectTab("podjetja")
               }}
-              className={`min-h-[38px] rounded-full px-4 py-1.5 text-sm font-semibold transition ${
+              className={`min-h-[38px] rounded-full px-5 py-1.5 text-sm font-semibold transition ${
                 activeTab === "podjetja"
                   ? "bg-[var(--gp-surface)] text-[var(--gp-ink)] shadow-sm"
                   : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
@@ -101,23 +101,30 @@ export function CenikTabbedView({
             {consumerItems.map((item) => (
               <div
                 key={item.sku}
-                className={`gp-price flex flex-col justify-between rounded-[12px] border bg-[var(--gp-surface)] p-5 ${
+                className={`gp-price relative flex flex-col justify-between rounded-2xl border bg-[var(--gp-surface)] p-6 shadow-sm ${
                   item.highlighted
-                    ? "border-[var(--gp-accent)]"
+                    ? "border-[var(--gp-accent)] ring-1 ring-[var(--gp-accent)]/20"
                     : "border-[var(--gp-line)]"
                 }`}
               >
                 <div>
-                  <h2 className="text-base font-bold text-[var(--gp-ink)]">
-                    {item.nameSl}
-                  </h2>
-                  <p className="gp-num mt-2 text-[clamp(1.75rem,3vw,2.25rem)] font-bold text-[var(--gp-ink)]">
+                  <div className="flex items-start justify-between gap-2">
+                    <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+                      {item.nameSl}
+                    </h2>
+                    {item.highlighted ? (
+                      <span className="shrink-0 rounded-full bg-[var(--gp-accent)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gp-accent-contrast)]">
+                        Najbolj priljubljeno
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
                     {formatEur(item.amountEur)}
                   </p>
-                  <p className="mt-1 text-[13px] text-[var(--gp-ink-muted)]">
+                  <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
                     {nonVatLabel}
                   </p>
-                  <ul className="mt-4 list-none space-y-2 text-[14px] text-[var(--gp-ink-muted)]">
+                  <ul className="mt-4 list-none space-y-2 text-sm text-[var(--gp-ink-muted)]">
                     {item.featuresSl.map((feat) => (
                       <li key={feat} className="flex items-start gap-2">
                         <Check
@@ -131,12 +138,8 @@ export function CenikTabbedView({
                 </div>
 
                 <Link
-                  href={
-                    item.sku === "summary_free"
-                      ? "/zemljevid"
-                      : `/zemljevid?sku=${item.sku}`
-                  }
-                  className="mt-6 inline-flex justify-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
+                  href={item.sku === "summary_free" ? "/" : `/?sku=${item.sku}`}
+                  className="mt-6 inline-flex justify-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
                 >
                   {item.sku === "summary_free"
                     ? "Odprite zemljevid"
@@ -155,26 +158,33 @@ export function CenikTabbedView({
               {businessPlans.map((item) => (
                 <div
                   key={item.sku}
-                  className={`gp-price flex flex-col justify-between rounded-[12px] border bg-[var(--gp-surface)] p-6 ${
+                  className={`gp-price flex flex-col justify-between rounded-2xl border bg-[var(--gp-surface)] p-6 shadow-sm ${
                     item.highlighted
-                      ? "border-[var(--gp-accent)]"
+                      ? "border-[var(--gp-accent)] ring-1 ring-[var(--gp-accent)]/20"
                       : "border-[var(--gp-line)]"
                   }`}
                 >
                   <div>
-                    <h2 className="text-lg font-bold text-[var(--gp-ink)]">
-                      {item.nameSl}
-                    </h2>
-                    <p className="gp-num mt-2 text-[clamp(1.75rem,4vw,2.5rem)] font-bold text-[var(--gp-ink)]">
+                    <div className="flex items-start justify-between gap-2">
+                      <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+                        {item.nameSl}
+                      </h2>
+                      {item.highlighted ? (
+                        <span className="shrink-0 rounded-full bg-[var(--gp-accent)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gp-accent-contrast)]">
+                          Najbolj priljubljeno
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
                       {formatEur(item.amountEur)}{" "}
                       <span className="text-sm font-normal text-[var(--gp-ink-muted)]">
                         / mesec
                       </span>
                     </p>
-                    <p className="mt-1 text-[13px] text-[var(--gp-ink-muted)]">
+                    <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
                       {nonVatLabel}
                     </p>
-                    <ul className="mt-4 list-none space-y-2 text-[14px] text-[var(--gp-ink-muted)]">
+                    <ul className="mt-4 list-none space-y-2 text-sm text-[var(--gp-ink-muted)]">
                       {item.featuresSl.map((feat) => (
                         <li key={feat} className="flex items-start gap-2">
                           <Check
@@ -188,8 +198,8 @@ export function CenikTabbedView({
                   </div>
 
                   <Link
-                    href={`/?track=pro_partner_waitlist&sku=${item.sku}`}
-                    className="mt-6 inline-flex justify-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
+                    href={`/partnerji?sku=${item.sku}`}
+                    className="mt-6 inline-flex justify-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
                   >
                     Izberite {item.nameSl}
                   </Link>
@@ -198,24 +208,26 @@ export function CenikTabbedView({
             </section>
 
             <section className="space-y-4">
-              <h2 className="text-xl font-bold">
+              <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
                 Paketi kreditov (24-mesečna veljavnost, brez naročnine)
               </h2>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-6 sm:grid-cols-2">
                 {creditPacks.map((item) => (
                   <div
                     key={item.sku}
-                    className="gp-price flex flex-col justify-between rounded-[12px] border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5"
+                    className="gp-price flex flex-col justify-between rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm"
                   >
                     <div>
-                      <h3 className="text-base font-bold">{item.nameSl}</h3>
-                      <p className="gp-num mt-1 text-[clamp(1.75rem,4vw,2.25rem)] font-bold">
+                      <h3 className="text-base font-semibold text-[var(--gp-ink)]">
+                        {item.nameSl}
+                      </h3>
+                      <p className="gp-num mt-1 text-2xl font-bold text-[var(--gp-ink)]">
                         {formatEur(item.amountEur)}
                       </p>
-                      <p className="mt-1 text-[13px] text-[var(--gp-ink-muted)]">
+                      <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
                         {nonVatLabel}
                       </p>
-                      <ul className="mt-3 list-none space-y-1.5 text-[14px] text-[var(--gp-ink-muted)]">
+                      <ul className="mt-3 list-none space-y-1.5 text-sm text-[var(--gp-ink-muted)]">
                         {item.featuresSl.map((feat) => (
                           <li key={feat} className="flex items-start gap-2">
                             <Check
@@ -228,8 +240,8 @@ export function CenikTabbedView({
                       </ul>
                     </div>
                     <Link
-                      href={`/?track=pro_partner_waitlist&sku=${item.sku}`}
-                      className="mt-5 inline-flex justify-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
+                      href={`/partnerji?sku=${item.sku}`}
+                      className="mt-5 inline-flex justify-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
                     >
                       Naročite {item.nameSl}
                     </Link>

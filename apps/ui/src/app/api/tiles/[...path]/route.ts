@@ -1,3 +1,6 @@
+import fs from "node:fs"
+import path from "node:path"
+
 import type { NextRequest } from "next/server"
 
 const DEFAULT_TILES_BASE = "http://192.168.200.200:9000/geopodatki-tiles"
@@ -20,6 +23,60 @@ function sanitizeSegments(segments: string[]): string | null {
   }
 
   return segments.join("/")
+}
+
+function serveLocalTileFallback(
+  relPath: string,
+  rangeHeader: string | null,
+  method: "GET" | "HEAD"
+): Response | null {
+  const localPath = path.resolve(process.cwd(), "data/tiles", relPath)
+  if (!fs.existsSync(localPath)) {
+    return null
+  }
+  const stat = fs.statSync(localPath)
+  const total = stat.size
+
+  if (rangeHeader) {
+    const match = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader.trim())
+    if (match) {
+      const start = Number(match[1])
+      const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1
+      if (start <= end && start < total) {
+        const len = end - start + 1
+        const buf = Buffer.alloc(len)
+        const fd = fs.openSync(localPath, "r")
+        try {
+          fs.readSync(fd, buf, 0, len, start)
+        } finally {
+          fs.closeSync(fd)
+        }
+
+        return new Response(method === "HEAD" ? null : buf, {
+          status: 206,
+          headers: {
+            "content-type": "application/vnd.pmtiles",
+            "content-length": String(len),
+            "content-range": `bytes ${String(start)}-${String(end)}/${String(total)}`,
+            "accept-ranges": "bytes",
+            "cache-control": "public, max-age=3600",
+          },
+        })
+      }
+    }
+  }
+
+  const full = method === "HEAD" ? null : fs.readFileSync(localPath)
+
+  return new Response(full, {
+    status: 200,
+    headers: {
+      "content-type": "application/vnd.pmtiles",
+      "content-length": String(total),
+      "accept-ranges": "bytes",
+      "cache-control": "public, max-age=3600",
+    },
+  })
 }
 
 async function proxyTileRequest(
@@ -45,6 +102,11 @@ async function proxyTileRequest(
       headers,
       signal: AbortSignal.timeout(10_000),
     })
+
+    if (!upstream.ok && upstream.status !== 206) {
+      const localRes = serveLocalTileFallback(relPath, range, method)
+      if (localRes) return localRes
+    }
 
     const outHeaders = new Headers()
     for (const key of [
@@ -73,6 +135,9 @@ async function proxyTileRequest(
       headers: outHeaders,
     })
   } catch {
+    const localRes = serveLocalTileFallback(relPath, range, method)
+    if (localRes) return localRes
+
     return new Response("Strežnik vektorskih ploščic ni dosegljiv.", {
       status: 502,
     })
@@ -83,16 +148,16 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
-  const { path } = await context.params
+  const { path: segs } = await context.params
 
-  return proxyTileRequest(req, path, "GET")
+  return proxyTileRequest(req, segs, "GET")
 }
 
 export async function HEAD(
   req: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
-  const { path } = await context.params
+  const { path: segs } = await context.params
 
-  return proxyTileRequest(req, path, "HEAD")
+  return proxyTileRequest(req, segs, "HEAD")
 }

@@ -107,7 +107,7 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
             <p className="font-mono text-xs font-medium tracking-wide text-[var(--gp-ink-muted)] uppercase">
               Informativni povzetek · k.o. {result.koName} ({result.koId})
             </p>
-            <h1 className="mt-1 text-[clamp(1.75rem,3.6vw,2.6rem)] leading-tight font-extrabold tracking-[-0.02em] text-[var(--gp-ink)]">
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--gp-ink)] sm:text-3xl">
               Parcela <span className="gp-num">{result.parcelNumber}</span> ·{" "}
               {result.municipality}
             </h1>

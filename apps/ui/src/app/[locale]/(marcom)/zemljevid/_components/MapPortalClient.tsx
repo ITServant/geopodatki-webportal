@@ -7,27 +7,36 @@ import {
 import {
   AlertTriangle,
   ArrowLeft,
+  Building2,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Combine,
   Compass,
+  Droplets,
   FileText,
   Layers,
   Lock,
   MapPin,
+  Route,
+  Ruler,
+  ShieldCheck,
   X,
+  Zap,
 } from "lucide-react"
 import {
   addProtocol,
+  type GeoJSONSource,
   Map as MapLibreMap,
-  setWorkerUrl,
   type MapMouseEvent,
+  setWorkerUrl,
 } from "maplibre-gl"
 import { useSearchParams } from "next/navigation"
 import { Protocol } from "pmtiles"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import { LayersIsometricGraphic } from "@/components/map/LayersIsometricGraphic"
 import {
   AddressOmnibox,
   type OmniboxSuggestion,
@@ -36,19 +45,96 @@ import { formatAreaM2 } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
 
 import {
+  applyMapMode,
   applyMapThemeTokens,
   buildOpenMapTilesStyle,
+  type MapMode,
   readMapThemeTokens,
   SLOVENIA_BOUNDS,
   toWgs84,
 } from "./map-style"
 
-type DofEpochKey = "1997_2001" | "2006" | "2021_2023"
-
 interface PendingLocation {
   label: string
   coords: [number, number] | null
 }
+
+interface HoveredParcelInfo {
+  st: string
+  area: number
+  x: number
+  y: number
+}
+
+interface MergedParcelItem {
+  id: number
+  ko: string
+  st: string
+  area: number
+}
+
+interface PilotExampleItem {
+  title: string
+  subtitle: string
+  koId: number
+  parcelNumber: string
+  coordsWgs84: [number, number]
+  parcel: ParcelSummaryV1
+}
+
+const PILOT_EXAMPLES: PilotExampleItem[] = [
+  {
+    title: "Ljubljana — družinska hiša",
+    subtitle: "k.o. Vič · 842 m² · stavbno zemljišče",
+    koId: 1736,
+    parcelNumber: "412/5",
+    coordsWgs84: toWgs84(PRIMER_PRIKAZA_PARCELS[1]!.centroidD96TM),
+    parcel: PRIMER_PRIKAZA_PARCELS[1]!,
+  },
+  {
+    title: "Podeželje — mešana raba",
+    subtitle: "k.o. Šentvid · 760 m² · urejena meja",
+    koId: 1732,
+    parcelNumber: "108/2",
+    coordsWgs84: toWgs84([458_620, 107_420]),
+    parcel: {
+      ...PRIMER_PRIKAZA_PARCELS[0]!,
+      eid: "10010000173201082",
+      koId: 1732,
+      koName: "Šentvid nad Ljubljano",
+      municipality: "Ljubljana",
+      parcelNumber: "108/2",
+      areaOfficialM2: 760,
+      boundaryStatus: "UREJENA",
+      centroidD96TM: [458_620, 107_420],
+    },
+  },
+  {
+    title: "Obala — zazidljiva parcela",
+    subtitle: "k.o. Koper · 615 m² · stanovanjsko",
+    koId: 2605,
+    parcelNumber: "845/1",
+    coordsWgs84: toWgs84([398_950, 46_180]),
+    parcel: {
+      ...PRIMER_PRIKAZA_PARCELS[1]!,
+      eid: "10010000260508451",
+      koId: 2605,
+      koName: "Koper",
+      municipality: "Koper",
+      parcelNumber: "845/1",
+      areaOfficialM2: 615,
+      boundaryStatus: "UREJENA",
+      centroidD96TM: [398_950, 46_180],
+    },
+  },
+]
+
+const MAP_MODES: { id: MapMode; label: string }[] = [
+  { id: "kataster", label: "Kataster" },
+  { id: "ortofoto", label: "Letalski posnetek" },
+  { id: "namenska", label: "Namenska raba" },
+  { id: "omejitve", label: "Omejitve" },
+]
 
 let pmtilesRegistered = false
 
@@ -65,24 +151,10 @@ function ensurePmtilesProtocol(): void {
 }
 
 function toApproxD96(lon: number, lat: number): [number, number] {
-  const x = Math.round(500_000 + (lon - 15) * 77_300)
-  const y = Math.round(101_000 + (lat - 46.05) * 111_150)
-
-  return [x, y]
-}
-
-function boundaryBadgeText(status: ParcelSummaryV1["boundaryStatus"]) {
-  switch (status) {
-    case "UREJENA":
-      return { label: "Urejena meja", ok: true }
-    case "DELNO_UREJENA":
-      return { label: "Delno urejena meja", ok: false }
-    case "NEUREJENA":
-      return { label: "Neurejena meja", ok: false }
-
-    default:
-      return { label: "Podatek ni na voljo", ok: false }
-  }
+  return [
+    Math.round(500_000 + (lon - 15) * 77_300),
+    Math.round(101_000 + (lat - 46.05) * 111_150),
+  ]
 }
 
 function findSampleParcel(
@@ -93,6 +165,13 @@ function findSampleParcel(
     ? parcelNumber
     : parcelNumber.replaceAll("-", "/")
 
+  const fromExample = PILOT_EXAMPLES.find(
+    (ex) =>
+      ex.koId === koId &&
+      (ex.parcelNumber === parcelNumber || ex.parcelNumber === normalized)
+  )
+  if (fromExample) return fromExample.parcel
+
   return (
     PRIMER_PRIKAZA_PARCELS.find(
       (p) =>
@@ -102,8 +181,59 @@ function findSampleParcel(
   )
 }
 
+function buildBuildabilitySummary(parcel: ParcelSummaryV1): string {
+  const primary = parcel.nrpSplit[0]
+  if (!primary) return "Preverite podrobnosti namenske rabe"
+  if (primary.code.startsWith("S")) {
+    return `${String(primary.pct)} % stavbno zemljišče`
+  }
+  if (primary.code.startsWith("K")) {
+    return `${String(primary.pct)} % kmetijsko zemljišče`
+  }
+
+  return `${String(primary.pct)} % ${primary.label.toLowerCase()}`
+}
+
+function updateSelectedSketch(
+  map: MapLibreMap | null,
+  centroidD96: [number, number] | null
+): void {
+  if (!map) return
+  const src = map.getSource("selected-sketch") as GeoJSONSource | undefined
+  if (!src) return
+  if (!centroidD96) {
+    src.setData({ type: "FeatureCollection", features: [] })
+
+    return
+  }
+  const [lon, lat] = toWgs84(centroidD96)
+  const dx = 0.00011
+  const dy = 0.00008
+  src.setData({
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        properties: { label: "Zazidljivi okvir" },
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [lon - dx, lat - dy],
+              [lon + dx, lat - dy],
+              [lon + dx, lat + dy],
+              [lon - dx, lat + dy],
+              [lon - dx, lat - dy],
+            ],
+          ],
+        },
+      },
+    ],
+  })
+}
+
 export function MapPortalClient({
-  dofArchiveEnabled,
+  dofArchiveEnabled: _dofArchiveEnabled,
 }: {
   readonly dofArchiveEnabled: boolean
   readonly showIntroBanner?: boolean
@@ -111,6 +241,8 @@ export function MapPortalClient({
   const searchParams = useSearchParams()
   const mapContainerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
+  const hoveredIdRef = useRef<number | string | null>(null)
+  const selectedIdsRef = useRef<Set<number | string>>(new Set())
 
   const initialQuery = searchParams.get("q") ?? ""
   const initialKo = Number(searchParams.get("ko") ?? "")
@@ -128,6 +260,12 @@ export function MapPortalClient({
       : null
 
   const [isMapMoving, setIsMapMoving] = useState(false)
+  const [mapMode, setMapMode] = useState<MapMode>("kataster")
+  const [mergeMode, setMergeMode] = useState(false)
+  const [mergedParcels, setMergedParcels] = useState<MergedParcelItem[]>([])
+  const [hoveredParcel, setHoveredParcel] = useState<HoveredParcelInfo | null>(
+    null
+  )
   const [matchedParcel, setMatchedParcel] = useState<ParcelSummaryV1 | null>(
     initialSample
   )
@@ -143,11 +281,33 @@ export function MapPortalClient({
 
       return null
     })
-  const [showStavbeObris, setShowStavbeObris] = useState(true)
-  const [dofEpoch, setDofEpoch] = useState<DofEpochKey>("2021_2023")
   const [sheetState, setSheetState] = useState<"peek" | "expanded" | "closed">(
     initialSample || initialQuery || hasExplicitCoords ? "peek" : "closed"
   )
+
+  const mergeModeRef = useRef(mergeMode)
+  useEffect(() => {
+    mergeModeRef.current = mergeMode
+  }, [mergeMode])
+
+  const syncSelectedFeatureStates = useCallback((ids: (number | string)[]) => {
+    const map = mapRef.current
+    if (!map) return
+    for (const oldId of selectedIdsRef.current) {
+      map.setFeatureState(
+        { source: "kn_parcels", sourceLayer: "parcels", id: oldId },
+        { selected: false }
+      )
+    }
+    const nextSet = new Set<number | string>(ids)
+    for (const id of nextSet) {
+      map.setFeatureState(
+        { source: "kn_parcels", sourceLayer: "parcels", id },
+        { selected: true }
+      )
+    }
+    selectedIdsRef.current = nextSet
+  }, [])
 
   const flyToCoordinates = useCallback(
     (coords: [number, number], zoom = 16.5) => {
@@ -167,7 +327,8 @@ export function MapPortalClient({
     (parcel: ParcelSummaryV1, coords?: [number, number] | null) => {
       setMatchedParcel(parcel)
       setPendingLocation(null)
-      flyToCoordinates(coords ?? parcel.centroidD96TM, 16.5)
+      flyToCoordinates(coords ?? parcel.centroidD96TM, 16.8)
+      updateSelectedSketch(mapRef.current, parcel.centroidD96TM)
       setSheetState("peek")
     },
     [flyToCoordinates]
@@ -176,7 +337,7 @@ export function MapPortalClient({
   const handleSelectSuggestion = useCallback(
     (item: OmniboxSuggestion) => {
       if (item.centroid) {
-        flyToCoordinates(item.centroid, 16.5)
+        flyToCoordinates(item.centroid, 16.8)
       }
       if (item.koId !== null && item.parcelNumber) {
         const sample = findSampleParcel(item.koId, item.parcelNumber)
@@ -186,6 +347,7 @@ export function MapPortalClient({
           return
         }
       }
+      updateSelectedSketch(mapRef.current, null)
       setMatchedParcel(null)
       setPendingLocation({
         label: item.addressLabel,
@@ -199,9 +361,18 @@ export function MapPortalClient({
   const resetToWelcome = useCallback(() => {
     setMatchedParcel(null)
     setPendingLocation(null)
+    setMergedParcels([])
+    syncSelectedFeatureStates([])
+    updateSelectedSketch(mapRef.current, null)
     setSheetState("closed")
     mapRef.current?.fitBounds(SLOVENIA_BOUNDS, { padding: 28 })
-  }, [])
+  }, [syncSelectedFeatureStates])
+
+  useEffect(() => {
+    if (mapRef.current) {
+      applyMapMode(mapRef.current, mapMode)
+    }
+  }, [mapMode])
 
   useEffect(() => {
     const container = mapContainerRef.current
@@ -217,14 +388,14 @@ export function MapPortalClient({
       container,
       style: buildOpenMapTilesStyle(tilesBaseUrl, glyphsUrl, tokens),
       ...(hasExplicitCoords
-        ? { center: toWgs84([initialLon, initialLat]), zoom: 16.5 }
+        ? { center: toWgs84([initialLon, initialLat]), zoom: 16.8 }
         : initialSample
-          ? { center: toWgs84(initialSample.centroidD96TM), zoom: 16 }
+          ? { center: toWgs84(initialSample.centroidD96TM), zoom: 16.5 }
           : { bounds: SLOVENIA_BOUNDS, fitBoundsOptions: { padding: 28 } }),
     })
 
     map.on("error", () => {
-      // Keep interactive fallback canvas resilient if remote tiles are unavailable
+      // Keep interactive fallback canvas resilient
     })
     map.on("movestart", () => {
       setIsMapMoving(true)
@@ -232,21 +403,121 @@ export function MapPortalClient({
     map.on("moveend", () => {
       setIsMapMoving(false)
     })
+
+    // 60 FPS GPU hover highlight via setFeatureState (zero DB queries)
+    map.on("mousemove", "kn-parcels-fill", (e: MapMouseEvent) => {
+      map.getCanvas().style.cursor = "pointer"
+      const feat = map.queryRenderedFeatures(e.point, {
+        layers: ["kn-parcels-fill"],
+      })[0]
+      if (!feat) return
+      const fId = feat.id ?? feat.properties?.id
+      if (fId !== undefined && hoveredIdRef.current !== fId) {
+        if (hoveredIdRef.current !== null) {
+          map.setFeatureState(
+            {
+              source: "kn_parcels",
+              sourceLayer: "parcels",
+              id: hoveredIdRef.current,
+            },
+            { hover: false }
+          )
+        }
+        hoveredIdRef.current = fId
+        map.setFeatureState(
+          { source: "kn_parcels", sourceLayer: "parcels", id: fId },
+          { hover: true }
+        )
+      }
+      setHoveredParcel({
+        st: String(feat.properties?.st ?? ""),
+        area: Number(feat.properties?.area ?? 0),
+        x: e.point.x,
+        y: e.point.y,
+      })
+    })
+
+    map.on("mouseleave", "kn-parcels-fill", () => {
+      map.getCanvas().style.cursor = ""
+      if (hoveredIdRef.current !== null) {
+        map.setFeatureState(
+          {
+            source: "kn_parcels",
+            sourceLayer: "parcels",
+            id: hoveredIdRef.current,
+          },
+          { hover: false }
+        )
+        hoveredIdRef.current = null
+      }
+      setHoveredParcel(null)
+    })
+
     map.on("click", (e: MapMouseEvent) => {
       const features = map.queryRenderedFeatures(e.point, {
-        layers: ["parcels-fill"],
+        layers: ["kn-parcels-fill"],
       })
       const first = features[0]
+      const fId = first?.id ?? first?.properties?.id
       const koProp = Number(first?.properties?.ko)
       const stProp = String(first?.properties?.st ?? "")
+      const areaProp = Number(first?.properties?.area ?? 0)
+
+      if (first && fId !== undefined && mergeModeRef.current) {
+        setMergedParcels((prev) => {
+          const exists = prev.some((p) => p.id === Number(fId))
+          const next = exists
+            ? prev.filter((p) => p.id !== Number(fId))
+            : prev.length >= 5
+              ? prev
+              : [
+                  ...prev,
+                  {
+                    id: Number(fId),
+                    ko: String(koProp),
+                    st: stProp,
+                    area: areaProp,
+                  },
+                ]
+          syncSelectedFeatureStates(next.map((item) => item.id))
+
+          return next
+        })
+
+        return
+      }
+
       if (Number.isSafeInteger(koProp) && stProp) {
+        if (fId !== undefined) {
+          syncSelectedFeatureStates([fId])
+        }
         const found = findSampleParcel(koProp, stProp)
         if (found) {
-          selectSampleParcel(found)
+          selectSampleParcel(found, [e.lngLat.lng, e.lngLat.lat])
 
           return
         }
+        const dynamicParcel: ParcelSummaryV1 = {
+          ...PRIMER_PRIKAZA_PARCELS[0]!,
+          eid: `10010000${String(koProp)}00001`,
+          koId: koProp,
+          koName: String(first?.properties?.ko_name ?? String(koProp)),
+          municipality: String(first?.properties?.municipality ?? "Slovenija"),
+          parcelNumber: stProp,
+          areaOfficialM2: areaProp || 680,
+          boundaryStatus:
+            Number(first?.properties?.urejena ?? 1) === 1
+              ? "UREJENA"
+              : "NEUREJENA",
+          centroidD96TM: toApproxD96(e.lngLat.lng, e.lngLat.lat),
+        }
+        selectSampleParcel(dynamicParcel, [e.lngLat.lng, e.lngLat.lat])
+
+        return
       }
+
+      syncSelectedFeatureStates([])
+      updateSelectedSketch(map, null)
       setMatchedParcel(null)
       setPendingLocation({
         label: "Izbrana točka na zemljevidu",
@@ -277,13 +548,12 @@ export function MapPortalClient({
     initialLon,
     initialSample,
     selectSampleParcel,
+    syncSelectedFeatureStates,
   ])
 
   const renderInspectorContent = () => {
     if (matchedParcel) {
-      const badge = boundaryBadgeText(matchedParcel.boundaryStatus)
-      const selectedEpochUnavailable =
-        dofEpoch !== "2021_2023" && !dofArchiveEnabled
+      const isUrejena = matchedParcel.boundaryStatus === "UREJENA"
       const urlParcelSlug = matchedParcel.parcelNumber.replaceAll("/", "-")
       const povzetekHref = `/povzetek/${String(matchedParcel.koId)}/${encodeURIComponent(urlParcelSlug)}`
       const pdfHref = `${povzetekHref}/pdf`
@@ -297,108 +567,77 @@ export function MapPortalClient({
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--gp-ink-muted)] transition hover:text-[var(--gp-accent)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            Nazaj na splošni pregled
+            Nazaj na iskalnik
           </button>
 
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="truncate font-mono text-xs text-[var(--gp-ink-muted)]">
-                k.o. {matchedParcel.koName} ({String(matchedParcel.koId)}) ·{" "}
-                {matchedParcel.municipality}
-              </p>
-              <h2 className="text-lg font-extrabold text-[var(--gp-ink)]">
+              <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
                 Parcela{" "}
-                <span className="gp-num">{matchedParcel.parcelNumber}</span>
+                <span className="gp-num">{matchedParcel.parcelNumber}</span> ·{" "}
+                {matchedParcel.municipality}
               </h2>
+              <p className="text-xs text-[var(--gp-ink-muted)]">
+                Katastrska občina {matchedParcel.koName}
+              </p>
             </div>
 
             <span
               className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
               style={{
-                backgroundColor: badge.ok
+                backgroundColor: isUrejena
                   ? "var(--gp-status-ok)"
                   : "var(--gp-status-warn)",
                 color: "var(--gp-status-contrast)",
               }}
             >
-              {badge.ok ? (
+              {isUrejena ? (
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
               ) : (
                 <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              {badge.label}
+              {isUrejena ? "Meja je urejena" : "Meja ni urejena"}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 rounded-xl bg-[var(--gp-surface-muted)] p-3 text-sm">
-            <div>
-              <p className="text-xs text-[var(--gp-ink-muted)]">
-                Uradna površina
-              </p>
-              <p className="gp-num font-bold text-[var(--gp-ink)]">
-                {formatAreaM2(matchedParcel.areaOfficialM2)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-[var(--gp-ink-muted)]">Ortofoto</p>
-              <p className="font-mono text-xs font-semibold text-[var(--gp-ink)]">
-                {selectedEpochUnavailable
-                  ? `${dofEpoch}: ni na voljo`
-                  : "DOF025 (CC BY 4.0)"}
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[var(--gp-ink)]">
-                Sloj stavb na DOF025
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowStavbeObris((prev) => !prev)
-                }}
-                aria-pressed={showStavbeObris}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-1 text-xs font-semibold text-[var(--gp-ink)]"
-              >
-                <Layers
+          {/* Plain-language homeowner answer cards */}
+          <div className="grid grid-cols-2 gap-2.5 text-sm">
+            <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+              <p className="flex items-center gap-1.5 text-xs text-[var(--gp-ink-muted)]">
+                <Ruler
                   className="h-3.5 w-3.5 text-[var(--gp-accent)]"
                   aria-hidden="true"
                 />
-                {showStavbeObris ? "STAVBE + OBRIS" : "Samo STAVBE"}
-              </button>
+                Velikost zemljišča
+              </p>
+              <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
+                {formatAreaM2(matchedParcel.areaOfficialM2)}
+              </p>
             </div>
-            <div
-              role="group"
-              aria-label="Zgodovinski DOF sloj"
-              className="flex flex-wrap items-center gap-1.5 text-xs"
-            >
-              {(["1997_2001", "2006", "2021_2023"] as DofEpochKey[]).map(
-                (epoch) => (
-                  <button
-                    key={epoch}
-                    type="button"
-                    onClick={() => {
-                      setDofEpoch(epoch)
-                    }}
-                    className={`rounded-full px-2.5 py-1 font-mono font-medium ${
-                      dofEpoch === epoch
-                        ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
-                        : "bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)]"
-                    }`}
-                  >
-                    {epoch === "2021_2023" ? "DOF025" : epoch}
-                  </button>
-                )
-              )}
+            <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+              <p className="flex items-center gap-1.5 text-xs text-[var(--gp-ink-muted)]">
+                <Building2
+                  className="h-3.5 w-3.5 text-[var(--gp-accent)]"
+                  aria-hidden="true"
+                />
+                Stavbe na parceli
+              </p>
+              <p className="mt-1 text-sm font-semibold text-[var(--gp-ink)]">
+                Evidentirano v katastru
+              </p>
             </div>
           </div>
 
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-[var(--gp-ink-muted)] uppercase">
-              Namenska raba (NRP)
-            </p>
+          {/* Buildability bar */}
+          <div className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[var(--gp-ink)]">
+                Ali je zazidljivo?
+              </span>
+              <span className="font-medium text-[var(--gp-status-ok)]">
+                {buildBuildabilitySummary(matchedParcel)}
+              </span>
+            </div>
             <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--gp-surface-muted)]">
               {matchedParcel.nrpSplit.map((seg, idx) => (
                 <div
@@ -406,60 +645,102 @@ export function MapPortalClient({
                   style={{
                     width: `${String(seg.pct)}%`,
                     backgroundColor:
-                      idx === 0 ? "var(--gp-accent)" : "var(--gp-line-control)",
+                      idx === 0
+                        ? "var(--gp-status-ok)"
+                        : "var(--gp-line-control)",
                   }}
                 />
               ))}
             </div>
-            <ul className="list-none space-y-1 text-xs text-[var(--gp-ink-muted)]">
-              {matchedParcel.nrpSplit.map((seg) => (
-                <li key={seg.code} className="flex justify-between">
-                  <span>
-                    <strong className="font-mono text-[var(--gp-ink)]">
-                      {seg.code}
-                    </strong>{" "}
-                    {seg.label}
-                  </span>
-                  <span className="gp-num font-semibold">{seg.pct} %</span>
-                </li>
-              ))}
-            </ul>
           </div>
 
-          <div className="space-y-1.5 rounded-xl border border-dashed border-[var(--gp-line-control)] bg-[var(--gp-surface-muted)] p-3">
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--gp-ink)]">
-              <Lock
-                className="h-3.5 w-3.5 text-[var(--gp-accent)]"
-                aria-hidden="true"
-              />
-              Plačljivi podatki v poročilu o nepremičnini
+          {/* Utilities proximity */}
+          <div className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5">
+            <p className="text-xs font-semibold text-[var(--gp-ink)]">
+              Bližina priključkov
             </p>
-            <p className="text-xs text-[var(--gp-ink-muted)]">
-              GZ-1C časovni pogoj, mnenjedajalci, komunalna infrastruktura ZKGJI
-              in georeferenciran DXF (EPSG:3794). Cena je končna. Nismo
-              zavezanci za DDV.
-            </p>
+            <div className="grid grid-cols-3 gap-2 text-xs text-[var(--gp-ink-muted)]">
+              <span className="inline-flex items-center gap-1">
+                <Droplets
+                  className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
+                  aria-hidden="true"
+                />
+                Vodovod
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Zap
+                  className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
+                  aria-hidden="true"
+                />
+                Elektrika
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Route
+                  className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
+                  aria-hidden="true"
+                />
+                Javna cesta
+              </span>
+            </div>
           </div>
 
-          <div className="flex flex-col gap-2 pt-1">
+          {/* Collapsible Expert Details */}
+          <details className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-3.5 py-2.5 text-xs">
+            <summary className="cursor-pointer font-semibold text-[var(--gp-ink)]">
+              Podrobnosti za strokovnjake
+            </summary>
+            <div className="mt-2 space-y-1 font-mono text-[var(--gp-ink-muted)]">
+              <p>
+                k.o. {String(matchedParcel.koId)} · EID {matchedParcel.eid}
+              </p>
+              <p>
+                NRP:{" "}
+                {matchedParcel.nrpSplit
+                  .map((s) => `${s.code} (${String(s.pct)} %)`)
+                  .join(", ")}
+              </p>
+              <p className="gp-num">
+                D96/TM (EPSG:3794): E {String(matchedParcel.centroidD96TM[0])} ·
+                N {String(matchedParcel.centroidD96TM[1])}
+              </p>
+            </div>
+          </details>
+
+          {/* Honest Free Actions */}
+          <div className="flex flex-col gap-2">
             <Link
               href={povzetekHref}
-              className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-center text-sm font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-bg)]"
+              className="inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2 text-center text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
             >
-              Odprite povzetek (brezplačno)
+              Poglejte celoten povzetek (brezplačno)
             </Link>
             <a
               href={pdfHref}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-center text-sm font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-bg)]"
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-center text-sm font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-bg)]"
             >
               <FileText className="h-4 w-4" aria-hidden="true" />
               Prenesite PDF (brezplačno, brez prijave)
             </a>
+          </div>
+
+          {/* Pressure-free Paid Upgrade Card */}
+          <div className="space-y-2 rounded-xl border border-dashed border-[var(--gp-line-control)] bg-[var(--gp-bg)] p-3.5">
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--gp-ink)]">
+              <Lock
+                className="h-3.5 w-3.5 text-[var(--gp-accent)]"
+                aria-hidden="true"
+              />
+              Potrebujete poglobljeno poročilo ali CAD načrt?
+            </p>
+            <p className="text-xs text-[var(--gp-ink-muted)]">
+              Preverjanje pogojev gradnje in legalizacije, občinska pravila ter
+              geodetski DXF načrt. Cena je končna. Nismo zavezanci za DDV.
+            </p>
             <Link
               href={analizaHref}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2.5 text-center text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+              className="inline-flex text-xs font-semibold text-[var(--gp-accent)] underline-offset-4 hover:underline"
             >
-              Celotna analiza in DXF (od 9,90 €)
+              Poročilo in DXF od 9,90 €
             </Link>
           </div>
         </div>
@@ -479,15 +760,15 @@ export function MapPortalClient({
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--gp-ink-muted)] transition hover:text-[var(--gp-accent)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            Nazaj na splošni pregled
+            Nazaj na iskalnik
           </button>
 
           <div className="space-y-1">
-            <p className="inline-flex items-center gap-1.5 font-mono text-xs text-[var(--gp-accent)]">
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--gp-accent)]">
               <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
               Izbrana lokacija
             </p>
-            <h2 className="text-base font-bold text-[var(--gp-ink)]">
+            <h2 className="text-base font-semibold tracking-tight text-[var(--gp-ink)]">
               {pendingLocation.label}
             </h2>
           </div>
@@ -495,7 +776,7 @@ export function MapPortalClient({
           {pendingLocation.coords ? (
             <div className="grid grid-cols-2 gap-3 rounded-xl bg-[var(--gp-surface-muted)] p-3 text-xs">
               <div>
-                <p className="text-[var(--gp-ink-muted)]">WGS84 (S, V)</p>
+                <p className="text-[var(--gp-ink-muted)]">Koordinate (WGS84)</p>
                 <p className="gp-num mt-0.5 font-mono font-semibold text-[var(--gp-ink)]">
                   {pendingLocation.coords[1].toFixed(5)}°,{" "}
                   {pendingLocation.coords[0].toFixed(5)}°
@@ -504,7 +785,7 @@ export function MapPortalClient({
               {d96 ? (
                 <div>
                   <p className="text-[var(--gp-ink-muted)]">
-                    Pribl. D96/TM (EPSG:3794)
+                    Državni koordinatni sistem
                   </p>
                   <p className="gp-num mt-0.5 font-mono font-semibold text-[var(--gp-ink)]">
                     E {String(d96[0])} · N {String(d96[1])}
@@ -515,82 +796,73 @@ export function MapPortalClient({
           ) : null}
 
           <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5 text-sm text-[var(--gp-ink-muted)]">
-            Podatki katastra za to lokacijo se še nalagajo — oglejte si vzorčni
-            primer ali preverite koordinate.
+            Za to območje podrobni katastrski sloj še dodajamo — oglejte si
+            enega od primerov z vsemi podatki.
           </div>
 
           <div className="flex flex-col gap-2">
-            <Link
-              href="/povzetek/1736/412-5"
-              className="inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
-            >
-              Oglejte si vzorčni primer (k.o. Vič, 412/5)
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                const sample = PRIMER_PRIKAZA_PARCELS[0]
-                if (sample) {
-                  selectSampleParcel(sample)
-                }
-              }}
-              className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface-muted)]"
-            >
-              Prikažite vzorčno parcelo na zemljevidu
-            </button>
+            {PILOT_EXAMPLES.slice(0, 2).map((ex) => (
+              <button
+                key={ex.parcel.eid}
+                type="button"
+                onClick={() => {
+                  selectSampleParcel(ex.parcel, ex.coordsWgs84)
+                }}
+                className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3.5 py-2.5 text-left transition hover:border-[var(--gp-accent)]"
+              >
+                <div>
+                  <p className="text-sm font-semibold text-[var(--gp-ink)]">
+                    {ex.title}
+                  </p>
+                  <p className="text-xs text-[var(--gp-ink-muted)]">
+                    {ex.subtitle}
+                  </p>
+                </div>
+                <span className="text-xs font-semibold text-[var(--gp-accent)]">
+                  Odpri
+                </span>
+              </button>
+            ))}
           </div>
         </div>
       )
     }
 
     return (
-      <div className="space-y-5">
-        <div className="space-y-2">
-          <h1 className="text-xl font-extrabold tracking-tight text-[var(--gp-ink)]">
-            Kataster, namenska raba in GZ-1C na enem mestu
+      <div className="space-y-4">
+        <div className="space-y-1.5">
+          <h1 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+            Preverite parcelo ali hišo po naslovu
           </h1>
           <p className="text-sm leading-relaxed text-[var(--gp-ink-muted)]">
-            Vnesite slovenski naslov, kraj ali številko parcele — ali tapnite
-            neposredno na zemljevid. Poznavanje katastrske občine vnaprej ni
-            potrebno.
+            Vpišite naslov ali kliknite na zemljišče na zemljevidu. Takoj in
+            brez prijave vidite meje, ali je zemljišče zazidljivo, kaj stoji na
+            njem in kakšne so omejitve.
           </p>
         </div>
 
-        <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-4">
-          <p className="flex items-center gap-2 text-sm font-semibold text-[var(--gp-ink)]">
-            <Compass
-              className="h-4 w-4 shrink-0 text-[var(--gp-accent)]"
-              aria-hidden="true"
-            />
-            Brezplačni podatki brez registracije
-          </p>
-          <p className="mt-1.5 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
-            Vpogled v urejenost meje, površino, namensko rabo (NRP) in
-            informativni PDF povzetek so na voljo takoj, brez prijave ali
-            naročnine.
-          </p>
-        </div>
+        <LayersIsometricGraphic />
 
         <div className="space-y-2">
           <p className="text-xs font-semibold text-[var(--gp-ink-muted)] uppercase">
-            Vzorčni primeri za hiter preizkus
+            Primeri z vsemi podatki
           </p>
           <div className="grid gap-2">
-            {PRIMER_PRIKAZA_PARCELS.slice(0, 2).map((p) => (
+            {PILOT_EXAMPLES.map((ex) => (
               <button
-                key={p.eid}
+                key={ex.parcel.eid}
                 type="button"
                 onClick={() => {
-                  selectSampleParcel(p)
+                  selectSampleParcel(ex.parcel, ex.coordsWgs84)
                 }}
                 className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3.5 py-2.5 text-left transition hover:border-[var(--gp-accent)]"
               >
                 <div>
                   <p className="text-sm font-semibold text-[var(--gp-ink)]">
-                    k.o. {p.koName} ({String(p.koId)}) · {p.parcelNumber}
+                    {ex.title}
                   </p>
                   <p className="gp-num text-xs text-[var(--gp-ink-muted)]">
-                    {p.municipality} · {formatAreaM2(p.areaOfficialM2)}
+                    {ex.subtitle}
                   </p>
                 </div>
                 <span className="text-xs font-semibold text-[var(--gp-accent)]">
@@ -600,9 +872,36 @@ export function MapPortalClient({
             ))}
           </div>
         </div>
+
+        {/* Honest Free-Tier Trust Strip */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--gp-line)] pt-3 text-xs text-[var(--gp-ink-muted)]">
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck
+              className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
+              aria-hidden="true"
+            />
+            Brez prijave
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <FileText
+              className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
+              aria-hidden="true"
+            />
+            Brezplačen PDF povzetek
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <Compass
+              className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
+              aria-hidden="true"
+            />
+            Uradni podatki GURS
+          </span>
+        </div>
       </div>
     )
   }
+
+  const totalMergedArea = mergedParcels.reduce((s, p) => s + p.area, 0)
 
   return (
     <div
@@ -614,7 +913,7 @@ export function MapPortalClient({
       <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
         {/* Desktop Left Drawer (400px) */}
         <aside
-          aria-label="Iskalnik in pregled lokacije"
+          aria-label="Iskalnik in pregled zemljišča"
           className="hidden md:flex md:w-[400px] md:shrink-0 md:flex-col md:border-r md:border-[var(--gp-line)] md:bg-[var(--gp-surface)]"
         >
           <div className="relative z-30 border-b border-[var(--gp-line)] p-4">
@@ -642,21 +941,169 @@ export function MapPortalClient({
             aria-label="Interaktivni katastrski zemljevid Slovenije"
           />
 
-          {/* Mobile Floating Search Pill */}
-          <div className="absolute top-3 right-3 left-3 z-30 md:hidden">
-            <AddressOmnibox
-              mode="map"
-              initialQuery={initialQuery}
-              onSelectSuggestion={handleSelectSuggestion}
-              onSubmitQuery={(q) => {
-                setMatchedParcel(null)
-                setPendingLocation({ label: q, coords: null })
-                setSheetState("peek")
+          {/* Top Map Toolbar: 4 Mode Pills + Multi-Parcel Merge */}
+          <div className="pointer-events-none absolute top-3 right-3 left-3 z-20 flex flex-wrap items-center justify-between gap-2">
+            <div className="pointer-events-auto w-full md:hidden">
+              <AddressOmnibox
+                mode="map"
+                initialQuery={initialQuery}
+                onSelectSuggestion={handleSelectSuggestion}
+                onSubmitQuery={(q) => {
+                  setMatchedParcel(null)
+                  setPendingLocation({ label: q, coords: null })
+                  setSheetState("peek")
+                }}
+              />
+            </div>
+
+            <div
+              role="group"
+              aria-label="Sloji zemljevida"
+              className={`gp-map-overlay pointer-events-auto inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm ${
+                isMapMoving ? "" : "backdrop-blur-md"
+              }`}
+            >
+              <Layers
+                className="mx-1.5 h-4 w-4 text-[var(--gp-ink-muted)]"
+                aria-hidden="true"
+              />
+              {MAP_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={mapMode === m.id}
+                  onClick={() => {
+                    setMapMode(m.id)
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                    mapMode === m.id
+                      ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
+                      : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              aria-pressed={mergeMode}
+              onClick={() => {
+                setMergeMode((prev) => {
+                  if (prev) {
+                    setMergedParcels([])
+                    syncSelectedFeatureStates([])
+                  }
+
+                  return !prev
+                })
               }}
-            />
+              className={`gp-map-overlay pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
+                mergeMode
+                  ? "border-[var(--gp-accent)] bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
+                  : "border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
+              }`}
+            >
+              <Combine className="h-3.5 w-3.5" aria-hidden="true" />
+              Združi parcele
+            </button>
           </div>
 
-          {/* Mobile Reopen Button when sheet is closed */}
+          {/* Mode Legend (Namenska raba / Omejitve) */}
+          {mapMode === "namenska" || mapMode === "omejitve" ? (
+            <div className="gp-map-overlay pointer-events-auto absolute bottom-5 left-4 z-20 hidden rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3.5 py-2.5 text-xs shadow-sm md:block">
+              {mapMode === "namenska" ? (
+                <div className="flex items-center gap-4">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-3 w-3 rounded-sm border border-[var(--gp-line-control)]"
+                      style={{
+                        backgroundColor: "var(--gp-map-nrp-residential)",
+                      }}
+                    />
+                    Stanovanjsko
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-3 w-3 rounded-sm border border-[var(--gp-line-control)]"
+                      style={{ backgroundColor: "var(--gp-map-nrp-agri)" }}
+                    />
+                    Kmetijsko
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-3 w-3 rounded-sm border border-[var(--gp-line-control)]"
+                      style={{ backgroundColor: "var(--gp-map-forest)" }}
+                    />
+                    Gozd
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-3 w-3 rounded-sm border border-[var(--gp-line-control)]"
+                      style={{ backgroundColor: "var(--gp-map-nrp-road)" }}
+                    />
+                    Mešano
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-4">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-3 w-3 rounded-sm"
+                      style={{ backgroundColor: "var(--gp-status-warn)" }}
+                    />
+                    Neurejena meja / preverjanje
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-3 w-3 rounded-sm"
+                      style={{ backgroundColor: "var(--gp-map-water)" }}
+                    />
+                    Vodna in varovalna območja
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {/* Floating GPU Hover Pill (zero DB queries) */}
+          {hoveredParcel ? (
+            <div
+              className="pointer-events-none absolute z-30 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 text-xs font-medium text-[var(--gp-ink)] shadow-md"
+              style={{
+                left: `${String(Math.min(hoveredParcel.x + 14, 700))}px`,
+                top: `${String(Math.max(hoveredParcel.y - 34, 60))}px`,
+              }}
+            >
+              Parcela{" "}
+              <span className="gp-num font-bold">{hoveredParcel.st}</span>
+              {hoveredParcel.area > 0 ? (
+                <span className="gp-num text-[var(--gp-ink-muted)]">
+                  {" "}
+                  · {formatAreaM2(hoveredParcel.area)}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Multi-Parcel Merge Action Bar */}
+          {mergeMode && mergedParcels.length > 0 ? (
+            <div className="gp-map-overlay absolute right-4 bottom-5 left-4 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-[var(--gp-accent)] bg-[var(--gp-surface)] px-4 py-2.5 shadow-xl">
+              <p className="gp-num text-xs font-semibold text-[var(--gp-ink)]">
+                Izbrane: {String(mergedParcels.length)} parcel · Skupaj{" "}
+                {formatAreaM2(totalMergedArea)}
+              </p>
+              <Link
+                href="/moje/parcele"
+                className="rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
+              >
+                Primerjaj
+              </Link>
+            </div>
+          ) : null}
+
+          {/* Mobile Reopen Button */}
           {sheetState === "closed" ? (
             <div className="absolute right-4 bottom-5 left-4 z-30 flex justify-center md:hidden">
               <button

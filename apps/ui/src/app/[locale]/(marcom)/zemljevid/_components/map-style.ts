@@ -1,5 +1,6 @@
-import { PRIMER_PRIKAZA_PARCELS } from "@itservant/mod-cadastre"
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl"
+
+export type MapMode = "kataster" | "ortofoto" | "namenska" | "omejitve"
 
 export const SLOVENIA_BOUNDS: [[number, number], [number, number]] = [
   [13.38, 45.42],
@@ -13,6 +14,12 @@ export interface MapThemeTokens {
   line: string
   lineControl: string
   accent: string
+  statusOk: string
+  statusWarn: string
+  parcelFill: string
+  nrpResidential: string
+  nrpAgri: string
+  nrpRoad: string
   water: string
   waterway: string
   forest: string
@@ -46,6 +53,12 @@ export function readMapThemeTokens(): MapThemeTokens {
     line: readToken("--gp-line"),
     lineControl: readToken("--gp-line-control"),
     accent: readToken("--gp-accent"),
+    statusOk: readToken("--gp-status-ok"),
+    statusWarn: readToken("--gp-status-warn"),
+    parcelFill: readToken("--gp-map-parcel-fill"),
+    nrpResidential: readToken("--gp-map-nrp-residential"),
+    nrpAgri: readToken("--gp-map-nrp-agri"),
+    nrpRoad: readToken("--gp-map-nrp-road"),
     water: readToken("--gp-map-water"),
     waterway: readToken("--gp-map-waterway"),
     forest: readToken("--gp-map-forest"),
@@ -65,8 +78,7 @@ export function readMapThemeTokens(): MapThemeTokens {
 }
 
 /**
- * Convert D96/TM (EPSG:3794) coordinates to approximate WGS84 [lon, lat]
- * when a suggestion centroid comes from GURS D96/TM rather than Photon WGS84.
+ * Convert D96/TM (EPSG:3794) coordinates to approximate WGS84 [lon, lat].
  */
 export function toWgs84(coords: [number, number]): [number, number] {
   const [x, y] = coords
@@ -77,6 +89,27 @@ export function toWgs84(coords: [number, number]): [number, number] {
   const lat = 46.05 + (y - 101_000) / 111_150
 
   return [lon, lat]
+}
+
+function resolvePmtilesUrl(
+  tilesBaseUrl: string | undefined,
+  archiveName: string
+): string {
+  const cleanBase = tilesBaseUrl?.replace(/\/$/, "")
+  const sameOriginProxy =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/api/tiles/${archiveName}`
+      : `/api/tiles/${archiveName}`
+  const useDirectPublicUrl = Boolean(
+    cleanBase &&
+    (cleanBase.startsWith("https://") ||
+      (typeof window !== "undefined" &&
+        cleanBase.startsWith(window.location.origin)))
+  )
+
+  return useDirectPublicUrl
+    ? `pmtiles://${cleanBase}/${archiveName}`
+    : `pmtiles://${sameOriginProxy}`
 }
 
 const SLOVENIA_OUTLINE_COORDS: [number, number][] = [
@@ -105,31 +138,6 @@ export function buildOpenMapTilesStyle(
   glyphsUrl: string | undefined,
   tokens: MapThemeTokens
 ): StyleSpecification {
-  const sampleFeatures = PRIMER_PRIKAZA_PARCELS.map((p, idx) => {
-    const [lon, lat] = toWgs84(p.centroidD96TM)
-
-    return {
-      type: "Feature" as const,
-      id: idx + 1,
-      properties: {
-        ko: String(p.koId),
-        st: p.parcelNumber,
-      },
-      geometry: {
-        type: "Polygon" as const,
-        coordinates: [
-          [
-            [lon - 0.0012, lat - 0.0008],
-            [lon + 0.0012, lat - 0.0008],
-            [lon + 0.0012, lat + 0.0008],
-            [lon - 0.0012, lat + 0.0008],
-            [lon - 0.0012, lat - 0.0008],
-          ],
-        ],
-      },
-    }
-  })
-
   const sources: StyleSpecification["sources"] = {
     "slovenia-fallback": {
       type: "geojson",
@@ -147,33 +155,29 @@ export function buildOpenMapTilesStyle(
         ],
       },
     },
-    "sample-parcels": {
+    "selected-sketch": {
       type: "geojson",
-      data: {
-        type: "FeatureCollection",
-        features: sampleFeatures,
-      },
+      data: { type: "FeatureCollection", features: [] },
     },
-  }
-
-  const cleanBase = tilesBaseUrl?.replace(/\/$/, "")
-  const sameOriginProxy =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/api/tiles/slovenia.pmtiles`
-      : "/api/tiles/slovenia.pmtiles"
-  const useDirectPublicUrl = Boolean(
-    cleanBase &&
-    (cleanBase.startsWith("https://") ||
-      (typeof window !== "undefined" &&
-        cleanBase.startsWith(window.location.origin)))
-  )
-  const vectorUrl = useDirectPublicUrl
-    ? `pmtiles://${cleanBase}/slovenia.pmtiles`
-    : `pmtiles://${sameOriginProxy}`
-
-  sources.openmaptiles = {
-    type: "vector",
-    url: vectorUrl,
+    openmaptiles: {
+      type: "vector",
+      url: resolvePmtilesUrl(tilesBaseUrl, "slovenia.pmtiles"),
+    },
+    kn_parcels: {
+      type: "vector",
+      url: resolvePmtilesUrl(tilesBaseUrl, "kn_parcels.pmtiles"),
+    },
+    dof025: {
+      type: "raster",
+      tiles: [
+        typeof window !== "undefined"
+          ? `${window.location.origin}/api/tiles/dof025?bbox={bbox-epsg-3857}`
+          : "/api/tiles/dof025?bbox={bbox-epsg-3857}",
+      ],
+      tileSize: 256,
+      minzoom: 12,
+      maxzoom: 20,
+    },
   }
 
   const layers: StyleSpecification["layers"] = [
@@ -186,7 +190,7 @@ export function buildOpenMapTilesStyle(
       id: "slovenia-fallback-fill",
       type: "fill",
       source: "slovenia-fallback",
-      paint: { "fill-color": tokens.surfaceMuted, "fill-opacity": 0.4 },
+      paint: { "fill-color": tokens.surfaceMuted, "fill-opacity": 0.35 },
     },
     {
       id: "slovenia-fallback-line",
@@ -261,6 +265,13 @@ export function buildOpenMapTilesStyle(
         "line-color": tokens.waterway,
         "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.8, 14, 2.2],
       },
+    },
+    {
+      id: "dof025-raster",
+      type: "raster",
+      source: "dof025",
+      layout: { visibility: "none" },
+      paint: { "raster-opacity": 0.9, "raster-brightness-max": 0.92 },
     },
     {
       id: "omt-building",
@@ -357,36 +368,162 @@ export function buildOpenMapTilesStyle(
       },
     },
     {
-      id: "parcels-fill",
+      id: "kn-parcels-nrp",
       type: "fill",
-      source: "sample-parcels",
+      source: "kn_parcels",
+      "source-layer": "parcels",
+      minzoom: 13,
+      layout: { visibility: "none" },
       paint: {
-        "fill-color": tokens.surface,
-        "fill-opacity": 0.2,
+        "fill-color": [
+          "match",
+          ["get", "nrp"],
+          "SSse",
+          tokens.nrpResidential,
+          "SSe",
+          tokens.nrpResidential,
+          "CD",
+          tokens.nrpResidential,
+          "K1",
+          tokens.nrpAgri,
+          "K2",
+          tokens.nrpAgri,
+          "G",
+          tokens.forest,
+          tokens.nrpRoad,
+        ],
+        "fill-opacity": 0.85,
       },
     },
     {
-      id: "parcels-outline",
+      id: "kn-parcels-omejitve",
       type: "line",
-      source: "sample-parcels",
+      source: "kn_parcels",
+      "source-layer": "parcels",
+      minzoom: 13,
+      layout: { visibility: "none" },
+      filter: ["==", ["get", "urejena"], 0],
       paint: {
-        "line-color": tokens.lineControl,
-        "line-width": 1.5,
+        "line-color": tokens.statusWarn,
+        "line-width": 2.4,
+        "line-dasharray": [3, 2],
       },
     },
     {
-      id: "parcel-selected",
+      id: "kn-parcels-fill",
+      type: "fill",
+      source: "kn_parcels",
+      "source-layer": "parcels",
+      minzoom: 13,
+      paint: {
+        "fill-color": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          tokens.accent,
+          ["boolean", ["feature-state", "hover"], false],
+          tokens.accent,
+          tokens.parcelFill,
+        ],
+        "fill-opacity": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          0.26,
+          ["boolean", ["feature-state", "hover"], false],
+          0.16,
+          0.08,
+        ],
+      },
+    },
+    {
+      id: "kn-parcels-outline",
       type: "line",
-      source: "sample-parcels",
+      source: "kn_parcels",
+      "source-layer": "parcels",
+      minzoom: 13,
+      paint: {
+        "line-color": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          tokens.accent,
+          ["boolean", ["feature-state", "hover"], false],
+          tokens.accent,
+          tokens.lineControl,
+        ],
+        "line-width": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          2.6,
+          ["boolean", ["feature-state", "hover"], false],
+          2,
+          1.2,
+        ],
+      },
+    },
+    {
+      id: "kn-buildings-fill",
+      type: "fill",
+      source: "kn_parcels",
+      "source-layer": "buildings",
+      minzoom: 14,
+      filter: ["==", ["get", "kind"], "STAVBE"],
+      paint: {
+        "fill-color": tokens.buildingFill,
+        "fill-outline-color": tokens.lineControl,
+      },
+    },
+    {
+      id: "kn-buildings-obris",
+      type: "line",
+      source: "kn_parcels",
+      "source-layer": "buildings",
+      minzoom: 14,
+      filter: ["==", ["get", "kind"], "STAVBE_OBRIS"],
       paint: {
         "line-color": tokens.accent,
-        "line-width": 2.5,
+        "line-width": 1.6,
+        "line-dasharray": [3, 2],
+      },
+    },
+    {
+      id: "sketch-max-rect-fill",
+      type: "fill",
+      source: "selected-sketch",
+      paint: {
+        "fill-color": tokens.statusOk,
+        "fill-opacity": 0.18,
+      },
+    },
+    {
+      id: "sketch-max-rect-line",
+      type: "line",
+      source: "selected-sketch",
+      paint: {
+        "line-color": tokens.statusOk,
+        "line-width": 2,
+        "line-dasharray": [4, 2],
       },
     },
   ]
 
   if (glyphsUrl) {
     layers.push(
+      {
+        id: "kn-parcels-labels",
+        type: "symbol",
+        source: "kn_parcels",
+        "source-layer": "label_point",
+        minzoom: 15,
+        layout: {
+          "text-field": ["get", "st"],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 11,
+        },
+        paint: {
+          "text-color": tokens.labelInk,
+          "text-halo-color": tokens.labelHalo,
+          "text-halo-width": 1.4,
+        },
+      },
       {
         id: "omt-road-labels",
         type: "symbol",
@@ -447,19 +584,51 @@ export function buildOpenMapTilesStyle(
   return style
 }
 
-type MapColorPaintProp =
-  | "background-color"
-  | "fill-color"
-  | "fill-outline-color"
-  | "line-color"
-  | "text-color"
-  | "text-halo-color"
+export function applyMapMode(map: MapLibreMap, mode: MapMode): void {
+  const vis = (show: boolean) => (show ? "visible" : "none")
+  const pairs: [string, boolean][] = [
+    ["dof025-raster", mode === "ortofoto"],
+    ["kn-parcels-nrp", mode === "namenska"],
+    ["kn-parcels-omejitve", mode === "omejitve"],
+  ]
+  for (const [layerId, show] of pairs) {
+    if (map.getLayer(layerId)) {
+      map.setLayoutProperty(layerId, "visibility", vis(show))
+    }
+  }
+}
 
 export function applyMapThemeTokens(
   map: MapLibreMap,
   tokens: MapThemeTokens
 ): void {
-  const updates: [string, MapColorPaintProp, string][] = [
+  const isDark =
+    typeof document !== "undefined" &&
+    document.documentElement.dataset.theme === "dark"
+  if (map.getLayer("dof025-raster")) {
+    map.setPaintProperty(
+      "dof025-raster",
+      "raster-brightness-max",
+      isDark ? 0.68 : 0.94
+    )
+    map.setPaintProperty(
+      "dof025-raster",
+      "raster-saturation",
+      isDark ? -0.25 : 0
+    )
+  }
+
+  const updates: [
+    string,
+    (
+      | "background-color"
+      | "fill-color"
+      | "line-color"
+      | "text-color"
+      | "text-halo-color"
+    ),
+    string,
+  ][] = [
     ["background", "background-color", tokens.bg],
     ["slovenia-fallback-fill", "fill-color", tokens.surfaceMuted],
     ["slovenia-fallback-line", "line-color", tokens.boundary],
@@ -472,7 +641,6 @@ export function applyMapThemeTokens(
     ["omt-water", "fill-color", tokens.water],
     ["omt-waterway", "line-color", tokens.waterway],
     ["omt-building", "fill-color", tokens.buildingFill],
-    ["omt-building", "fill-outline-color", tokens.line],
     ["omt-road-path", "line-color", tokens.roadPath],
     ["omt-road-minor", "line-color", tokens.roadMinor],
     ["omt-road-tertiary", "line-color", tokens.roadSecondary],
@@ -480,9 +648,13 @@ export function applyMapThemeTokens(
     ["omt-road-primary", "line-color", tokens.roadPrimary],
     ["omt-road-motorway", "line-color", tokens.roadMotorway],
     ["omt-boundary", "line-color", tokens.boundary],
-    ["parcels-fill", "fill-color", tokens.surface],
-    ["parcels-outline", "line-color", tokens.lineControl],
-    ["parcel-selected", "line-color", tokens.accent],
+    ["kn-parcels-omejitve", "line-color", tokens.statusWarn],
+    ["kn-buildings-fill", "fill-color", tokens.buildingFill],
+    ["kn-buildings-obris", "line-color", tokens.accent],
+    ["sketch-max-rect-fill", "fill-color", tokens.statusOk],
+    ["sketch-max-rect-line", "line-color", tokens.statusOk],
+    ["kn-parcels-labels", "text-color", tokens.labelInk],
+    ["kn-parcels-labels", "text-halo-color", tokens.labelHalo],
     ["omt-road-labels", "text-color", tokens.labelInk],
     ["omt-road-labels", "text-halo-color", tokens.labelHalo],
     ["omt-place-labels", "text-color", tokens.labelInk],

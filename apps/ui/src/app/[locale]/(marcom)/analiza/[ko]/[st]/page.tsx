@@ -93,7 +93,7 @@ export default async function AnalizaPage({
             Plačljiva analiza · k.o. {analysis.parcel.koName} (
             {analysis.parcel.koId})
           </p>
-          <h1 className="text-[clamp(1.75rem,3.6vw,2.6rem)] font-extrabold tracking-[-0.02em]">
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
             Parcela{" "}
             <span className="gp-num">{analysis.parcel.parcelNumber}</span> ·{" "}
             {analysis.parcel.municipality}
