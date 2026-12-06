@@ -21,7 +21,11 @@ export function getAppDb(connectionString: string): AppDatabase {
     return existing.db
   }
 
-  const pool = new Pool({ connectionString })
+  const pool = new Pool({
+    connectionString,
+    connectionTimeoutMillis: 1500,
+    query_timeout: 3000,
+  })
   const db = drizzle(pool, { schema })
   pools.set(connectionString, { pool, db })
 

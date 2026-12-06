@@ -622,6 +622,11 @@ CREATE TABLE pricing.promo_redemption (
   - Two waitlist tracks routed into `@itservant/mod-crm` via `@itservant/mod-forms`, with GDPR consent (`@itservant/mod-consent`) and anonymized Umami tracking (`@itservant/mod-telemetry`):
     - **Track A (`owner_waitlist`):** _Lastniki nepremičnin_ — pre-launch alert for free cadastral lookup and GZ-1C legalization pre-check.
     - **Track B (`pro_partner_waitlist`):** _Geodeti, arhitekti, nepremičninske agencije_ — early B2B Pro DXF/PDF access and partner lead-routing network.
+- **Address-First, Map-First, Mobile-First Entry (`<AddressOmnibox/>`):**
+  - Every primary user flow starts from a single `<AddressOmnibox/>` (`"Vnesite naslov, kraj ali št. parcele..."`) in the `/` hero and floating on `/zemljevid`, backed by GURS `cadastre.address_search` + `vm209` Photon fallback (`PHOTON_INTERNAL_URL`) or direct map tap—never requiring users to know `k.o.` or parcel numbers upfront.
+- **Decluttered Navigation & Tabbed Pricing:**
+  - Primary `<MarcomHeader/>` shows **Zemljevid**, **Cenik**, and **Vodnik**; power-user tools (`/iskalnik`, `/izracun`, `/partnerji`, `/api-docs`) live in a secondary footer/tools section.
+  - `/cenik` renders an instant client-side segmented pill switching between `Zasebniki` and `Podjetja` (updating `?tab=` via `history.replaceState` without reload, with `/cenik/zasebniki` and `/cenik/podjetja` deep-linking to the active tab).
 - **Phase 1a UX Specification — "5-Second Aha!" Free Parcel Inspector:**
   - Every free parcel click surfaces three immediate high-signal indicators above the locked paywall preview:
     1. _Urejenost meje_ badge (`UREJENA` green / `NEUREJENA` amber / `DELNO_UREJENA` amber).

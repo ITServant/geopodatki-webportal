@@ -4,11 +4,8 @@ import { Link } from "@/lib/navigation"
 
 const NAV_LINKS = [
   { href: "/zemljevid", label: "Zemljevid" },
-  { href: "/iskalnik", label: "Iskalnik" },
-  { href: "/izracun", label: "Izračun" },
-  { href: "/cenik/zasebniki", label: "Cenik" },
+  { href: "/cenik", label: "Cenik" },
   { href: "/vodnik", label: "Vodnik" },
-  { href: "/partnerji", label: "Partnerji" },
 ] as const
 
 export function MarcomHeader({ ctaHref }: { readonly ctaHref?: string }) {
@@ -20,7 +17,7 @@ export function MarcomHeader({ ctaHref }: { readonly ctaHref?: string }) {
 
       <nav
         aria-label="Glavna navigacija"
-        className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-[var(--gp-ink-muted)] sm:text-sm"
+        className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-medium text-[var(--gp-ink-muted)] sm:text-sm"
       >
         {NAV_LINKS.map((item) => (
           <Link

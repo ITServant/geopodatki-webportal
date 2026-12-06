@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
+import { Suspense } from "react"
 
 import { MapPortalClient } from "./_components/MapPortalClient"
 
@@ -22,5 +23,15 @@ export default async function ZemljevidPage({
 
   const dofArchiveEnabled = process.env.DOF_ARCHIVE_ENABLED === "true"
 
-  return <MapPortalClient dofArchiveEnabled={dofArchiveEnabled} />
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-dvh w-full items-center justify-center bg-[var(--gp-bg)] text-sm text-[var(--gp-ink-muted)]">
+          Nalaganje zemljevida...
+        </div>
+      }
+    >
+      <MapPortalClient dofArchiveEnabled={dofArchiveEnabled} />
+    </Suspense>
+  )
 }

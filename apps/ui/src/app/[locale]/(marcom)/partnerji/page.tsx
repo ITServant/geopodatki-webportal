@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 
+import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { Link } from "@/lib/navigation"
 
@@ -89,6 +90,8 @@ export default function PartnerjiPage() {
             </section>
           ))}
         </div>
+
+        <MarcomFooter />
       </div>
     </div>
   )

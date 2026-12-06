@@ -5,6 +5,7 @@ import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
+import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { formatDateSI } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
@@ -81,6 +82,8 @@ export default async function VodnikIndexPage({
             </Link>
           ))}
         </div>
+
+        <MarcomFooter />
       </div>
     </div>
   )

@@ -3,6 +3,7 @@ import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
 import { Logo } from "@/components/brand/Logo"
+import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { ThemeToggle } from "@/components/theme/ThemeToggle"
 import { loadMdxDocument } from "@/lib/mdx-content"
 import { Link } from "@/lib/navigation"
@@ -68,9 +69,7 @@ export default async function PravnoPage({
           </section>
         ))}
 
-        <footer className="border-t border-[var(--gp-line)] pt-4 text-sm text-[var(--gp-ink-muted)]">
-          Developed by ITServant | Engineered. Deployed. Served.
-        </footer>
+        <MarcomFooter />
       </div>
     </div>
   )

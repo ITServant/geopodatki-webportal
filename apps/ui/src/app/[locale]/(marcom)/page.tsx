@@ -3,8 +3,9 @@ import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
+import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
-import { Link } from "@/lib/navigation"
+import { AddressOmnibox } from "@/components/search/AddressOmnibox"
 
 import { ParcelPreviewCard } from "./_components/ParcelPreviewCard"
 import { WaitlistForm } from "./_components/WaitlistForm"
@@ -80,6 +81,14 @@ export default async function TeaserHomePage({
               preverjanje pogojev pred legalizacijo po GZ-1C.
             </p>
 
+            <div className="space-y-2 pt-1">
+              <AddressOmnibox mode="hero" />
+              <p className="text-xs text-[var(--gp-ink-muted)]">
+                Začnite z naslovom, krajem ali številko parcele — brez
+                poznavanja katastrske občine.
+              </p>
+            </div>
+
             <div id="cakalna-lista" className="pt-2">
               <h2 className="mb-4 text-[clamp(1.65rem,3vw,2.25rem)] leading-tight font-bold text-[var(--gp-ink)]">
                 Pridružite se prednostni čakalni listi
@@ -94,23 +103,7 @@ export default async function TeaserHomePage({
         </main>
 
         {/* Footer */}
-        <footer className="mt-8 flex flex-col items-start justify-between gap-4 border-t border-[var(--gp-line)] pt-6 text-sm text-[var(--gp-ink-muted)] sm:flex-row sm:items-center">
-          <div className="space-y-1">
-            <p className="font-medium text-[var(--gp-ink)]">
-              Developed by ITServant | Engineered. Deployed. Served.
-            </p>
-            <p>
-              Vir prostorskih podatkov: GURS (Kataster nepremičnin, DOF025) in
-              MNVP (PIS) · Licenca CC BY 4.0.
-            </p>
-          </div>
-          <Link
-            href="/pravno"
-            className="font-medium text-[var(--gp-accent)] underline-offset-4 hover:underline"
-          >
-            Pravno obvestilo in viri podatkov
-          </Link>
-        </footer>
+        <MarcomFooter />
       </div>
     </div>
   )

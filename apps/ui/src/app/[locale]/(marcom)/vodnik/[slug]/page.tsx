@@ -5,6 +5,7 @@ import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import type { ReactNode } from "react"
 
+import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { Link } from "@/lib/navigation"
 
@@ -150,6 +151,8 @@ export default async function VodnikGuidePage({
             })}
           </div>
         </article>
+
+        <MarcomFooter />
       </div>
     </div>
   )
