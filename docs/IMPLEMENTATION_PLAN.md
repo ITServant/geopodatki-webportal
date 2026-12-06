@@ -111,6 +111,7 @@
   4. Extend `apps/control-plane` (`ops.geopodatki.si`, Cloudflare Access) using `@itservant/mod-admin-ui` primitives.
 - **Exit Criteria:**
   - `pricing.price_version` blocks `UPDATE`/`DELETE`; `ops.command_event` blocks `UPDATE`/`DELETE`.
+  - Approval guard passes both `require_second_approver = false` (solo self-approval requires non-empty `reason` and writes `self_approved = true` + `ops.command_event`) and `require_second_approver = true` (rejects `approver_id = command.actor_id`).
   - `/cenik/zasebniki` and `/cenik/podjetja` read amounts exclusively from `pricing.price_version` and contain zero EUR literals in MDX.
   - Read-only SQL gateway rejects non-`SELECT` statements and enforces timeout + row cap.
 

@@ -395,10 +395,12 @@ CREATE TABLE ops.command_approval (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   command_id    uuid NOT NULL REFERENCES ops.command(id),
   approver_id   text NOT NULL,
+  self_approved boolean NOT NULL DEFAULT false,
   decision      text NOT NULL CHECK (decision IN ('approved','rejected')),
   reason        text,
   decided_at    timestamptz NOT NULL DEFAULT now(),
-  CHECK (approver_id <> '')
+  CHECK (approver_id <> ''),
+  UNIQUE (command_id, approver_id)
 );
 
 CREATE TABLE ops.order_ext (
@@ -425,12 +427,14 @@ CREATE TABLE ops.policy (
 --   dxf_fair_use_per_day          = 200
 --   vat_threshold_eur             = 60000  -- (preveriti pri računovodji)
 --   vat_threshold_alert_pct       = 80
+--   require_second_approver       = false  -- solo-operator launch default; flip to true once a second operator/approver is onboarded
 
 CREATE TABLE ops.company (
   id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   legal_name          text NOT NULL,
   normalized_name     text NOT NULL,          -- lower, unaccented, legal-form stripped
-  tax_number          text,                   -- davčna št.
+  tax_number          text,                   -- davčna št. (normalized: strip whitespace & leading 'SI')
+  is_vat_payer        boolean,                -- nullable until verified via company.verify
   registration_number text,                   -- matična št.
   legal_form          text,
   address             text,
@@ -444,8 +448,9 @@ CREATE TABLE ops.company (
   verified_at         timestamptz,
   contact_id          text,                   -- mod_crm
   created_at          timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (tax_number)
+  CHECK (tax_number IS NULL OR country_code <> 'SI' OR tax_number ~ '^[0-9]{8}$')
 );
+CREATE UNIQUE INDEX ops_company_country_tax_uidx ON ops.company (country_code, tax_number) WHERE tax_number IS NOT NULL;
 CREATE INDEX ON ops.company USING gin (normalized_name gin_trgm_ops);
 
 CREATE VIEW ops.revenue_ytd AS
@@ -462,9 +467,11 @@ GROUP BY 1;
 ### X.2 Command Set v1, Roles & Read-Only SQL Gateway
 
 - **Command Set v1 (`packages/mod-ops`):** `price_version.publish`, `offer.create`, `offer.send`, `offer.accept`, `order.mark_bank_paid`, `order.refund`, `invoice.void_and_credit`, `opn_rule.publish`, `company.verify`, `company.merge`, `company.mark_stale`, `tax_regime.switch`.
-- **Roles:** `Operator` (standard mutations within `ops.policy` limits), `Approver` (two-person sign-off on `refund_approval_threshold_eur`, `tax_regime.switch`, `invoice.void_and_credit`), `Viewer` (read-only dashboards + SQL gateway).
+- **Roles & Approval Modes:** `Operator` (standard mutations within `ops.policy` limits), `Approver` (sign-off on `refund_approval_threshold_eur`, `tax_regime.switch`, `invoice.void_and_credit`), `Viewer` (read-only dashboards + SQL gateway).
+  - When `require_second_approver = true`: database trigger / `mod-ops` guard strictly enforces `approver_id <> command.actor_id` for `refund_approval_threshold_eur`, `tax_regime.switch`, and `invoice.void_and_credit`.
+  - When `require_second_approver = false` (solo launch): the same commands still require an explicit second-step confirmation with mandatory non-empty `reason`, writing an `ops.command_approval` row with `self_approved = true` and an append-only `ops.command_event` audit row so the audit trail never breaks and solo ops never deadlock.
 - **Read-Only SQL Gateway:** Parameterized, `SET TRANSACTION READ ONLY`, statement timeout `5s`, row cap `1000`, audited in `ops.command_event`.
-- **Free-First Company Lookup Policy:** Signup and checkout use type-ahead over `ops.company` → free-text fallback (`status = 'pending'`) → async operator verification against public PRS/Sodni register (`company.verify`). Never block signup, checkout, or entitlement on a registry call; paid AJPES ePRS integration is deferred until `> 200` verified B2B accounts.
+- **Free-First Company Lookup Policy & `tax_number` Normalization:** `mod-ops` strips whitespace and leading `SI` (case-insensitive) from `tax_number` before insert/lookup so `SI12345678` and `12345678` resolve identically (`ops_company_country_tax_uidx`). Signup and checkout use type-ahead over `ops.company` → free-text fallback (`status = 'pending'`) → async operator verification against public PRS/Sodni register (`company.verify`, setting `is_vat_payer`). Never block signup, checkout, or entitlement on a registry call; paid AJPES ePRS integration is deferred until `> 200` verified B2B accounts.
 - **VAT Threshold Monitoring:** `ops.revenue_ytd` alerts at `vat_threshold_alert_pct` (`80%` of `vat_threshold_eur`, _preveriti pri računovodji_), backed by a monthly operator desk-check.
 
 ---
@@ -528,14 +535,14 @@ CREATE TABLE ops.offer_line (
 
 ### Y.2 Business Rate Card (`segment = 'business'`, all-in, no DDV) & Credits
 
-| SKU                    | Price/mo   | Contents                                                                                                          |
-| :--------------------- | :--------- | :---------------------------------------------------------------------------------------------------------------- |
-| `b2b_pro_monthly`      | `49,00 €`  | 20 reports/mo, unlimited DXF (fair-use 200/day), API 1 000 req/mo, 1 seat, 10 parcel watchlist                    |
-| `b2b_pro_plus_monthly` | `99,00 €`  | 60 reports/mo, batch CSV→DXF (50/job), API 5 000 req/mo, 3 seats, 50 watchlist, 1 white-label template            |
-| `b2b_studio_monthly`   | `189,00 €` | 100 reports/mo, batch 200/job, API 20 000 req/mo, 5 seats, 250 watchlist, white-label + `.docx`, priority support |
-| `b2b_enterprise`       | offer only | Volume, SLA, SSO, integration, dedicated support, invoicing on terms                                              |
+| SKU                    | Price/mo   | Contents                                                                                                                                       |
+| :--------------------- | :--------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
+| `b2b_pro_monthly`      | `49,00 €`  | `8` reports/mo (`6,13 €/report` effective), unlimited DXF (fair-use 200/day), API 1 000 req/mo, 1 seat, 10 parcel watchlist                    |
+| `b2b_pro_plus_monthly` | `99,00 €`  | `25` reports/mo (`3,96 €/report` effective), batch CSV→DXF (50/job), API 5 000 req/mo, 3 seats, 50 watchlist, 1 white-label template           |
+| `b2b_studio_monthly`   | `189,00 €` | `60` reports/mo (`3,15 €/report` effective), batch 200/job, API 20 000 req/mo, 5 seats, 250 watchlist, white-label + `.docx`, priority support |
+| `b2b_enterprise`       | offer only | Volume, SLA, SSO, integration, dedicated support, invoicing on terms                                                                           |
 
-- **Annual Billing:** `×10` monthly (two months free), billed upfront.
+- **Annual Billing & Zero Rollover:** `×10` monthly (two months free), billed upfront. **Monthly subscription report quotas reset each billing cycle with zero rollover** (positioning `credits_10` / `credits_25` as 24-month no-commitment packs for irregular buyers).
 - **Overage Beyond Quota:** Pro `7,50 €`, Pro+ `6,50 €`, Studio `5,50 €` per report. DXF over fair-use (`200/day`) is blocked, never billed.
 - **Credits (`segment = 'credits'`, 24-month expiry, no auto-renew, no VAT line):** `credits_10` = `129,00 €` (`12,90 €/report`, 13 % off); `credits_25` = `289,00 €` (`11,56 €/report`, 22 % off).
 - **White-Label Rule:** White-label export exists only inside `b2b_studio_monthly` (`189,00 €/mo`) and `b2b_enterprise` (and `1` template in `b2b_pro_plus_monthly`); no standalone white-label SKU exists.
@@ -545,7 +552,7 @@ CREATE TABLE ops.offer_line (
 
 | Capability            | `free` | `pro`                | `pro_plus`           | `studio`             | `enterprise`   |
 | :-------------------- | :----- | :------------------- | :------------------- | :------------------- | :------------- |
-| Monthly reports       | —      | 20                   | 60                   | 100                  | custom         |
+| Monthly reports       | —      | `8` (zero rollover)  | `25` (zero rollover) | `60` (zero rollover) | custom         |
 | Report overage        | —      | `7,50 €`             | `6,50 €`             | `5,50 €`             | contract       |
 | DXF fair-use cap      | —      | 200/day (hard block) | 200/day (hard block) | 200/day (hard block) | custom         |
 | Batch CSV→DXF         | —      | —                    | 50/job               | 200/job              | custom         |
@@ -554,11 +561,11 @@ CREATE TABLE ops.offer_line (
 | Watchlist parcels     | —      | 10                   | 50                   | 250                  | custom         |
 | White-label / `.docx` | —      | —                    | 1 template           | full + `.docx`       | full + `.docx` |
 
-Generated from a single TypeScript capability table in `packages/mod-ops`; never duplicated manually.
+Generated from a single TypeScript capability table in `packages/mod-ops`; never duplicated manually. Monthly subscription report quotas reset each billing cycle with zero rollover.
 
 ### Y.4 Subscription Lifecycle
 
-`trialing` → `active` → `past_due` → `suspended` → `cancelled` → `expired`. Transitions execute via `mod-ops` subscription commands with configurable dunning grace windows and seat proration rules.
+`trialing` → `active` → `past_due` → `suspended` → `cancelled` → `expired`. Transitions execute via `mod-ops` subscription commands with configurable dunning grace windows and seat proration rules. Monthly subscription report quotas reset each billing cycle with zero rollover.
 
 ### Y.5 Promos (`pricing.promo` & `pricing.promo_redemption`)
 

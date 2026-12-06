@@ -13,7 +13,9 @@ Operator workflows (`price_version.publish`, `offer.create`, `order.mark_bank_pa
 Route every operator mutation through a single write path in `packages/mod-ops` exposed via `apps/control-plane` (`ops.geopodatki.si`, extending `@itservant/mod-admin-ui` with Refine as headless fallback; Directus, Payload, and ToolJet rejected):
 
 1. Every mutation is a named, Zod-validated, idempotent command recorded in `ops.command` with an append-only `ops.command_event` log (`REVOKE UPDATE, DELETE`).
-2. Threshold-governed commands (`refund_approval_threshold_eur`, `tax_regime.switch`, `invoice.void_and_credit`) require two-person `ops.command_approval`.
+2. Threshold-governed commands (`refund_approval_threshold_eur`, `tax_regime.switch`, `invoice.void_and_credit`) support two configurable `ops.policy` modes:
+   - `require_second_approver = true`: database trigger / `mod-ops` guard strictly enforces `approver_id <> command.actor_id`.
+   - `require_second_approver = false` (solo-operator launch default): the same commands still require an explicit second-step confirmation with mandatory non-empty `reason`, writing an `ops.command_approval` row with `self_approved = true` and an append-only `ops.command_event` audit row so the audit trail never breaks and solo ops never deadlock.
 3. Ad-hoc diagnostics use a parameterized, `SET TRANSACTION READ ONLY` SQL gateway (`5s` timeout, `1000`-row cap, audited).
 
 ## Consequences
