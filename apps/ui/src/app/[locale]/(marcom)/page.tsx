@@ -61,7 +61,7 @@ export default async function TeaserHomePage({
 
       <div className="relative mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-6 sm:px-6 lg:px-8">
         {/* Floating scroll-condensing header pill */}
-        <header className="gp-nav sticky top-4 z-30 mx-auto flex w-full max-w-6xl items-center justify-between rounded-full px-5 py-2.5">
+        <header className="gp-nav sticky top-4 z-30 mx-auto flex w-full max-w-6xl items-center justify-between rounded-full border border-[var(--gp-line)] bg-[var(--gp-nav-bg)] px-5 py-2.5 shadow-[var(--gp-nav-shadow)] backdrop-blur-md">
           <Link href="/" className="inline-flex items-center">
             <Logo wordmarkPx={27} />
           </Link>

@@ -35,13 +35,12 @@ export function ParcelPreviewCard({ parcels }: { parcels: ParcelSummaryV1[] }) {
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--gp-line)] pb-4">
         <div className="flex items-center gap-2 text-xs text-[var(--gp-ink-muted)]">
           <MapPin
-            className="h-4 w-4 text-[var(--gp-accent)]"
+            className="h-4 w-4 shrink-0 text-[var(--gp-accent)]"
             aria-hidden="true"
           />
-          <span className="gp-num font-mono font-medium text-[var(--gp-ink)]">
+          <span className="gp-num font-mono font-medium whitespace-nowrap text-[var(--gp-ink)]">
             k.o. {parcel.koId} {parcel.koName} · {parcel.parcelNumber}
           </span>
-          <span>({parcel.municipality})</span>
         </div>
 
         <div className="flex items-center gap-1 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-1">
@@ -132,6 +131,18 @@ export function ParcelPreviewCard({ parcels }: { parcels: ParcelSummaryV1[] }) {
 
             {/* Terrain / orthophoto coordinate grid */}
             <rect width="360" height="132" fill="url(#gp-ortho-grid)" />
+
+            {/* Technical scale label */}
+            <text
+              x="348"
+              y="16"
+              textAnchor="end"
+              fill="var(--gp-ink-muted)"
+              fontSize="8.5"
+              fontFamily="var(--font-mono)"
+            >
+              EPSG:3794 · 1:500
+            </text>
 
             {/* Neighboring cadastral parcel boundaries */}
             <path
@@ -243,7 +254,7 @@ export function ParcelPreviewCard({ parcels }: { parcels: ParcelSummaryV1[] }) {
             />
           ))}
         </div>
-        <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-[var(--gp-ink-muted)]">
+        <div className="mt-2 flex min-h-[3.25rem] flex-wrap content-start gap-x-3 gap-y-1.5 text-[11px] text-[var(--gp-ink-muted)]">
           {parcel.nrpSplit.map((segment) => (
             <span
               key={segment.code}
@@ -263,7 +274,7 @@ export function ParcelPreviewCard({ parcels }: { parcels: ParcelSummaryV1[] }) {
       <div className="mt-5 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-3.5">
         <div className="space-y-2 text-xs">
           <div className="flex items-center justify-between text-[var(--gp-ink-muted)]">
-            <span>GZ-1C časovni pogoj (1. 1. 2005 / 1. 1. 2006)</span>
+            <span>GZ-1C časovni pogoj</span>
             <span className="rounded bg-[var(--gp-surface)] px-2 py-0.5 blur-[3px] select-none">
               Razred B · Preverba možna
             </span>

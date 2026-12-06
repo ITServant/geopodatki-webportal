@@ -3,6 +3,26 @@ import { normalizePageFullPath } from "@repo/shared-data"
 import { logError, logger } from "@/lib/logging"
 import { fetchRedirects } from "@/lib/strapi-api/content/server"
 
+function isStrapiRedirectsEnabled(): boolean {
+  const strapiEnabled = process.env.STRAPI_ENABLED
+  if (strapiEnabled === "false") {
+    return false
+  }
+  if (strapiEnabled === "true") {
+    return true
+  }
+
+  const strapiUrl = process.env.STRAPI_URL
+  if (
+    process.env.NODE_ENV === "production" &&
+    (!strapiUrl || strapiUrl.includes("127.0.0.1:1337"))
+  ) {
+    return false
+  }
+
+  return true
+}
+
 type RedirectRecord = Awaited<ReturnType<typeof fetchRedirects>>[number]
 
 type RedirectCacheEntry = {
@@ -25,6 +45,10 @@ export async function findRedirectForPath(
   path: string,
   defaultLocale: string
 ): Promise<RedirectRecord | null> {
+  if (!isStrapiRedirectsEnabled()) {
+    return null
+  }
+
   const cached = redirectCache
   const sources = getRedirectSourceCandidates(path, defaultLocale)
   const redirects = await getCachedRedirects()

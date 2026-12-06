@@ -25,7 +25,7 @@ export default async function PravnoPage({
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8">
       <div className="mx-auto max-w-3xl space-y-7">
-        <header className="gp-nav sticky top-4 z-30 flex items-center justify-between rounded-full px-5 py-3">
+        <header className="gp-nav sticky top-4 z-30 mx-auto flex w-full max-w-6xl items-center justify-between rounded-full border border-[var(--gp-line)] bg-[var(--gp-nav-bg)] px-5 py-2.5 shadow-[var(--gp-nav-shadow)] backdrop-blur-md">
           <Link href="/" className="inline-flex items-center">
             <Logo wordmarkPx={27} />
           </Link>

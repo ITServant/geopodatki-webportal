@@ -215,7 +215,7 @@ export function WaitlistForm() {
             type="checkbox"
             checked={consentAccepted}
             onChange={(e) => setConsentAccepted(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-[var(--gp-line-control)] accent-[var(--gp-accent)]"
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-[var(--gp-line-control)] accent-[var(--gp-accent-strong)]"
           />
           <span>
             Strinjam se z obdelavo podatkov za enkratno obvestilo ob zagonu
