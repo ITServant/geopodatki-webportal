@@ -57,6 +57,6 @@ export const config = {
 
     // Skip all paths that should not be internationalized
 
-    "/((?!_next|_vercel|api|images|robots.txt|favicon.ico|sitemap).*)",
+    "/((?!_next|_vercel|api|images|robots.txt|llms.txt|favicon.ico|icon.svg|apple-icon.png|icon-192.png|icon-512.png|maskable-512.png|manifest.json|sitemap).*)",
   ],
 }

@@ -106,6 +106,10 @@ export async function POST(req: NextRequest) {
   try {
     const db = getAppDb(dbUrl)
     const result = await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT set_config('app.brand_id', ${BRAND_ID}, true)`
+      )
+
       const existingIdentity = await tx.execute<{ contact_id: string }>(sql`
         SELECT contact_id
         FROM mod_crm.contact_identities
