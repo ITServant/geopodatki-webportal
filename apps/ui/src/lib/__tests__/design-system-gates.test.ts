@@ -98,10 +98,10 @@ describe("design system CI gates", () => {
     const filesToCheck = [
       "src/app/[locale]/(marcom)/page.tsx",
       "src/app/[locale]/(marcom)/pravno/page.tsx",
-      "src/app/[locale]/(marcom)/brand-preview/page.tsx",
       "src/app/[locale]/(marcom)/_components/ParcelPreviewCard.tsx",
       "src/app/[locale]/(marcom)/_components/WaitlistForm.tsx",
       "src/components/brand/Logo.tsx",
+      "src/components/elementary/CookieConsent.tsx",
       "src/components/theme/ThemeToggle.tsx",
     ]
 

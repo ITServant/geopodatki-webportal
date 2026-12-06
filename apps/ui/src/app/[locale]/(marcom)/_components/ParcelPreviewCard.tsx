@@ -88,9 +88,9 @@ export function ParcelPreviewCard({ parcels }: { parcels: ParcelSummaryV1[] }) {
         </span>
       </div>
 
-      {/* 2. STAVBE vs. STAVBE_OBRIS over DOF025 */}
-      <div className="mt-4 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-3">
-        <div className="mb-2 flex items-center justify-between gap-2">
+      {/* 2. STAVBE vs. STAVBE_OBRIS architectural/orthophoto vector diagram */}
+      <div className="mt-4 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-3.5">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--gp-ink)]">
             <Layers
               className="h-3.5 w-3.5 text-[var(--gp-accent)]"
@@ -101,58 +101,114 @@ export function ParcelPreviewCard({ parcels }: { parcels: ParcelSummaryV1[] }) {
           <button
             type="button"
             onClick={() => setShowObris((prev) => !prev)}
-            className="rounded border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+            className="rounded border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
           >
             {showObris ? "Skrij obris" : "Prikaži obris"}
           </button>
         </div>
 
-        <div className="relative h-32 overflow-hidden rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)]">
+        <div className="overflow-hidden rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)]">
           <svg
-            viewBox="0 0 320 120"
-            className="h-full w-full"
-            aria-label="Shematski prikaz parcele, stavbe in obrisa na ortofotu"
+            viewBox="0 0 360 132"
+            className="block h-36 w-full"
+            aria-label="Vektorski prikaz parcele, stavbe in obrisa na ortofotu"
           >
-            {/* Target parcel highlighted with --gp-accent */}
+            <defs>
+              <pattern
+                id="gp-ortho-grid"
+                width="24"
+                height="24"
+                patternUnits="userSpaceOnUse"
+              >
+                <path
+                  d="M 24 0 L 0 0 0 24"
+                  fill="none"
+                  stroke="var(--gp-map-grid)"
+                  strokeWidth="0.75"
+                />
+              </pattern>
+            </defs>
+
+            {/* Terrain / orthophoto coordinate grid */}
+            <rect width="360" height="132" fill="url(#gp-ortho-grid)" />
+
+            {/* Neighboring cadastral parcel boundaries */}
+            <path
+              d="M 0 28 L 62 22 L 54 114 L 0 118 M 360 20 L 298 26 L 286 112 L 360 116 M 62 22 L 58 0 M 298 26 L 304 0"
+              fill="none"
+              stroke="var(--gp-map-parcel-stroke)"
+              strokeWidth="1"
+              opacity="0.45"
+            />
+
+            {/* Target parcel polygon */}
             <polygon
-              points="35,18 285,22 272,102 48,98"
+              points="62,22 298,26 286,112 54,114"
               fill="var(--gp-map-parcel-fill)"
               stroke="var(--gp-accent)"
               strokeWidth="2"
               strokeDasharray={isRegulated ? undefined : "6 4"}
             />
-            {/* Neutral grey STAVBE footprint */}
+
+            {/* Registered STAVBA footprint */}
             <rect
-              x="95"
-              y="38"
-              width="88"
-              height="44"
+              x="112"
+              y="44"
+              width="94"
+              height="48"
               fill="var(--gp-map-building-fill)"
               stroke="var(--gp-map-parcel-stroke)"
               strokeWidth="1.5"
             />
-            {/* STAVBE_OBRIS / potential extension */}
+            <text
+              x="159"
+              y="72"
+              textAnchor="middle"
+              fill="var(--gp-ink)"
+              fontSize="9"
+              fontFamily="var(--font-mono)"
+              fontWeight="500"
+            >
+              STAVBA
+            </text>
+
+            {/* Dashed extended roof outline (STAVBE_OBRIS) */}
             {showObris && parcel.hasUnregisteredExtension ? (
-              <rect
-                x="183"
-                y="46"
-                width="34"
-                height="32"
-                fill="var(--gp-map-nrp-agri)"
-                stroke="var(--gp-status-warn)"
-                strokeWidth="1.75"
-                strokeDasharray="4 3"
-              />
+              <g>
+                <rect
+                  x="206"
+                  y="52"
+                  width="38"
+                  height="36"
+                  fill="var(--gp-map-nrp-agri)"
+                  stroke="var(--gp-status-warn)"
+                  strokeWidth="1.75"
+                  strokeDasharray="4 3"
+                />
+                <text
+                  x="225"
+                  y="73"
+                  textAnchor="middle"
+                  fill="var(--gp-status-warn)"
+                  fontSize="7.5"
+                  fontFamily="var(--font-mono)"
+                  fontWeight="600"
+                >
+                  OBRIS
+                </text>
+              </g>
             ) : null}
           </svg>
-          <div className="absolute bottom-2 left-2 flex flex-wrap gap-2 text-[11px]">
-            <span className="gp-num rounded border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2 py-0.5 text-[var(--gp-ink)]">
+
+          {/* Status strip cleanly aligned inside the card */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-2 text-[11px]">
+            <span className="gp-num font-mono text-[var(--gp-ink-muted)]">
               DOF025 ({parcel.dofEpoch}) · {formatDateSI(parcel.snapshotDate)}
             </span>
             {parcel.hasUnregisteredExtension && parcel.extensionDeltaPct ? (
               <span className="gp-num inline-flex items-center gap-1 rounded bg-[var(--gp-status-warn)] px-2 py-0.5 font-medium text-[var(--gp-status-contrast)]">
                 <ShieldAlert className="h-3 w-3" aria-hidden="true" />
-                Odstopanje obrisa (+{parcel.extensionDeltaPct} %)
+                Odkrito odstopanje: +{parcel.extensionDeltaPct} %
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 rounded bg-[var(--gp-status-ok)] px-2 py-0.5 font-medium text-[var(--gp-status-contrast)]">

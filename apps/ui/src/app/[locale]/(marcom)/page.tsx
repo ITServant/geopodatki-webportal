@@ -1,5 +1,4 @@
 import { PRIMER_PRIKAZA_PARCELS } from "@itservant/mod-cadastre"
-import { Info } from "lucide-react"
 import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
@@ -14,7 +13,7 @@ import { WaitlistForm } from "./_components/WaitlistForm"
 export const dynamic = "force-static"
 
 export const metadata: Metadata = {
-  title: "geopodatki.si — Kataster, namenska raba in GZ-1C na enem mestu",
+  title: "geopodatki — Kataster, namenska raba in GZ-1C na enem mestu",
   description:
     "Takojšen naslovni in parcelni vpogled, georeferencirani DXF izvozi (D96/TM – EPSG:3794), PDF poročila o nepremičnini ter informativno preverjanje pred legalizacijo po GZ-1C.",
 }
@@ -28,16 +27,37 @@ export default async function TeaserHomePage({
   setRequestLocale(locale)
 
   return (
-    <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
-      {/* Subtle coordinate grid backdrop */}
-      <div
-        className="pointer-events-none fixed inset-0 opacity-50"
-        style={{
-          backgroundImage:
-            "linear-gradient(to right, var(--gp-map-grid) 1px, transparent 1px), linear-gradient(to bottom, var(--gp-map-grid) 1px, transparent 1px)",
-          backgroundSize: "48px 48px",
-        }}
-      />
+    <div className="relative min-h-screen overflow-x-clip bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+      {/* Subtle geometric cadastral parcel grid backdrop */}
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 h-full w-full"
+        style={{ opacity: 0.045 }}
+      >
+        <defs>
+          <pattern
+            id="gp-cadastral-pattern"
+            width="160"
+            height="160"
+            patternUnits="userSpaceOnUse"
+          >
+            <path
+              d="M 0 40 L 160 28 M 0 112 L 160 124 M 44 0 L 58 160 M 118 0 L 106 160"
+              fill="none"
+              stroke="var(--gp-line-control)"
+              strokeWidth="1"
+            />
+            <path
+              d="M 48 36 L 114 32 L 109 118 L 54 114 Z"
+              fill="none"
+              stroke="var(--gp-line-control)"
+              strokeWidth="1.25"
+              strokeDasharray="4 4"
+            />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#gp-cadastral-pattern)" />
+      </svg>
 
       <div className="relative mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-6 sm:px-6 lg:px-8">
         {/* Floating scroll-condensing header pill */}
@@ -47,13 +67,12 @@ export default async function TeaserHomePage({
           </Link>
 
           <div className="flex items-center gap-2.5">
-            <span className="hidden items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-1 text-xs font-medium text-[var(--gp-ink-muted)] sm:inline-flex">
-              <Info
-                className="h-3.5 w-3.5 text-[var(--gp-accent)]"
-                aria-hidden="true"
-              />
-              Informativni prikaz · Kmalu na voljo
-            </span>
+            <a
+              href="#cakalna-lista"
+              className="inline-flex items-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+            >
+              Prednostni dostop
+            </a>
             <ThemeToggle />
           </div>
         </header>

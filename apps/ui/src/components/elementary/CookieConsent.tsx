@@ -21,22 +21,22 @@ const CATEGORIES: {
 }[] = [
   {
     key: "essential",
-    label: "Essential",
+    label: "Nujni",
     description:
-      "Required for the site to function — session, security, and locale preferences.",
+      "Potrebni za osnovno delovanje spletnega mesta, varnost in shranjevanje nastavitev.",
     disabled: true,
   },
   {
     key: "analytics",
-    label: "Analytics",
+    label: "Analitični",
     description:
-      "Help us improve by collecting anonymous usage data and error reports.",
+      "Pomagajo izboljševati storitev z zbiranjem anonimiziranih podatkov o uporabi.",
   },
   {
     key: "marketing",
-    label: "Marketing",
+    label: "Trženjski",
     description:
-      "Used to deliver relevant advertisements and measure campaign effectiveness.",
+      "Namenjeni merjenju uspešnosti obvestil in prilagojenim prikazom.",
   },
 ]
 
@@ -101,45 +101,46 @@ export function CookieConsent() {
       aria-labelledby="cookie-consent-title"
       aria-describedby="cookie-consent-description"
     >
-      <div className="mx-auto max-w-2xl rounded-2xl border border-white/15 bg-white/[0.06] p-5 shadow-[0_8px_32px_rgba(0,0,0,0.3)] backdrop-blur-xl sm:p-6">
+      <div className="mx-auto max-w-2xl rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 text-[var(--gp-ink)] shadow-lg sm:p-6">
         {view === "banner" && (
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex-1">
               <h3
                 id="cookie-consent-title"
-                className="text-sm font-semibold text-white"
+                className="text-sm font-semibold text-[var(--gp-ink)]"
               >
-                Cookie Preferences
+                Piškotki in zasebnost
               </h3>
               <p
                 id="cookie-consent-description"
-                className="mt-1 text-xs leading-relaxed text-white/60"
+                className="mt-1 text-xs leading-relaxed text-[var(--gp-ink-muted)]"
               >
-                We use cookies to ensure basic functionality and to analyze
-                traffic. You can choose which categories to allow.
+                Uporabljamo nujne piškotke za delovanje spletnega mesta in
+                analitične piškotke za izboljšavo storitve. Izberete lahko,
+                katere kategorije dovolite.
               </p>
             </div>
-            <div className="flex shrink-0 gap-2">
+            <div className="flex shrink-0 flex-wrap gap-2">
               <button
                 onClick={rejectOptional}
-                className="rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-white/70 transition hover:bg-white/5"
+                className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
                 type="button"
               >
-                Reject All
-              </button>
-              <button
-                onClick={acceptAll}
-                className="bg-brand text-brand-foreground hover:bg-brand/80 rounded-lg px-3 py-1.5 text-xs font-medium transition"
-                type="button"
-              >
-                Accept All
+                Samo nujni
               </button>
               <button
                 onClick={() => setView("details")}
-                className="rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-white/70 transition hover:bg-white/5"
+                className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
                 type="button"
               >
-                Customize
+                Prilagodi
+              </button>
+              <button
+                onClick={acceptAll}
+                className="rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+                type="button"
+              >
+                Sprejmi vse
               </button>
             </div>
           </div>
@@ -149,16 +150,16 @@ export function CookieConsent() {
           <div>
             <h3
               id="cookie-consent-title"
-              className="text-sm font-semibold text-white"
+              className="text-sm font-semibold text-[var(--gp-ink)]"
             >
-              Customize Consent
+              Prilagodite soglasje
             </h3>
             <p
               id="cookie-consent-description"
-              className="mt-1 text-xs leading-relaxed text-white/60"
+              className="mt-1 text-xs leading-relaxed text-[var(--gp-ink-muted)]"
             >
-              Choose which cookie categories you want to allow. Essential
-              cookies cannot be disabled.
+              Izberite, katere kategorije piškotkov želite dovoliti. Nujnih
+              piškotkov ni mogoče izklopiti.
             </p>
 
             <div className="mt-4 space-y-3">
@@ -169,21 +170,21 @@ export function CookieConsent() {
                 return (
                   <div
                     key={cat.key}
-                    className="flex items-start gap-3 rounded-xl border border-white/8 bg-white/[0.03] p-3"
+                    className="flex items-start gap-3 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-3"
                   >
                     <div className="flex-1">
                       <label
                         htmlFor={`consent-${cat.key}`}
-                        className="text-sm font-medium text-white"
+                        className="text-sm font-medium text-[var(--gp-ink)]"
                       >
                         {cat.label}
                         {isDisabled && (
-                          <span className="text-brand/70 ml-1 text-xs">
-                            (required)
+                          <span className="ml-1.5 text-xs text-[var(--gp-ink-muted)]">
+                            (obvezno)
                           </span>
                         )}
                       </label>
-                      <p className="mt-0.5 text-xs leading-relaxed text-white/50">
+                      <p className="mt-0.5 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
                         {cat.description}
                       </p>
                     </div>
@@ -197,13 +198,13 @@ export function CookieConsent() {
                         className="peer sr-only"
                       />
                       <div
-                        className={`h-5 w-9 rounded-full transition ${
+                        className={`h-5 w-9 rounded-full transition after:absolute after:start-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-[var(--gp-surface)] after:transition-all peer-checked:after:translate-x-[calc(100%-0.125rem)] ${
                           isDisabled
-                            ? "bg-brand/30 cursor-not-allowed"
+                            ? "cursor-not-allowed bg-[var(--gp-line-control)] opacity-60"
                             : isChecked
-                              ? "bg-brand"
-                              : "bg-white/15"
-                        } after:absolute after:start-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all peer-checked:after:translate-x-[calc(100%-0.125rem)]`}
+                              ? "bg-[var(--gp-accent-strong)]"
+                              : "bg-[var(--gp-line-control)]"
+                        }`}
                       />
                     </label>
                   </div>
@@ -214,18 +215,18 @@ export function CookieConsent() {
             <div className="mt-5 flex gap-2">
               <button
                 onClick={() => setView("banner")}
-                className="rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-white/70 transition hover:bg-white/5"
+                className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
                 type="button"
               >
-                Back
+                Nazaj
               </button>
               <div className="flex-1" />
               <button
                 onClick={acceptSelected}
-                className="bg-brand text-brand-foreground hover:bg-brand/80 rounded-lg px-3 py-1.5 text-xs font-medium transition"
+                className="rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
                 type="button"
               >
-                Save Preferences
+                Shrani nastavitve
               </button>
             </div>
           </div>

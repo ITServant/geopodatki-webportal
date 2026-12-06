@@ -1,145 +1,16 @@
 import type { SVGProps } from "react"
 
-export type LogoSize = 16 | 24 | 28 | 32 | 56
-export type LogoVariant = "benchmark" | "prism" | "monument" | "horizon"
-
-const KERNING_BY_VARIANT: Record<
-  LogoVariant,
-  { before: string; after: string }
-> = {
-  benchmark: { before: "-0.022em", after: "-0.052em" },
-  prism: { before: "-0.018em", after: "-0.048em" },
-  monument: { before: "-0.015em", after: "-0.045em" },
-  horizon: { before: "-0.020em", after: "-0.050em" },
-}
+export type LogoSize = 16 | 24 | 26 | 28 | 32 | 56
 
 export function GeopodatkiMark({
   size = 24,
-  variant = "benchmark",
   className,
   ...props
 }: Omit<SVGProps<SVGSVGElement>, "width" | "height"> & {
   size?: LogoSize | number
-  variant?: LogoVariant
 }) {
-  const showTicks = size >= 24
+  const isSmall = size <= 16
 
-  if (variant === "prism") {
-    return (
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 64 64"
-        fill="none"
-        aria-hidden="true"
-        className={className}
-        {...props}
-      >
-        <circle
-          cx="32"
-          cy="32"
-          r="24"
-          stroke="currentColor"
-          strokeWidth={size <= 16 ? 7 : 5}
-        />
-        {showTicks ? (
-          <g stroke="currentColor" strokeWidth="4" strokeLinecap="round">
-            <line x1="11" y1="11" x2="17" y2="17" />
-            <line x1="53" y1="11" x2="47" y2="17" />
-            <line x1="11" y1="53" x2="17" y2="47" />
-            <line x1="53" y1="53" x2="47" y2="47" />
-          </g>
-        ) : null}
-        <circle
-          cx="32"
-          cy="32"
-          r="11"
-          stroke="var(--gp-accent)"
-          strokeWidth={size <= 16 ? 6 : 4.5}
-        />
-        <circle cx="32" cy="32" r="4.5" fill="var(--gp-accent)" />
-      </svg>
-    )
-  }
-
-  if (variant === "monument") {
-    return (
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 64 64"
-        fill="none"
-        aria-hidden="true"
-        className={className}
-        {...props}
-      >
-        <rect
-          x="11"
-          y="11"
-          width="42"
-          height="42"
-          rx="14"
-          stroke="currentColor"
-          strokeWidth={size <= 16 ? 7 : 5.5}
-        />
-        {showTicks ? (
-          <g stroke="currentColor" strokeWidth="4" strokeLinecap="round">
-            <line x1="4" y1="16" x2="4" y2="4" />
-            <line x1="4" y1="4" x2="16" y2="4" />
-            <line x1="60" y1="48" x2="60" y2="60" />
-            <line x1="60" y1="60" x2="48" y2="60" />
-          </g>
-        ) : null}
-        <circle
-          cx="32"
-          cy="32"
-          r={size <= 16 ? 8 : 6.5}
-          fill="var(--gp-accent)"
-        />
-      </svg>
-    )
-  }
-
-  if (variant === "horizon") {
-    return (
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 64 64"
-        fill="none"
-        aria-hidden="true"
-        className={className}
-        {...props}
-      >
-        <path
-          d="M 12 32 A 20 20 0 0 1 52 32"
-          stroke="currentColor"
-          strokeWidth={size <= 16 ? 8 : 6.5}
-          strokeLinecap="round"
-        />
-        <path
-          d="M 52 32 A 20 20 0 0 1 12 32"
-          stroke="var(--gp-accent)"
-          strokeWidth={size <= 16 ? 8 : 6.5}
-          strokeLinecap="round"
-        />
-        {showTicks ? (
-          <g stroke="currentColor" strokeWidth="4" strokeLinecap="round">
-            <line x1="2" y1="32" x2="7" y2="32" />
-            <line x1="57" y1="32" x2="62" y2="32" />
-          </g>
-        ) : null}
-        <circle
-          cx="32"
-          cy="32"
-          r={size <= 16 ? 7 : 6}
-          fill="var(--gp-accent)"
-        />
-      </svg>
-    )
-  }
-
-  // Variant A (default): Geodetic Benchmark Crosshair
   return (
     <svg
       width={size}
@@ -150,27 +21,34 @@ export function GeopodatkiMark({
       className={className}
       {...props}
     >
+      {/* Outer ring optically matched to Manrope 800 stem weight */}
       <circle
         cx="32"
         cy="32"
-        r="13"
+        r="24"
         stroke="currentColor"
-        strokeWidth={size <= 16 ? 7.5 : 6.5}
+        strokeWidth={isSmall ? 8 : 6}
       />
-      <circle
-        cx="32"
-        cy="32"
-        r={size <= 16 ? 5.5 : 5}
-        fill="var(--gp-accent)"
-      />
-      {showTicks ? (
-        <g stroke="currentColor" strokeWidth="4.5" strokeLinecap="round">
-          <line x1="32" y1="2" x2="32" y2="10" />
-          <line x1="32" y1="54" x2="32" y2="62" />
-          <line x1="2" y1="32" x2="10" y2="32" />
-          <line x1="54" y1="32" x2="62" y2="32" />
+      {/* 45° diagonal surveyor notches at 24px+ */}
+      {!isSmall ? (
+        <g stroke="var(--gp-accent)" strokeWidth="4" strokeLinecap="round">
+          <line x1="12" y1="12" x2="18" y2="18" />
+          <line x1="52" y1="12" x2="46" y2="18" />
+          <line x1="12" y1="52" x2="18" y2="46" />
+          <line x1="52" y1="52" x2="46" y2="46" />
         </g>
       ) : null}
+      {/* Precision inner target ring (24px+) and center datum dot */}
+      {!isSmall ? (
+        <circle
+          cx="32"
+          cy="32"
+          r="11"
+          stroke="var(--gp-accent)"
+          strokeWidth="4.5"
+        />
+      ) : null}
+      <circle cx="32" cy="32" r={isSmall ? 7 : 4.5} fill="var(--gp-accent)" />
     </svg>
   )
 }
@@ -178,13 +56,11 @@ export function GeopodatkiMark({
 export function Logo({
   markSize = 26,
   wordmarkPx,
-  variant = "benchmark",
   showWordmark = true,
   className = "",
 }: {
   markSize?: LogoSize | number
   wordmarkPx?: number
-  variant?: LogoVariant
   showWordmark?: boolean
   className?: string
 }) {
@@ -193,35 +69,29 @@ export function Logo({
       <span
         className={`inline-flex items-center text-[var(--gp-ink)] ${className}`}
       >
-        <GeopodatkiMark size={markSize} variant={variant} />
+        <GeopodatkiMark size={markSize} />
       </span>
     )
   }
 
   const fontSize = wordmarkPx ?? Math.max(markSize, 26)
-  const glyphSize = Math.round(fontSize * 0.78)
-  const kern = KERNING_BY_VARIANT[variant]
+  // 1.03x x-height overshoot so the Prism Target reads effortlessly as "o"
+  const glyphSize = Math.round(fontSize * 0.72 * 1.03)
 
   return (
     <span
       className={`inline-flex items-baseline font-sans font-extrabold tracking-tight text-[var(--gp-ink)] select-none ${className}`}
       style={{ fontSize: `${fontSize}px`, lineHeight: 1 }}
-      aria-label="geopodatki.si"
+      aria-label="geopodatki"
     >
       <span>ge</span>
       <span
-        className="inline-flex translate-y-[0.1em] items-center text-[var(--gp-ink)]"
-        style={{ marginLeft: kern.before, marginRight: kern.after }}
+        className="inline-flex translate-y-[0.09em] items-center text-[var(--gp-ink)]"
+        style={{ marginLeft: "-0.018em", marginRight: "-0.048em" }}
       >
-        <GeopodatkiMark size={glyphSize} variant={variant} />
+        <GeopodatkiMark size={glyphSize} />
       </span>
       <span>podatki</span>
-      <span
-        className="font-mono font-medium text-[var(--gp-ink-muted)]"
-        style={{ fontSize: `${Math.max(12, Math.round(fontSize * 0.48))}px` }}
-      >
-        .si
-      </span>
     </span>
   )
 }
