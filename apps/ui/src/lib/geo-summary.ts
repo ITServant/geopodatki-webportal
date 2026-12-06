@@ -1,0 +1,265 @@
+import {
+  PRIMER_PRIKAZA_PARCELS,
+  type SummaryPdfNrpRow,
+  type SummaryPdfUtilityRow,
+} from "@itservant/mod-cadastre"
+
+import { getGeoPool } from "./geo-db"
+
+export interface AddressSuggestion {
+  source: "gurs" | "photon"
+  eid: string | null
+  koId: number | null
+  koName: string | null
+  parcelNumber: string | null
+  addressLabel: string
+  centroid: [number, number] | null
+}
+
+export type FreeParcelSummaryResult =
+  | { kind: "redirect"; newKoId: number; newParcelNumber: string }
+  | {
+      kind: "found"
+      eid: string
+      koId: number
+      koName: string
+      parcelNumber: string
+      municipality: string
+      areaOfficialM2: number
+      areaGeomM2: number
+      areaDeltaPct: number
+      boundaryStatus: "UREJENA" | "NEUREJENA" | "DELNO_UREJENA" | "UNKNOWN"
+      centroidD96X: number
+      centroidD96Y: number
+      existingFz: number | null
+      elevM: number | null
+      slopeDeg: number | null
+      aspect: string | null
+      nrpSplit: SummaryPdfNrpRow[]
+      utilities: SummaryPdfUtilityRow[]
+      cacheTag: string
+    }
+
+export async function searchAddressSuggestions(
+  query: string,
+  limit = 8
+): Promise<AddressSuggestion[]> {
+  const clean = query.trim()
+  if (!clean) return []
+
+  const pool = getGeoPool()
+  if (pool) {
+    const res = await pool.query<{
+      eid: string
+      ko_id: number
+      ko_name: string | null
+      parcel_number: string
+      search_text: string
+      centroid_x: number | null
+      centroid_y: number | null
+    }>(
+      `SELECT
+         a.parcel_eid AS eid,
+         a.ko_id,
+         p.ko_name,
+         a.parcel_number,
+         a.search_text,
+         ST_X(a.centroid) AS centroid_x,
+         ST_Y(a.centroid) AS centroid_y
+       FROM cadastre.address_search a
+       LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid
+       WHERE a.search_normalized % public.sl_unaccent($1)
+          OR a.search_normalized ILIKE '%' || public.sl_unaccent($1) || '%'
+       ORDER BY similarity(a.search_normalized, public.sl_unaccent($1)) DESC
+       LIMIT $2`,
+      [clean, limit]
+    )
+
+    return res.rows.map((r) => ({
+      source: "gurs" as const,
+      eid: r.eid,
+      koId: r.ko_id,
+      koName: r.ko_name,
+      parcelNumber: r.parcel_number,
+      addressLabel: r.search_text,
+      centroid:
+        r.centroid_x !== null && r.centroid_y !== null
+          ? [r.centroid_x, r.centroid_y]
+          : null,
+    }))
+  }
+
+  const lower = clean.toLowerCase()
+
+  return PRIMER_PRIKAZA_PARCELS.filter(
+    (p) =>
+      p.koName.toLowerCase().includes(lower) ||
+      p.municipality.toLowerCase().includes(lower) ||
+      p.parcelNumber.toLowerCase().includes(lower) ||
+      String(p.koId).includes(lower)
+  )
+    .slice(0, limit)
+    .map((p) => ({
+      source: "gurs" as const,
+      eid: p.eid,
+      koId: p.koId,
+      koName: p.koName,
+      parcelNumber: p.parcelNumber,
+      addressLabel: `${p.parcelNumber}, k.o. ${p.koName} (${String(p.koId)}), ${p.municipality}`,
+      centroid: p.centroidD96TM,
+    }))
+}
+
+export async function getFreeParcelSummary(
+  koId: number,
+  parcelNumber: string
+): Promise<FreeParcelSummaryResult | null> {
+  const pool = getGeoPool()
+  if (pool) {
+    const redirectRes = await pool.query<{
+      new_ko_id: number
+      new_parcel_number: string
+    }>(
+      `SELECT new_ko_id, new_parcel_number
+       FROM cadastre_meta.parcel_redirect
+       WHERE old_ko_id = $1 AND old_parcel_number = $2
+       ORDER BY valid_from DESC
+       LIMIT 1`,
+      [koId, parcelNumber]
+    )
+    const redirectRow = redirectRes.rows[0]
+    if (redirectRow) {
+      return {
+        kind: "redirect",
+        newKoId: redirectRow.new_ko_id,
+        newParcelNumber: redirectRow.new_parcel_number,
+      }
+    }
+
+    const parcelRes = await pool.query<{
+      eid: string
+      ko_id: number
+      ko_name: string
+      parcel_number: string
+      municipality: string
+      area_official_m2: number
+      area_geom_m2: number
+      boundary_status:
+        | "UREJENA"
+        | "NEUREJENA"
+        | "DELNO_UREJENA"
+        | "UNKNOWN"
+        | null
+      centroid_d96_x: number
+      centroid_d96_y: number
+      existing_fz: number | null
+      elev_m: number | null
+      slope_deg: number | null
+    }>(
+      `SELECT
+         eid, ko_id, ko_name, parcel_number, municipality,
+         area_official_m2, area_geom_m2, boundary_status,
+         centroid_d96_x, centroid_d96_y, existing_fz, elev_m, slope_deg
+       FROM cadastre.parcel_public_view
+       WHERE ko_id = $1 AND parcel_number = $2
+       LIMIT 1`,
+      [koId, parcelNumber]
+    )
+
+    const p = parcelRes.rows[0]
+    if (!p) return null
+
+    const nrpRes = await pool.query<{
+      nrp_code: string
+      nrp_label: string
+      share_pct: number
+    }>(
+      `SELECT nrp_code, nrp_label, share_pct
+       FROM cadastre.zoning_nrp
+       WHERE parcel_eid = $1
+       ORDER BY share_pct DESC`,
+      [p.eid]
+    )
+
+    const utilRes = await pool.query<{
+      kind: string
+      nearest_distance_m: number | null
+      operator: string | null
+    }>(
+      `SELECT kind, nearest_distance_m, operator
+       FROM cadastre.parcel_utility_proximity
+       WHERE parcel_eid = $1 AND opuscenost = false
+       ORDER BY nearest_distance_m ASC NULLS LAST`,
+      [p.eid]
+    )
+
+    const areaDeltaPct =
+      p.area_official_m2 > 0
+        ? ((p.area_geom_m2 - p.area_official_m2) / p.area_official_m2) * 100
+        : 0
+
+    return {
+      kind: "found",
+      eid: p.eid,
+      koId: p.ko_id,
+      koName: p.ko_name,
+      parcelNumber: p.parcel_number,
+      municipality: p.municipality,
+      areaOfficialM2: p.area_official_m2,
+      areaGeomM2: p.area_geom_m2,
+      areaDeltaPct,
+      boundaryStatus: p.boundary_status ?? "UNKNOWN",
+      centroidD96X: p.centroid_d96_x,
+      centroidD96Y: p.centroid_d96_y,
+      existingFz: p.existing_fz,
+      elevM: p.elev_m,
+      slopeDeg: p.slope_deg,
+      aspect: null,
+      nrpSplit: nrpRes.rows.map((r) => ({
+        code: r.nrp_code,
+        label: r.nrp_label,
+        pct: r.share_pct,
+      })),
+      utilities: utilRes.rows.map((u) => ({
+        kind: u.kind,
+        nearestDistanceM: u.nearest_distance_m,
+        operator: u.operator,
+      })),
+      cacheTag: `parcel:${p.eid}`,
+    }
+  }
+
+  const fixture = PRIMER_PRIKAZA_PARCELS.find(
+    (item) => item.koId === koId && item.parcelNumber === parcelNumber
+  )
+  if (!fixture) return null
+
+  return {
+    kind: "found",
+    eid: fixture.eid,
+    koId: fixture.koId,
+    koName: fixture.koName,
+    parcelNumber: fixture.parcelNumber,
+    municipality: fixture.municipality,
+    areaOfficialM2: fixture.areaOfficialM2,
+    areaGeomM2: fixture.areaOfficialM2,
+    areaDeltaPct: 0,
+    boundaryStatus: fixture.boundaryStatus,
+    centroidD96X: fixture.centroidD96TM[0],
+    centroidD96Y: fixture.centroidD96TM[1],
+    existingFz: 0.24,
+    elevM: 298,
+    slopeDeg: 1.4,
+    aspect: "J",
+    nrpSplit: fixture.nrpSplit.map((n) => ({
+      code: n.code,
+      label: n.label,
+      pct: n.pct,
+    })),
+    utilities: [
+      { kind: "cesta", nearestDistanceM: 4, operator: "Občina" },
+      { kind: "vodovod", nearestDistanceM: 6, operator: "Javni vodovod" },
+    ],
+    cacheTag: `parcel:${fixture.eid}`,
+  }
+}

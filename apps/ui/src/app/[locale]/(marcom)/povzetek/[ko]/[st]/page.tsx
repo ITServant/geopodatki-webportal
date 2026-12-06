@@ -1,0 +1,290 @@
+import { CheckCircle2, AlertTriangle, Lock, FileDown } from "lucide-react"
+import type { Metadata } from "next"
+import { notFound, permanentRedirect } from "next/navigation"
+import type { Locale } from "next-intl"
+import { setRequestLocale } from "next-intl/server"
+
+import { Logo } from "@/components/brand/Logo"
+import { ThemeToggle } from "@/components/theme/ThemeToggle"
+import { formatAreaM2, formatDistanceKm } from "@/lib/format-si"
+import { getFreeParcelSummary } from "@/lib/geo-summary"
+import { Link } from "@/lib/navigation"
+
+export const revalidate = 600
+
+interface PageProps {
+  params: Promise<{ locale: Locale; ko: string; st: string }>
+}
+
+function boundaryLabel(
+  status: "UREJENA" | "NEUREJENA" | "DELNO_UREJENA" | "UNKNOWN"
+) {
+  switch (status) {
+    case "UREJENA":
+      return { text: "Urejena meja", ok: true }
+    case "DELNO_UREJENA":
+      return { text: "Delno urejena meja", ok: false }
+    case "NEUREJENA":
+      return { text: "Neurejena meja", ok: false }
+
+    default:
+      return { text: "Podatek ni na voljo", ok: false }
+  }
+}
+
+export async function generateMetadata({
+  params,
+}: PageProps): Promise<Metadata> {
+  const { ko, st } = await params
+  const koId = Number(ko)
+
+  if (!Number.isSafeInteger(koId) || koId <= 0) {
+    return { title: "Povzetek parcele | geopodatki.si" }
+  }
+
+  const parcelNumber = decodeURIComponent(st)
+
+  const res = await getFreeParcelSummary(koId, parcelNumber)
+  if (!res || res.kind !== "found") {
+    return { title: `Parcela ${parcelNumber} (${ko}) | geopodatki.si` }
+  }
+
+  return {
+    title: `Parcela ${res.parcelNumber}, k.o. ${res.koName} (${String(res.koId)}) | geopodatki.si`,
+    description: `Brezplačen informativni povzetek za parcelo ${res.parcelNumber} v k.o. ${res.koName}, občina ${res.municipality}: površina, urejenost meje, namenska raba in komunalna infrastruktura.`,
+  }
+}
+
+export default async function FreeParcelSummaryPage({ params }: PageProps) {
+  const { locale, ko, st } = await params
+  setRequestLocale(locale)
+
+  const koId = Number(ko)
+  if (!Number.isSafeInteger(koId) || koId <= 0) {
+    notFound()
+  }
+
+  const parcelNumber = decodeURIComponent(st)
+  const result = await getFreeParcelSummary(koId, parcelNumber)
+  if (!result) {
+    notFound()
+  }
+
+  if (result.kind === "redirect") {
+    permanentRedirect(
+      `/povzetek/${String(result.newKoId)}/${encodeURIComponent(result.newParcelNumber)}`
+    )
+  }
+
+  const badge = boundaryLabel(result.boundaryStatus)
+  const areaDeltaHighlight = Math.abs(result.areaDeltaPct) > 1
+
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Place",
+    name: `Parcela ${result.parcelNumber}, k.o. ${result.koName}`,
+    identifier: result.eid,
+    address: {
+      "@type": "PostalAddress",
+      addressLocality: result.municipality,
+      addressCountry: "SI",
+    },
+  }
+
+  return (
+    <div
+      data-cache-tag={result.cacheTag}
+      className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8"
+    >
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
+      <div className="mx-auto max-w-4xl space-y-6">
+        <header className="gp-nav sticky top-4 z-30 mx-auto flex w-full max-w-6xl items-center justify-between rounded-full border border-[var(--gp-line)] bg-[var(--gp-nav-bg)] px-5 py-2.5 shadow-[var(--gp-nav-shadow)] backdrop-blur-md">
+          <Link href="/" className="inline-flex items-center">
+            <Logo wordmarkPx={27} />
+          </Link>
+          <ThemeToggle />
+        </header>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+          <div>
+            <p className="font-mono text-xs font-medium tracking-wide text-[var(--gp-ink-muted)] uppercase">
+              Informativni povzetek · k.o. {result.koName} ({result.koId})
+            </p>
+            <h1 className="mt-1 text-[clamp(1.75rem,3.6vw,2.6rem)] leading-tight font-extrabold tracking-[-0.02em] text-[var(--gp-ink)]">
+              Parcela <span className="gp-num">{result.parcelNumber}</span> ·{" "}
+              {result.municipality}
+            </h1>
+          </div>
+
+          <span
+            className="inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-semibold"
+            style={{
+              backgroundColor: badge.ok
+                ? "var(--gp-status-ok)"
+                : "var(--gp-status-warn)",
+              color: "var(--gp-status-contrast)",
+            }}
+          >
+            {badge.ok ? (
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+            )}
+            {badge.text}
+          </span>
+        </div>
+
+        <section className="grid gap-4 sm:grid-cols-3">
+          <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+            <p className="text-sm text-[var(--gp-ink-muted)]">
+              Uradna površina (KN)
+            </p>
+            <p className="gp-num mt-1 text-2xl font-bold text-[var(--gp-ink)]">
+              {formatAreaM2(result.areaOfficialM2)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+            <p className="text-sm text-[var(--gp-ink-muted)]">
+              Geometrijska površina
+            </p>
+            <p className="gp-num mt-1 text-2xl font-bold text-[var(--gp-ink)]">
+              {formatAreaM2(result.areaGeomM2)}
+            </p>
+            {areaDeltaHighlight ? (
+              <p className="gp-num mt-1 text-xs font-semibold text-[var(--gp-status-warn)]">
+                Odstopanje: {result.areaDeltaPct.toFixed(2)} %
+              </p>
+            ) : null}
+          </div>
+          <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+            <p className="text-sm text-[var(--gp-ink-muted)]">
+              Obstoječi faktor zazidanosti (FZ)
+            </p>
+            <p className="gp-num mt-1 text-2xl font-bold text-[var(--gp-ink)]">
+              {result.existingFz === null
+                ? "ni podatka"
+                : result.existingFz.toFixed(2)}
+            </p>
+          </div>
+        </section>
+
+        <section className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
+          <h2 className="text-xl font-bold text-[var(--gp-ink)]">
+            Namenska raba prostora (NRP)
+          </h2>
+          <div className="flex h-3 w-full overflow-hidden rounded-full bg-[var(--gp-surface-muted)]">
+            {result.nrpSplit.map((seg, idx) => (
+              <div
+                key={seg.code}
+                style={{
+                  width: `${String(seg.pct)}%`,
+                  backgroundColor:
+                    idx === 0 ? "var(--gp-accent)" : "var(--gp-line-control)",
+                }}
+                title={`${seg.code}: ${String(seg.pct)} %`}
+              />
+            ))}
+          </div>
+          <ul className="space-y-1.5 text-sm text-[var(--gp-ink-muted)]">
+            {result.nrpSplit.map((seg) => (
+              <li key={seg.code} className="flex justify-between">
+                <span>
+                  <strong className="font-mono text-[var(--gp-ink)]">
+                    {seg.code}
+                  </strong>{" "}
+                  — {seg.label}
+                </span>
+                <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                  {seg.pct} %
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
+            <h2 className="text-xl font-bold text-[var(--gp-ink)]">Teren</h2>
+            <p className="text-sm text-[var(--gp-ink-muted)]">
+              Nadmorska višina:{" "}
+              <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                {result.elevM === null
+                  ? "ni podatka"
+                  : `${String(result.elevM)} m`}
+              </span>
+            </p>
+            <p className="text-sm text-[var(--gp-ink-muted)]">
+              Naklon:{" "}
+              <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                {result.slopeDeg === null
+                  ? "ni podatka"
+                  : `${String(result.slopeDeg)} °`}
+              </span>
+            </p>
+            <p className="text-sm text-[var(--gp-ink-muted)]">
+              Ekspozicija:{" "}
+              <span className="font-semibold text-[var(--gp-ink)]">
+                {result.aspect ?? "ni podatka"}
+              </span>
+            </p>
+          </div>
+
+          <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
+            <h2 className="text-xl font-bold text-[var(--gp-ink)]">
+              Bližina komunalne infrastrukture
+            </h2>
+            {result.utilities.length > 0 ? (
+              <ul className="space-y-1 text-sm text-[var(--gp-ink-muted)]">
+                {result.utilities.map((u) => (
+                  <li key={u.kind} className="flex justify-between">
+                    <span>
+                      {u.kind} ({u.operator ?? "ni podatka"})
+                    </span>
+                    <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                      {u.nearestDistanceM === null
+                        ? "ni podatka"
+                        : formatDistanceKm(u.nearestDistanceM / 1000)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-[var(--gp-ink-muted)]">ni podatka</p>
+            )}
+          </div>
+        </section>
+
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-6">
+          <div className="space-y-1">
+            <p className="inline-flex items-center gap-2 text-base font-bold text-[var(--gp-ink)]">
+              <Lock className="h-4 w-4 text-[var(--gp-accent)]" />
+              Celotna analiza in DXF (EPSG:3794)
+            </p>
+            <p className="text-sm text-[var(--gp-ink-muted)]">
+              Odklenite preverjanje legalizacije po GZ-1C, pravila OPN s citati,
+              mnenjedajalce in geodetski DXF/GPKG izvoz.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <a
+              href={`/povzetek/${String(result.koId)}/${encodeURIComponent(result.parcelNumber)}/pdf`}
+              className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-4 py-2 text-sm font-semibold text-[var(--gp-ink)] hover:bg-[var(--gp-bg)]"
+            >
+              <FileDown className="h-4 w-4" aria-hidden="true" />
+              Prenesite brezplačni PDF
+            </a>
+            <Link
+              href={`/analiza/${String(result.koId)}/${encodeURIComponent(result.parcelNumber)}`}
+              className="inline-flex items-center rounded-full bg-[var(--gp-accent)] px-5 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent-strong)]"
+            >
+              Odklenite poročilo o nepremičnini
+            </Link>
+          </div>
+        </section>
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,116 @@
+import { buildSummaryPdf } from "@itservant/mod-cadastre"
+import { NextResponse, type NextRequest } from "next/server"
+
+import { formatDateSI } from "@/lib/format-si"
+import { getFreeParcelSummary } from "@/lib/geo-summary"
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const DAILY_PDF_LIMIT = 5
+const pdfRateBucket = new Map<string, number[]>()
+
+export function resetSummaryPdfRateLimiter(): void {
+  pdfRateBucket.clear()
+}
+
+function getClientIp(req: NextRequest): string {
+  const forwarded = req.headers.get("x-forwarded-for")
+  if (forwarded) {
+    return forwarded.split(",", 1)[0]?.trim() ?? "unknown"
+  }
+
+  return req.headers.get("x-real-ip") ?? "unknown"
+}
+
+function checkPdfRateLimit(ip: string): {
+  limited: boolean
+  retryAfterSec: number
+} {
+  const now = Date.now()
+  const cutoff = now - DAY_MS
+  const recent = (pdfRateBucket.get(ip) ?? []).filter((ts) => ts > cutoff)
+
+  if (recent.length >= DAILY_PDF_LIMIT) {
+    pdfRateBucket.set(ip, recent)
+    const oldest = recent[0] ?? now
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + DAY_MS - now) / 1000))
+
+    return { limited: true, retryAfterSec }
+  }
+
+  recent.push(now)
+  pdfRateBucket.set(ip, recent)
+
+  return { limited: false, retryAfterSec: 0 }
+}
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ locale: string; ko: string; st: string }> }
+) {
+  const ip = getClientIp(req)
+  const rate = checkPdfRateLimit(ip)
+  if (rate.limited) {
+    return NextResponse.json(
+      {
+        error:
+          "Dosegli ste dnevno omejitev 5 brezplačnih prenosov PDF povzetka.",
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rate.retryAfterSec) },
+      }
+    )
+  }
+
+  const { ko, st } = await context.params
+  const koId = Number(ko)
+  if (!Number.isSafeInteger(koId) || koId <= 0) {
+    return NextResponse.json({ error: "Neveljavna k.o." }, { status: 400 })
+  }
+
+  const parcelNumber = decodeURIComponent(st)
+  const summary = await getFreeParcelSummary(koId, parcelNumber)
+  if (!summary) {
+    return NextResponse.json({ error: "Parcela ni najdena." }, { status: 404 })
+  }
+
+  if (summary.kind === "redirect") {
+    return NextResponse.redirect(
+      new URL(
+        `/povzetek/${String(summary.newKoId)}/${encodeURIComponent(summary.newParcelNumber)}/pdf`,
+        req.url
+      ),
+      301
+    )
+  }
+
+  const pdfBytes = buildSummaryPdf({
+    eid: summary.eid,
+    koId: summary.koId,
+    koName: summary.koName,
+    parcelNumber: summary.parcelNumber,
+    municipality: summary.municipality,
+    areaOfficialM2: summary.areaOfficialM2,
+    areaGeomM2: summary.areaGeomM2,
+    areaDeltaPct: summary.areaDeltaPct,
+    boundaryStatus: summary.boundaryStatus,
+    existingFz: summary.existingFz,
+    elevM: summary.elevM,
+    slopeDeg: summary.slopeDeg,
+    aspect: summary.aspect,
+    nrpSplit: summary.nrpSplit,
+    utilities: summary.utilities,
+    generatedDateSl: formatDateSI(new Date()),
+  })
+
+  const safeSlug = summary.parcelNumber.replaceAll("/", "-")
+
+  return new NextResponse(Buffer.from(pdfBytes), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="povzetek-${String(summary.koId)}-${safeSlug}.pdf"`,
+      "Cache-Control": "private, no-store",
+    },
+  })
+}

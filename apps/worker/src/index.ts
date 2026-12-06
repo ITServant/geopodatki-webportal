@@ -8,6 +8,7 @@ import {
   WorkerRunner,
 } from "@itservant/core/worker"
 import {
+  buildGursPmtilesArchives,
   ingestGursSnapshot,
   runDeriveStageAndActivate,
   type GursSnapshotBatch,
@@ -32,6 +33,7 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
       "mod-consent/capi-retry",
       "capi.retry",
       "ingest-gurs",
+      "build-pmtiles",
     ],
     idleIntervalMs: 5000,
     busyIntervalMs: 250,
@@ -83,6 +85,31 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
 
     await ingestGursSnapshot(ingestSql, batch)
     await runDeriveStageAndActivate(ingestSql, batch.snapshotId)
+  })
+
+  runner.registerHandler("build-pmtiles", async (ctx: JobHandlerContext) => {
+    const zoom =
+      typeof (ctx.job.payload as { zoom?: unknown }).zoom === "number"
+        ? (ctx.job.payload as { zoom: number }).zoom
+        : 15
+    const tileSql = {
+      query: async <T = Record<string, unknown>>(
+        text: string,
+        params?: unknown[]
+      ) => {
+        const rows = await ctx.sql<T>(text, params)
+
+        return { rows: [...rows] }
+      },
+    }
+    const archives = await buildGursPmtilesArchives(tileSql, zoom)
+    logger.info("Built GURS PMTiles archives", {
+      layers: archives.map((a) => ({
+        layer: a.layer,
+        tiles: a.entries.length,
+        meanTileBytes: Math.round(a.meanTileBytes),
+      })),
+    })
   })
 
   return runner

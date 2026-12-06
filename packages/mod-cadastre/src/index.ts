@@ -55,6 +55,27 @@ export {
   type RawUtilityProximity,
 } from "./etl/derive-metrics.js"
 export {
+  buildGursPmtilesArchives,
+  buildPmtilesArchive,
+  d96tmToWgs84,
+  decodeMvtTile,
+  encodeMvtTile,
+  extractPmtilesTile,
+  lonLatToTileXY,
+  type DecodedMvtFeature,
+  type DecodedMvtTile,
+  type PmtilesArchive,
+  type PmtilesEntry,
+  type PmtilesLayerName,
+  type VectorTileFeatureInput,
+} from "./tiles/pmtiles-builder.js"
+export {
+  buildSummaryPdf,
+  type SummaryPdfInput,
+  type SummaryPdfNrpRow,
+  type SummaryPdfUtilityRow,
+} from "./pdf/summary-pdf.js"
+export {
   cadastre,
   cadastreMeta,
   cadastreStg,
