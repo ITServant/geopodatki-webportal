@@ -4,7 +4,7 @@ export const NrpSegmentSchema = z.object({
   code: z.string().min(1),
   label: z.string().min(1),
   pct: z.number().min(0).max(100),
-  tone: z.enum(["residential", "agri", "road"]),
+  tone: z.enum(["residential", "agri", "forest", "road"]),
 })
 
 export const ParcelSummaryV1Schema = z.object({

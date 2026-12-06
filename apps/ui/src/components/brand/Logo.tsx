@@ -15,40 +15,28 @@ export function GeopodatkiMark({
     <svg
       width={size}
       height={size}
-      viewBox="0 0 64 64"
+      viewBox="0 0 24 24"
       fill="none"
       aria-hidden="true"
       className={className}
       {...props}
     >
-      {/* Outer ring optically matched to Manrope 800 stem weight */}
-      <circle
-        cx="32"
-        cy="32"
-        r="24"
+      {/* 270° primary arc (3 o'clock clockwise to 12 o'clock) */}
+      <path
+        d="M 20.42 13.18 A 8.5 8.5 0 1 1 10.82 3.58"
         stroke="currentColor"
-        strokeWidth={isSmall ? 8 : 6}
+        strokeWidth={isSmall ? 3.2 : 2.8}
+        strokeLinecap="butt"
       />
-      {/* 45° diagonal surveyor notches at 24px+ */}
-      {!isSmall ? (
-        <g stroke="var(--gp-accent)" strokeWidth="4" strokeLinecap="round">
-          <line x1="12" y1="12" x2="18" y2="18" />
-          <line x1="52" y1="12" x2="46" y2="18" />
-          <line x1="12" y1="52" x2="18" y2="46" />
-          <line x1="52" y1="52" x2="46" y2="46" />
-        </g>
-      ) : null}
-      {/* Precision inner target ring (24px+) and center datum dot */}
-      {!isSmall ? (
-        <circle
-          cx="32"
-          cy="32"
-          r="11"
-          stroke="var(--gp-accent)"
-          strokeWidth="4.5"
-        />
-      ) : null}
-      <circle cx="32" cy="32" r={isSmall ? 7 : 4.5} fill="var(--gp-accent)" />
+      {/* 90° North-East data/bearing quadrant arc (12 o'clock to 3 o'clock) */}
+      <path
+        d="M 13.18 3.58 A 8.5 8.5 0 0 1 20.42 10.82"
+        stroke="var(--gp-accent)"
+        strokeWidth={isSmall ? 3.2 : 2.8}
+        strokeLinecap="butt"
+      />
+      {/* Center datum dot */}
+      <circle cx="12" cy="12" r={isSmall ? 2.8 : 2.5} fill="var(--gp-accent)" />
     </svg>
   )
 }
@@ -75,7 +63,7 @@ export function Logo({
   }
 
   const fontSize = wordmarkPx ?? Math.max(markSize, 26)
-  // 1.03x x-height overshoot so the Prism Target reads effortlessly as "o"
+  // 1.03x x-height overshoot so the datum ring reads effortlessly as "o"
   const glyphSize = Math.round(fontSize * 0.72 * 1.03)
 
   return (
@@ -87,7 +75,7 @@ export function Logo({
       <span>ge</span>
       <span
         className="inline-flex translate-y-[0.09em] items-center text-[var(--gp-ink)]"
-        style={{ marginLeft: "-0.018em", marginRight: "-0.048em" }}
+        style={{ marginLeft: "-0.015em", marginRight: "-0.045em" }}
       >
         <GeopodatkiMark size={glyphSize} />
       </span>

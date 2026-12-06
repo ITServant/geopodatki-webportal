@@ -12,6 +12,7 @@ const NRP_TONE_VAR: Record<
 > = {
   residential: "var(--gp-status-ok)",
   agri: "var(--gp-status-warn)",
+  forest: "var(--gp-ink-muted)",
   road: "var(--gp-line-control)",
 }
 

@@ -51,7 +51,7 @@ const RAW_PRIMER_PRIKAZA = [
       {
         code: "SK",
         label: "Površine podeželskega naselja",
-        pct: 62,
+        pct: 42,
         tone: "residential" as const,
       },
       {
@@ -59,6 +59,12 @@ const RAW_PRIMER_PRIKAZA = [
         label: "Najboljša kmetijska zemljišča",
         pct: 38,
         tone: "agri" as const,
+      },
+      {
+        code: "GO",
+        label: "Gozdna zemljišča",
+        pct: 20,
+        tone: "forest" as const,
       },
     ],
   },

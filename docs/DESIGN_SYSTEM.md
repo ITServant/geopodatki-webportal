@@ -44,13 +44,15 @@
 
 ## 2. Brand Mark (`ge◎podatki`)
 
-- **Component:** `apps/ui/src/components/brand/Logo.tsx` (inline vector SVG, zero raster dependency).
-- **Size-Specific Redraws:**
-  - `16px` (`size="sm"` / favicon small): Ring + center datum dot only (no ticks).
-  - `24px` (`size="md"`) and `32px+` (`size="lg"`): Ring + center dot + N/E/S/W datum ticks with `≥ 8`-unit ring clearance.
-- **Optical Kerning:**
-  - `e → ◎`: `-0.020em`
-  - `◎ → p`: `-0.055em`
+- **Component:** `apps/ui/src/components/brand/Logo.tsx` (inline vector SVG, strictly `ge◎podatki` with no `.si` suffix).
+- **Asymmetric Geo-Data Datum Ring:**
+  - Bold circular datum ring matching `Manrope 800` stem weight (`1.03×` x-height overshoot), zero protruding ticks, zero inner concentric ring.
+  - Constructed from two clean arcs separated by crisp radial gaps at 12 o'clock (North) and 3 o'clock (East):
+    - **270° primary arc** (3 o'clock clockwise to 12 o'clock) in `currentColor`.
+    - **90° North-East data/bearing quadrant arc** (12 o'clock to 3 o'clock) in `var(--gp-accent)`.
+  - Single solid **center datum dot** in `var(--gp-accent)` with generous clear space inside the ring.
+  - At `16px` favicon scale, uses crisp `2.2` rendered stroke width on the 270°/90° arcs + solid center dot (3 primitives total).
+- **Optical Kerning:** `e → ◎` `-0.015em`, `◎ → p` `-0.045em`.
 - **Favicon & PWA Icons (`apps/ui/public/` & `apps/ui/src/app/`):**
   - `icon.svg`, `favicon.ico`, `apple-icon.png` (`180×180`), `icon-192.png` (`192×192`), `icon-512.png` (`512×512`), `maskable-512.png` (`512×512` with `20%` safe padding).
 

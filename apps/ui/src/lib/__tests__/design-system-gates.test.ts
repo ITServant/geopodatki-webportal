@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 
+import { PRIMER_PRIKAZA_PARCELS } from "@itservant/mod-cadastre"
 import { describe, expect, it } from "vitest"
 
 const UI_ROOT = path.resolve(__dirname, "../../..")
@@ -135,6 +136,13 @@ describe("design system CI gates", () => {
       "utf8"
     )
     expect(nav).toMatch(/SUPPORTED_LOCALES\s*=\s*\["sl"\]/)
+  })
+
+  it("ensures all NRP fixture splits sum strictly to 100%", () => {
+    for (const parcel of PRIMER_PRIKAZA_PARCELS) {
+      const sum = parcel.nrpSplit.reduce((acc, s) => acc + s.pct, 0)
+      expect(sum).toBe(100)
+    }
   })
 
   it("forbids Unicode emojis across apps/ui/src/**", () => {

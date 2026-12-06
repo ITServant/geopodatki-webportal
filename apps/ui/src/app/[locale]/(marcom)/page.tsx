@@ -78,9 +78,9 @@ export default async function TeaserHomePage({
         </header>
 
         {/* Main Hero + Interactive 5-Second Aha! Card */}
-        <main className="my-auto grid grid-cols-1 items-start gap-12 py-14 lg:grid-cols-12">
-          <div className="space-y-7 lg:col-span-6">
-            <h1 className="text-[clamp(2.35rem,4.8vw,3.65rem)] leading-[1.08] font-extrabold tracking-[-0.025em] text-[var(--gp-ink)]">
+        <main className="my-auto grid grid-cols-1 items-start gap-10 py-10 lg:grid-cols-[1.12fr_0.88fr]">
+          <div className="space-y-6">
+            <h1 className="text-[clamp(2.1rem,3.6vw,3.05rem)] leading-[1.08] font-extrabold tracking-[-0.025em] text-[var(--gp-ink)]">
               Celoten kataster, namenska raba in preverjanje pred legalizacijo
               na enem mestu.
             </h1>
@@ -103,7 +103,7 @@ export default async function TeaserHomePage({
             </div>
           </div>
 
-          <div className="lg:col-span-6">
+          <div>
             <ParcelPreviewCard parcels={PRIMER_PRIKAZA_PARCELS} />
           </div>
         </main>
