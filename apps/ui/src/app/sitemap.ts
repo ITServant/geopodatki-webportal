@@ -34,6 +34,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const sampleKoUrl = new URL("/k.o./1736", baseUrl)
   const cenikZasebnikiUrl = new URL("/cenik/zasebniki", baseUrl)
   const cenikPodjetjaUrl = new URL("/cenik/podjetja", baseUrl)
+  const partnerjiUrl = new URL("/partnerji", baseUrl)
+  const apiDocsUrl = new URL("/api-docs", baseUrl)
+  const vodnikGz1cUrl = new URL(
+    "/vodnik/preverjanje-pred-legalizacijo-gz-1c",
+    baseUrl
+  )
+  const vodnikMejaUrl = new URL(
+    "/vodnik/urejena-meja-in-odstopanje-povrsine",
+    baseUrl
+  )
 
   const staticRoutes: MetadataRoute.Sitemap = [
     {
@@ -85,6 +95,26 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       url: pravnoUrl.href,
       changeFrequency: "monthly",
       priority: 0.4,
+    },
+    {
+      url: partnerjiUrl.href,
+      changeFrequency: "weekly",
+      priority: 0.7,
+    },
+    {
+      url: apiDocsUrl.href,
+      changeFrequency: "monthly",
+      priority: 0.6,
+    },
+    {
+      url: vodnikGz1cUrl.href,
+      changeFrequency: "monthly",
+      priority: 0.8,
+    },
+    {
+      url: vodnikMejaUrl.href,
+      changeFrequency: "monthly",
+      priority: 0.8,
     },
   ]
 

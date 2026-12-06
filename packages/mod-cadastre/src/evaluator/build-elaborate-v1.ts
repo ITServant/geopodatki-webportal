@@ -59,6 +59,8 @@ export interface ElaborateV1Input {
   urszrHazards: UrszrHazardLookup
   evrdHeritage: string[]
   roadCorridor: string | null
+  zgsForestZone?: string | null
+  mkgpAgriClass?: "K1" | "K2" | null
   sources?: string[]
 }
 
@@ -147,6 +149,22 @@ function buildMnenjedajalci(input: ElaborateV1Input) {
       agency: "URSZR",
       basis: `Območje večje nesreče Seveso (${input.urszrHazards.sevesoZone})`,
       severity: "blocking",
+    })
+  }
+
+  if (input.zgsForestZone) {
+    list.push({
+      agency: "ZGS",
+      basis: `Gozdni prostor / varovalni gozd (${input.zgsForestZone})`,
+      severity: "caution",
+    })
+  }
+
+  if (input.mkgpAgriClass) {
+    list.push({
+      agency: "MKGP",
+      basis: `Najboljša ali druga kmetijska zemljišča (${input.mkgpAgriClass})`,
+      severity: "caution",
     })
   }
 

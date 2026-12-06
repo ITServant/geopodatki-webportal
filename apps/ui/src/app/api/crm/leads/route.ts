@@ -15,8 +15,14 @@ const LeadCaptureSchema = z.object({
   name: z.string().trim().min(1).max(160),
   email: z.string().trim().email(),
   track: z
-    .enum(["owner_waitlist", "pro_partner_waitlist"])
+    .enum(["owner_waitlist", "pro_partner_waitlist", "partner_lead"])
     .default("owner_waitlist"),
+  providerType: z
+    .enum(["geodet", "arhitekt", "projektant", "odvetnik"])
+    .optional(),
+  leadHook: z.string().trim().max(64).optional(),
+  koId: z.number().int().positive().optional(),
+  parcelNumber: z.string().trim().max(32).optional(),
   consentAccepted: z.literal(true),
   vatCountry: z.string().trim().length(2).optional(),
   vatId: z.string().trim().max(32).optional(),
@@ -89,12 +95,24 @@ export async function POST(req: NextRequest) {
   const normalizedEmail = parsed.data.email.toLowerCase()
   const nowDate = new Date()
   const consentTimestamp = nowDate.toISOString()
-  const { vatCountry, vatId, track } = parsed.data
+  const {
+    vatCountry,
+    vatId,
+    track,
+    providerType,
+    leadHook,
+    koId,
+    parcelNumber,
+  } = parsed.data
   const vatFormatValid =
     vatId && vatCountry ? validateVatFormat(vatCountry, vatId) : null
-  const externalRefId = `${normalizedEmail}:${track}`
+  const externalRefId = `${normalizedEmail}:${track}:${leadHook ?? "default"}`
   const summary = JSON.stringify({
     track,
+    providerType: providerType ?? null,
+    leadHook: leadHook ?? null,
+    parcelRef:
+      koId !== undefined && parcelNumber ? { koId, parcelNumber } : null,
     source: parsed.data.source ?? `phase0_5_${track}`,
     consentAccepted: true,
     consentTimestamp,

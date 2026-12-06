@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  acquireMinimaxTokenSingleFlight,
   allocateNextInvoiceNumber,
+  assertZdavprEorGate,
   MinimaxClient,
   NON_VAT_INVOICE_CLAUSE,
   NonVatInvoiceRenderer,
+  runNightlySequenceReconciliation,
 } from "../index.js"
 
-describe("mod-accounting-minimax non-VAT & invoice sequence", () => {
+describe("mod-accounting-minimax non-VAT, circuit breaker & sequence", () => {
   it("allocates gap-free invoice numbers via SELECT ... FOR UPDATE", async () => {
     const queries: string[] = []
     const mockSql = {
@@ -48,10 +51,11 @@ describe("mod-accounting-minimax non-VAT & invoice sequence", () => {
     expect(payload.totalEur).toBe(19.9)
   })
 
-  it("returns sandbox_noop when MINIMAX_ENABLED is false", async () => {
+  it("enforces ZDavPR EOR gate on card payments and switches Tier A -> Tier B at 900 calls", async () => {
     const client = new MinimaxClient({ enabled: false })
     const renderer = new NonVatInvoiceRenderer()
-    const payload = renderer.render({
+
+    const cardNoEor = renderer.render({
       invoiceNumber: "GP-2026-000042",
       customerName: "Ana Novak",
       lines: [
@@ -63,12 +67,73 @@ describe("mod-accounting-minimax non-VAT & invoice sequence", () => {
         },
       ],
     })
+    expect(() =>
+      assertZdavprEorGate({
+        paymentMethod: "card",
+        eorCode: cardNoEor.eorCode,
+      })
+    ).toThrow("ZDavPR EOR gate")
 
-    const res = await client.issueInvoice(payload)
-    expect(res).toEqual({
+    const cardWithEor = { ...cardNoEor, eorCode: "FURS-EOR-123456" }
+    const tierA = await client.issueInvoice(cardWithEor, {
+      paymentMethod: "card",
+      callsLast24h: 120,
+    })
+    expect(tierA).toEqual({
       mode: "sandbox_noop",
+      tier: "tier_a_direct",
+      apiCallsPlanned: 2,
       invoiceNumber: "GP-2026-000042",
       synced: false,
+      postingKind: "IssuedInvoice",
     })
+
+    const tierB = await client.issueInvoice(cardWithEor, {
+      paymentMethod: "card",
+      callsLast24h: 900,
+    })
+    expect(tierB).toEqual({
+      mode: "sandbox_noop",
+      tier: "tier_b_aggregate_posting",
+      apiCallsPlanned: 1,
+      invoiceNumber: "GP-2026-000042",
+      synced: false,
+      postingKind: "IssuedInvoicePosting",
+    })
+  })
+
+  it("protects OAuth2 token refresh with pg_try_advisory_lock and detects sequence gaps", async () => {
+    const queries: string[] = []
+    const mockSql = {
+      query: async <T = Record<string, unknown>>(text: string) => {
+        queries.push(text)
+        if (text.includes("pg_try_advisory_lock")) {
+          return { rows: [{ locked: true } as T] }
+        }
+        if (text.includes("FOR UPDATE")) {
+          return { rows: [{ next_number: 5 } as T] }
+        }
+
+        return { rows: [] }
+      },
+    }
+
+    const tokenRes = await acquireMinimaxTokenSingleFlight(
+      mockSql,
+      async () => ({
+        accessToken: "tok-123",
+        expiresInSec: 3600,
+      })
+    )
+    expect(tokenRes).toEqual({ acquiredLock: true, accessToken: "tok-123" })
+    expect(queries.some((q) => q.includes("pg_advisory_unlock"))).toBe(true)
+
+    const recon = await runNightlySequenceReconciliation(
+      mockSql,
+      "GP",
+      [1, 2, 4]
+    )
+    expect(recon.ok).toBe(false)
+    expect(recon.missingNumbers).toEqual([3])
   })
 })

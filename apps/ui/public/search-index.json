@@ -8,6 +8,24 @@
       "category": "pravno",
       "updatedAt": "2026-12-06",
       "body": "Informativni značaj prikazov Vsi prikazi, ocene stanja in preverjanja pred legalizacijo po GZ-1C so izključno informativne narave in ne nadomeščajo uradne geodetske izmere, lokacijske informacije, pravnega mnenja ali upravne odločbe pristojnega organa. Navedba virov javnih podatkov (CC BY 4.0) Prostorski podatki temeljijo na javno dostopnih evidencah Geodetske uprave Republike Slovenije (GURS — Kataster nepremičnin, DOF025, RPE) in Ministrstva za naravne vire in prostor (MNVP — PIS), ki se uporabljajo pod pogoji licence Creative Commons Priznanje avtorstva 4.0 (CC BY 4.0)."
+    },
+    {
+      "id": "preverjanje-pred-legalizacijo-gz-1c",
+      "slug": "preverjanje-pred-legalizacijo-gz-1c",
+      "title": "Preverjanje nepremičnine pred legalizacijo po GZ-1C",
+      "description": "Kaj morate preveriti v katastru nepremičnin, prostorskih aktih OPN in mnenjih mnenjedajalcev pred začetkom postopka legalizacije.",
+      "category": "vodnik",
+      "updatedAt": "2026-12-06",
+      "body": "Preverjanje nepremičnine pred legalizacijo po GZ-1C Pred oddajo vloge za legalizacijo ali pridobitev dovoljenja za objekt daljšega obstoja (GZ-1C, 146.a člen) preverite tri ključne sklope podatkov: 1. **Evidentiranost stavbe in delov stavbe v katastru nepremičnin (GURS KN):** Preverite, ali ima objekt vpisano številko stavbe, leto izgradnje ter ali tloris iz katastra ustreza dejanskemu stanju v naravi. 2. **Skladnost z občinskim prostorskim načrtom (OPN) in varstvenimi režimi:** Preverite namensko rabo prostora (NRP), faktor zazidanosti (FZ) ter morebitna prekrivanja z varstvenimi režimi (ARSO poplavna in vodovarstvena območja, ZVKD kulturna dediščina, ZGS gozdni prostor, MKGP K1/K2). 3. **Obvezni stroški postopka:** Pred izdajo odločbe je treba poravnati **komunalni prispevek** občini ter pri nedovoljenem objektu tudi **nadomestilo za degradacijo in uzurpacijo prostora** (GZ-1, 106. člen). Za hiter predpregled uporabite brezplačni [zemljevid in povzetek](/zemljevid) ter po potrebi naročite celovito Poročilo o nepremičnini."
+    },
+    {
+      "id": "urejena-meja-in-odstopanje-povrsine",
+      "slug": "urejena-meja-in-odstopanje-povrsine",
+      "title": "Urejena meja in odstopanje površine parcele",
+      "description": "Zakaj se uradna površina v katastru razlikuje od geometrijske površine in kdaj je priporočljiva geodetska ureditev meje.",
+      "category": "vodnik",
+      "updatedAt": "2026-12-06",
+      "body": "Urejena meja in odstopanje površine parcele V katastru nepremičnin se pogosto srečate z dvema vrednostma površine: **uradno vpisano površino** in **geometrijsko površino**, izračunano iz koordinat mejnih točk v državnem koordinatnem sistemu D96/TM (`EPSG:3794`). - **Odstopanje do 1 %:** Običajno nastane zaradi zaokroževanja ali grafične natančnosti starejših katastrskih načrtov. - **Odstopanje nad 1 % (`|odstopanje| > 1 %`):** Kaže na to, da meja parcele še ni urejena ali da obstajajo razhajanja med dejansko rabo in katastrskim načrtom. Pred nakupom, parcelacijo ali oddajo projektne dokumentacije priporočamo, da prek našega [imenika partnerjev](/partnerji) kontaktirate pooblaščenega geodeta za postopek ureditve meje."
     }
   ]
 }

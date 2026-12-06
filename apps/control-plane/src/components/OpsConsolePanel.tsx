@@ -3,9 +3,9 @@
 import { useState } from "react"
 
 export function OpsConsolePanel() {
-  const [tab, setTab] = useState<"commands" | "companies" | "orders" | "sql">(
-    "commands"
-  )
+  const [tab, setTab] = useState<
+    "commands" | "companies" | "orders" | "opn_rules" | "sql"
+  >("commands")
   const [commandName, setCommandName] = useState("company.verify")
   const [reason, setReason] = useState("")
   const [confirmDestructive, setConfirmDestructive] = useState("")
@@ -121,7 +121,9 @@ export function OpsConsolePanel() {
           </p>
         </div>
         <div className="flex gap-2 text-xs">
-          {(["commands", "companies", "orders", "sql"] as const).map((t) => (
+          {(
+            ["commands", "companies", "orders", "opn_rules", "sql"] as const
+          ).map((t) => (
             <button
               key={t}
               type="button"
@@ -135,7 +137,7 @@ export function OpsConsolePanel() {
                   : "bg-zinc-800 text-zinc-300"
               }`}
             >
-              {t}
+              {t === "opn_rules" ? "OPN Pravila" : t}
             </button>
           ))}
         </div>
@@ -278,6 +280,8 @@ export function OpsConsolePanel() {
         </div>
       ) : null}
 
+      {tab === "opn_rules" ? <OpnRulesTabPanel /> : null}
+
       {tab === "sql" ? (
         <div className="mt-4 space-y-3 text-xs">
           <textarea
@@ -305,5 +309,178 @@ export function OpsConsolePanel() {
         </div>
       ) : null}
     </section>
+  )
+}
+
+function OpnRulesTabPanel() {
+  const [ruleId, setRuleId] = useState("LJU-SS-FZ-01")
+  const [municipalityId, setMunicipalityId] = useState("Ljubljana")
+  const [eupCode, setEupCode] = useState("EUP-VI-04")
+  const [nrpCode, setNrpCode] = useState("SS")
+  const [parameter, setParameter] = useState("FZ_MAX")
+  const [value, setValue] = useState("0.40")
+  const [sourceAct, setSourceAct] = useState("OPN MOL")
+  const [citationLocator, setCitationLocator] = useState("42. člen")
+  const [confidence, setConfidence] = useState<
+    "verbatim" | "derived" | "curated" | "unverified"
+  >("curated")
+  const [statusMsg, setStatusMsg] = useState<string | null>(null)
+  const [evidenceDist, setEvidenceDist] = useState({
+    A: 24,
+    B: 38,
+    C: 26,
+    D: 12,
+  })
+
+  async function publishRule() {
+    const res = await fetch("/api/ops/opn-rules", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ruleId,
+        municipalityId,
+        eupCode,
+        nrpCode,
+        parameter,
+        value,
+        sourceAct,
+        citationLocator,
+        confidence,
+      }),
+    })
+    setStatusMsg(await res.text())
+  }
+
+  async function refreshTelemetry() {
+    const res = await fetch("/api/ops/opn-rules")
+    if (res.ok) {
+      const data = (await res.json()) as {
+        evidenceDistributionPct?: { A: number; B: number; C: number; D: number }
+      }
+      if (data.evidenceDistributionPct) {
+        setEvidenceDist(data.evidenceDistributionPct)
+      }
+    }
+  }
+
+  return (
+    <div className="mt-4 space-y-4 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-zinc-900 p-3 font-mono">
+        <span>
+          Evidence Class A–D: A: {evidenceDist.A}%, B: {evidenceDist.B}%, C:{" "}
+          {evidenceDist.C}%, D: {evidenceDist.D}%
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            void refreshTelemetry()
+          }}
+          className="rounded bg-zinc-800 px-2.5 py-1 text-zinc-200"
+        >
+          Osveži telemetrijo
+        </button>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-3">
+        <input
+          value={ruleId}
+          onChange={(e) => {
+            setRuleId(e.target.value)
+          }}
+          placeholder="rule_id"
+          className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono"
+        />
+        <input
+          value={municipalityId}
+          onChange={(e) => {
+            setMunicipalityId(e.target.value)
+          }}
+          placeholder="municipality_id"
+          className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono"
+        />
+        <input
+          value={eupCode}
+          onChange={(e) => {
+            setEupCode(e.target.value)
+          }}
+          placeholder="eup_code"
+          className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono"
+        />
+        <input
+          value={nrpCode}
+          onChange={(e) => {
+            setNrpCode(e.target.value)
+          }}
+          placeholder="nrp_code"
+          className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono"
+        />
+        <input
+          value={parameter}
+          onChange={(e) => {
+            setParameter(e.target.value)
+          }}
+          placeholder="parameter"
+          className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono"
+        />
+        <input
+          value={value}
+          onChange={(e) => {
+            setValue(e.target.value)
+          }}
+          placeholder="value"
+          className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono"
+        />
+        <input
+          value={sourceAct}
+          onChange={(e) => {
+            setSourceAct(e.target.value)
+          }}
+          placeholder="source_act"
+          className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono"
+        />
+        <input
+          value={citationLocator}
+          onChange={(e) => {
+            setCitationLocator(e.target.value)
+          }}
+          placeholder="citation_locator"
+          className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono"
+        />
+        <select
+          value={confidence}
+          onChange={(e) => {
+            setConfidence(
+              e.target.value as
+                | "verbatim"
+                | "derived"
+                | "curated"
+                | "unverified"
+            )
+          }}
+          className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono"
+        >
+          <option value="verbatim">verbatim</option>
+          <option value="derived">derived</option>
+          <option value="curated">curated</option>
+          <option value="unverified">unverified</option>
+        </select>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => {
+          void publishRule()
+        }}
+        className="rounded bg-orange-500 px-4 py-1.5 font-mono font-semibold text-zinc-950"
+      >
+        Publish OPN Rule (opn_rule.publish)
+      </button>
+
+      {statusMsg ? (
+        <pre className="overflow-x-auto rounded bg-zinc-950 p-3 font-mono text-[11px] text-zinc-300">
+          {statusMsg}
+        </pre>
+      ) : null}
+    </div>
   )
 }

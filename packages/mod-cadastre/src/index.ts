@@ -86,6 +86,10 @@ export {
   type SummaryPdfUtilityRow,
 } from "./pdf/summary-pdf.js"
 export {
+  buildAnalizaReportPdf,
+  type AnalizaReportPdfResult,
+} from "./pdf/analiza-report-pdf.js"
+export {
   cadastre,
   cadastreMeta,
   cadastreStg,

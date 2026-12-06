@@ -36,3 +36,15 @@ export {
   type OpsSqlExecutor,
 } from "./commands/command-bus.js"
 export { executeReadOnlySql } from "./sql/readonly-gateway.js"
+export {
+  B2B_QUOTA_TIERS,
+  consumeDailyDxfQuota,
+  consumeMonthlyReportQuota,
+  hashApiKey,
+  validateScopedApiKey,
+  type ApiKeyScope,
+  type B2bQuotaLimits,
+  type B2bQuotaSku,
+  type QuotaConsumptionResult,
+  type ScopedApiKeyRecord,
+} from "./quotas/b2b-quotas.js"

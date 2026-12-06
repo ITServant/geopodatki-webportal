@@ -14,6 +14,7 @@ import {
   WorkerRunner,
 } from "@itservant/core/worker"
 import {
+  buildAnalizaReportPdf,
   buildGursPmtilesArchives,
   computeArtifactSha256,
   type ElaborateV1,
@@ -163,6 +164,22 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
 
   runner.registerHandler("export-dxf", runCadastreExport)
   runner.registerHandler("export-gpkg", runCadastreExport)
+  runner.registerHandler("export-pdf", async (ctx: JobHandlerContext) => {
+    const payload = ctx.job.payload as {
+      elaborate: ElaborateV1
+      exporterVersion?: string
+      generatedDateSl?: string
+    }
+    const result = buildAnalizaReportPdf(payload.elaborate, {
+      exporterVersion: payload.exporterVersion,
+      generatedDateSl: payload.generatedDateSl,
+    })
+    logger.info("Generated Porocilo PDF export", {
+      contentHash: result.contentHash,
+      objectKey: result.objectKey,
+      bytes: result.pdfBytes.length,
+    })
+  })
 
   return runner
 }

@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  B2B_QUOTA_TIERS,
   BUSINESS_RATE_CARD,
   COMMAND_SET_V1,
+  consumeDailyDxfQuota,
+  consumeMonthlyReportQuota,
   CONSUMER_RATE_CARD,
   CREDITS_RATE_CARD,
   ENTITLEMENT_MATRIX,
   evaluateCommandApproval,
   executeModOpsCommand,
   executeReadOnlySql,
+  hashApiKey,
   NON_VAT_PRICE_LABEL,
   normalizeSiTaxNumber,
+  validateScopedApiKey,
 } from "../index.js"
 
 describe("mod-ops Phase 1.5 core", () => {
@@ -122,5 +127,50 @@ describe("mod-ops Phase 1.5 core", () => {
     expect(ENTITLEMENT_MATRIX.pro_plus.monthlyReports).toBe(25)
     expect(ENTITLEMENT_MATRIX.studio.monthlyReports).toBe(60)
     expect(ENTITLEMENT_MATRIX.pro.rollover).toBe(false)
+  })
+
+  it("enforces atomic B2B quotas (8/25/60, 200/day DXF) and scoped API key checks", async () => {
+    expect(B2B_QUOTA_TIERS.b2b_pro_monthly.rolloverAllowed).toBe(false)
+    const rawKey = "gp_live_demo_secret_key"
+    const record = {
+      keyId: "k-1",
+      companyId: "comp-1",
+      keySha256Hex: hashApiKey(rawKey),
+      scopes: ["parcels:read", "reports:generate"] as const,
+      sku: "b2b_pro_monthly" as const,
+    }
+    expect(
+      validateScopedApiKey(rawKey, "reports:generate", [record])?.keyId
+    ).toBe("k-1")
+    expect(validateScopedApiKey(rawKey, "dxf:export", [record])).toBeNull()
+
+    const mockSql = {
+      query: async <T = Record<string, unknown>>(text: string) => {
+        if (text.includes("ops.b2b_usage_monthly")) {
+          return { rows: [{ reports_used: 8 } as T] }
+        }
+
+        return { rows: [] }
+      },
+    }
+    const okQuota = await consumeMonthlyReportQuota(mockSql, {
+      companyId: "comp-1",
+      sku: "b2b_pro_monthly",
+      periodKey: "2026-12",
+    })
+    expect(okQuota).toEqual({
+      allowed: true,
+      used: 8,
+      limit: 8,
+      periodKey: "2026-12",
+    })
+
+    const blockedDxf = await consumeDailyDxfQuota(mockSql, {
+      companyId: "comp-1",
+      sku: "b2b_pro_monthly",
+      dayKey: "2026-12-06",
+    })
+    expect(blockedDxf.allowed).toBe(false)
+    expect(blockedDxf.limit).toBe(200)
   })
 })
