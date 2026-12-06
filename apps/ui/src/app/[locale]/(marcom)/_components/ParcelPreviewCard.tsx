@@ -184,31 +184,59 @@ export function ParcelPreviewCard({ parcels }: { parcels: ParcelSummaryV1[] }) {
               STAVBA
             </text>
 
-            {/* Dashed extended roof outline (STAVBE_OBRIS) */}
-            {showObris && parcel.hasUnregisteredExtension ? (
-              <g>
-                <rect
-                  x="206"
-                  y="52"
-                  width="38"
-                  height="36"
-                  fill="var(--gp-map-nrp-agri)"
-                  stroke="var(--gp-status-warn)"
-                  strokeWidth="1.75"
-                  strokeDasharray="4 3"
-                />
-                <text
-                  x="225"
-                  y="73"
-                  textAnchor="middle"
-                  fill="var(--gp-status-warn)"
-                  fontSize="7.5"
-                  fontFamily="var(--font-mono)"
-                  fontWeight="600"
-                >
-                  OBRIS
-                </text>
-              </g>
+            {/* Dashed roof outline (STAVBE_OBRIS) */}
+            {showObris ? (
+              parcel.hasUnregisteredExtension ? (
+                <g>
+                  <rect
+                    x="206"
+                    y="52"
+                    width="38"
+                    height="36"
+                    fill="var(--gp-accent)"
+                    fillOpacity="0.14"
+                    stroke="var(--gp-accent)"
+                    strokeWidth="1.75"
+                    strokeDasharray="4 3"
+                  />
+                  <text
+                    x="225"
+                    y="73"
+                    textAnchor="middle"
+                    fill="var(--gp-accent-strong)"
+                    fontSize="7.5"
+                    fontFamily="var(--font-mono)"
+                    fontWeight="600"
+                  >
+                    OBRIS
+                  </text>
+                </g>
+              ) : (
+                <g>
+                  <rect
+                    x="110"
+                    y="42"
+                    width="98"
+                    height="52"
+                    fill="var(--gp-accent)"
+                    fillOpacity="0.14"
+                    stroke="var(--gp-accent)"
+                    strokeWidth="1.75"
+                    strokeDasharray="4 3"
+                  />
+                  <text
+                    x="159"
+                    y="38"
+                    textAnchor="middle"
+                    fill="var(--gp-accent-strong)"
+                    fontSize="7.5"
+                    fontFamily="var(--font-mono)"
+                    fontWeight="600"
+                  >
+                    OBRIS
+                  </text>
+                </g>
+              )
             ) : null}
           </svg>
 

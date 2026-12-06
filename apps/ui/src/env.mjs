@@ -16,7 +16,7 @@ export const env = createEnv({
   server: {
     APP_PUBLIC_URL: z.string().url().optional(),
     DATABASE_URL_APP: z.string().optional(),
-    STRAPI_ENABLED: optionalZodBoolean(),
+    STRAPI_ENABLED: optionalZodBoolean().default(false),
     DEBUG_STATIC_PARAMS_GENERATION: optionalZodBoolean(),
     SHOW_NON_BLOCKING_ERRORS: optionalZodBoolean(),
     DEBUG_STRAPI_CLIENT_API_CALLS: optionalZodBoolean(),
@@ -96,6 +96,7 @@ export const env = createEnv({
   runtimeEnv: {
     // server
     APP_PUBLIC_URL: process.env.APP_PUBLIC_URL,
+    STRAPI_ENABLED: process.env.STRAPI_ENABLED,
     DEBUG_STATIC_PARAMS_GENERATION: process.env.DEBUG_STATIC_PARAMS_GENERATION,
     DEBUG_STRAPI_CLIENT_API_CALLS: process.env.DEBUG_STRAPI_CLIENT_API_CALLS,
     SHOW_NON_BLOCKING_ERRORS: process.env.SHOW_NON_BLOCKING_ERRORS,

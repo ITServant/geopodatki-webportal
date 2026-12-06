@@ -22,6 +22,8 @@ vi.mock("@/lib/logging", () => ({
   withSpan: vi.fn(),
 }))
 
+import { logError } from "@/lib/logging"
+
 import {
   buildRedirectDestinationUrl,
   clearRedirectCache,
@@ -33,7 +35,20 @@ describe("redirect helpers", () => {
     vi.clearAllMocks()
     vi.useRealTimers()
     clearRedirectCache()
+    process.env.STRAPI_ENABLED = "true"
     fetchManyMock.mockResolvedValue([])
+  })
+
+  it("skips Strapi redirect fetch and logs zero errors when STRAPI_ENABLED is unset or false", async () => {
+    delete process.env.STRAPI_ENABLED
+    await expect(findRedirectForPath("/old-page", "sl")).resolves.toBeNull()
+    expect(fetchManyMock).not.toHaveBeenCalled()
+    expect(logError).not.toHaveBeenCalled()
+
+    process.env.STRAPI_ENABLED = "false"
+    await expect(findRedirectForPath("/old-page", "sl")).resolves.toBeNull()
+    expect(fetchManyMock).not.toHaveBeenCalled()
+    expect(logError).not.toHaveBeenCalled()
   })
 
   it("preserves the current query string when destination has none", () => {

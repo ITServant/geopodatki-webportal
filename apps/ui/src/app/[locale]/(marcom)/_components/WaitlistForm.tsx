@@ -2,6 +2,7 @@
 
 import { Building2, CheckCircle2, Home, Loader2 } from "lucide-react"
 import { useState, type FormEvent } from "react"
+import { z } from "zod"
 
 import { getConsent } from "@/lib/cookie-consent"
 
@@ -22,6 +23,22 @@ export function WaitlistForm() {
     e.preventDefault()
     setErrorMsg(null)
 
+    const trimmedName = name.trim()
+
+    if (!trimmedName) {
+      setErrorMsg("Vnesite ime in priimek ali naziv podjetja.")
+
+      return
+    }
+
+    const trimmedEmail = email.trim()
+
+    if (!trimmedEmail || !z.string().email().safeParse(trimmedEmail).success) {
+      setErrorMsg("Vnesite veljaven e-poštni naslov.")
+
+      return
+    }
+
     if (!consentAccepted) {
       setErrorMsg("Za prijavo potrdite soglasje za obdelavo podatkov.")
 
@@ -31,8 +48,8 @@ export function WaitlistForm() {
     setSubmitting(true)
     try {
       const payload: Record<string, unknown> = {
-        name: name.trim(),
-        email: email.trim(),
+        name: trimmedName,
+        email: trimmedEmail,
         track,
         consentAccepted,
         website,
@@ -91,6 +108,7 @@ export function WaitlistForm() {
 
   return (
     <form
+      noValidate
       onSubmit={handleSubmit}
       className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm"
     >
