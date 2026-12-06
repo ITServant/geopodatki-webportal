@@ -96,6 +96,7 @@ export const env = createEnv({
   runtimeEnv: {
     // server
     APP_PUBLIC_URL: process.env.APP_PUBLIC_URL,
+    DATABASE_URL_APP: process.env.DATABASE_URL_APP,
     STRAPI_ENABLED: process.env.STRAPI_ENABLED,
     DEBUG_STATIC_PARAMS_GENERATION: process.env.DEBUG_STATIC_PARAMS_GENERATION,
     DEBUG_STRAPI_CLIENT_API_CALLS: process.env.DEBUG_STRAPI_CLIENT_API_CALLS,

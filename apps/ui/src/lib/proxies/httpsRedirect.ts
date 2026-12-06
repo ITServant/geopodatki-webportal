@@ -7,6 +7,10 @@ import { isDevelopment } from "@/lib/general-helpers"
  * Returns null if no redirect is needed.
  */
 export const httpsRedirect = (req: NextRequest): NextResponse | null => {
+  if (process.env.DISABLE_HTTPS_REDIRECT === "true") {
+    return null
+  }
+
   const xForwardedProto = req.headers.get("x-forwarded-proto")
   const host = req.headers.get("host") ?? ""
   const isDev = isDevelopment() || host.includes("localhost")
