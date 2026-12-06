@@ -4,7 +4,7 @@ import { useState } from "react"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
-import { formatEur } from "@/lib/format-si"
+import { formatDecimalSI, formatEur } from "@/lib/format-si"
 
 export function IzracunClient() {
   const [landPriceEur, setLandPriceEur] = useState(120_000)
@@ -27,7 +27,7 @@ export function IzracunClient() {
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
           <div>
             <span className="inline-block rounded-full bg-[var(--gp-surface-muted)] px-3 py-1 font-mono text-xs font-semibold text-[var(--gp-accent)]">
-              vaše predpostavke
+              Vaše predpostavke
             </span>
             <h1 className="mt-2 text-[clamp(1.75rem,3.6vw,2.6rem)] font-extrabold tracking-[-0.02em]">
               Informativni izračun donosnosti investicije
@@ -149,7 +149,7 @@ export function IzracunClient() {
               Ocenjeni donos (ROI)
             </p>
             <p className="gp-num mt-1 text-2xl font-bold text-[var(--gp-accent)]">
-              {formatEur(netMargin)} ({roiPct.toFixed(1)} %)
+              {formatEur(netMargin)} ({formatDecimalSI(roiPct, 1)} %)
             </p>
           </div>
         </section>

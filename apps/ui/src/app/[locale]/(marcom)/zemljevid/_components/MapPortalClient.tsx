@@ -110,47 +110,57 @@ interface PilotExampleItem {
 
 const PILOT_EXAMPLES: PilotExampleItem[] = [
   {
-    title: "Ljubljana — družinska hiša",
-    subtitle: "k.o. Vič · 648 m² · stavbno zemljišče",
-    koId: 1736,
-    parcelNumber: "412/3",
-    coordsWgs84: toWgs84(PRIMER_PRIKAZA_PARCELS[0]!.centroidD96TM),
-    parcel: PRIMER_PRIKAZA_PARCELS[0]!,
-  },
-  {
-    title: "Šentvid — zazidljiva parcela",
-    subtitle: "k.o. Šentvid · 760 m² · urejena meja",
-    koId: 1732,
-    parcelNumber: "108/2",
-    coordsWgs84: toWgs84([458_620, 107_420]),
+    title: "Ljubljana Vič — družinska hiša",
+    subtitle: "k.o. Vič (1723) · 494 m² · urejena meja",
+    koId: 1723,
+    parcelNumber: "699",
+    coordsWgs84: toWgs84([459_889.03, 100_607.03]),
     parcel: {
       ...PRIMER_PRIKAZA_PARCELS[0]!,
-      eid: "10010000173201082",
-      koId: 1732,
-      koName: "Šentvid nad Ljubljano",
+      eid: "100100000277540800",
+      koId: 1723,
+      koName: "Vič",
       municipality: "Ljubljana",
-      parcelNumber: "108/2",
-      areaOfficialM2: 760,
+      parcelNumber: "699",
+      areaOfficialM2: 494,
       boundaryStatus: "UREJENA",
-      centroidD96TM: [458_620, 107_420],
+      centroidD96TM: [459_889.03, 100_607.03],
     },
   },
   {
-    title: "Obala — Koper",
-    subtitle: "k.o. Koper · 615 m² · stanovanjsko",
-    koId: 2605,
-    parcelNumber: "845/1",
-    coordsWgs84: toWgs84([398_950, 46_180]),
+    title: "Šentvid (Vižmarje) — zazidljiva parcela",
+    subtitle: "k.o. Vižmarje (1753) · 493 m² · urejena meja",
+    koId: 1753,
+    parcelNumber: "1048/2",
+    coordsWgs84: toWgs84([458_383.31, 107_522.93]),
     parcel: {
       ...PRIMER_PRIKAZA_PARCELS[0]!,
-      eid: "10010000260508451",
-      koId: 2605,
-      koName: "Koper",
-      municipality: "Koper",
-      parcelNumber: "845/1",
-      areaOfficialM2: 615,
+      eid: "100100000279606518",
+      koId: 1753,
+      koName: "Vižmarje",
+      municipality: "Ljubljana",
+      parcelNumber: "1048/2",
+      areaOfficialM2: 493,
       boundaryStatus: "UREJENA",
-      centroidD96TM: [398_950, 46_180],
+      centroidD96TM: [458_383.31, 107_522.93],
+    },
+  },
+  {
+    title: "Obala — Koper (Semedela)",
+    subtitle: "k.o. Semedela (2606) · 483 m² · stanovanjsko",
+    koId: 2606,
+    parcelNumber: "100/7",
+    coordsWgs84: toWgs84([398_791.68, 45_795.31]),
+    parcel: {
+      ...PRIMER_PRIKAZA_PARCELS[0]!,
+      eid: "100100000323504255",
+      koId: 2606,
+      koName: "Semedela",
+      municipality: "Koper",
+      parcelNumber: "100/7",
+      areaOfficialM2: 483,
+      boundaryStatus: "UREJENA",
+      centroidD96TM: [398_791.68, 45_795.31],
     },
   },
 ]
@@ -205,6 +215,37 @@ function findSampleParcel(
         (p.parcelNumber === parcelNumber || p.parcelNumber === normalized)
     ) ?? null
   )
+}
+
+function haversineKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
+
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+function formatSelectedParcelsCount(count: number): string {
+  const mod100 = count % 100
+  if (mod100 === 1) return `${String(count)} parcela`
+  if (mod100 === 2) return `${String(count)} parceli`
+  if (mod100 === 3 || mod100 === 4) return `${String(count)} parcele`
+  const mod10 = count % 10
+  if (mod10 === 1 && mod100 !== 11) return `${String(count)} parcela`
+  if (mod10 === 2 && mod100 !== 12) return `${String(count)} parceli`
+  if ((mod10 === 3 || mod10 === 4) && mod100 !== 13 && mod100 !== 14) {
+    return `${String(count)} parcele`
+  }
+
+  return `${String(count)} parcel`
 }
 
 function buildBuildabilitySummary(parcel: ParcelSummaryV1): string {
@@ -312,6 +353,8 @@ export function MapPortalClient({
   )
   const [houseNumberInput, setHouseNumberInput] = useState("")
   const [houseSearchBusy, setHouseSearchBusy] = useState(false)
+  const [houseSearchError, setHouseSearchError] = useState<string | null>(null)
+  const [searchInputQuery, setSearchInputQuery] = useState(initialQuery)
 
   const mergeModeRef = useRef(mergeMode)
   useEffect(() => {
@@ -355,6 +398,10 @@ export function MapPortalClient({
     (parcel: ParcelSummaryV1, coords?: [number, number] | null) => {
       setMatchedParcel(parcel)
       setPendingLocation(null)
+      setHouseSearchError(null)
+      setSearchInputQuery(
+        `${parcel.koName} (${String(parcel.koId)}), parcela ${parcel.parcelNumber}`
+      )
       const targetCoords = coords ?? parcel.centroidD96TM
       flyToCoordinates(targetCoords, 16.8)
       updateSelectedSketch(mapRef.current, parcel.centroidD96TM)
@@ -370,6 +417,8 @@ export function MapPortalClient({
 
   const handleSelectSuggestion = useCallback(
     (item: OmniboxSuggestion) => {
+      setHouseSearchError(null)
+      setSearchInputQuery(item.addressLabel)
       if (item.centroid) {
         flyToCoordinates(item.centroid, 16.8)
       }
@@ -384,9 +433,8 @@ export function MapPortalClient({
       updateSelectedSketch(mapRef.current, null)
       setMatchedParcel(null)
       const isStreetOnly =
-        item.kind === "street" &&
-        !item.housenumber &&
-        !/\b\d+[a-zA-Z]?\b/.test(item.addressLabel)
+        (item.kind === "street" || item.kind === "settlement") &&
+        !item.housenumber?.trim()
       const streetBase =
         item.street || item.addressLabel.split(",", 1)[0]?.trim() || ""
       setHouseNumberInput("")
@@ -414,19 +462,60 @@ export function MapPortalClient({
       const base = pendingLocation?.streetBase?.trim()
       if (!num || !base) return
       setHouseSearchBusy(true)
+      setHouseSearchError(null)
       try {
-        const res = await fetch(
-          `/api/search/suggest?q=${encodeURIComponent(`${base} ${num}`)}&limit=3`
-        )
+        const params = new URLSearchParams({
+          q: `${base} ${num}`,
+          limit: "5",
+        })
+        if (pendingLocation?.coords) {
+          params.set("lon", String(pendingLocation.coords[0]))
+          params.set("lat", String(pendingLocation.coords[1]))
+          params.set("maxDistKm", "5")
+        }
+        const res = await fetch(`/api/search/suggest?${params.toString()}`)
         if (res.ok) {
           const data = (await res.json()) as {
             suggestions?: OmniboxSuggestion[]
           }
-          const best = data.suggestions?.[0]
-          if (best) {
-            handleSelectSuggestion(best)
+          const mainToken =
+            base
+              .toLowerCase()
+              .split(/\s+/)
+              .find((t) => t.length >= 3) ?? base.toLowerCase()
+          const matched = (data.suggestions ?? []).find((candidate) => {
+            const hasHouse =
+              candidate.kind === "house" ||
+              Boolean(candidate.housenumber?.trim())
+            if (!hasHouse) return false
+            const candidateText =
+              `${candidate.street ?? ""} ${candidate.addressLabel}`.toLowerCase()
+            if (mainToken && !candidateText.includes(mainToken)) {
+              return false
+            }
+            if (pendingLocation?.coords && candidate.centroid) {
+              const candWgs = toWgs84(candidate.centroid)
+              const dist = haversineKm(
+                pendingLocation.coords[1],
+                pendingLocation.coords[0],
+                candWgs[1],
+                candWgs[0]
+              )
+              if (dist > 5) return false
+            }
+
+            return true
+          })
+
+          if (matched) {
+            handleSelectSuggestion(matched)
+
+            return
           }
         }
+        setHouseSearchError(
+          `Hišne številke ${num} na tej lokaciji nismo našli — približajte zemljevid ali kliknite neposredno na parcelo.`
+        )
       } finally {
         setHouseSearchBusy(false)
       }
@@ -437,6 +526,8 @@ export function MapPortalClient({
   const resetToWelcome = useCallback(() => {
     setMatchedParcel(null)
     setPendingLocation(null)
+    setHouseSearchError(null)
+    setSearchInputQuery("")
     setMergedParcels([])
     syncSelectedFeatureStates([])
     updateSelectedSketch(mapRef.current, null)
@@ -909,6 +1000,14 @@ export function MapPortalClient({
                   </button>
                 </div>
               </label>
+              {houseSearchError ? (
+                <p
+                  role="status"
+                  className="text-xs leading-relaxed text-[var(--gp-status-warn)]"
+                >
+                  {houseSearchError}
+                </p>
+              ) : null}
             </form>
           ) : null}
 
@@ -1031,10 +1130,12 @@ export function MapPortalClient({
           <div className="relative z-30 border-b border-[var(--gp-line)] p-4">
             <AddressOmnibox
               mode="map"
-              initialQuery={initialQuery}
+              initialQuery={searchInputQuery}
               onSelectSuggestion={handleSelectSuggestion}
               onSubmitQuery={(q) => {
                 setMatchedParcel(null)
+                setHouseSearchError(null)
+                setSearchInputQuery(q)
                 setPendingLocation({ label: q, coords: null })
                 setSheetState("peek")
               }}
@@ -1058,10 +1159,12 @@ export function MapPortalClient({
             <div className="pointer-events-auto w-full md:hidden">
               <AddressOmnibox
                 mode="map"
-                initialQuery={initialQuery}
+                initialQuery={searchInputQuery}
                 onSelectSuggestion={handleSelectSuggestion}
                 onSubmitQuery={(q) => {
                   setMatchedParcel(null)
+                  setHouseSearchError(null)
+                  setSearchInputQuery(q)
                   setPendingLocation({ label: q, coords: null })
                   setSheetState("peek")
                 }}
@@ -1201,14 +1304,14 @@ export function MapPortalClient({
 
           {/* Multi-Parcel Merge Action Bar */}
           {mergeMode && mergedParcels.length > 0 ? (
-            <div className="gp-map-overlay absolute right-4 bottom-5 left-4 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-[var(--gp-accent)] bg-[var(--gp-surface)] px-4 py-2.5 shadow-xl">
+            <div className="gp-map-overlay absolute right-4 bottom-5 left-4 z-30 flex items-center justify-between gap-3 rounded-2xl border border-[var(--gp-accent)] bg-[var(--gp-surface)] px-4 py-2.5 shadow-xl md:left-auto md:min-w-[300px]">
               <p className="gp-num text-xs font-semibold text-[var(--gp-ink)]">
-                Izbrane: {String(mergedParcels.length)} parcel · Skupaj{" "}
-                {formatAreaM2(totalMergedArea)}
+                Izbrano: {formatSelectedParcelsCount(mergedParcels.length)} ·
+                Skupaj {formatAreaM2(totalMergedArea)}
               </p>
               <Link
                 href="/moje/parcele"
-                className="rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
+                className="shrink-0 rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
               >
                 Primerjaj
               </Link>

@@ -65,7 +65,11 @@ export class PhotonFallbackClient {
     this.fetchFn = options?.fetchFn ?? fetch
   }
 
-  async search(query: string, limit = 5): Promise<PhotonHit[]> {
+  async search(
+    query: string,
+    limit = 5,
+    options?: { lat?: number; lon?: number }
+  ): Promise<PhotonHit[]> {
     const normalized = query.trim()
     if (!this.baseUrl || !normalized) {
       return []
@@ -77,7 +81,20 @@ export class PhotonFallbackClient {
     }, this.timeoutMs)
 
     try {
-      const url = `${this.baseUrl}/api?q=${encodeURIComponent(normalized)}&limit=${String(limit)}`
+      const params = new URLSearchParams({
+        q: normalized,
+        limit: String(limit),
+      })
+      if (
+        typeof options?.lat === "number" &&
+        Number.isFinite(options.lat) &&
+        typeof options?.lon === "number" &&
+        Number.isFinite(options.lon)
+      ) {
+        params.set("lat", String(options.lat))
+        params.set("lon", String(options.lon))
+      }
+      const url = `${this.baseUrl}/api?${params.toString()}`
       const response = await this.fetchFn(url, {
         signal: controller.signal,
         headers: { accept: "application/json" },

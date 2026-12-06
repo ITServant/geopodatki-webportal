@@ -1,7 +1,7 @@
 "use client"
 
 import { PRIMER_PRIKAZA_PARCELS } from "@itservant/mod-cadastre"
-import { EyeOff, Heart, Layers } from "lucide-react"
+import { EyeOff, GitCompare, Layers, Star, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
@@ -166,7 +166,7 @@ export function MojeParceleClient() {
                     </span>
                   </div>
 
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="grid gap-3 sm:grid-cols-2">
                     <input
                       type="number"
                       value={item.askingPriceEur}
@@ -181,7 +181,7 @@ export function MojeParceleClient() {
                         )
                       }}
                       placeholder="Zahtevana cena (EUR)"
-                      className="gp-num rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs"
+                      className="gp-num min-h-[38px] rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-xs"
                     />
                     <input
                       type="url"
@@ -195,7 +195,7 @@ export function MojeParceleClient() {
                         )
                       }}
                       placeholder="URL oglasa (npr. nepremicnine.net/...)"
-                      className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs"
+                      className="min-h-[38px] rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-xs"
                     />
                   </div>
                 </div>
@@ -206,13 +206,13 @@ export function MojeParceleClient() {
                     onClick={() => {
                       toggleField(item.eid, "favourite")
                     }}
-                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                       item.favourite
                         ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
-                        : "bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)]"
+                        : "bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
                     }`}
                   >
-                    <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Star className="h-3.5 w-3.5" aria-hidden="true" />
                     Priljubljena
                   </button>
                   <button
@@ -220,12 +220,13 @@ export function MojeParceleClient() {
                     onClick={() => {
                       toggleField(item.eid, "selectedForCompare")
                     }}
-                    className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                       item.selectedForCompare
                         ? "bg-[var(--gp-ink)] text-[var(--gp-bg)]"
-                        : "bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)]"
+                        : "bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
                     }`}
                   >
+                    <GitCompare className="h-3.5 w-3.5" aria-hidden="true" />
                     Primerjajte ({compared.length}/5)
                   </button>
                   <button
@@ -233,10 +234,10 @@ export function MojeParceleClient() {
                     onClick={() => {
                       toggleField(item.eid, "selectedForMerge")
                     }}
-                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                       item.selectedForMerge
                         ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
-                        : "bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)]"
+                        : "bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
                     }`}
                   >
                     <Layers className="h-3.5 w-3.5" aria-hidden="true" />
@@ -247,8 +248,9 @@ export function MojeParceleClient() {
                     onClick={() => {
                       toggleField(item.eid, "rejected")
                     }}
-                    className="rounded-full bg-[var(--gp-surface-muted)] px-3 py-1 text-xs text-[var(--gp-ink-muted)]"
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[var(--gp-surface-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-ink-muted)] transition hover:text-[var(--gp-ink)]"
                   >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     Zavrnite
                   </button>
                 </div>

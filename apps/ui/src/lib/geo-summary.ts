@@ -8,7 +8,7 @@ import { getGeoPool } from "./geo-db"
 
 export interface AddressSuggestion {
   source: "gurs" | "photon"
-  kind?: "house" | "street" | "parcel"
+  kind?: "house" | "street" | "settlement" | "parcel"
   street?: string | null
   housenumber?: string | null
   eid: string | null

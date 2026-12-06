@@ -7,7 +7,7 @@ import { useRouter } from "@/lib/navigation"
 
 export interface OmniboxSuggestion {
   source: "gurs" | "photon"
-  kind?: "house" | "street" | "parcel"
+  kind?: "house" | "street" | "settlement" | "parcel"
   street?: string | null
   housenumber?: string | null
   eid: string | null
@@ -34,12 +34,15 @@ function classifySuggestion(item: OmniboxSuggestion): {
   }
 
   const hasHouseNumber =
-    item.kind === "house" ||
-    Boolean(item.housenumber) ||
-    /\b\d+[a-zA-Z]?\b/.test(item.addressLabel)
+    item.kind === "house" || Boolean(item.housenumber?.trim())
+  const kindLabel = hasHouseNumber
+    ? "Hišna številka"
+    : item.kind === "street" || Boolean(item.street?.trim())
+      ? "Ulica"
+      : "Naselje"
 
   return {
-    kindLabel: hasHouseNumber ? "Hišna številka" : "Ulica",
+    kindLabel,
     subLabel: item.source === "photon" ? "Naslovni register" : "GURS",
   }
 }
@@ -88,11 +91,19 @@ export function AddressOmnibox({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
+  const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery)
   const [query, setQuery] = useState(initialQuery)
   const [suggestions, setSuggestions] = useState<OmniboxSuggestion[]>([])
   const [isOpen, setIsOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
+
+  if (prevInitialQuery !== initialQuery) {
+    setPrevInitialQuery(initialQuery)
+    setQuery(initialQuery)
+    setIsOpen(false)
+    setActiveIndex(-1)
+  }
 
   useEffect(() => {
     const trimmed = query.trim()

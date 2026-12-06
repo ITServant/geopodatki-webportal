@@ -6,7 +6,11 @@ import { setRequestLocale } from "next-intl/server"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
-import { formatAreaM2, formatDistanceKm } from "@/lib/format-si"
+import {
+  formatAreaM2,
+  formatDecimalSI,
+  formatDistanceKm,
+} from "@/lib/format-si"
 import { getFreeParcelSummary } from "@/lib/geo-summary"
 import { Link } from "@/lib/navigation"
 
@@ -102,7 +106,15 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
       />
       <MarcomHeader />
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+        <div>
+          <Link
+            href={`/?ko=${String(result.koId)}&st=${encodeURIComponent(result.parcelNumber)}`}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--gp-accent)] hover:underline"
+          >
+            ← Nazaj na zemljevid
+          </Link>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
           <div>
             <p className="font-mono text-xs font-medium tracking-wide text-[var(--gp-ink-muted)] uppercase">
               Informativni povzetek · k.o. {result.koName} ({result.koId})
@@ -149,7 +161,7 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
             </p>
             {areaDeltaHighlight ? (
               <p className="gp-num mt-1 text-xs font-semibold text-[var(--gp-status-warn)]">
-                Odstopanje: {result.areaDeltaPct.toFixed(2)} %
+                Odstopanje: {formatDecimalSI(result.areaDeltaPct, 2)} %
               </p>
             ) : null}
           </div>
@@ -160,7 +172,7 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
             <p className="gp-num mt-1 text-2xl font-bold text-[var(--gp-ink)]">
               {result.existingFz === null
                 ? "ni podatka"
-                : result.existingFz.toFixed(2)}
+                : formatDecimalSI(result.existingFz, 2)}
             </p>
           </div>
         </section>
@@ -240,7 +252,9 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
                     <span className="gp-num font-semibold text-[var(--gp-ink)]">
                       {u.nearestDistanceM === null
                         ? "ni podatka"
-                        : formatDistanceKm(u.nearestDistanceM / 1000)}
+                        : u.nearestDistanceM === 0
+                          ? "Na parceli (0 m)"
+                          : formatDistanceKm(u.nearestDistanceM)}
                     </span>
                   </li>
                 ))}

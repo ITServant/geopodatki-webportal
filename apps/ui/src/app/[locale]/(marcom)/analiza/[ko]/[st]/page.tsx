@@ -87,7 +87,15 @@ export default async function AnalizaPage({
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
       <MarcomHeader />
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-        <div className="space-y-1 pt-2">
+        <div>
+          <Link
+            href={`/?ko=${String(summary.koId)}&st=${encodeURIComponent(summary.parcelNumber)}`}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--gp-accent)] hover:underline"
+          >
+            ← Nazaj na zemljevid
+          </Link>
+        </div>
+        <div className="space-y-1 pt-1">
           <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-[var(--gp-accent)] uppercase">
             <Lock className="h-3.5 w-3.5" aria-hidden="true" />
             Plačljiva analiza · k.o. {analysis.parcel.koName} (

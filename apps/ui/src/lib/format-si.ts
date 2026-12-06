@@ -39,6 +39,17 @@ function formatNumberSI(value: number, maximumFractionDigits = 2): string {
   return formatter.format(value)
 }
 
+/** Format decimal number with Slovenian decimal comma. */
+export function formatDecimalSI(value: number, fractionDigits = 2): string {
+  const safeDigits = Math.max(0, Math.min(20, Math.trunc(fractionDigits)))
+  const formatter = new Intl.NumberFormat(SI_LOCALE, {
+    minimumFractionDigits: safeDigits,
+    maximumFractionDigits: safeDigits,
+  })
+
+  return formatter.format(value)
+}
+
 /** Format area in square meters with Slovenian decimal comma (`m²`). */
 export function formatAreaM2(squareMeters: number): string {
   return `${formatNumberSI(squareMeters, 2)} m²`

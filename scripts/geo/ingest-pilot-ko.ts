@@ -68,6 +68,199 @@ const PILOT_HOUSE_NUMBERS: PilotAddressInput[] = [
   },
 ]
 
+interface GursWfsFeature {
+  properties?: {
+    EID?: string
+    KO_ID?: number
+    NAZIV?: string
+    ST_PARCELE?: string
+    POVRSINA?: number
+    UPRAVNI_STATUSI_NAZIV_SL?: string
+    BONITETA?: number | null
+    E_CEN?: number
+    N_CEN?: number
+  }
+  geometry?: {
+    type?: string
+    coordinates?: number[][][] | number[][][][]
+  }
+}
+
+const PILOT_WFS_BBOXES: {
+  name: string
+  municipality: string
+  bbox: [number, number, number, number]
+  count: number
+}[] = [
+  {
+    name: "Ljubljana Vič (center 1723/699)",
+    municipality: "Ljubljana",
+    bbox: [459_739, 100_457, 460_039, 100_757],
+    count: 150,
+  },
+  {
+    name: "Ljubljana Vič",
+    municipality: "Ljubljana",
+    bbox: [459_412, 99_943, 460_212, 100_743],
+    count: 250,
+  },
+  {
+    name: "Ljubljana Trnovo (Krakovska)",
+    municipality: "Ljubljana",
+    bbox: [461_140, 100_520, 461_940, 101_320],
+    count: 200,
+  },
+  {
+    name: "Šentvid (center 1753/1048-2)",
+    municipality: "Ljubljana",
+    bbox: [458_233, 107_373, 458_533, 107_673],
+    count: 150,
+  },
+  {
+    name: "Šentvid nad Ljubljano",
+    municipality: "Ljubljana",
+    bbox: [458_220, 107_020, 459_020, 107_820],
+    count: 200,
+  },
+  {
+    name: "Koper (center 2606/100-7)",
+    municipality: "Koper",
+    bbox: [398_642, 45_645, 398_942, 45_945],
+    count: 150,
+  },
+  {
+    name: "Koper",
+    municipality: "Koper",
+    bbox: [398_550, 45_780, 399_350, 46_580],
+    count: 200,
+  },
+]
+
+function normalizeOuterRing(rawRing: number[][]): [number, number][] {
+  const pts: [number, number][] = rawRing
+    .filter((pt) => Array.isArray(pt) && pt.length >= 2)
+    .map((pt) => [Number(pt[0]), Number(pt[1])])
+  if (pts.length > 3) {
+    const first = pts[0]!
+    const last = pts.at(-1)!
+    if (
+      Math.abs(first[0] - last[0]) < 0.001 &&
+      Math.abs(first[1] - last[1]) < 0.001
+    ) {
+      pts.pop()
+    }
+  }
+
+  return pts
+}
+
+function parseGursWfsFeature(
+  feat: GursWfsFeature,
+  zoneName: string,
+  municipality: string,
+  id: number,
+  seenKeys: Set<string>
+): PilotParcelFeature | null {
+  const props = feat.properties
+  const geom = feat.geometry
+  if (!props?.KO_ID || !props.ST_PARCELE || !geom?.coordinates) return null
+
+  const key = `${String(props.KO_ID)}:${props.ST_PARCELE}`
+  if (seenKeys.has(key)) return null
+
+  let rawRing: number[][] | undefined
+  if (geom.type === "Polygon") {
+    rawRing = (geom.coordinates as number[][][])[0]
+  } else if (geom.type === "MultiPolygon") {
+    rawRing = (geom.coordinates as number[][][][])[0]?.[0]
+  }
+  if (!rawRing || rawRing.length < 3) return null
+  const ringD96 = normalizeOuterRing(rawRing)
+  if (ringD96.length < 3) return null
+
+  seenKeys.add(key)
+  const koId = Number(props.KO_ID)
+  const koNameRaw = (props.NAZIV ?? "").replace(/^\d+\s+/, "").trim()
+  const area = Math.round(Number(props.POVRSINA ?? 0))
+  const urejena =
+    props.UPRAVNI_STATUSI_NAZIV_SL?.toLowerCase() === "urejena" ? 1 : 0
+  const nrp =
+    area > 4500 && props.BONITETA
+      ? "K1"
+      : area > 8000
+        ? "G"
+        : area < 300
+          ? "PC"
+          : "SSse"
+
+  return {
+    id,
+    ko: String(koId),
+    koName: koNameRaw || zoneName,
+    municipality,
+    st: props.ST_PARCELE,
+    area,
+    urejena,
+    nrp,
+    fz: 0.24,
+    ringD96,
+  }
+}
+
+async function fetchLiveGursParcels(): Promise<PilotParcelFeature[]> {
+  const out: PilotParcelFeature[] = []
+  const seenKeys = new Set<string>()
+  let seq = 1
+
+  for (const zone of PILOT_WFS_BBOXES) {
+    const bboxStr = `${zone.bbox.join(",")},EPSG:3794`
+    const url =
+      `https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs?service=WFS&version=2.0.0` +
+      `&request=GetFeature&typeNames=SI.GURS.KN:PARCELE` +
+      `&bbox=${encodeURIComponent(bboxStr)}&srsName=EPSG:3794` +
+      `&count=${String(zone.count)}&outputFormat=application/json`
+
+    try {
+      const res = await fetch(url, {
+        headers: { "user-agent": "geopodatki.si/1.0" },
+        signal: AbortSignal.timeout(15_000),
+      })
+      if (!res.ok) {
+        console.warn(
+          `WFS bbox ${zone.name} returned HTTP ${String(res.status)}`
+        )
+        continue
+      }
+      const fc = (await res.json()) as { features?: GursWfsFeature[] }
+      const features = Array.isArray(fc.features) ? fc.features : []
+      let added = 0
+      for (const feat of features) {
+        const parsed = parseGursWfsFeature(
+          feat,
+          zone.name,
+          zone.municipality,
+          seq,
+          seenKeys
+        )
+        if (parsed) {
+          out.push(parsed)
+          seq++
+          added++
+        }
+      }
+      console.log(
+        `Fetched ${String(added)} real GURS polygons for ${zone.name}`
+      )
+    } catch (err) {
+      console.warn(
+        `WFS bbox ${zone.name} failed (${err instanceof Error ? err.message : "unknown"})`
+      )
+    }
+  }
+
+  return out
+}
+
 function buildPilotFeatures(): PilotParcelFeature[] {
   const out: PilotParcelFeature[] = []
   let seq = 1
@@ -313,11 +506,24 @@ function encodeMvtLayer(
     writeVarintField(3, item.geomType, featBytes)
 
     const geomInts: number[] = []
-    const pts = item.coordsD96.map(([e, n]) => {
+    const rawPts = item.coordsD96.map(([e, n]) => {
       const [lon, lat] = d96tmToWgs84(e, n)
 
       return projectToTilePixels(lon, lat, z, tx, ty)
     })
+
+    let pts = rawPts
+    if (item.geomType === 3 && rawPts.length >= 3) {
+      let signedArea2 = 0
+      for (let i = 0; i < rawPts.length; i++) {
+        const a = rawPts[i]!
+        const b = rawPts[(i + 1) % rawPts.length]!
+        signedArea2 += a[0] * b[1] - b[0] * a[1]
+      }
+      if (signedArea2 < 0) {
+        pts = [...rawPts].reverse()
+      }
+    }
 
     if (item.geomType === 1 && pts[0]) {
       geomInts.push((1 & 0x7) | (1 << 3), zigZag(pts[0][0]), zigZag(pts[0][1]))
@@ -715,7 +921,20 @@ async function main() {
     )
   }
 
-  const features = buildPilotFeatures()
+  const liveFeatures = await fetchLiveGursParcels()
+  const features =
+    liveFeatures.length >= 50 ? liveFeatures : buildPilotFeatures()
+  console.log(
+    `Using ${String(features.length)} parcel features (${liveFeatures.length >= 50 ? "live GURS WFS" : "offline pilot fallback"}).`
+  )
+  const samplePreview = features
+    .filter((f) => f.area >= 350 && f.area <= 1200)
+    .slice(0, 6)
+    .map(
+      (f) =>
+        `${f.ko} ${f.koName} ${f.st} (${String(f.area)}m²) @ [${String(Math.round(f.ringD96[0]![0]))},${String(Math.round(f.ringD96[0]![1]))}]`
+    )
+  console.log("Sample real parcels:", samplePreview.join(" | "))
   const archive = buildOfficialPmtilesV3(features)
 
   const outDir = path.resolve("apps/ui/data/tiles")
