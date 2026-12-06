@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
 import { authorizeControlPlaneOperator } from "@/lib/operator-auth"
-import { getOpsSqlExecutor } from "@/lib/ops-db"
+import { getGeoSqlExecutor, getOpsSqlExecutor } from "@/lib/ops-db"
+import { authErrorResponse, verifySameOrigin } from "@/lib/ops-request"
 
 const OpnRulePublishSchema = z.object({
   ruleId: z.string().min(1),
@@ -33,11 +34,11 @@ const DEFAULT_EVIDENCE_DISTRIBUTION = {
 export async function GET(req: NextRequest) {
   const auth = await authorizeControlPlaneOperator(req.headers)
   if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return authErrorResponse(auth)
   }
 
-  const sql = getOpsSqlExecutor()
-  if (!sql) {
+  const geoSql = getGeoSqlExecutor()
+  if (!geoSql) {
     return NextResponse.json({
       rules: [],
       evidenceDistributionPct: DEFAULT_EVIDENCE_DISTRIBUTION,
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const rulesRes = await sql.query(
+    const rulesRes = await geoSql.query(
       `SELECT rule_id, municipality_id, eup_code, nrp_code, parameter, value,
               source_act, citation_text, citation_locator, confidence,
               source_doc, source_url, uradni_list_ref, valid_from, valid_to,
@@ -68,9 +69,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const csrfErr = verifySameOrigin(req)
+  if (csrfErr) return csrfErr
+
   const auth = await authorizeControlPlaneOperator(req.headers)
   if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return authErrorResponse(auth)
   }
 
   const parsed = OpnRulePublishSchema.safeParse(await req.json())
@@ -81,11 +85,12 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const sql = getOpsSqlExecutor()
-  const actorId = auth.actorEmail ?? "operator"
+  const appSql = getOpsSqlExecutor()
+  const geoSql = getGeoSqlExecutor()
+  const actorId = auth.actor ?? "operator"
   const rule = parsed.data
 
-  if (!sql) {
+  if (!appSql && !geoSql) {
     return NextResponse.json({
       ok: true,
       dryRun: true,
@@ -94,62 +99,66 @@ export async function POST(req: NextRequest) {
     })
   }
 
-  const cmdResult = await executeModOpsCommand(sql, {
-    commandName: "opn_rule.publish",
-    idempotencyKey: `opn-${rule.ruleId}-${String(Date.now())}`,
-    actorId,
-    actorRole: "Operator",
-    payload: rule,
-  })
+  const cmdResult = appSql
+    ? await executeModOpsCommand(appSql, {
+        commandName: "opn_rule.publish",
+        idempotencyKey: `opn-${rule.ruleId}-${String(Date.now())}`,
+        actorId,
+        actorRole: "Operator",
+        payload: rule,
+      })
+    : null
 
-  await sql.query(
-    `INSERT INTO cadastre_meta.opn_rule (
-       rule_id, municipality_id, eup_code, nrp_code, parameter, value,
-       source_act, citation_text, citation_locator, confidence,
-       source_doc, source_url, uradni_list_ref, valid_from, valid_to,
-       reviewed_by, reviewed_at
-     )
-     VALUES (
-       $1, $2, $3, $4, $5, $6,
-       $7, $8, $9, $10,
-       $11, $12, $13, $14, $15,
-       $16, now()
-     )
-     ON CONFLICT (rule_id) DO UPDATE SET
-       value = EXCLUDED.value,
-       citation_text = EXCLUDED.citation_text,
-       citation_locator = EXCLUDED.citation_locator,
-       confidence = EXCLUDED.confidence,
-       source_doc = EXCLUDED.source_doc,
-       source_url = EXCLUDED.source_url,
-       uradni_list_ref = EXCLUDED.uradni_list_ref,
-       valid_from = EXCLUDED.valid_from,
-       valid_to = EXCLUDED.valid_to,
-       reviewed_by = EXCLUDED.reviewed_by,
-       reviewed_at = now()`,
-    [
-      rule.ruleId,
-      rule.municipalityId,
-      rule.eupCode,
-      rule.nrpCode,
-      rule.parameter,
-      rule.value,
-      rule.sourceAct,
-      rule.citationText ?? null,
-      rule.citationLocator ?? null,
-      rule.confidence,
-      rule.sourceDoc ?? null,
-      rule.sourceUrl ?? null,
-      rule.uradniListRef ?? null,
-      rule.validFrom ?? null,
-      rule.validTo ?? null,
-      actorId,
-    ]
-  )
+  if (geoSql) {
+    await geoSql.query(
+      `INSERT INTO cadastre_meta.opn_rule (
+         rule_id, municipality_id, eup_code, nrp_code, parameter, value,
+         source_act, citation_text, citation_locator, confidence,
+         source_doc, source_url, uradni_list_ref, valid_from, valid_to,
+         reviewed_by, reviewed_at
+       )
+       VALUES (
+         $1, $2, $3, $4, $5, $6,
+         $7, $8, $9, $10,
+         $11, $12, $13, $14, $15,
+         $16, now()
+       )
+       ON CONFLICT (rule_id) DO UPDATE SET
+         value = EXCLUDED.value,
+         citation_text = EXCLUDED.citation_text,
+         citation_locator = EXCLUDED.citation_locator,
+         confidence = EXCLUDED.confidence,
+         source_doc = EXCLUDED.source_doc,
+         source_url = EXCLUDED.source_url,
+         uradni_list_ref = EXCLUDED.uradni_list_ref,
+         valid_from = EXCLUDED.valid_from,
+         valid_to = EXCLUDED.valid_to,
+         reviewed_by = EXCLUDED.reviewed_by,
+         reviewed_at = now()`,
+      [
+        rule.ruleId,
+        rule.municipalityId,
+        rule.eupCode,
+        rule.nrpCode,
+        rule.parameter,
+        rule.value,
+        rule.sourceAct,
+        rule.citationText ?? null,
+        rule.citationLocator ?? null,
+        rule.confidence,
+        rule.sourceDoc ?? null,
+        rule.sourceUrl ?? null,
+        rule.uradniListRef ?? null,
+        rule.validFrom ?? null,
+        rule.validTo ?? null,
+        actorId,
+      ]
+    )
+  }
 
   return NextResponse.json({
     ok: true,
-    commandId: cmdResult.commandId,
+    commandId: cmdResult?.commandId ?? null,
     ruleId: rule.ruleId,
   })
 }

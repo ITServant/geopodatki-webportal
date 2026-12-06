@@ -35,6 +35,7 @@ describe("Sprint S2 /api/search/suggest & /povzetek PDF", () => {
     expect(blocked.status).toBe(429)
     expect(blocked.headers.get("Retry-After")).toBeTruthy()
 
+    process.env.B2B_API_KEYS = "gp_b2b_test_key_12345"
     const b2bReq = new NextRequest(
       "http://localhost/api/search/suggest?q=Vič",
       {

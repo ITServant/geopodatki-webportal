@@ -268,6 +268,13 @@ export async function ingestGursSnapshot(
   }
 
   for (const delta of batch.historyDeltas) {
+    if (
+      delta.diffSummary &&
+      typeof delta.diffSummary === "object" &&
+      !Array.isArray(delta.diffSummary)
+    ) {
+      assertNoPiiColumns(Object.keys(delta.diffSummary))
+    }
     await sql.query(
       `INSERT INTO cadastre_meta.parcel_redirect (
          old_ko_id, old_parcel_number, new_ko_id, new_parcel_number, valid_from, change_type

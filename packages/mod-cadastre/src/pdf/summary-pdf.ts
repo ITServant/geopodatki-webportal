@@ -2,6 +2,7 @@ export interface SummaryPdfUtilityRow {
   kind: string
   nearestDistanceM: number | null
   operator: string | null
+  opuscenost?: boolean
 }
 
 export interface SummaryPdfNrpRow {
@@ -39,11 +40,33 @@ function escapePdfText(input: string): string {
     .replaceAll("Ž", "Z")
     .replaceAll("–", "-")
     .replaceAll("—", "-")
+    .replaceAll("€", "EUR")
 
   return ascii
     .replaceAll("\\", "\\\\")
     .replaceAll("(", String.raw`\(`)
     .replaceAll(")", String.raw`\)`)
+}
+
+function wrapSummaryLine(line: string, maxChars = 82): string[] {
+  if (line.length <= maxChars) return [line]
+  const indent = line.startsWith("  ") ? "  " : ""
+  const words = line.trim().split(/\s+/)
+  const out: string[] = []
+  let current = indent
+  for (const word of words) {
+    const candidate =
+      current === indent ? `${current}${word}` : `${current} ${word}`
+    if (candidate.length <= maxChars) {
+      current = candidate
+    } else {
+      if (current.trim().length > 0) out.push(current)
+      current = `${indent}${word}`
+    }
+  }
+  if (current.trim().length > 0) out.push(current)
+
+  return out
 }
 
 function buildTextPageStream(lines: readonly string[]): string {
@@ -87,12 +110,13 @@ export function buildSummaryPdf(input: SummaryPdfInput): Uint8Array {
     ),
   ]
 
+  const activeUtilities = input.utilities.filter((u) => !u.opuscenost)
   const page2Lines = [
     `Teren in komunalna infrastruktura: parcela ${input.parcelNumber} (k.o. ${input.koName})`,
     `Nadmorska visina: ${input.elevM === null ? "ni podatka" : `${String(input.elevM)} m`} | Naklon: ${input.slopeDeg === null ? "ni podatka" : `${String(input.slopeDeg)} deg`} | Ekspozicija: ${input.aspect ?? "ni podatka"}`,
     "Blizina komunalne infrastrukture (samo aktivni vodi, opuscenost = false):",
-    ...(input.utilities.length > 0
-      ? input.utilities.map(
+    ...(activeUtilities.length > 0
+      ? activeUtilities.map(
           (u) =>
             `  - ${u.kind}: ${u.nearestDistanceM === null ? "ni podatka" : `${String(u.nearestDistanceM)} m`} (${u.operator ?? "ni podatka"})`
         )
@@ -101,8 +125,12 @@ export function buildSummaryPdf(input: SummaryPdfInput): Uint8Array {
     `Datum priprave: ${input.generatedDateSl} | Ta dokument je informativni povzetek.`,
   ]
 
-  const stream1 = buildTextPageStream(page1Lines)
-  const stream2 = buildTextPageStream(page2Lines)
+  const stream1 = buildTextPageStream(
+    page1Lines.flatMap((l) => wrapSummaryLine(l))
+  )
+  const stream2 = buildTextPageStream(
+    page2Lines.flatMap((l) => wrapSummaryLine(l))
+  )
 
   const encoder = new TextEncoder()
   const byteLength = (s: string): number => encoder.encode(s).length

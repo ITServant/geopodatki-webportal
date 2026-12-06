@@ -170,7 +170,13 @@ export function IskalnikClient({
               </p>
               <p className="gp-num text-sm text-[var(--gp-ink-muted)]">
                 {formatAreaM2(r.area_official_m2)} ·{" "}
-                {r.boundary_status ?? "ni podatka"}
+                {r.boundary_status === "UREJENA"
+                  ? "Urejena meja"
+                  : r.boundary_status === "DELNO_UREJENA"
+                    ? "Delno urejena meja"
+                    : r.boundary_status === "NEUREJENA"
+                      ? "Neurejena meja"
+                      : "ni podatka"}
               </p>
             </Link>
           ))}

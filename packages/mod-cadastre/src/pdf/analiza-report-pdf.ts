@@ -7,6 +7,52 @@ export interface AnalizaReportPdfResult {
   objectKey: string
 }
 
+const MAX_PDF_LINE_CHARS = 84
+const LINES_PER_PAGE = 44
+
+function wrapSingleLine(line: string, maxChars = MAX_PDF_LINE_CHARS): string[] {
+  if (line.length <= maxChars) return [line]
+  const indent = line.startsWith("  ") ? "  " : ""
+  const words = line.trim().split(/\s+/)
+  const out: string[] = []
+  let current = indent
+
+  for (const word of words) {
+    const candidate =
+      current === indent ? `${current}${word}` : `${current} ${word}`
+    if (candidate.length <= maxChars) {
+      current = candidate
+    } else {
+      if (current.trim().length > 0) {
+        out.push(current)
+      }
+      current = `${indent}${word}`
+    }
+  }
+  if (current.trim().length > 0) {
+    out.push(current)
+  }
+
+  return out
+}
+
+function wrapAndPaginateLines(
+  sections: readonly (readonly string[])[],
+  header: string
+): string[] {
+  const streams: string[] = []
+  for (const section of sections) {
+    const wrapped = section.flatMap((l) => wrapSingleLine(l))
+    for (let i = 0; i < wrapped.length; i += LINES_PER_PAGE) {
+      streams.push(
+        buildTextPageStream(wrapped.slice(i, i + LINES_PER_PAGE), header)
+      )
+    }
+  }
+
+  return streams
+}
+
 function escapePdfText(input: string): string {
   const ascii = input
     .replaceAll("č", "c")
@@ -140,12 +186,10 @@ export function buildAnalizaReportPdf(
     `Teren: nadmorska visina ${terrain.elevM === null ? "ni podatka" : `${String(terrain.elevM)} m`}, naklon ${terrain.slopeDeg === null ? "ni podatka" : `${String(terrain.slopeDeg)} deg`}`,
     "Pravila OPN in viri:",
     ...(zoning.opnRules.length > 0
-      ? zoning.opnRules
-          .slice(0, 6)
-          .map(
-            (r) =>
-              `  - ${r.parameter}: ${r.value} [${r.confidence}] (${r.citationLocator ?? r.sourceAct})`
-          )
+      ? zoning.opnRules.map(
+          (r) =>
+            `  - ${r.parameter}: ${r.value} [${r.confidence}] (${r.citationLocator ?? r.sourceAct})`
+        )
       : ["  - Pravila OPN za to enoto: ni podatka"]),
     "Aktivna komunalna infrastruktura (opuscenost = false):",
     ...(elaborate.utilities.length > 0
@@ -190,11 +234,9 @@ export function buildAnalizaReportPdf(
   ]
 
   const header = `geopodatki.si - Porocilo o nepremicnini | ${parcel.koName} ${parcel.parcelNumber}`
-  const pdfBytes = assemblePdfPages([
-    buildTextPageStream(page1Lines, header),
-    buildTextPageStream(page2Lines, header),
-    buildTextPageStream(page3Lines, header),
-  ])
+  const pdfBytes = assemblePdfPages(
+    wrapAndPaginateLines([page1Lines, page2Lines, page3Lines], header)
+  )
 
   return {
     pdfBytes,

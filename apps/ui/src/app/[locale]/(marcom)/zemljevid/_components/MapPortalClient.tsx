@@ -174,7 +174,36 @@ export function MapPortalClient({
 
     mapRef.current = map
 
+    const observer = new MutationObserver(() => {
+      if (!mapRef.current) return
+      mapRef.current.setPaintProperty(
+        "background",
+        "background-color",
+        getCssToken("--gp-bg", "")
+      )
+      mapRef.current.setPaintProperty(
+        "parcels-fill",
+        "fill-color",
+        getCssToken("--gp-surface", "")
+      )
+      mapRef.current.setPaintProperty(
+        "parcels-outline",
+        "line-color",
+        getCssToken("--gp-line-control", "")
+      )
+      mapRef.current.setPaintProperty(
+        "parcel-selected",
+        "line-color",
+        getCssToken("--gp-accent", "")
+      )
+    })
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    })
+
     return () => {
+      observer.disconnect()
       map.remove()
       mapRef.current = null
     }
@@ -268,7 +297,7 @@ export function MapPortalClient({
               />
             </label>
             {suggestions.length > 0 ? (
-              <ul className="mt-2 divide-y divide-[var(--gp-line)] border-t border-[var(--gp-line)] pt-1">
+              <ul className="mt-2 list-none divide-y divide-[var(--gp-line)] border-t border-[var(--gp-line)] pt-1">
                 {suggestions.map((s) => (
                   <li key={`${s.source}-${s.addressLabel}`}>
                     <button
@@ -315,7 +344,7 @@ export function MapPortalClient({
             <div
               role="group"
               aria-label="Zgodovinski DOF sloj"
-              className="flex items-center gap-1.5 text-xs"
+              className="flex flex-wrap items-center gap-1.5 text-xs"
             >
               {(["1997_2001", "2006", "2021_2023"] as DofEpochKey[]).map(
                 (epoch) => (
@@ -403,7 +432,7 @@ export function MapPortalClient({
                 />
               ))}
             </div>
-            <ul className="space-y-1 text-xs text-[var(--gp-ink-muted)]">
+            <ul className="list-none space-y-1 text-xs text-[var(--gp-ink-muted)]">
               {selectedParcel.nrpSplit.map((seg) => (
                 <li key={seg.code} className="flex justify-between">
                   <span>
@@ -426,7 +455,7 @@ export function MapPortalClient({
               />
               Zaklenjeni podatki v poročilu o nepremičnini
             </p>
-            <ul className="space-y-1 text-xs text-[var(--gp-ink-muted)]">
+            <ul className="list-none space-y-1 text-xs text-[var(--gp-ink-muted)]">
               <li className="blur-[2px] select-none">
                 GZ-1C časovni pogoj (1. 1. 2005 / 2006)
               </li>

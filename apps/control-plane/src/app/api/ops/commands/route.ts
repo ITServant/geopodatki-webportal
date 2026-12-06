@@ -1,17 +1,26 @@
 import {
+  COMMAND_SET_V1,
   evaluateCommandApproval,
   executeModOpsCommand,
-  type ModOpsCommandName,
 } from "@itservant/mod-ops"
 import { NextResponse, type NextRequest } from "next/server"
+import { z } from "zod"
 
 import { authorizeControlPlaneOperator } from "@/lib/operator-auth"
 import { getOpsSqlExecutor } from "@/lib/ops-db"
+import { authErrorResponse, verifySameOrigin } from "@/lib/ops-request"
+
+const CommandPostSchema = z.object({
+  commandName: z.enum(COMMAND_SET_V1),
+  idempotencyKey: z.string().min(4),
+  reason: z.string().optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
+})
 
 export async function GET(req: NextRequest) {
   const auth = await authorizeControlPlaneOperator(req.headers)
   if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return authErrorResponse(auth)
   }
 
   const sql = getOpsSqlExecutor()
@@ -33,14 +42,17 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     commands: cmdRes.rows,
-    requireSecondApprover: Boolean(policyRes.rows[0]?.value),
+    requireSecondApprover: policyRes.rows[0]?.value === true,
   })
 }
 
 export async function POST(req: NextRequest) {
+  const csrfErr = verifySameOrigin(req)
+  if (csrfErr) return csrfErr
+
   const auth = await authorizeControlPlaneOperator(req.headers)
   if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return authErrorResponse(auth)
   }
 
   const sql = getOpsSqlExecutor()
@@ -51,21 +63,21 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const body = (await req.json()) as {
-    commandName: ModOpsCommandName
-    idempotencyKey: string
-    actorId?: string
-    approverId?: string
-    reason?: string
-    payload?: Record<string, unknown>
+  const parsed = CommandPostSchema.safeParse(await req.json())
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid command payload", issues: parsed.error.issues },
+      { status: 400 }
+    )
   }
 
-  const actorId = body.actorId ?? "operator"
-  const approverId = body.approverId ?? actorId
+  const body = parsed.data
+  const actorId = auth.actor ?? "operator"
+  const approverId = actorId
   const policyRes = await sql.query<{ value: unknown }>(
     `SELECT value FROM ops.policy WHERE key = 'require_second_approver' LIMIT 1`
   )
-  const requireSecondApprover = Boolean(policyRes.rows[0]?.value)
+  const requireSecondApprover = policyRes.rows[0]?.value === true
 
   if (
     ["order.refund", "invoice.void_and_credit", "tax_regime.switch"].includes(

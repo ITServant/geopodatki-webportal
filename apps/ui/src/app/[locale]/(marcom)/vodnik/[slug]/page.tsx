@@ -3,9 +3,9 @@ import path from "node:path"
 
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
+import type { ReactNode } from "react"
 
-import { Logo } from "@/components/brand/Logo"
-import { ThemeToggle } from "@/components/theme/ThemeToggle"
+import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { Link } from "@/lib/navigation"
 
 const GUIDES = new Map([
@@ -26,6 +26,47 @@ const GUIDES = new Map([
     },
   ],
 ])
+
+function renderInlineMarkdown(text: string): ReactNode[] {
+  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g)
+
+  return tokens.map((token, idx) => {
+    if (token.startsWith("**") && token.endsWith("**")) {
+      return (
+        <strong key={idx} className="font-semibold text-[var(--gp-ink)]">
+          {token.slice(2, -2)}
+        </strong>
+      )
+    }
+    if (token.startsWith("`") && token.endsWith("`")) {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-[var(--gp-bg)] px-1.5 py-0.5 font-mono text-xs"
+        >
+          {token.slice(1, -1)}
+        </code>
+      )
+    }
+    const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)
+    if (linkMatch) {
+      const label = linkMatch[1] ?? ""
+      const href = linkMatch[2] ?? "/"
+
+      return (
+        <Link
+          key={idx}
+          href={href}
+          className="font-medium text-[var(--gp-accent)] underline underline-offset-4"
+        >
+          {label}
+        </Link>
+      )
+    }
+
+    return token
+  })
+}
 
 export async function generateMetadata({
   params,
@@ -63,29 +104,16 @@ export default async function VodnikGuidePage({
     notFound()
   }
 
-  const body = raw.replace(/^---[\s\S]*?---\s*/, "")
+  const body = raw.replace(/^---[\s\S]*?---\s*/, "").trim()
+  const blocks = body
+    .split(/\n{2,}/)
+    .map((b) => b.trim())
+    .filter((b) => b.length > 0 && !b.startsWith("# "))
 
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8">
       <div className="mx-auto max-w-3xl space-y-6">
-        <header className="flex items-center justify-between border-b border-[var(--gp-line)] pb-4">
-          <Logo />
-          <div className="flex items-center gap-4 text-sm">
-            <Link
-              href="/zemljevid"
-              className="text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-            >
-              Zemljevid
-            </Link>
-            <Link
-              href="/iskalnik"
-              className="text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-            >
-              Iskalnik
-            </Link>
-            <ThemeToggle />
-          </div>
-        </header>
+        <MarcomHeader />
 
         <article className="space-y-4 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
           <h1 className="text-2xl font-semibold tracking-tight">
@@ -94,8 +122,32 @@ export default async function VodnikGuidePage({
           <p className="text-sm text-[var(--gp-ink-muted)]">
             {guide.description}
           </p>
-          <div className="space-y-3 border-t border-[var(--gp-line)] pt-4 text-sm leading-relaxed whitespace-pre-wrap text-[var(--gp-ink)]">
-            {body}
+          <div className="space-y-4 border-t border-[var(--gp-line)] pt-4 text-sm leading-relaxed text-[var(--gp-ink-muted)]">
+            {blocks.map((block, idx) => {
+              const lines = block.split("\n").map((l) => l.trim())
+              if (lines.every((l) => l.startsWith("- "))) {
+                return (
+                  <ul key={idx} className="list-disc space-y-2 pl-5">
+                    {lines.map((l, liIdx) => (
+                      <li key={liIdx}>{renderInlineMarkdown(l.slice(2))}</li>
+                    ))}
+                  </ul>
+                )
+              }
+              if (lines.every((l) => /^\d+\.\s+/.test(l))) {
+                return (
+                  <ol key={idx} className="list-decimal space-y-2 pl-5">
+                    {lines.map((l, liIdx) => (
+                      <li key={liIdx}>
+                        {renderInlineMarkdown(l.replace(/^\d+\.\s+/, ""))}
+                      </li>
+                    ))}
+                  </ol>
+                )
+              }
+
+              return <p key={idx}>{renderInlineMarkdown(block)}</p>
+            })}
           </div>
         </article>
       </div>

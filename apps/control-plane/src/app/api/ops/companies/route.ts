@@ -1,13 +1,24 @@
 import { executeModOpsCommand, normalizeSiTaxNumber } from "@itservant/mod-ops"
 import { NextResponse, type NextRequest } from "next/server"
+import { z } from "zod"
 
 import { authorizeControlPlaneOperator } from "@/lib/operator-auth"
 import { getOpsSqlExecutor } from "@/lib/ops-db"
+import { authErrorResponse, verifySameOrigin } from "@/lib/ops-request"
+
+const CompanyActionSchema = z.object({
+  action: z.enum(["company.verify", "company.merge", "company.mark_stale"]),
+  companyId: z.string().uuid(),
+  taxNumber: z.string().optional(),
+  countryCode: z.string().length(2).optional(),
+  isVatPayer: z.boolean().optional(),
+  targetCompanyId: z.string().uuid().optional(),
+})
 
 export async function GET(req: NextRequest) {
   const auth = await authorizeControlPlaneOperator(req.headers)
   if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return authErrorResponse(auth)
   }
 
   const q = req.nextUrl.searchParams.get("q")?.trim() ?? ""
@@ -36,9 +47,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const csrfErr = verifySameOrigin(req)
+  if (csrfErr) return csrfErr
+
   const auth = await authorizeControlPlaneOperator(req.headers)
   if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return authErrorResponse(auth)
   }
 
   const sql = getOpsSqlExecutor()
@@ -49,15 +63,16 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const body = (await req.json()) as {
-    action: "company.verify" | "company.merge" | "company.mark_stale"
-    companyId: string
-    taxNumber?: string
-    countryCode?: string
-    isVatPayer?: boolean
-    targetCompanyId?: string
+  const parsed = CompanyActionSchema.safeParse(await req.json())
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid company payload", issues: parsed.error.issues },
+      { status: 400 }
+    )
   }
 
+  const body = parsed.data
+  const actorId = auth.actor ?? "operator"
   const normalizedTax = body.taxNumber
     ? normalizeSiTaxNumber(body.taxNumber, body.countryCode ?? "SI")
     : null
@@ -68,21 +83,26 @@ export async function POST(req: NextRequest) {
        SET status = 'verified',
            tax_number = COALESCE($2, tax_number),
            is_vat_payer = COALESCE($3, is_vat_payer),
-           verified_by = 'operator',
+           verified_by = $4,
            verified_at = now()
        WHERE id = $1`,
-      [body.companyId, normalizedTax, body.isVatPayer ?? null]
+      [body.companyId, normalizedTax, body.isVatPayer ?? null, actorId]
     )
   } else if (body.action === "company.mark_stale") {
     await sql.query(`UPDATE ops.company SET status = 'stale' WHERE id = $1`, [
       body.companyId,
     ])
+  } else if (body.action === "company.merge" && body.targetCompanyId) {
+    await sql.query(
+      `UPDATE ops.company SET status = 'merged', merged_into_id = $2 WHERE id = $1`,
+      [body.companyId, body.targetCompanyId]
+    )
   }
 
   const cmd = await executeModOpsCommand(sql, {
     commandName: body.action,
     idempotencyKey: `${body.action}:${body.companyId}:${String(Date.now())}`,
-    actorId: "operator",
+    actorId,
     actorRole: "Operator",
     payload: { ...body, normalizedTax },
   })

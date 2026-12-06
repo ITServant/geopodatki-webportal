@@ -9,7 +9,7 @@ export function PricingSegmentSwitch({
     <div
       role="group"
       aria-label="Izbira cenika"
-      className="gp-seg inline-flex rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-1"
+      className="gp-seg inline-flex flex-wrap justify-center gap-1 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-1 sm:rounded-full"
     >
       <Link
         href="/cenik/zasebniki"

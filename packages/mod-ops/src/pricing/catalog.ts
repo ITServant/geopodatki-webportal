@@ -59,7 +59,7 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
   {
     sku: "bundle_pdf_dxf",
     segment: "consumer",
-    nameSl: "Paket Poročilo + DXF + GPKG",
+    nameSl: "Paket poročilo + DXF + GPKG",
     amountEur: 19.9,
     taxRegime: "non_vat",
     vatRate: null,
@@ -74,13 +74,13 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
   {
     sku: "pack_3_bundles",
     segment: "consumer",
-    nameSl: "Paket 3 × (Poročilo + DXF)",
+    nameSl: "Paket 3 × (poročilo + DXF)",
     amountEur: 49,
     taxRegime: "non_vat",
     vatRate: null,
     billingPeriod: "one_off",
     featuresSl: [
-      "3 × celoten paket Poročilo + DXF + GPKG",
+      "3 × celoten paket poročilo + DXF + GPKG",
       "18 % popust za primerjavo več parcel",
       "Veljavnost 12 mesecev brez naročnine",
     ],
@@ -130,7 +130,7 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     featuresSl: [
       "60 poročil/mesec (brez prenosa v naslednji mesec)",
       "Paketni izvoz 200/opravilo, API 20 000 zahtev/mesec",
-      "5 sedežev, 250 parcel, white-label + .docx, prednostna podpora",
+      "5 sedežev, 250 parcel, lastna blagovna znamka + .docx, prednostna podpora",
       "Presežek nad kvoto: 5,50 € / poročilo",
     ],
   },

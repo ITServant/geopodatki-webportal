@@ -31,11 +31,11 @@ function isValidB2bApiKey(rawKey: string | null): boolean {
   const configured = process.env.B2B_API_KEYS?.split(",")
     .map((k) => k.trim())
     .filter(Boolean)
-  if (configured && configured.length > 0) {
-    return configured.includes(trimmed)
+  if (!configured || configured.length === 0) {
+    return false
   }
 
-  return trimmed.startsWith("gp_b2b_")
+  return configured.includes(trimmed)
 }
 
 function checkRateLimit(

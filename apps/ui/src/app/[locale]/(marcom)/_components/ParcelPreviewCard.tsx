@@ -103,7 +103,7 @@ export function ParcelPreviewCard({ parcels }: { parcels: ParcelSummaryV1[] }) {
             onClick={() => setShowObris((prev) => !prev)}
             className="rounded border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
           >
-            {showObris ? "Skrij obris" : "Prikaži obris"}
+            {showObris ? "Skrijte obris" : "Prikažite obris"}
           </button>
         </div>
 

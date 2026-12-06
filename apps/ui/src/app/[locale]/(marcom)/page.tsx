@@ -3,8 +3,7 @@ import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
-import { Logo } from "@/components/brand/Logo"
-import { ThemeToggle } from "@/components/theme/ThemeToggle"
+import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { Link } from "@/lib/navigation"
 
 import { ParcelPreviewCard } from "./_components/ParcelPreviewCard"
@@ -61,21 +60,7 @@ export default async function TeaserHomePage({
 
       <div className="relative mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-6 sm:px-6 lg:px-8">
         {/* Floating scroll-condensing header pill */}
-        <header className="gp-nav sticky top-4 z-30 mx-auto flex w-full max-w-6xl items-center justify-between rounded-full border border-[var(--gp-line)] bg-[var(--gp-nav-bg)] px-5 py-2.5 shadow-[var(--gp-nav-shadow)] backdrop-blur-md">
-          <Link href="/" className="inline-flex items-center">
-            <Logo wordmarkPx={27} />
-          </Link>
-
-          <div className="flex items-center gap-2.5">
-            <a
-              href="#cakalna-lista"
-              className="inline-flex items-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
-            >
-              Prednostni dostop
-            </a>
-            <ThemeToggle />
-          </div>
-        </header>
+        <MarcomHeader ctaHref="#cakalna-lista" />
 
         {/* Main Hero + Interactive 5-Second Aha! Card */}
         <main className="my-auto grid grid-cols-1 items-start gap-10 py-10 lg:grid-cols-[1.12fr_0.88fr]">

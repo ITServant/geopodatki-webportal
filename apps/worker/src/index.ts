@@ -47,6 +47,7 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
       "build-pmtiles",
       "export-dxf",
       "export-gpkg",
+      "export-pdf",
     ],
     idleIntervalMs: 5000,
     busyIntervalMs: 250,
@@ -145,18 +146,34 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
         import.meta.dirname ?? ".",
         "../python/export_dxf.py"
       )
-      await execFileAsync("python3", [
-        scriptPath,
-        "--input",
-        inputJson,
-        "--dxf-out",
-        dxfOut,
-        "--gpkg-out",
-        gpkgOut,
-        "--exporter-version",
+      await execFileAsync(
+        process.env.PYTHON_BIN ?? "python3",
+        [
+          scriptPath,
+          "--input",
+          inputJson,
+          "--dxf-out",
+          dxfOut,
+          "--gpkg-out",
+          gpkgOut,
+          "--exporter-version",
+          exporterVersion,
+        ],
+        { timeout: 45_000 }
+      )
+      const outDir =
+        process.env.EXPORT_OUT_DIR?.trim() ??
+        path.join(tmpdir(), "geopodatki-artifacts")
+      const { mkdir, copyFile } = await import("node:fs/promises")
+      await mkdir(path.join(outDir, "dxf"), { recursive: true })
+      await mkdir(path.join(outDir, "gpkg"), { recursive: true })
+      await copyFile(dxfOut, path.join(outDir, "dxf", `${contentHash}.dxf`))
+      await copyFile(gpkgOut, path.join(outDir, "gpkg", `${contentHash}.gpkg`))
+      logger.info("Generated and persisted DXF/GPKG export", {
+        contentHash,
         exporterVersion,
-      ])
-      logger.info("Generated DXF/GPKG export", { contentHash, exporterVersion })
+        outDir,
+      })
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -174,7 +191,16 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
       exporterVersion: payload.exporterVersion,
       generatedDateSl: payload.generatedDateSl,
     })
-    logger.info("Generated Porocilo PDF export", {
+    const outDir =
+      process.env.EXPORT_OUT_DIR?.trim() ??
+      path.join(tmpdir(), "geopodatki-artifacts")
+    const { mkdir } = await import("node:fs/promises")
+    await mkdir(path.join(outDir, "pdf"), { recursive: true })
+    await writeFile(
+      path.join(outDir, "pdf", `${result.contentHash}.pdf`),
+      result.pdfBytes
+    )
+    logger.info("Generated and persisted Porocilo PDF export", {
       contentHash: result.contentHash,
       objectKey: result.objectKey,
       bytes: result.pdfBytes.length,

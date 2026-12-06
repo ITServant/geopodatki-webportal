@@ -9,7 +9,11 @@ function canonicalSort(value: unknown): unknown {
   if (value !== null && typeof value === "object") {
     const record = value as Record<string, unknown>
     const sorted: Record<string, unknown> = {}
-    for (const key of Object.keys(record).sort((a, b) => a.localeCompare(b))) {
+    // eslint-disable-next-line unicorn/prefer-simple-sort-comparator
+    const keys = Object.keys(record).sort((a, b) =>
+      a < b ? -1 : a > b ? 1 : 0
+    )
+    for (const key of keys) {
       sorted[key] = canonicalSort(record[key])
     }
 
@@ -20,7 +24,9 @@ function canonicalSort(value: unknown): unknown {
 }
 
 export function canonicalizeElaborateV1(elaborate: ElaborateV1): string {
-  return JSON.stringify(canonicalSort(elaborate))
+  const { generatedAt: _ignoredGeneratedAt, ...rest } = elaborate
+
+  return JSON.stringify(canonicalSort(rest))
 }
 
 /**

@@ -1,15 +1,28 @@
-import { randomUUID } from "node:crypto"
+import { randomBytes } from "node:crypto"
 
 import { executeModOpsCommand } from "@itservant/mod-ops"
 import { NextResponse, type NextRequest } from "next/server"
+import { z } from "zod"
 
 import { authorizeControlPlaneOperator } from "@/lib/operator-auth"
 import { getOpsSqlExecutor } from "@/lib/ops-db"
+import { authErrorResponse, verifySameOrigin } from "@/lib/ops-request"
+
+const OfferCreateSchema = z.object({
+  companyId: z.string().uuid().optional().nullable(),
+  sku: z.string().min(1),
+  quantity: z.number().int().positive().default(1),
+  customNote: z.string().max(500).optional(),
+  validDays: z.number().int().min(1).max(90).default(15),
+})
 
 export async function POST(req: NextRequest) {
+  const csrfErr = verifySameOrigin(req)
+  if (csrfErr) return csrfErr
+
   const auth = await authorizeControlPlaneOperator(req.headers)
   if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return authErrorResponse(auth)
   }
 
   const sql = getOpsSqlExecutor()
@@ -20,22 +33,23 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const body = (await req.json()) as {
-    companyId?: string | null
-    sku: string
-    quantity: number
-    customNote?: string
-    validDays?: number
+  const parsed = OfferCreateSchema.safeParse(await req.json())
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid offer payload", issues: parsed.error.issues },
+      { status: 400 }
+    )
   }
 
-  const token = randomUUID().replaceAll("-", "").slice(0, 16)
-  const validDays = body.validDays ?? 15
+  const body = parsed.data
+  const actorId = auth.actor ?? "operator"
+  const token = randomBytes(16).toString("hex")
 
   const offerRes = await sql.query<{ id: string }>(
     `INSERT INTO ops.offer (token, company_id, status, valid_until, created_by)
-     VALUES ($1, $2, 'sent', now() + ($3 || ' days')::interval, 'operator')
+     VALUES ($1, $2, 'sent', now() + ($3 || ' days')::interval, $4)
      RETURNING id`,
-    [token, body.companyId ?? null, String(validDays)]
+    [token, body.companyId ?? null, String(body.validDays), actorId]
   )
 
   const offerId = offerRes.rows[0]?.id
@@ -47,14 +61,14 @@ export async function POST(req: NextRequest) {
        WHERE pv.sku = $4
        ORDER BY pv.effective_from DESC
        LIMIT 1`,
-      [offerId, body.quantity || 1, body.customNote ?? null, body.sku]
+      [offerId, body.quantity, body.customNote ?? null, body.sku]
     )
   }
 
   await executeModOpsCommand(sql, {
     commandName: "offer.create",
     idempotencyKey: `offer:${token}`,
-    actorId: "operator",
+    actorId,
     actorRole: "Operator",
     payload: { offerId, token, sku: body.sku, quantity: body.quantity },
   })

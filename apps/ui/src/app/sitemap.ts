@@ -36,6 +36,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const cenikPodjetjaUrl = new URL("/cenik/podjetja", baseUrl)
   const partnerjiUrl = new URL("/partnerji", baseUrl)
   const apiDocsUrl = new URL("/api-docs", baseUrl)
+  const vodnikIndexUrl = new URL("/vodnik", baseUrl)
   const vodnikGz1cUrl = new URL(
     "/vodnik/preverjanje-pred-legalizacijo-gz-1c",
     baseUrl
@@ -105,6 +106,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       url: apiDocsUrl.href,
       changeFrequency: "monthly",
       priority: 0.6,
+    },
+    {
+      url: vodnikIndexUrl.href,
+      changeFrequency: "weekly",
+      priority: 0.8,
     },
     {
       url: vodnikGz1cUrl.href,

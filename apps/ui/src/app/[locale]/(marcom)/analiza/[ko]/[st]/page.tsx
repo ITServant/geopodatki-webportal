@@ -1,20 +1,19 @@
-import {
-  buildElaborateV1,
-  PartialHazardAdapter,
-  FeatureFlaggedUrszrAdapter,
-} from "@itservant/mod-cadastre"
 import { NON_VAT_PRICE_LABEL } from "@itservant/mod-ops"
 import { Lock } from "lucide-react"
 import type { Metadata } from "next"
-import { notFound } from "next/navigation"
+import { notFound, permanentRedirect } from "next/navigation"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
 import { Logo } from "@/components/brand/Logo"
 import { ThemeToggle } from "@/components/theme/ThemeToggle"
+import {
+  buildAnalizaFromSummary,
+  getFreeParcelSummary,
+} from "@/lib/analiza-export-gate"
 import { formatAreaM2, formatEur } from "@/lib/format-si"
-import { getFreeParcelSummary } from "@/lib/geo-summary"
 import { Link } from "@/lib/navigation"
+import { loadActivePricingSegment } from "@/lib/pricing-loader"
 
 export const dynamic = "force-dynamic"
 
@@ -22,6 +21,13 @@ export const metadata: Metadata = {
   title: "Poročilo o nepremičnini | geopodatki.si",
   robots: { index: false, follow: false },
 }
+
+const CUTOFF_STATUS_SL: Record<"proposed" | "enacted" | "superseded", string> =
+  {
+    proposed: "predlagani rok",
+    enacted: "veljavni rok",
+    superseded: "nadomeščeni rok",
+  }
 
 export default async function AnalizaPage({
   params,
@@ -38,71 +44,41 @@ export default async function AnalizaPage({
 
   const parcelNumber = decodeURIComponent(st)
   const summary = await getFreeParcelSummary(koId, parcelNumber)
-  if (!summary || summary.kind !== "found") {
+  if (!summary) {
     notFound()
   }
+  if (summary.kind === "redirect") {
+    permanentRedirect(
+      `/analiza/${String(summary.newKoId)}/${encodeURIComponent(summary.newParcelNumber)}`
+    )
+  }
 
-  const arsoAdapter = new PartialHazardAdapter()
-  const urszrAdapter = new FeatureFlaggedUrszrAdapter({ enabled: false })
-  const arso = await arsoAdapter.lookupByParcel(summary.eid)
-  const urszr = await urszrAdapter.lookupByParcel(summary.eid)
+  const [analysis, consumerSegment] = await Promise.all([
+    buildAnalizaFromSummary(summary),
+    loadActivePricingSegment("consumer"),
+  ])
 
-  const analysis = buildElaborateV1({
-    snapshotId: "gurs-kn-2026-12",
-    eid: summary.eid,
-    koId: summary.koId,
-    koName: summary.koName,
-    parcelNumber: summary.parcelNumber,
-    municipality: summary.municipality,
-    areaOfficialM2: summary.areaOfficialM2,
-    areaGeomM2: summary.areaGeomM2,
-    centroidD96TM: [summary.centroidD96X, summary.centroidD96Y],
-    boundaryStatus: summary.boundaryStatus,
-    geometry: {
-      maxInscribedRectWM: null,
-      maxInscribedRectHM: null,
-      maxInscribedRectAreaM2: null,
-      rectFillPct: null,
-      elongation: null,
-      orientationDeg: null,
-      existingFz: summary.existingFz,
-      obstojecFzPct:
-        summary.existingFz !== null ? summary.existingFz * 100 : null,
-    },
-    terrain: {
-      elevM: summary.elevM,
-      slopeDeg: summary.slopeDeg,
-      aspect: summary.aspect,
-    },
-    utilities: [],
-    nrpCode: summary.nrpSplit[0]?.code ?? null,
-    nrpLabel: summary.nrpSplit[0]?.label ?? null,
-    eupCode: null,
-    opnRules: [],
-    buildings: [],
-    arsoHazards: arso,
-    urszrHazards: urszr,
-    evrdHeritage: [],
-    roadCorridor: null,
-  })
+  const priceBySku = new Map(
+    consumerSegment.map((item) => [item.sku, item.amountEur])
+  )
 
   const unlockOptions = [
     {
       sku: "pdf_report",
       title: "Poročilo o nepremičnini (PDF)",
-      price: 14.9,
+      price: priceBySku.get("pdf_report") ?? 14.9,
       desc: "GZ-1C preverjanje legalizacije, OPN pravila, mnenjedajalci in varna opozorila.",
     },
     {
       sku: "dxf_only",
       title: "DXF (EPSG:3794) + GPKG",
-      price: 9.9,
+      price: priceBySku.get("dxf_only") ?? 9.9,
       desc: "AutoCAD R2018 DXF v D96/TM in GPKG s 100 m kontekstnim pasom.",
     },
     {
       sku: "bundle_pdf_dxf",
-      title: "Paket Poročilo + DXF + GPKG",
-      price: 19.9,
+      title: "Paket poročilo + DXF + GPKG",
+      price: priceBySku.get("bundle_pdf_dxf") ?? 19.9,
       desc: "Celotno poročilo in geodetski izvoz DXF/GPKG v enem paketu.",
     },
   ]
@@ -137,7 +113,7 @@ export default async function AnalizaPage({
             <span className="font-mono font-semibold text-[var(--gp-ink)]">
               {analysis.legalizationReadiness.evidenceClass}
             </span>{" "}
-            ({analysis.legalizationReadiness.cutoffStatus})
+            ({CUTOFF_STATUS_SL[analysis.legalizationReadiness.cutoffStatus]})
           </p>
         </div>
 

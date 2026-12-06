@@ -27,6 +27,7 @@ DXF_LAYERS: list[tuple[str, int]] = [
     ("GJI_VODOVOD", 5),
     ("GJI_KANALIZACIJA", 4),
     ("GJI_ELEKTRIKA", 2),
+    ("GJI_PLINOVOD", 2),
     ("GJI_TELEKOM", 6),
     ("OKVIR", 7),
     ("MERILO", 7),
@@ -40,13 +41,14 @@ GJI_KIND_TO_LAYER = {
     "water": "GJI_VODOVOD",
     "wastewater": "GJI_KANALIZACIJA",
     "electricity": "GJI_ELEKTRIKA",
-    "gas": "GJI_KANALIZACIJA",
+    "gas": "GJI_PLINOVOD",
     "telecom": "GJI_TELEKOM",
 }
 
 
 def canonical_sha256(payload: dict[str, Any], exporter_version: str) -> str:
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    stripped = {k: v for k, v in payload.items() if k != "generatedAt"}
+    canonical = json.dumps(stripped, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256((canonical + exporter_version).encode("utf-8")).hexdigest()
 
 
@@ -200,11 +202,29 @@ def write_gpkg(payload: dict[str, Any], gpkg_out: Path) -> None:
             );
             """
         )
-        cur.execute(
+        cur.executemany(
             """
             INSERT INTO gpkg_spatial_ref_sys (srs_name, srs_id, organization, organization_coordsys_id, definition)
-            VALUES ('Slovenia 1996 / Slovene National Grid', 3794, 'EPSG', 3794, 'PROJCS["Slovenia 1996 / Slovene National Grid"]');
-            """
+            VALUES (?, ?, ?, ?, ?);
+            """,
+            [
+                ("Undefined cartesian SRS", -1, "NONE", -1, "undefined"),
+                ("Undefined geographic SRS", 0, "NONE", 0, "undefined"),
+                (
+                    "WGS 84 geodetic",
+                    4326,
+                    "EPSG",
+                    4326,
+                    'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]]',
+                ),
+                (
+                    "Slovenia 1996 / Slovene National Grid",
+                    3794,
+                    "EPSG",
+                    3794,
+                    'PROJCS["Slovenia 1996 / Slovene National Grid",GEOGCS["Slovenia 1996",DATUM["Slovenia_Geodetic_Datum_1996",SPHEROID["GRS 1980",6378137,298.257222101]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",15],PARAMETER["scale_factor",0.9999],PARAMETER["false_easting",500000],PARAMETER["false_northing",-5000000],UNIT["metre",1]]',
+                ),
+            ],
         )
         cur.execute(
             """

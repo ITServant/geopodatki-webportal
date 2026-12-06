@@ -1,5 +1,7 @@
 export {
   ops,
+  opsB2bDxfUsageDaily,
+  opsB2bUsageMonthly,
   opsCommand,
   opsCommandApproval,
   opsCommandEvent,
@@ -35,7 +37,10 @@ export {
   type ModOpsCommandName,
   type OpsSqlExecutor,
 } from "./commands/command-bus.js"
-export { executeReadOnlySql } from "./sql/readonly-gateway.js"
+export {
+  executeReadOnlySql,
+  type PinnedOpsSqlExecutor,
+} from "./sql/readonly-gateway.js"
 export {
   B2B_QUOTA_TIERS,
   consumeDailyDxfQuota,

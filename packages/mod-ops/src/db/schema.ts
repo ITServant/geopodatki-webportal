@@ -6,6 +6,7 @@ import {
   jsonb,
   numeric,
   pgSchema,
+  primaryKey,
   text,
   timestamp,
   uuid,
@@ -62,6 +63,8 @@ export const opsCommandApproval = ops.table("command_approval", {
 
 export const opsOrderExt = ops.table("order_ext", {
   orderId: uuid("order_id").primaryKey(),
+  userId: text("user_id"),
+  parcelEid: text("parcel_eid"),
   taxRegime: text("tax_regime").$type<"non_vat" | "vat">().notNull(),
   paymentMethod: text("payment_method")
     .$type<"card" | "bank_transfer">()
@@ -71,16 +74,48 @@ export const opsOrderExt = ops.table("order_ext", {
       "pending" | "awaiting_bank_transfer" | "paid" | "failed" | "refunded"
     >()
     .notNull(),
-  priceVersionId: uuid("price_version_id").notNull(),
+  priceVersionId: uuid("price_version_id")
+    .notNull()
+    .references(() => pricingPriceVersion.id),
   acquisition: jsonb("acquisition")
     .$type<Record<string, unknown>>()
     .notNull()
     .default({}),
-  companyId: uuid("company_id"),
+  companyId: uuid("company_id").references(() => opsCompany.id),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
 })
+
+export const opsB2bUsageMonthly = ops.table(
+  "b2b_usage_monthly",
+  {
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => opsCompany.id, { onDelete: "cascade" }),
+    periodYm: text("period_ym").notNull(),
+    reportsUsed: integer("reports_used").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.periodYm] })]
+)
+
+export const opsB2bDxfUsageDaily = ops.table(
+  "b2b_dxf_usage_daily",
+  {
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => opsCompany.id, { onDelete: "cascade" }),
+    dayYmd: text("day_ymd").notNull(),
+    dxfUsed: integer("dxf_used").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.dayYmd] })]
+)
 
 export const opsPolicy = ops.table("policy", {
   key: text("key").primaryKey(),

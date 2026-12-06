@@ -1,13 +1,19 @@
 import { executeModOpsCommand } from "@itservant/mod-ops"
 import { NextResponse, type NextRequest } from "next/server"
+import { z } from "zod"
 
 import { authorizeControlPlaneOperator } from "@/lib/operator-auth"
 import { getOpsSqlExecutor } from "@/lib/ops-db"
+import { authErrorResponse, verifySameOrigin } from "@/lib/ops-request"
+
+const OrderMarkBankPaidSchema = z.object({
+  orderId: z.string().uuid(),
+})
 
 export async function GET(req: NextRequest) {
   const auth = await authorizeControlPlaneOperator(req.headers)
   if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return authErrorResponse(auth)
   }
 
   const sql = getOpsSqlExecutor()
@@ -60,9 +66,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const csrfErr = verifySameOrigin(req)
+  if (csrfErr) return csrfErr
+
   const auth = await authorizeControlPlaneOperator(req.headers)
   if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return authErrorResponse(auth)
   }
 
   const sql = getOpsSqlExecutor()
@@ -73,18 +82,38 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const body = (await req.json()) as { orderId: string }
-  await sql.query(
-    `UPDATE ops.order_ext SET payment_state = 'paid' WHERE order_id = $1`,
-    [body.orderId]
+  const parsed = OrderMarkBankPaidSchema.safeParse(await req.json())
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid orderId", issues: parsed.error.issues },
+      { status: 400 }
+    )
+  }
+
+  const { orderId } = parsed.data
+  const actorId = auth.actor ?? "operator"
+
+  const updated = await sql.query<{ order_id: string }>(
+    `UPDATE ops.order_ext
+     SET payment_state = 'paid'
+     WHERE order_id = $1
+       AND payment_method = 'bank_transfer'
+     RETURNING order_id`,
+    [orderId]
   )
+  if (updated.rows.length === 0) {
+    return NextResponse.json(
+      { error: "Bank transfer order not found" },
+      { status: 404 }
+    )
+  }
 
   const cmd = await executeModOpsCommand(sql, {
     commandName: "order.mark_bank_paid",
-    idempotencyKey: `bank-paid:${body.orderId}`,
-    actorId: "operator",
+    idempotencyKey: `bank-paid:${orderId}`,
+    actorId,
     actorRole: "Operator",
-    payload: { orderId: body.orderId },
+    payload: { orderId },
   })
 
   return NextResponse.json(cmd)

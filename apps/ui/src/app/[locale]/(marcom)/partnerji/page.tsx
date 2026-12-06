@@ -1,13 +1,12 @@
 import type { Metadata } from "next"
 
-import { Logo } from "@/components/brand/Logo"
-import { ThemeToggle } from "@/components/theme/ThemeToggle"
+import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { Link } from "@/lib/navigation"
 
 export const metadata: Metadata = {
   title: "Imenik strokovnih partnerjev | geopodatki.si",
   description:
-    "Povezava z pooblaščenimi geodeti, arhitekti, projektanti in pravniki za ureditev meje ter legalizacijo objektov.",
+    "Povezava s pooblaščenimi geodeti, arhitekti, projektanti in pravniki za ureditev meje ter legalizacijo objektov.",
 }
 
 const PARTNER_CATEGORIES = [
@@ -49,26 +48,9 @@ export default function PartnerjiPage() {
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8">
       <div className="mx-auto max-w-5xl space-y-8">
-        <header className="flex items-center justify-between border-b border-[var(--gp-line)] pb-4">
-          <Logo />
-          <div className="flex items-center gap-4 text-sm">
-            <Link
-              href="/zemljevid"
-              className="text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-            >
-              Zemljevid
-            </Link>
-            <Link
-              href="/cenik/podjetja"
-              className="text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-            >
-              Za podjetja
-            </Link>
-            <ThemeToggle />
-          </div>
-        </header>
+        <MarcomHeader />
 
-        <div className="space-y-2">
+        <div className="space-y-2 pt-2">
           <h1 className="text-3xl font-semibold tracking-tight">
             Imenik strokovnih partnerjev
           </h1>
@@ -96,13 +78,10 @@ export default function PartnerjiPage() {
                   {item.description}
                 </p>
               </div>
-              <div className="mt-4 flex items-center justify-between border-t border-[var(--gp-line)] pt-3">
-                <span className="font-mono text-xs text-[var(--gp-ink-muted)]">
-                  hook: {item.leadHook}
-                </span>
+              <div className="mt-4 flex items-center justify-end border-t border-[var(--gp-line)] pt-3">
                 <Link
                   href={`/iskalnik?leadHook=${item.leadHook}`}
-                  className="rounded-lg bg-[var(--gp-accent)] px-3 py-1.5 text-xs font-medium text-white"
+                  className="rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
                 >
                   Izberite parcelo
                 </Link>

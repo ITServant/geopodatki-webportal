@@ -1,10 +1,16 @@
 import type { OpsSqlExecutor } from "../commands/command-bus.js"
 
 const FORBIDDEN_SQL_RE =
-  /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|GRANT|REVOKE|COPY|EXECUTE|CALL)\b/i
+  /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|GRANT|REVOKE|COPY|EXECUTE|CALL|SET|RESET|PREPARE|DEALLOCATE|PG_SLEEP|DBLINK|LO_IMPORT|LO_EXPORT|PG_READ_FILE)\b/i
+
+export interface PinnedOpsSqlExecutor extends OpsSqlExecutor {
+  withConnection?: <R>(
+    fn: (pinnedSql: OpsSqlExecutor) => Promise<R>
+  ) => Promise<R>
+}
 
 export async function executeReadOnlySql<T = Record<string, unknown>>(
-  sql: OpsSqlExecutor,
+  sql: PinnedOpsSqlExecutor,
   actorId: string,
   rawSql: string,
   params: unknown[] = []
@@ -17,21 +23,29 @@ export async function executeReadOnlySql<T = Record<string, unknown>>(
     throw new Error("Read-only SQL gateway rejected forbidden SQL keywords")
   }
 
-  await sql.query("BEGIN")
+  const runOnConnection = async (conn: OpsSqlExecutor) => {
+    await conn.query("BEGIN")
+    try {
+      await conn.query("SET TRANSACTION READ ONLY")
+      await conn.query("SET LOCAL statement_timeout = '5000ms'")
+      const wrapped = `SELECT * FROM (${trimmed}) AS _gw LIMIT 1001`
+      const res = await conn.query<T>(wrapped, params)
+      await conn.query("COMMIT")
+
+      const capped = res.rows.length > 1000
+      const rows = capped ? res.rows.slice(0, 1000) : res.rows
+
+      return { rows, capped }
+    } catch (err) {
+      await conn.query("ROLLBACK")
+      throw err
+    }
+  }
+
   try {
-    await sql.query("SET TRANSACTION READ ONLY")
-    await sql.query("SET LOCAL statement_timeout = '5000ms'")
-    const wrapped = `SELECT * FROM (${trimmed}) AS _gw LIMIT 1001`
-    const res = await sql.query<T>(wrapped, params)
-    await sql.query("COMMIT")
-
-    const capped = res.rows.length > 1000
-    const rows = capped ? res.rows.slice(0, 1000) : res.rows
-
-    return { rows, capped }
-  } catch (err) {
-    await sql.query("ROLLBACK")
-    throw err
+    return sql.withConnection
+      ? await sql.withConnection(runOnConnection)
+      : await runOnConnection(sql)
   } finally {
     try {
       await sql.query(

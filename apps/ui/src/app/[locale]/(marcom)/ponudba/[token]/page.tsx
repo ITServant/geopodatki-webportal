@@ -17,6 +17,13 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 }
 
+const OFFER_STATUS_LABELS: Record<string, string> = {
+  draft: "Osnutek",
+  sent: "Poslano",
+  accepted: "Sprejeto",
+  expired: "Poteklo",
+}
+
 export default async function PonudbaTokenPage({
   params,
 }: {
@@ -47,7 +54,8 @@ export default async function PonudbaTokenPage({
 
         <div className="pt-2">
           <p className="font-mono text-xs text-[var(--gp-ink-muted)] uppercase">
-            Ponudba #{offer.token} · Status: {offer.status}
+            Ponudba #{offer.token} · Status:{" "}
+            {OFFER_STATUS_LABELS[offer.status] ?? offer.status}
           </p>
           <h1 className="mt-1 text-[clamp(1.75rem,3.6vw,2.5rem)] font-extrabold">
             {offer.companyName ?? "Ponudba po meri"}

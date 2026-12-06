@@ -54,6 +54,9 @@ FROM node:24-alpine AS runner
 ARG APP
 ENV NODE_ENV=production
 
+RUN apk add --no-cache python3 py3-pip \
+  && pip3 install --no-cache-dir --break-system-packages ezdxf
+
 # Don't run production as root for security reasons
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 worker

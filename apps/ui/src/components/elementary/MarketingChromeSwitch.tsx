@@ -4,6 +4,24 @@ import type { ReactNode } from "react"
 
 import { usePathname } from "@/lib/navigation"
 
+const SELF_CONTAINED_PREFIXES = [
+  "/pravno",
+  "/portal",
+  "/zemljevid",
+  "/iskalnik",
+  "/izracun",
+  "/cenik",
+  "/povzetek",
+  "/analiza",
+  "/obcina",
+  "/k.o.",
+  "/ponudba",
+  "/moje",
+  "/partnerji",
+  "/vodnik",
+  "/api-docs",
+]
+
 export function MarketingChromeSwitch({
   children,
 }: {
@@ -13,9 +31,9 @@ export function MarketingChromeSwitch({
 
   if (
     pathname === "/" ||
-    pathname === "/pravno" ||
-    pathname === "/portal" ||
-    pathname.startsWith("/portal/")
+    SELF_CONTAINED_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    )
   ) {
     return null
   }

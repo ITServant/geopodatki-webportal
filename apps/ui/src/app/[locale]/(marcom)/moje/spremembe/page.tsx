@@ -2,8 +2,11 @@ import type { Metadata } from "next"
 
 import { Logo } from "@/components/brand/Logo"
 import { ThemeToggle } from "@/components/theme/ThemeToggle"
+import { formatDateSI } from "@/lib/format-si"
 import { getGeoPool } from "@/lib/geo-db"
 import { Link } from "@/lib/navigation"
+
+export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
   title: "Spremembe na parceli | geopodatki.si",
@@ -11,18 +14,40 @@ export const metadata: Metadata = {
 }
 
 interface ChangeLogRow {
-  id: number
+  id: string
   eid: string
   ko_id: number
   parcel_number: string
   change_type: string
-  diff_summary: string
+  diff_summary: Record<string, unknown> | string
   detected_at: string
+}
+
+const CHANGE_TYPE_LABELS: Record<string, string> = {
+  boundary_update: "Ureditev meje",
+  split: "Parcelacija",
+  merge: "Združitev parcel",
+  area_change: "Sprememba površine",
+  attribute_change: "Sprememba podatkov",
+}
+
+function formatDiffSummary(raw: Record<string, unknown> | string): string {
+  if (typeof raw === "string") return raw
+  if (typeof raw.summary === "string") return raw.summary
+  if (typeof raw.description === "string") return raw.description
+
+  const entries = Object.entries(raw).map(
+    ([key, val]) => `${key}: ${String(val)}`
+  )
+
+  return entries.length > 0
+    ? entries.join(" · ")
+    : "Zaznana katastrska sprememba v posnetku GURS."
 }
 
 const FALLBACK_CHANGES: ChangeLogRow[] = [
   {
-    id: 1,
+    id: "00000000-0000-0000-0000-000000000001",
     eid: "100100173600041203",
     ko_id: 1736,
     parcel_number: "412/3",
@@ -32,7 +57,7 @@ const FALLBACK_CHANGES: ChangeLogRow[] = [
     detected_at: "2026-12-01T08:00:00Z",
   },
   {
-    id: 2,
+    id: "00000000-0000-0000-0000-000000000002",
     eid: "100100173600041501",
     ko_id: 1736,
     parcel_number: "415/1",
@@ -48,7 +73,7 @@ export default async function SpremembePage() {
     const geo = getGeoPool()
     if (geo) {
       const dbRes = await geo.query<ChangeLogRow>(
-        `SELECT id, eid, ko_id, parcel_number, change_type, diff_summary, detected_at::text
+        `SELECT id::text AS id, eid, ko_id, parcel_number, change_type, diff_summary, detected_at::text
          FROM cadastre_meta.parcel_change_log
          ORDER BY detected_at DESC
          LIMIT 30`
@@ -64,8 +89,10 @@ export default async function SpremembePage() {
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] px-4 py-8 text-[var(--gp-ink)] sm:px-6 lg:px-8">
       <div className="mx-auto max-w-4xl space-y-6">
-        <header className="flex items-center justify-between border-b border-[var(--gp-line)] pb-4">
-          <Logo />
+        <header className="gp-nav sticky top-4 z-30 mx-auto flex w-full max-w-6xl items-center justify-between rounded-full border border-[var(--gp-line)] bg-[var(--gp-nav-bg)] px-5 py-2.5 shadow-[var(--gp-nav-shadow)] backdrop-blur-md">
+          <Link href="/" className="inline-flex items-center">
+            <Logo wordmarkPx={27} />
+          </Link>
           <div className="flex items-center gap-4">
             <Link
               href="/moje/parcele"
@@ -77,7 +104,7 @@ export default async function SpremembePage() {
           </div>
         </header>
 
-        <div className="space-y-2">
+        <div className="space-y-2 pt-2">
           <h1 className="text-2xl font-semibold tracking-tight">
             Spremembe na parceli
           </h1>
@@ -102,11 +129,12 @@ export default async function SpremembePage() {
                   k.o. {row.ko_id} · parcela {row.parcel_number}
                 </Link>
                 <span className="rounded bg-[var(--gp-bg)] px-2 py-0.5 font-mono text-xs text-[var(--gp-ink-muted)]">
-                  {row.change_type} · {row.detected_at.slice(0, 10)}
+                  {CHANGE_TYPE_LABELS[row.change_type] ?? row.change_type} ·{" "}
+                  {formatDateSI(row.detected_at)}
                 </span>
               </div>
               <p className="mt-2 text-sm text-[var(--gp-ink-muted)]">
-                {row.diff_summary}
+                {formatDiffSummary(row.diff_summary)}
               </p>
             </article>
           ))}

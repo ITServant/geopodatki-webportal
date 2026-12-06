@@ -2,7 +2,7 @@
 
 import { PRIMER_PRIKAZA_PARCELS } from "@itservant/mod-cadastre"
 import { EyeOff, Heart, Layers } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { Logo } from "@/components/brand/Logo"
 import { ThemeToggle } from "@/components/theme/ThemeToggle"
@@ -24,6 +24,9 @@ interface WorkspaceParcel {
   selectedForMerge: boolean
 }
 
+const STORAGE_PARCELS_KEY = "gp_workspace_parcels_v1"
+const STORAGE_HIDE_KEY = "gp_workspace_hide_rejected_v1"
+
 export function MojeParceleClient() {
   const [items, setItems] = useState<WorkspaceParcel[]>(() =>
     PRIMER_PRIKAZA_PARCELS.map((p, idx) => ({
@@ -42,6 +45,43 @@ export function MojeParceleClient() {
     }))
   )
   const [hideRejectedOnMap, setHideRejectedOnMap] = useState(true)
+  const [hydrated, setHydrated] = useState(false)
+
+  useEffect(() => {
+    const rafId = requestAnimationFrame(() => {
+      try {
+        const savedParcels = localStorage.getItem(STORAGE_PARCELS_KEY)
+        if (savedParcels) {
+          const parsed = JSON.parse(savedParcels) as WorkspaceParcel[]
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setItems(parsed)
+          }
+        }
+        const savedHide = localStorage.getItem(STORAGE_HIDE_KEY)
+        if (savedHide !== null) {
+          setHideRejectedOnMap(savedHide === "true")
+        }
+      } catch {
+        // ignore storage errors
+      } finally {
+        setHydrated(true)
+      }
+    })
+
+    return () => {
+      cancelAnimationFrame(rafId)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!hydrated) return
+    try {
+      localStorage.setItem(STORAGE_PARCELS_KEY, JSON.stringify(items))
+      localStorage.setItem(STORAGE_HIDE_KEY, String(hideRejectedOnMap))
+    } catch {
+      // ignore storage errors
+    }
+  }, [items, hideRejectedOnMap, hydrated])
 
   const compared = items.filter((i) => i.selectedForCompare).slice(0, 5)
   const merged = items.filter((i) => i.selectedForMerge)
@@ -104,7 +144,7 @@ export function MojeParceleClient() {
             className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-4 py-2 text-xs font-semibold"
           >
             <EyeOff className="h-4 w-4" aria-hidden="true" />
-            Skrij zavrnjene na zemljevidu:{" "}
+            Skrijte zavrnjene na zemljevidu:{" "}
             {hideRejectedOnMap ? "Vključeno" : "Izključeno"}
           </button>
         </div>
@@ -192,7 +232,7 @@ export function MojeParceleClient() {
                         : "bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)]"
                     }`}
                   >
-                    Primerjaj ({compared.length}/5)
+                    Primerjajte ({compared.length}/5)
                   </button>
                   <button
                     type="button"
@@ -215,7 +255,7 @@ export function MojeParceleClient() {
                     }}
                     className="rounded-full bg-[var(--gp-surface-muted)] px-3 py-1 text-xs text-[var(--gp-ink-muted)]"
                   >
-                    Zavrni
+                    Zavrnite
                   </button>
                 </div>
               </div>

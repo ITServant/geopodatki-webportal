@@ -36,7 +36,9 @@ export function ThemeToggle() {
   }
 
   const label =
-    theme === "dark" ? "Preklopi na svetli način" : "Preklopi na temni način"
+    theme === "dark"
+      ? "Preklopite na svetli način"
+      : "Preklopite na temni način"
 
   return (
     <button
