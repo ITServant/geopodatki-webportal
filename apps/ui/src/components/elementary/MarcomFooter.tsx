@@ -1,47 +1,173 @@
+import { Logo } from "@/components/brand/Logo"
 import { Link } from "@/lib/navigation"
 
+const REGISTRY_LINKS = [
+  { href: "/pravno/viri#gurs-kn", label: "GURS Kataster nepremičnin (KN)" },
+  { href: "/pravno/viri#gurs-rpe", label: "GURS Register prostorskih enot" },
+  { href: "/pravno/viri#mnvp-pis", label: "MNVP PIS (NRP_OPN)" },
+  { href: "/pravno/viri#gurs-zkgji", label: "GURS ZKGJI (komunalni vodi)" },
+  { href: "/pravno/viri#mkgp-gerk", label: "MKGP GERK (relief in naklon)" },
+  { href: "/pravno/viri#mk-evrd", label: "MK / ZVKD eVRD in ARSO" },
+] as const
+
 const TOOL_LINKS = [
-  { href: "/iskalnik", label: "Napredni iskalnik" },
+  { href: "/", label: "Interaktivni zemljevid" },
+  { href: "/iskalnik", label: "Kriterijski iskalnik" },
   { href: "/izracun", label: "Izračun donosnosti" },
+  { href: "/cenik/zasebniki", label: "Cenik za zasebnike" },
+  { href: "/cenik/podjetja", label: "Cenik za podjetja" },
+  { href: "/moje/parcele", label: "Moje parcele" },
   { href: "/partnerji", label: "Partnerji" },
-  { href: "/pravno", label: "Pravno" },
+] as const
+
+const GUIDE_LINKS = [
+  {
+    href: "/vodnik/zakaj-ne-prikazujemo-lastnikov-ezk",
+    label: "Zakaj ne prikazujemo lastnikov (eZK)",
+  },
+  { href: "/vodnik", label: "Vsi vodniki" },
   { href: "/api-docs", label: "API dokumentacija" },
+  { href: "/pravno", label: "Pravno središče" },
+] as const
+
+const LEGAL_BOTTOM_LINKS = [
+  { href: "/pravno/impressum", label: "Impressum" },
+  { href: "/pravno/pogoji", label: "Splošni pogoji" },
+  { href: "/pravno/zasebnost", label: "Zasebnost (GDPR)" },
+  { href: "/pravno/piskotki", label: "Piškotki" },
+  { href: "/pravno/viri", label: "Viri in licence" },
 ] as const
 
 export function MarcomFooter() {
   return (
-    <footer className="mt-10 border-t border-[var(--gp-line)] pt-6 text-sm text-[var(--gp-ink-muted)]">
-      <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-start">
-        <div className="space-y-1">
-          <p className="font-medium text-[var(--gp-ink)]">
-            Javna beta različica · Podatki GURS KN, RPE in MNVP PIS (CC BY 4.0)
-            · Operater:{" "}
-            <a
-              href="https://www.bizi.si/ECO-VIVO-D-O-O/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline-offset-4 hover:text-[var(--gp-accent)] hover:underline"
-            >
-              ECO VIVO d.o.o.
-            </a>
-          </p>
-          <p>Developed by ITServant | Engineered. Deployed. Served.</p>
+    <footer className="mt-12 w-full border-t border-[var(--gp-line)] bg-[var(--gp-surface)] text-sm text-[var(--gp-ink-muted)]">
+      <div className="mx-auto max-w-[1440px] space-y-8 px-4 py-10 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
+          {/* Column 1: Operater */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <Link href="/" className="inline-flex items-center">
+                <Logo wordmarkPx={22} />
+              </Link>
+              <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--gp-ink-muted)]">
+                Javna beta
+              </span>
+            </div>
+            <p className="text-xs leading-relaxed">
+              Operater platforme:{" "}
+              <a
+                href="https://www.bizi.si/ECO-VIVO-D-O-O/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[var(--gp-ink)] underline-offset-4 hover:text-[var(--gp-accent)] hover:underline"
+              >
+                ECO VIVO d.o.o.
+              </a>
+            </p>
+            <p className="text-xs leading-relaxed">
+              Kartično plačilo Stripe · Nakazilo na TRR Revolut Business SEPA
+            </p>
+            <p className="text-xs">
+              Podpora:{" "}
+              <a
+                href="mailto:podpora@geopodatki.si"
+                className="font-medium text-[var(--gp-ink)] underline-offset-4 hover:text-[var(--gp-accent)] hover:underline"
+              >
+                podpora@geopodatki.si
+              </a>
+            </p>
+          </div>
+
+          {/* Column 2: Javni registri in podatki */}
+          <div className="space-y-3">
+            <h2 className="font-mono text-xs font-semibold tracking-wide text-[var(--gp-ink)] uppercase">
+              Javni registri in podatki
+            </h2>
+            <ul className="space-y-2 text-xs">
+              {REGISTRY_LINKS.map((item) => (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    className="underline-offset-4 transition hover:text-[var(--gp-accent)] hover:underline"
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Column 3: Orodja in cenik */}
+          <div className="space-y-3">
+            <h2 className="font-mono text-xs font-semibold tracking-wide text-[var(--gp-ink)] uppercase">
+              Orodja in cenik
+            </h2>
+            <ul className="space-y-2 text-xs">
+              {TOOL_LINKS.map((item) => (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    className="underline-offset-4 transition hover:text-[var(--gp-accent)] hover:underline"
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Column 4: Vodniki in dokumentacija */}
+          <div className="space-y-3">
+            <h2 className="font-mono text-xs font-semibold tracking-wide text-[var(--gp-ink)] uppercase">
+              Vodniki in dokumentacija
+            </h2>
+            <ul className="space-y-2 text-xs">
+              {GUIDE_LINKS.map((item) => (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    className="underline-offset-4 transition hover:text-[var(--gp-accent)] hover:underline"
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
 
-        <nav
-          aria-label="Orodja in pravne informacije"
-          className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm"
-        >
-          {TOOL_LINKS.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="font-medium text-[var(--gp-ink-muted)] underline-offset-4 transition hover:text-[var(--gp-accent)] hover:underline"
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
+        {/* Full-Width Safe-Harbor Disclaimer */}
+        <div className="border-t border-[var(--gp-line)] pt-5">
+          <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+            geopodatki.si je neodvisna prostorska in katastrska analitična
+            platforma podjetja ECO VIVO d.o.o. Prikazani podatki so informativne
+            narave in ne nadomeščajo uradnega geodetskega postopka, lokacijske
+            informacije ali izpisa iz zemljiške knjige.
+          </p>
+        </div>
+
+        {/* Bottom Legal Bar */}
+        <div className="flex flex-col justify-between gap-4 border-t border-[var(--gp-line)] pt-5 text-xs sm:flex-row sm:items-center">
+          <p>© 2026 ECO VIVO d.o.o. Vse pravice pridržane.</p>
+          <nav
+            aria-label="Pravni dokumenti"
+            className="flex flex-wrap items-center gap-x-5 gap-y-2"
+          >
+            {LEGAL_BOTTOM_LINKS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="font-medium underline-offset-4 transition hover:text-[var(--gp-accent)] hover:underline"
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
+
+        <p className="text-center text-[11px] text-[var(--gp-ink-muted)]">
+          Developed by ITServant | Engineered. Deployed. Served.
+        </p>
       </div>
     </footer>
   )

@@ -350,7 +350,10 @@ Python `ezdxf` CLI subprocess in `apps/worker` consumes `ElaborateV1` (`0m / 25m
 
 ## 5. Tax & Fiscalization Architecture (non-VAT payer)
 
-`geopodatki.si` operates initially as a Slovenian non-VAT payer (_nismo zavezanci za DDV_). All customer-facing prices are all-in final amounts (`tax_regime = 'non_vat'`, `vat_rate IS NULL`), with zero VAT line, zero VIES, and zero OSS logic (`ADR-0007`).
+`geopodatki.si` is operated by **ECO VIVO d.o.o.** (`https://www.bizi.si/ECO-VIVO-D-O-O/`) initially as a Slovenian non-VAT payer (_nismo zavezanci za DDV_). All customer-facing prices are all-in final amounts (`tax_regime = 'non_vat'`, `vat_rate IS NULL`), with zero VAT line, zero VIES, and zero OSS logic (`ADR-0007`).
+
+- **Payment Rails & Public Beta Promo Codes:** Dual payment rails support **Stripe** (card & B2B subscriptions) and **Revolut Business SEPA** (`bank_transfer` / `awaiting_bank_transfer` with 15-day UPN reference). During public beta, invited reviewers/friends can unlock `/analiza/[ko]/[st]` and CAD/GIS/PDF exports via `POST /api/checkout/promo` (`BETA_PROMO_CODES`: `PRIJATELJ100`, `GEODET-TEST`, `ANZE-DEMO`, or `ops.promo_code`), issuing a signed `gp_beta_entitlement` cookie while bypassing Stripe capture and taxable invoice generation.
+- **Institutional Subpage Footer & Documentation:** Non-map subpages render the 4-column `MarcomFooter` (`Operater ECO VIVO d.o.o.`, `Javni registri in podatki`, `Orodja in cenik`, `Vodniki in dokumentacija`), safe-harbor disclaimer, and split `/pravno/[slug]` (`impressum`, `pogoji`, `zasebnost`, `piskotki`, `viri`) + `/vodnik/[slug]` routes, while `/` keeps the full-viewport MapLibre canvas unobstructed.
 
 - **Authoritative Invoice Number Ownership:** `accounting.invoice_sequence` in `geopodatki_app` generates gap-free invoice numbers via `SELECT ... FOR UPDATE` inside the `ISSUED` transaction (verified by a nightly gap check). `InvoiceNumber` is passed into Minimax in `Tier A` so `Tier A` and `Tier B` never diverge.
 - **Tier B as Primary Spike Steady-State:**

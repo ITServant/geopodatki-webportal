@@ -1,0 +1,125 @@
+import type { ReactNode } from "react"
+
+import { Link } from "@/lib/navigation"
+
+const INLINE_TOKEN_RE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g
+
+export function renderInlineMarkdown(text: string): ReactNode[] {
+  const tokens = text.split(INLINE_TOKEN_RE)
+
+  return tokens.map((token, idx) => {
+    const key = `${String(idx)}:${token.slice(0, 16)}`
+    if (token.startsWith("**") && token.endsWith("**")) {
+      return (
+        <strong key={key} className="font-semibold text-[var(--gp-ink)]">
+          {token.slice(2, -2)}
+        </strong>
+      )
+    }
+    if (token.startsWith("`") && token.endsWith("`")) {
+      return (
+        <code
+          key={key}
+          className="rounded bg-[var(--gp-surface-muted)] px-1.5 py-0.5 font-mono text-xs text-[var(--gp-ink)]"
+        >
+          {token.slice(1, -1)}
+        </code>
+      )
+    }
+    if (token.startsWith("[") && token.includes("](") && token.endsWith(")")) {
+      const splitIdx = token.indexOf("](")
+      const label = token.slice(1, splitIdx)
+      const href = token.slice(splitIdx + 2, -1)
+      if (href.startsWith("http")) {
+        return (
+          <a
+            key={key}
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-[var(--gp-accent)] underline underline-offset-2"
+          >
+            {label}
+          </a>
+        )
+      }
+
+      return (
+        <Link
+          key={key}
+          href={href}
+          className="font-medium text-[var(--gp-accent)] underline underline-offset-2"
+        >
+          {label}
+        </Link>
+      )
+    }
+
+    return <span key={key}>{token}</span>
+  })
+}
+
+export function renderMdxBlocks(rawContent: string): ReactNode[] {
+  const body = rawContent.replace(/^---[\s\S]*?---\s*/, "").trim()
+  const blocks = body
+    .split(/\n{2,}/)
+    .map((b) => b.trim())
+    .filter((b) => b.length > 0 && !b.startsWith("# "))
+
+  return blocks.map((block, idx) => {
+    const blockKey = `blk-${String(idx)}-${block.slice(0, 20)}`
+    if (block.startsWith("## ")) {
+      const headingText = block.slice(3).trim()
+      const anchorId = headingText
+        .toLowerCase()
+        .replaceAll(/[^a-z0-9]+/g, "-")
+        .replaceAll(/^-|-$/g, "")
+
+      return (
+        <h2
+          key={blockKey}
+          id={anchorId}
+          className="pt-4 text-xl font-bold tracking-tight text-[var(--gp-ink)]"
+        >
+          {headingText}
+        </h2>
+      )
+    }
+    if (block.startsWith("### ")) {
+      return (
+        <h3
+          key={blockKey}
+          className="pt-2 text-base font-semibold text-[var(--gp-ink)]"
+        >
+          {block.slice(4).trim()}
+        </h3>
+      )
+    }
+
+    const lines = block.split("\n").map((l) => l.trim())
+    if (lines.every((l) => l.startsWith("- "))) {
+      return (
+        <ul key={blockKey} className="list-disc space-y-2 pl-5">
+          {lines.map((l, liIdx) => (
+            <li key={`${blockKey}-ul-${String(liIdx)}`}>
+              {renderInlineMarkdown(l.slice(2))}
+            </li>
+          ))}
+        </ul>
+      )
+    }
+    if (lines.every((l) => /^\d+\.\s+/.test(l))) {
+      return (
+        <ol key={blockKey} className="list-decimal space-y-2 pl-5">
+          {lines.map((l, liIdx) => (
+            <li key={`${blockKey}-ol-${String(liIdx)}`}>
+              {renderInlineMarkdown(l.replace(/^\d+\.\s+/, ""))}
+            </li>
+          ))}
+        </ol>
+      )
+    }
+
+    return <p key={blockKey}>{renderInlineMarkdown(block)}</p>
+  })
+}

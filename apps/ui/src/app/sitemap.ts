@@ -131,6 +131,23 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "monthly",
       priority: 0.8,
     },
+    ...[
+      "/vodnik/kako-brati-povzetek",
+      "/vodnik/legalizacija-gz-1c",
+      "/pravno/impressum",
+      "/pravno/pogoji",
+      "/pravno/zasebnost",
+      "/pravno/piskotki",
+      "/pravno/viri",
+    ].map((routePath) => {
+      const routeUrl = new URL(routePath, baseUrl)
+
+      return {
+        url: routeUrl.href,
+        changeFrequency: "monthly" as const,
+        priority: 0.7,
+      }
+    }),
   ]
 
   const promises = routing.locales.map((locale) =>

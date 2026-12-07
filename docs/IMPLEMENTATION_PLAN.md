@@ -107,7 +107,7 @@
 - **Technical Tasks:**
   1. Create Drizzle schemas & migrations for `ops.*` (`command`, `command_event`, `command_approval`, `order_ext`, `policy`, `company`, `offer`, `offer_line`, `revenue_ytd`) and `pricing.*` (`product`, `price_version` with immutability trigger, `promo`, `promo_redemption`).
   2. Implement `packages/mod-ops` Command Set v1, idempotency, two-person approvals, `ops.company` trigram autocomplete + `company.verify` / `company.merge` / `company.mark_stale`, VAT-threshold dashboard (`ops.revenue_ytd` + 80 % alert), and read-only SQL gateway.
-  3. Build public pricing pages `/cenik/zasebniki` and `/cenik/podjetja` (backed by `pricing.price_version` with `tax_regime = 'non_vat'`, rendering `Cena je končna. Nismo zavezanci za DDV.`), custom offer route `/ponudba/[token]` (`noindex`), and `bank_transfer` checkout flow (`awaiting_bank_transfer` + `order.mark_bank_paid`).
+  3. Build public pricing pages `/cenik/zasebniki` and `/cenik/podjetja` (backed by `pricing.price_version` with `tax_regime = 'non_vat'`, rendering `Cena je končna. Nismo zavezanci za DDV.`), custom offer route `/ponudba/[token]` (`noindex`), `bank_transfer` (Revolut Business SEPA) + Stripe card checkout flows (`awaiting_bank_transfer` + `order.mark_bank_paid`), beta reviewer promo unlock (`POST /api/checkout/promo` for `PRIJATELJ100` / `GEODET-TEST` / `ANZE-DEMO`), and the 4-column `ECO VIVO d.o.o.` institutional footer + `/pravno/[slug]` & `/vodnik/[slug]` docs.
   4. Extend `apps/control-plane` (`ops.geopodatki.si`, Cloudflare Access) using `@itservant/mod-admin-ui` primitives.
 - **Exit Criteria:**
   - `pricing.price_version` blocks `UPDATE`/`DELETE`; `ops.command_event` blocks `UPDATE`/`DELETE`.
