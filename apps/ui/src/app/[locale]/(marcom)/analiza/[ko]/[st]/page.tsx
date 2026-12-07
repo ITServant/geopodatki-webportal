@@ -12,7 +12,7 @@ import {
   buildAnalizaFromSummary,
   verifyPaidParcelEntitlement,
 } from "@/lib/analiza-export-gate"
-import { formatAreaM2, formatDecimalSI } from "@/lib/format-si"
+import { formatAreaM2, formatDateSI, formatDecimalSI } from "@/lib/format-si"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { Link } from "@/lib/navigation"
 import { loadActivePricingSegment } from "@/lib/pricing-loader"
@@ -265,7 +265,7 @@ export default async function AnalizaPage({
                 </h2>
                 <span className="rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-1 font-mono text-xs font-semibold">
                   Razred {analysis.legalizationReadiness.evidenceClass} · Rok{" "}
-                  {analysis.legalizationReadiness.filingHorizon}
+                  {formatDateSI(analysis.legalizationReadiness.filingHorizon)}
                 </span>
               </div>
               <div className="grid gap-3 text-sm sm:grid-cols-3">

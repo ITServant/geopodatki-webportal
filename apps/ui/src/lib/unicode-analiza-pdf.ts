@@ -10,7 +10,12 @@ import fontkit from "@pdf-lib/fontkit"
 import { PDFDocument, type PDFFont, type PDFPage, rgb } from "pdf-lib"
 
 import type { GeoParcelFound } from "./analiza-export-gate"
-import { formatAreaM2, formatDecimalSI } from "./format-si"
+import {
+  formatAreaM2,
+  formatDateSI,
+  formatDateTimeSI,
+  formatDecimalSI,
+} from "./format-si"
 
 let cachedRegularFont: Uint8Array | null = null
 let cachedBoldFont: Uint8Array | null = null
@@ -270,7 +275,7 @@ export async function buildUnicodeAnalizaPdf(
   y -= 18
 
   const generatedDate = new Date(elaborate.generatedAt)
-  const dateSl = generatedDate.toLocaleDateString("sl-SI")
+  const dateSl = formatDateTimeSI(generatedDate)
   drawLine(
     `k.o. ${elaborate.parcel.koName} (${String(elaborate.parcel.koId)}) · Parcela ${elaborate.parcel.parcelNumber} · Občina ${elaborate.parcel.municipality}`,
     { isBold: true, size: 10 }
@@ -369,7 +374,7 @@ export async function buildUnicodeAnalizaPdf(
   // GZ-1C Legalization Status
   drawHeading("GZ-1C presoja legalizacije")
   drawLine(
-    `Status predpisa: ${CUTOFF_STATUS_SL[elaborate.legalizationReadiness.cutoffStatus]} · Rok za vložitev: ${elaborate.legalizationReadiness.filingHorizon} · Razred dokazil: ${elaborate.legalizationReadiness.evidenceClass}`,
+    `Status predpisa: ${CUTOFF_STATUS_SL[elaborate.legalizationReadiness.cutoffStatus]} · Rok za vložitev: ${formatDateSI(elaborate.legalizationReadiness.filingHorizon)} · Razred dokazil: ${elaborate.legalizationReadiness.evidenceClass}`,
     { isBold: true }
   )
   drawLine(

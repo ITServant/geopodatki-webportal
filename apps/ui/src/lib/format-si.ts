@@ -11,12 +11,40 @@ function toValidDate(input: Date | string): Date {
 
 /** Format date as `dd. mm. yyyy` (Slovenian standard). */
 export function formatDateSI(input: Date | string): string {
+  if (typeof input === "string") {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.trim())
+    if (m) {
+      return `${m[3]}. ${m[2]}. ${m[1]}`
+    }
+  }
   const d = toValidDate(input)
   const day = String(d.getDate()).padStart(2, "0")
   const month = String(d.getMonth() + 1).padStart(2, "0")
   const year = d.getFullYear()
 
   return `${day}. ${month}. ${year}`
+}
+
+/** Format date and 24-hour time as `D. M. YYYY ob HH:mm` (Europe/Ljubljana). */
+export function formatDateTimeSI(input: Date | string): string {
+  const d = toValidDate(input)
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Ljubljana",
+    day: "numeric",
+    month: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })
+  const dateParts = formatter.formatToParts(d)
+  const day = dateParts.find((p) => p.type === "day")?.value ?? ""
+  const month = dateParts.find((p) => p.type === "month")?.value ?? ""
+  const year = dateParts.find((p) => p.type === "year")?.value ?? ""
+  const hour = dateParts.find((p) => p.type === "hour")?.value ?? "00"
+  const minute = dateParts.find((p) => p.type === "minute")?.value ?? "00"
+
+  return `${day}. ${month}. ${year} ob ${hour}:${minute}`
 }
 
 /** Format time in 24-hour `HH:mm` format. */

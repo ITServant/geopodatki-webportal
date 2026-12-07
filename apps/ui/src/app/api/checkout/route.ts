@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
     rawBody = await req.json()
   } catch {
     return NextResponse.json(
-      { error: "Neveljavna oblika JSON zahtevka." },
+      { error: "Neveljavna oblika JSON zahtevka.", code: "VALIDATION_ERROR" },
       { status: 400 }
     )
   }
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
   const parsed = CheckoutRequestSchema.safeParse(rawBody)
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Neveljavni podatki za naročilo." },
+      { error: "Neveljavni podatki za naročilo.", code: "VALIDATION_ERROR" },
       { status: 400 }
     )
   }
@@ -103,7 +103,10 @@ export async function POST(req: NextRequest) {
 
   if (SINGLE_PARCEL_SKUS.has(sku) && !parcelEid?.trim()) {
     return NextResponse.json(
-      { error: "Za posamezno parcelo je obvezen identifikator parcelEid." },
+      {
+        error: "Za posamezno parcelo je obvezen identifikator parcelEid.",
+        code: "VALIDATION_ERROR",
+      },
       { status: 400 }
     )
   }
@@ -137,7 +140,11 @@ export async function POST(req: NextRequest) {
       const client = db.$client ?? db.session?.client
       if (!client) {
         return NextResponse.json(
-          { error: "Povezava z bazo naročil trenutno ni na voljo." },
+          {
+            error:
+              "Povezava z bazo naročil trenutno ni na voljo. Pišite nam na podpora@geopodatki.si.",
+            code: "DB_UNAVAILABLE",
+          },
           { status: 503 }
         )
       }
@@ -177,11 +184,17 @@ export async function POST(req: NextRequest) {
           companyId ?? null,
         ]
       )
-    } catch {
+    } catch (err) {
+      console.error(
+        "[checkout] DB error:",
+        err instanceof Error ? err.message : "unknown"
+      )
+
       return NextResponse.json(
         {
           error:
-            "Baza naročil trenutno ni dosegljiva. Poskusite znova ali nam pišite na info@geopodatki.si.",
+            "Baza naročil trenutno ni dosegljiva. Poskusite znova ali nam pišite na podpora@geopodatki.si.",
+          code: "DB_UNAVAILABLE",
         },
         { status: 503 }
       )
@@ -266,9 +279,42 @@ export async function POST(req: NextRequest) {
             checkoutUrl: session.url,
           })
         }
+      } else {
+        let stripeErrText = ""
+        try {
+          stripeErrText = await stripeRes.text()
+        } catch {
+          stripeErrText = ""
+        }
+        console.error(
+          "[checkout] Stripe session error:",
+          stripeRes.status,
+          stripeErrText.slice(0, 200)
+        )
+
+        return NextResponse.json(
+          {
+            error:
+              "Plačilni sistem Stripe trenutno ni odziven. Poskusite znova ali nam pišite na podpora@geopodatki.si.",
+            code: "STRIPE_ERROR",
+          },
+          { status: 502 }
+        )
       }
-    } catch {
-      // Fall through to test/offline confirmation below
+    } catch (err) {
+      console.error(
+        "[checkout] Stripe request failed:",
+        err instanceof Error ? err.message : "unknown"
+      )
+
+      return NextResponse.json(
+        {
+          error:
+            "Povezava s plačilnim sistemom Stripe ni uspela. Poskusite znova ali nam pišite na podpora@geopodatki.si.",
+          code: "STRIPE_ERROR",
+        },
+        { status: 502 }
+      )
     }
   }
 

@@ -22,7 +22,7 @@ import { useEffect, useState } from "react"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { authClient, getSessionCSR } from "@/lib/auth-client"
-import { formatAreaM2, formatEur } from "@/lib/format-si"
+import { formatAreaM2, formatDateTimeSI, formatEur } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
 
 interface PlanOption {
@@ -120,6 +120,7 @@ export function RacunClient({
   const [companyName, setCompanyName] = useState("")
   const [taxNumber, setTaxNumber] = useState("")
   const [planBusy, setPlanBusy] = useState(false)
+  const [planError, setPlanError] = useState<string | null>(null)
   const [planResult, setPlanResult] = useState<string | null>(null)
 
   const [teamSeats, setTeamSeats] = useState<string[]>([])
@@ -260,6 +261,7 @@ export function RacunClient({
     paymentMethod: "card" | "bank_transfer"
   ) => {
     setPlanBusy(true)
+    setPlanError(null)
     setPlanResult(null)
     try {
       const res = await fetch("/api/checkout", {
@@ -282,8 +284,9 @@ export function RacunClient({
         error?: string
       }
       if (!res.ok) {
-        setPlanResult(
-          data.error ?? "Zahteve za naročnino ni bilo mogoče obdelati."
+        setPlanError(
+          data.error ??
+            "Zahteve za naročnino ni bilo mogoče obdelati. Pišite nam na podpora@geopodatki.si."
         )
 
         return
@@ -304,7 +307,9 @@ export function RacunClient({
         )
       }
     } catch {
-      setPlanResult("Napaka pri povezavi s plačilnim sistemom.")
+      setPlanError(
+        "Napaka pri povezavi s plačilnim sistemom. Poskusite znova ali nam pišite na podpora@geopodatki.si."
+      )
     } finally {
       setPlanBusy(false)
     }
@@ -654,7 +659,7 @@ export function RacunClient({
                       className="inline-flex items-center gap-1.5 rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
                     >
                       <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
-                      Aktivirajte s kartico (Stripe)
+                      Aktivacija s kartico (Stripe)
                     </button>
                     <button
                       type="button"
@@ -665,9 +670,17 @@ export function RacunClient({
                       className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] disabled:opacity-50"
                     >
                       <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
-                      Predračun Revolut Business SEPA
+                      Predračun (Revolut Business SEPA)
                     </button>
                   </div>
+                  {planError ? (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-[var(--gp-status-warn)] bg-[var(--gp-bg)] p-3 text-xs font-medium text-[var(--gp-status-warn)]"
+                    >
+                      {planError}
+                    </div>
+                  ) : null}
                   {planResult ? (
                     <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs text-[var(--gp-ink)]">
                       {planResult}
@@ -780,6 +793,7 @@ export function RacunClient({
                           </p>
                           <p className="text-xs text-[var(--gp-ink-muted)]">
                             {order.paymentState} ·{" "}
+                            {formatDateTimeSI(order.createdAt)} ·{" "}
                             {order.parcelEid ?? "B2B zakup"}
                           </p>
                         </div>

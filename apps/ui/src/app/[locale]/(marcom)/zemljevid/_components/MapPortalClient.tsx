@@ -31,6 +31,7 @@ import {
   type GeoJSONSource,
   Map as MapLibreMap,
   type MapMouseEvent,
+  Marker as MapLibreMarker,
   setWorkerUrl,
 } from "maplibre-gl"
 import { useSearchParams } from "next/navigation"
@@ -38,7 +39,6 @@ import { Protocol } from "pmtiles"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
-import { LayersIsometricGraphic } from "@/components/map/LayersIsometricGraphic"
 import {
   AddressOmnibox,
   type OmniboxSuggestion,
@@ -54,6 +54,7 @@ import type {
 } from "@/lib/gurs-wfs"
 import { Link } from "@/lib/navigation"
 
+import { LivingParcelStack } from "./LivingParcelStack"
 import {
   applyMapMode,
   applyMapThemeTokens,
@@ -704,6 +705,10 @@ export function MapPortalClient({
   const [houseNumberInput, setHouseNumberInput] = useState("")
   const [houseSearchBusy, setHouseSearchBusy] = useState(false)
   const [isResolvingParcel, setIsResolvingParcel] = useState(false)
+  const [hoveredPilotEid, setHoveredPilotEid] = useState<string | null>(null)
+  const overviewMarkersRef = useRef<
+    Map<string, { marker: MapLibreMarker; el: HTMLButtonElement }>
+  >(new Map())
   const [houseSearchError, setHouseSearchError] = useState<string | null>(null)
   const [streetHouseChips, setStreetHouseChips] = useState<OmniboxSuggestion[]>(
     []
@@ -892,12 +897,17 @@ export function MapPortalClient({
         `${ex.parcel.koName} (${String(ex.koId)}), parcela ${ex.parcelNumber}`
       )
       setSheetState("peek")
-      const resolved = await lookupAndHighlightParcel({
-        ko: ex.koId,
-        st: ex.parcelNumber,
-      })
-      if (!resolved) {
-        selectSampleParcel(ex.parcel)
+      setIsResolvingParcel(true)
+      try {
+        const resolved = await lookupAndHighlightParcel({
+          ko: ex.koId,
+          st: ex.parcelNumber,
+        })
+        if (!resolved) {
+          selectSampleParcel(ex.parcel)
+        }
+      } finally {
+        setIsResolvingParcel(false)
       }
     },
     [lookupAndHighlightParcel, selectSampleParcel]
@@ -1729,6 +1739,10 @@ export function MapPortalClient({
       if (viewportTimer) clearTimeout(viewportTimer)
       if (viewportAbort) viewportAbort.abort()
       observer.disconnect()
+      for (const entry of overviewMarkersRef.current.values()) {
+        entry.marker.remove()
+      }
+      overviewMarkersRef.current.clear()
       map.remove()
       mapRef.current = null
     }
@@ -1738,6 +1752,84 @@ export function MapPortalClient({
     selectSampleParcel,
     syncSelectedFeatureStates,
   ])
+
+  useEffect(() => {
+    const map = mapRef.current
+    const markers = overviewMarkersRef.current
+    for (const entry of markers.values()) {
+      entry.marker.remove()
+    }
+    markers.clear()
+
+    if (
+      !map ||
+      matchedParcel !== null ||
+      pendingLocation !== null ||
+      isResolvingParcel
+    ) {
+      return
+    }
+
+    const shortLabels: Record<string, string> = {
+      "100100000277540800": "Ljubljana Vič",
+      "100100000315210900": "Šentvid – Vižmarje",
+      "100100000604120300": "Koper – Semedela",
+    }
+
+    for (const ex of PILOT_EXAMPLES) {
+      const [lon, lat] = toWgs84(ex.parcel.centroidD96TM)
+      const btn = document.createElement("button")
+      btn.type = "button"
+      btn.dataset.pilotEid = ex.parcel.eid
+      btn.className =
+        "gp-overview-pin inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-accent)] bg-[var(--gp-surface)]/95 px-2.5 py-1 text-xs font-semibold text-[var(--gp-ink)] shadow-md backdrop-blur-sm transition hover:scale-105"
+      btn.setAttribute("aria-label", ex.title)
+
+      const dot = document.createElement("span")
+      dot.className = "font-mono text-sm leading-none text-[var(--gp-accent)]"
+      dot.textContent = "◎"
+
+      const lbl = document.createElement("span")
+      lbl.textContent =
+        shortLabels[ex.parcel.eid] ??
+        ex.title.split("—", 1)[0]?.trim() ??
+        ex.title
+
+      btn.append(dot, lbl)
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation()
+        void handleSelectPilotExample(ex)
+      })
+      btn.addEventListener("mouseenter", () => {
+        setHoveredPilotEid(ex.parcel.eid)
+      })
+      btn.addEventListener("mouseleave", () => {
+        setHoveredPilotEid((prev) => (prev === ex.parcel.eid ? null : prev))
+      })
+
+      const marker = new MapLibreMarker({ element: btn, anchor: "center" })
+      marker.setLngLat([lon, lat]).addTo(map)
+      markers.set(ex.parcel.eid, { marker, el: btn })
+    }
+  }, [
+    handleSelectPilotExample,
+    isResolvingParcel,
+    matchedParcel,
+    pendingLocation,
+  ])
+
+  useEffect(() => {
+    for (const [eid, entry] of overviewMarkersRef.current.entries()) {
+      const active = hoveredPilotEid === eid
+      entry.el.style.transform = active ? "scale(1.08)" : ""
+      entry.el.style.borderColor = active
+        ? "var(--gp-accent-strong)"
+        : "var(--gp-accent)"
+      entry.el.style.boxShadow = active
+        ? "0 0 0 3px color-mix(in srgb, var(--gp-accent) 28%, transparent)"
+        : ""
+    }
+  }, [hoveredPilotEid])
 
   const renderInspectorContent = () => {
     if (showMergedSummary && mergedParcels.length > 0) {
@@ -2299,8 +2391,54 @@ export function MapPortalClient({
     if (isResolvingParcel && !matchedParcel) {
       return (
         <div className="space-y-4 py-2" aria-live="polite">
-          <div className="flex items-center gap-2 text-sm font-semibold text-[var(--gp-ink)]">
-            <span className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--gp-accent)]" />
+          <div className="flex items-center gap-2.5 text-sm font-semibold text-[var(--gp-ink)]">
+            <svg
+              viewBox="0 0 28 28"
+              className="h-6 w-6 shrink-0 animate-pulse text-[var(--gp-accent)]"
+              aria-hidden="true"
+            >
+              <circle
+                cx="14"
+                cy="14"
+                r="9"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+              />
+              <circle cx="14" cy="14" r="3" fill="currentColor" />
+              <line
+                x1="14"
+                y1="1"
+                x2="14"
+                y2="6"
+                stroke="currentColor"
+                strokeWidth="1.5"
+              />
+              <line
+                x1="14"
+                y1="22"
+                x2="14"
+                y2="27"
+                stroke="currentColor"
+                strokeWidth="1.5"
+              />
+              <line
+                x1="1"
+                y1="14"
+                x2="6"
+                y2="14"
+                stroke="currentColor"
+                strokeWidth="1.5"
+              />
+              <line
+                x1="22"
+                y1="14"
+                x2="27"
+                y2="14"
+                stroke="currentColor"
+                strokeWidth="1.5"
+              />
+            </svg>
             Pridobivamo podatke o parceli...
           </div>
           <div className="space-y-2.5 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4">
@@ -2411,35 +2549,51 @@ export function MapPortalClient({
           </p>
         </div>
 
-        <LayersIsometricGraphic />
+        <LivingParcelStack />
 
         <div className="space-y-2">
           <p className="text-xs font-semibold text-[var(--gp-ink-muted)] uppercase">
             Primeri z vsemi podatki
           </p>
           <div className="grid gap-2">
-            {PILOT_EXAMPLES.map((ex) => (
-              <button
-                key={ex.parcel.eid}
-                type="button"
-                onClick={() => {
-                  void handleSelectPilotExample(ex)
-                }}
-                className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3.5 py-2.5 text-left transition hover:border-[var(--gp-accent)]"
-              >
-                <div>
-                  <p className="text-sm font-semibold text-[var(--gp-ink)]">
-                    {ex.title}
-                  </p>
-                  <p className="gp-num text-xs text-[var(--gp-ink-muted)]">
-                    {ex.subtitle}
-                  </p>
-                </div>
-                <span className="text-xs font-semibold text-[var(--gp-accent)]">
-                  Prikaži
-                </span>
-              </button>
-            ))}
+            {PILOT_EXAMPLES.map((ex) => {
+              const isHighlighted = hoveredPilotEid === ex.parcel.eid
+
+              return (
+                <button
+                  key={ex.parcel.eid}
+                  type="button"
+                  onMouseEnter={() => {
+                    setHoveredPilotEid(ex.parcel.eid)
+                  }}
+                  onMouseLeave={() => {
+                    setHoveredPilotEid((prev) =>
+                      prev === ex.parcel.eid ? null : prev
+                    )
+                  }}
+                  onClick={() => {
+                    void handleSelectPilotExample(ex)
+                  }}
+                  className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
+                    isHighlighted
+                      ? "border-[var(--gp-accent)] bg-[var(--gp-surface-muted)]"
+                      : "border-[var(--gp-line)] bg-[var(--gp-surface)] hover:border-[var(--gp-accent)]"
+                  }`}
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--gp-ink)]">
+                      {ex.title}
+                    </p>
+                    <p className="gp-num text-xs text-[var(--gp-ink-muted)]">
+                      {ex.subtitle}
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-[var(--gp-accent)]">
+                    Prikaži
+                  </span>
+                </button>
+              )
+            })}
           </div>
         </div>
 
@@ -2580,6 +2734,17 @@ export function MapPortalClient({
             className="absolute inset-0 h-full w-full"
             aria-label="Interaktivni katastrski zemljevid Slovenije"
           />
+
+          {/* Floating Top-Center Map Hint Pill */}
+          {matchedParcel === null &&
+          pendingLocation === null &&
+          !isResolvingParcel ? (
+            <div className="pointer-events-none absolute top-16 left-1/2 z-20 hidden -translate-x-1/2 md:block">
+              <div className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)]/90 px-4 py-1.5 text-xs font-medium text-[var(--gp-ink)] shadow-sm backdrop-blur-md">
+                Kliknite parcelo na zemljevidu za brezplačen vpogled
+              </div>
+            </div>
+          ) : null}
 
           {/* Top Map Toolbar: 4 Mode Pills + Multi-Parcel Merge */}
           <div className="pointer-events-none absolute top-3 right-3 left-3 z-20 flex flex-wrap items-center justify-between gap-2">

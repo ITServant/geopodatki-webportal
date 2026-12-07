@@ -113,3 +113,4 @@ export {
   solveRotatedMaxInscribedRect,
   type InscribedRectResult,
 } from "./geometry/inscribed-rect.js"
+export { formatDateSI, formatDateTimeSI } from "./format/slovenian.js"
