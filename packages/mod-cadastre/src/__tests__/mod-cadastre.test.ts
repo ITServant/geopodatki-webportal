@@ -16,6 +16,8 @@ import {
   PartialHazardAdapter,
   selectEvidenceClass,
   snapshotRegistry,
+  wgs84ToD96tm,
+  d96tmToWgs84,
 } from "../index.js"
 
 describe("mod-cadastre Phase 1a core", () => {
@@ -215,5 +217,24 @@ describe("mod-cadastre Phase 1a core", () => {
     expect(cadastreTables.parcels).toBeDefined()
     expect(cadastreStgTables.parcels).toBeDefined()
     expect(parcelPublicView).toBeDefined()
+  })
+
+  it("round-trips WGS84 <-> EPSG:3794 (D96/TM) within < 0.05 m across Slovenia", () => {
+    const points: [string, number, number][] = [
+      ["Ljubljana", 14.505751, 46.056946],
+      ["Koper", 13.7302, 45.5481],
+      ["Maribor", 15.6459, 46.5547],
+      ["Murska Sobota", 16.1667, 46.6611],
+      ["Kranj", 14.3556, 46.2389],
+    ]
+    for (const [, lon, lat] of points) {
+      const [e1, n1] = wgs84ToD96tm(lon, lat)
+      const [lon2, lat2] = d96tmToWgs84(e1, n1)
+      const [e2, n2] = wgs84ToD96tm(lon2, lat2)
+      const distM = Math.hypot(e1 - e2, n1 - n2)
+      expect(distM).toBeLessThan(0.05)
+      expect(Math.abs(lon - lon2)).toBeLessThan(1e-6)
+      expect(Math.abs(lat - lat2)).toBeLessThan(1e-6)
+    }
   })
 })

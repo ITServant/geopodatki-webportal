@@ -1,4 +1,3 @@
-import { NON_VAT_PRICE_LABEL } from "@itservant/mod-ops"
 import { Lock } from "lucide-react"
 import type { Metadata } from "next"
 import { notFound, permanentRedirect } from "next/navigation"
@@ -131,9 +130,6 @@ export default async function AnalizaPage({
                 </h2>
                 <p className="gp-num mt-2 text-3xl font-bold text-[var(--gp-ink)]">
                   {formatEur(item.price)}
-                </p>
-                <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                  {NON_VAT_PRICE_LABEL}
                 </p>
                 <p className="mt-3 text-sm text-[var(--gp-ink-muted)]">
                   {item.desc}

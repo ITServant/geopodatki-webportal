@@ -49,8 +49,7 @@ export function CenikTabbedView({
             <p className="text-sm text-[var(--gp-ink-muted)] sm:text-base">
               {activeTab === "zasebniki"
                 ? "Enkratna naročila brez naročnine."
-                : "Letna naročnina = 10 × mesečna cena (2 meseca brezplačno)."}{" "}
-              {nonVatLabel}
+                : "Letna naročnina = 10 × mesečna cena (2 meseca brezplačno)."}
             </p>
           </div>
 
@@ -153,9 +152,6 @@ export function CenikTabbedView({
                       <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
                         {formatEur(item.amountEur)}
                       </p>
-                      <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                        {nonVatLabel}
-                      </p>
                       <ul className="mt-4 list-none space-y-2 text-sm text-[var(--gp-ink-muted)]">
                         {item.featuresSl.map((feat) => (
                           <li key={feat} className="flex items-start gap-2">
@@ -212,9 +208,6 @@ export function CenikTabbedView({
                         / mesec
                       </span>
                     </p>
-                    <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                      {nonVatLabel}
-                    </p>
                     <ul className="mt-4 list-none space-y-2 text-sm text-[var(--gp-ink-muted)]">
                       {item.featuresSl.map((feat) => (
                         <li key={feat} className="flex items-start gap-2">
@@ -255,9 +248,6 @@ export function CenikTabbedView({
                       <p className="gp-num mt-1 text-2xl font-bold text-[var(--gp-ink)]">
                         {formatEur(item.amountEur)}
                       </p>
-                      <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                        {nonVatLabel}
-                      </p>
                       <ul className="mt-3 list-none space-y-1.5 text-sm text-[var(--gp-ink-muted)]">
                         {item.featuresSl.map((feat) => (
                           <li key={feat} className="flex items-start gap-2">
@@ -282,6 +272,10 @@ export function CenikTabbedView({
             </section>
           </div>
         )}
+
+        <p className="text-center text-xs text-[var(--gp-ink-muted)]">
+          {nonVatLabel}
+        </p>
 
         <MarcomFooter />
       </div>

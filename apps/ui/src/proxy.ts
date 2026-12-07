@@ -17,11 +17,32 @@ const intlProxy = createMiddleware(routing)
 const SUBPARCEL_SLASH_RE =
   /^(\/(?:sl|de|en))?\/(povzetek|analiza)\/(\d+)\/([^/]+)\/([^/]+)(\/(?:pdf|dokument\.pdf|skica\.dxf|skica\.gpkg))?\/?$/
 
+const ROUTE_LEAF_SEGMENTS = new Set([
+  "pdf",
+  "dokument.pdf",
+  "skica.dxf",
+  "skica.gpkg",
+])
+
+const LEGACY_PDF_DASH_RE =
+  /^(\/(?:sl|de|en))?\/povzetek\/(\d+)\/([^/]+)-pdf\/?$/
+
 function normalizeSubparcelSlash(req: NextRequest): NextResponse | null {
+  const legacyPdfMatch = LEGACY_PDF_DASH_RE.exec(req.nextUrl.pathname)
+  if (legacyPdfMatch) {
+    const [, localePrefix = "", ko, st] = legacyPdfMatch
+    if (ko && st) {
+      const url = req.nextUrl.clone()
+      url.pathname = `${localePrefix}/povzetek/${ko}/${st}/pdf`
+
+      return NextResponse.redirect(url, 308)
+    }
+  }
+
   const match = SUBPARCEL_SLASH_RE.exec(req.nextUrl.pathname)
   if (!match) return null
   const [, localePrefix = "", routeKind, ko, mainSt, subSt, suffix = ""] = match
-  if (!mainSt || !subSt) return null
+  if (!mainSt || !subSt || ROUTE_LEAF_SEGMENTS.has(subSt)) return null
   const url = req.nextUrl.clone()
   url.pathname = `${localePrefix}/${routeKind}/${ko}/${mainSt}-${subSt}${suffix}`
 

@@ -377,6 +377,67 @@ export async function lookupParcelByCoords(
   return result
 }
 
+interface WfsParcelDetails {
+  summary: ParcelSummaryV1
+  buildings: BuildingSummaryItem[]
+  parcelGeometry: GeoJsonPolygonFeature
+  buildingGeometries: GeoJsonPolygonFeature[]
+  neighborParcels: GeoJsonPolygonFeature[]
+}
+
+async function fetchWfsParcelDetailsSafe(
+  koId: number,
+  normalizedSt: string
+): Promise<WfsParcelDetails | null> {
+  try {
+    return await fetchWfsParcelDetails(koId, normalizedSt)
+  } catch {
+    return null
+  }
+}
+
+async function fetchWfsParcelDetails(
+  koId: number,
+  normalizedSt: string
+): Promise<WfsParcelDetails | null> {
+  const escapedSt = normalizedSt.replaceAll("'", "''")
+  const cql = `KO_ID=${String(koId)} AND ST_PARCELE='${escapedSt}'`
+  const url =
+    `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+    `&typeNames=SI.GURS.KN:PARCELE&CQL_FILTER=${encodeURIComponent(cql)}` +
+    `&srsName=EPSG:3794&count=1&outputFormat=application/json`
+
+  const rawParcels = await fetchWfsJson<RawWfsParcelFeature>(url)
+  const matched = rawParcels
+    .map(parseParcelFeature)
+    .find((item) => item !== null)
+  if (!matched) return null
+
+  const [cx, cy] = matched.summary.centroidD96TM
+  const neighborUrl =
+    `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+    `&typeNames=SI.GURS.KN:PARCELE&bbox=${encodeURIComponent(`${String(cx - 100)},${String(cy - 100)},${String(cx + 100)},${String(cy + 100)},EPSG:3794`)}` +
+    `&srsName=EPSG:3794&count=35&outputFormat=application/json`
+
+  const [buildingData, neighborRaw] = await Promise.all([
+    fetchBuildingsAround(matched.summary.centroidD96TM, matched.ringD96),
+    fetchWfsJson<RawWfsParcelFeature>(neighborUrl),
+  ])
+
+  const neighborParcels = neighborRaw
+    .map(parseParcelFeature)
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .map((item) => item.geo)
+
+  return {
+    summary: matched.summary,
+    buildings: buildingData.buildings,
+    parcelGeometry: matched.geo,
+    buildingGeometries: buildingData.buildingGeometries,
+    neighborParcels,
+  }
+}
+
 export async function lookupParcelByKoSt(
   koId: number,
   parcelNumber: string
@@ -413,17 +474,20 @@ export async function lookupParcelByKoSt(
       )
       const row = res.rows[0]
       if (row) {
-        const nrpRes = await pool.query<{
-          nrp_code: string
-          nrp_label: string
-          share_pct: number
-        }>(
-          `SELECT nrp_code, nrp_label, share_pct
-           FROM cadastre.zoning_nrp
-           WHERE parcel_eid = $1
-           ORDER BY share_pct DESC`,
-          [row.eid]
-        )
+        const [nrpRes, wfsDetails] = await Promise.all([
+          pool.query<{
+            nrp_code: string
+            nrp_label: string
+            share_pct: number
+          }>(
+            `SELECT nrp_code, nrp_label, share_pct
+             FROM cadastre.zoning_nrp
+             WHERE parcel_eid = $1
+             ORDER BY share_pct DESC`,
+            [row.eid]
+          ),
+          fetchWfsParcelDetailsSafe(koId, normalizedSt),
+        ])
         const today = new Date()
         const result: ParcelLookupResult = {
           source: "postgis",
@@ -436,7 +500,9 @@ export async function lookupParcelByKoSt(
             parcelNumber: row.parcel_number,
             areaOfficialM2: row.area_official_m2,
             boundaryStatus: row.boundary_status ?? "UNKNOWN",
-            centroidD96TM: [row.centroid_d96_x, row.centroid_d96_y],
+            centroidD96TM: wfsDetails
+              ? wfsDetails.summary.centroidD96TM
+              : [row.centroid_d96_x, row.centroid_d96_y],
             hasUnregisteredExtension: false,
             extensionDeltaPct: 0,
             dofEpoch: "DOF025",
@@ -454,10 +520,10 @@ export async function lookupParcelByKoSt(
                     : ("residential" as const),
             })),
           },
-          buildings: [],
-          parcelGeometry: null,
-          buildingGeometries: [],
-          neighborParcels: [],
+          buildings: wfsDetails?.buildings ?? [],
+          parcelGeometry: wfsDetails?.parcelGeometry ?? null,
+          buildingGeometries: wfsDetails?.buildingGeometries ?? [],
+          neighborParcels: wfsDetails?.neighborParcels ?? [],
         }
         lookupCache.set(key, {
           expiresAt: Date.now() + CACHE_TTL_MS,
@@ -471,42 +537,16 @@ export async function lookupParcelByKoSt(
     }
   }
 
-  const escapedSt = normalizedSt.replaceAll("'", "''")
-  const cql = `KO_ID=${String(koId)} AND ST_PARCELE='${escapedSt}'`
-  const url =
-    `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
-    `&typeNames=SI.GURS.KN:PARCELE&CQL_FILTER=${encodeURIComponent(cql)}` +
-    `&srsName=EPSG:3794&count=1&outputFormat=application/json`
-
-  const rawParcels = await fetchWfsJson<RawWfsParcelFeature>(url)
-  const matched = rawParcels
-    .map(parseParcelFeature)
-    .find((item) => item !== null)
-  if (!matched) return null
-
-  const [cx, cy] = matched.summary.centroidD96TM
-  const neighborUrl =
-    `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
-    `&typeNames=SI.GURS.KN:PARCELE&bbox=${encodeURIComponent(`${String(cx - 100)},${String(cy - 100)},${String(cx + 100)},${String(cy + 100)},EPSG:3794`)}` +
-    `&srsName=EPSG:3794&count=35&outputFormat=application/json`
-
-  const [buildingData, neighborRaw] = await Promise.all([
-    fetchBuildingsAround(matched.summary.centroidD96TM, matched.ringD96),
-    fetchWfsJson<RawWfsParcelFeature>(neighborUrl),
-  ])
-
-  const neighborParcels = neighborRaw
-    .map(parseParcelFeature)
-    .filter((item): item is NonNullable<typeof item> => item !== null)
-    .map((item) => item.geo)
+  const wfsDetails = await fetchWfsParcelDetails(koId, normalizedSt)
+  if (!wfsDetails) return null
 
   const result: ParcelLookupResult = {
     source: "gurs_wfs",
-    parcel: matched.summary,
-    buildings: buildingData.buildings,
-    parcelGeometry: matched.geo,
-    buildingGeometries: buildingData.buildingGeometries,
-    neighborParcels,
+    parcel: wfsDetails.summary,
+    buildings: wfsDetails.buildings,
+    parcelGeometry: wfsDetails.parcelGeometry,
+    buildingGeometries: wfsDetails.buildingGeometries,
+    neighborParcels: wfsDetails.neighborParcels,
   }
 
   lookupCache.set(key, { expiresAt: Date.now() + CACHE_TTL_MS, data: result })

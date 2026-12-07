@@ -1,4 +1,4 @@
-import { B2B_QUOTA_TIERS, NON_VAT_PRICE_LABEL } from "@itservant/mod-ops"
+import { B2B_QUOTA_TIERS } from "@itservant/mod-ops"
 import { ExternalLink } from "lucide-react"
 import type { Metadata } from "next"
 
@@ -89,8 +89,7 @@ export default function ApiDocsPage() {
             <code className="font-mono">parcels:read</code>,{" "}
             <code className="font-mono">reports:generate</code>,{" "}
             <code className="font-mono">dxf:export</code> in{" "}
-            <code className="font-mono">watchlist:read</code>.{" "}
-            {NON_VAT_PRICE_LABEL}
+            <code className="font-mono">watchlist:read</code>.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <a

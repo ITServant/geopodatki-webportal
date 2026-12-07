@@ -1,3 +1,4 @@
+import { d96tmToWgs84 } from "@itservant/mod-cadastre"
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl"
 
 export type MapMode = "kataster" | "ortofoto" | "namenska" | "omejitve"
@@ -78,17 +79,15 @@ export function readMapThemeTokens(): MapThemeTokens {
 }
 
 /**
- * Convert D96/TM (EPSG:3794) coordinates to approximate WGS84 [lon, lat].
+ * Convert D96/TM (EPSG:3794) coordinates to exact WGS84 [lon, lat].
  */
 export function toWgs84(coords: [number, number]): [number, number] {
   const [x, y] = coords
   if (Math.abs(x) <= 180 && Math.abs(y) <= 90) {
     return [x, y]
   }
-  const lon = 15 + (x - 500_000) / 77_300
-  const lat = 46.05 + (y - 101_000) / 111_150
 
-  return [lon, lat]
+  return d96tmToWgs84(x, y)
 }
 
 function resolvePmtilesUrl(

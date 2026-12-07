@@ -1,6 +1,6 @@
 "use client"
 
-import type { ParcelSummaryV1 } from "@itservant/mod-cadastre"
+import { type ParcelSummaryV1, wgs84ToD96tm } from "@itservant/mod-cadastre"
 import {
   AlertTriangle,
   ArrowLeft,
@@ -106,7 +106,6 @@ interface PilotExampleItem {
   subtitle: string
   koId: number
   parcelNumber: string
-  coordsWgs84: [number, number]
   parcel: ParcelSummaryV1
 }
 
@@ -116,7 +115,6 @@ const PILOT_EXAMPLES: PilotExampleItem[] = [
     subtitle: "k.o. Vič (1723) · 494 m² · urejena meja",
     koId: 1723,
     parcelNumber: "699",
-    coordsWgs84: toWgs84([459_889.03, 100_607.03]),
     parcel: {
       schemaVersion: "1.0",
       eid: "100100000277540800",
@@ -146,7 +144,6 @@ const PILOT_EXAMPLES: PilotExampleItem[] = [
     subtitle: "k.o. Vižmarje (1753) · 493 m² · urejena meja",
     koId: 1753,
     parcelNumber: "1048/2",
-    coordsWgs84: toWgs84([458_383.31, 107_522.93]),
     parcel: {
       schemaVersion: "1.0",
       eid: "100100000279606518",
@@ -176,7 +173,6 @@ const PILOT_EXAMPLES: PilotExampleItem[] = [
     subtitle: "k.o. Semedela (2606) · 483 m² · stanovanjsko",
     koId: 2606,
     parcelNumber: "100/7",
-    coordsWgs84: toWgs84([398_791.68, 45_795.31]),
     parcel: {
       schemaVersion: "1.0",
       eid: "100100000323504255",
@@ -225,10 +221,7 @@ function ensurePmtilesProtocol(): void {
 }
 
 function toApproxD96(lon: number, lat: number): [number, number] {
-  return [
-    Math.round(500_000 + (lon - 15) * 77_300),
-    Math.round(101_000 + (lat - 46.05) * 111_150),
-  ]
+  return wgs84ToD96tm(lon, lat)
 }
 
 function findSampleParcel(
@@ -367,21 +360,202 @@ function updateActiveParcelGeo(
   }
 }
 
+function pointInWgsRing(
+  lon: number,
+  lat: number,
+  ring: [number, number][]
+): boolean {
+  let inside = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i]![0]
+    const yi = ring[i]![1]
+    const xj = ring[j]![0]
+    const yj = ring[j]![1]
+    const intersect =
+      yi > lat !== yj > lat &&
+      lon < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-12) + xi
+    if (intersect) inside = !inside
+  }
+
+  return inside
+}
+
+function distToSegmentDeg(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const dx = bx - ax
+  const dy = by - ay
+  const lenSq = dx * dx + dy * dy
+  if (lenSq === 0) return Math.hypot(px - ax, py - ay)
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq))
+
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+}
+
+function computeParcelBboxCenter(geo: GeoJsonPolygonFeature): [number, number] {
+  const ring = geo.geometry.coordinates[0] ?? []
+  if (ring.length === 0) return [14.505751, 46.056946]
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [x, y] of ring) {
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+
+  return [(minX + maxX) / 2, (minY + maxY) / 2]
+}
+
+function computeMinEdgeDist(
+  gx: number,
+  gy: number,
+  ring: [number, number][]
+): number {
+  let minEdgeDist = Infinity
+  for (let k = 0; k < ring.length - 1; k++) {
+    const d = distToSegmentDeg(
+      gx,
+      gy,
+      ring[k]![0],
+      ring[k]![1],
+      ring[k + 1]![0],
+      ring[k + 1]![1]
+    )
+    if (d < minEdgeDist) minEdgeDist = d
+  }
+
+  return minEdgeDist
+}
+
+function computeRingBounds(ring: [number, number][]) {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [x, y] of ring) {
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+
+  return { minX, minY, maxX, maxY }
+}
+
+function findInscribedCenter(
+  ring: [number, number][],
+  minX: number,
+  minY: number,
+  spanX: number,
+  spanY: number
+) {
+  let bestX = minX + spanX / 2
+  let bestY = minY + spanY / 2
+  let bestDist = 0
+  const steps = 9
+
+  for (let ix = 1; ix < steps; ix++) {
+    const gx = minX + (spanX * ix) / steps
+    for (let iy = 1; iy < steps; iy++) {
+      const gy = minY + (spanY * iy) / steps
+      if (pointInWgsRing(gx, gy, ring)) {
+        const minEdgeDist = computeMinEdgeDist(gx, gy, ring)
+        if (minEdgeDist > bestDist) {
+          bestDist = minEdgeDist
+          bestX = gx
+          bestY = gy
+        }
+      }
+    }
+  }
+
+  return { bestX, bestY, bestDist }
+}
+
+function computeInscribedBoxRing(
+  geo: GeoJsonPolygonFeature
+): [number, number][] | null {
+  const ring = geo.geometry.coordinates[0] ?? []
+  if (ring.length < 3) return null
+
+  const { minX, minY, maxX, maxY } = computeRingBounds(ring)
+  const spanX = maxX - minX
+  const spanY = maxY - minY
+  if (spanX <= 0 || spanY <= 0) return null
+
+  const { bestX, bestY, bestDist } = findInscribedCenter(
+    ring,
+    minX,
+    minY,
+    spanX,
+    spanY
+  )
+
+  let rx = bestDist > 0 ? bestDist * 0.55 : spanX * 0.2
+  let ry = bestDist > 0 ? bestDist * 0.55 : spanY * 0.2
+  rx = Math.min(rx, spanX * 0.3)
+  ry = Math.min(ry, spanY * 0.3)
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const allInside =
+      pointInWgsRing(bestX - rx, bestY - ry, ring) &&
+      pointInWgsRing(bestX + rx, bestY - ry, ring) &&
+      pointInWgsRing(bestX + rx, bestY + ry, ring) &&
+      pointInWgsRing(bestX - rx, bestY + ry, ring)
+    if (allInside) break
+    rx *= 0.65
+    ry *= 0.65
+  }
+
+  return [
+    [bestX - rx, bestY - ry],
+    [bestX + rx, bestY - ry],
+    [bestX + rx, bestY + ry],
+    [bestX - rx, bestY + ry],
+    [bestX - rx, bestY - ry],
+  ]
+}
+
 function updateSelectedSketch(
   map: MapLibreMap | null,
+  parcelGeometry: GeoJsonPolygonFeature | null,
   centroidD96: [number, number] | null
 ): void {
   if (!map) return
   const src = map.getSource("selected-sketch") as GeoJSONSource | undefined
   if (!src) return
-  if (!centroidD96) {
+  const inscribedRing = parcelGeometry
+    ? computeInscribedBoxRing(parcelGeometry)
+    : null
+
+  let ring: [number, number][] | null = inscribedRing
+  if (!ring && centroidD96) {
+    const [lon, lat] = toWgs84(centroidD96)
+    const dx = 0.00009
+    const dy = 0.00006
+    ring = [
+      [lon - dx, lat - dy],
+      [lon + dx, lat - dy],
+      [lon + dx, lat + dy],
+      [lon - dx, lat + dy],
+      [lon - dx, lat - dy],
+    ]
+  }
+
+  if (!ring) {
     src.setData({ type: "FeatureCollection", features: [] })
 
     return
   }
-  const [lon, lat] = toWgs84(centroidD96)
-  const dx = 0.00011
-  const dy = 0.00008
+
   src.setData({
     type: "FeatureCollection",
     features: [
@@ -390,15 +564,7 @@ function updateSelectedSketch(
         properties: { label: "Zazidljivi okvir" },
         geometry: {
           type: "Polygon",
-          coordinates: [
-            [
-              [lon - dx, lat - dy],
-              [lon + dx, lat - dy],
-              [lon + dx, lat + dy],
-              [lon - dx, lat + dy],
-              [lon - dx, lat - dy],
-            ],
-          ],
+          coordinates: [ring],
         },
       },
     ],
@@ -545,16 +711,22 @@ export function MapPortalClient({
           )
         }
         pendingGeoRef.current = data
-        updateSelectedSketch(mapRef.current, data.parcel.centroidD96TM)
+        updateSelectedSketch(
+          mapRef.current,
+          data.parcelGeometry,
+          data.parcel.centroidD96TM
+        )
         updateActiveParcelGeo(
           mapRef.current,
           data.parcelGeometry,
           data.buildingGeometries,
           data.neighborParcels
         )
-        const targetWgs = toWgs84(data.parcel.centroidD96TM)
+        const targetWgs = data.parcelGeometry
+          ? computeParcelBboxCenter(data.parcelGeometry)
+          : toWgs84(data.parcel.centroidD96TM)
         if ("ko" in query && mapRef.current) {
-          flyToCoordinates(targetWgs, 17.2)
+          flyToCoordinates(targetWgs, 17.4)
         }
         syncUrlState({
           ko: data.parcel.koId,
@@ -580,22 +752,57 @@ export function MapPortalClient({
       setSearchInputQuery(
         `${parcel.koName} (${String(parcel.koId)}), parcela ${parcel.parcelNumber}`
       )
-      const targetCoords = coords ?? parcel.centroidD96TM
-      flyToCoordinates(targetCoords, 17.2)
-      updateSelectedSketch(mapRef.current, parcel.centroidD96TM)
+      const targetCoords = coords ?? toWgs84(parcel.centroidD96TM)
+      flyToCoordinates(targetCoords, 17.4)
+      updateSelectedSketch(mapRef.current, null, parcel.centroidD96TM)
       syncUrlState({
         ko: parcel.koId,
         st: parcel.parcelNumber,
         coords: targetCoords,
       })
       setSheetState("peek")
-      void lookupAndHighlightParcel({
-        ko: parcel.koId,
-        st: parcel.parcelNumber,
-        preserveLabel: parcel.parcelNumber,
-      })
     },
-    [flyToCoordinates, lookupAndHighlightParcel]
+    [flyToCoordinates]
+  )
+
+  const handleSelectPilotExample = useCallback(
+    async (ex: PilotExampleItem) => {
+      setHouseSearchError(null)
+      setPendingLocation(null)
+      setSearchInputQuery(
+        `${ex.parcel.koName} (${String(ex.koId)}), parcela ${ex.parcelNumber}`
+      )
+      setSheetState("peek")
+      const resolved = await lookupAndHighlightParcel({
+        ko: ex.koId,
+        st: ex.parcelNumber,
+      })
+      if (!resolved) {
+        selectSampleParcel(ex.parcel)
+      }
+    },
+    [lookupAndHighlightParcel, selectSampleParcel]
+  )
+
+  const resolveKoStSuggestion = useCallback(
+    async (
+      koId: number,
+      parcelNumber: string,
+      addressLabel: string,
+      centroid: [number, number] | null
+    ) => {
+      const resolved = await lookupAndHighlightParcel({
+        ko: koId,
+        st: parcelNumber,
+        preserveLabel: addressLabel,
+      })
+      if (resolved) return
+      const sample = findSampleParcel(koId, parcelNumber)
+      if (sample) {
+        selectSampleParcel(sample, centroid)
+      }
+    },
+    [lookupAndHighlightParcel, selectSampleParcel]
   )
 
   const handleSelectSuggestion = useCallback(
@@ -606,17 +813,12 @@ export function MapPortalClient({
         flyToCoordinates(item.centroid, 17.2)
       }
       if (item.koId !== null && item.parcelNumber) {
-        const sample = findSampleParcel(item.koId, item.parcelNumber)
-        if (sample) {
-          selectSampleParcel(sample, item.centroid)
-
-          return
-        }
-        void lookupAndHighlightParcel({
-          ko: item.koId,
-          st: item.parcelNumber,
-          preserveLabel: item.addressLabel,
-        })
+        void resolveKoStSuggestion(
+          item.koId,
+          item.parcelNumber,
+          item.addressLabel,
+          item.centroid
+        )
 
         return
       }
@@ -648,7 +850,7 @@ export function MapPortalClient({
         return
       }
 
-      updateSelectedSketch(mapRef.current, null)
+      updateSelectedSketch(mapRef.current, null, null)
       updateActiveParcelGeo(mapRef.current, null, [], [])
       setMatchedParcel(null)
       setMatchedBuildings(null)
@@ -669,7 +871,7 @@ export function MapPortalClient({
       })
       setSheetState("peek")
     },
-    [flyToCoordinates, lookupAndHighlightParcel, selectSampleParcel]
+    [flyToCoordinates, lookupAndHighlightParcel, resolveKoStSuggestion]
   )
 
   const handleHouseNumberLookup = useCallback(
@@ -749,7 +951,7 @@ export function MapPortalClient({
     setSearchInputQuery("")
     setMergedParcels([])
     syncSelectedFeatureStates([])
-    updateSelectedSketch(mapRef.current, null)
+    updateSelectedSketch(mapRef.current, null, null)
     updateActiveParcelGeo(mapRef.current, null, [], [])
     syncUrlState({})
     setSheetState("closed")
@@ -982,7 +1184,7 @@ export function MapPortalClient({
       }
 
       syncSelectedFeatureStates([])
-      updateSelectedSketch(map, null)
+      updateSelectedSketch(map, null, null)
       setMatchedParcel(null)
       setMatchedBuildings(null)
       setPendingLocation({
@@ -1005,14 +1207,21 @@ export function MapPortalClient({
     map.once("load", () => {
       const pending = pendingGeoRef.current
       if (pending) {
-        updateSelectedSketch(map, pending.parcel.centroidD96TM)
+        updateSelectedSketch(
+          map,
+          pending.parcelGeometry,
+          pending.parcel.centroidD96TM
+        )
         updateActiveParcelGeo(
           map,
           pending.parcelGeometry,
           pending.buildingGeometries,
           pending.neighborParcels
         )
-        flyToCoordinates(pending.parcel.centroidD96TM, 17.2)
+        const target = pending.parcelGeometry
+          ? computeParcelBboxCenter(pending.parcelGeometry)
+          : pending.parcel.centroidD96TM
+        flyToCoordinates(target, 17.4)
       }
     })
 
@@ -1254,7 +1463,7 @@ export function MapPortalClient({
             </p>
             <p className="text-xs text-[var(--gp-ink-muted)]">
               Preverjanje pogojev gradnje in legalizacije, občinska pravila ter
-              geodetski DXF načrt. Cena je končna. Nismo zavezanci za DDV.
+              geodetski DXF načrt.
             </p>
             <Link
               href={analizaHref}
@@ -1327,7 +1536,7 @@ export function MapPortalClient({
                 key={ex.parcel.eid}
                 type="button"
                 onClick={() => {
-                  selectSampleParcel(ex.parcel, ex.coordsWgs84)
+                  void handleSelectPilotExample(ex)
                 }}
                 className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3.5 py-2.5 text-left transition hover:border-[var(--gp-accent)]"
               >
@@ -1374,7 +1583,7 @@ export function MapPortalClient({
                 key={ex.parcel.eid}
                 type="button"
                 onClick={() => {
-                  selectSampleParcel(ex.parcel, ex.coordsWgs84)
+                  void handleSelectPilotExample(ex)
                 }}
                 className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3.5 py-2.5 text-left transition hover:border-[var(--gp-accent)]"
               >
