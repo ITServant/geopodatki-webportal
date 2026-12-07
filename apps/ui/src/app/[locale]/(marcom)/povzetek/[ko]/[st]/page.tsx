@@ -122,7 +122,7 @@ export default async function FreeParcelSummaryPage({
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div>
           <Link
-            href={`/?ko=${String(result.koId)}&st=${encodeURIComponent(result.parcelNumber)}`}
+            href={`/?ko=${String(result.koId)}&st=${primarySlug}${parcelsParam ? `&parcels=${encodeURIComponent(parcelsParam)}` : ""}`}
             className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--gp-accent)] hover:underline"
           >
             ← Nazaj na zemljevid

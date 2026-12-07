@@ -185,7 +185,7 @@ export function buildOpenMapTilesStyle(
           ? `${window.location.origin}/api/tiles/dof025?bbox={bbox-epsg-3857}`
           : "/api/tiles/dof025?bbox={bbox-epsg-3857}",
       ],
-      tileSize: 256,
+      tileSize: 512,
       minzoom: 12,
       maxzoom: 20,
     },
@@ -287,7 +287,7 @@ export function buildOpenMapTilesStyle(
       paint: {
         "raster-opacity": 0.94,
         "raster-brightness-max": 0.94,
-        "raster-fade-duration": 150,
+        "raster-fade-duration": 120,
       },
     },
     {

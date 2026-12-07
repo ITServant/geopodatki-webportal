@@ -93,7 +93,7 @@ describe("Sprint S2 /api/search/suggest & /povzetek PDF", () => {
         const decoder = new TextDecoder()
         const text = decoder.decode(await res.arrayBuffer())
         expect(text).toContain("informativni povzetek")
-        expect(text).toContain("/Count 2")
+        expect(text).toContain("/Count 1")
       }
     }
 

@@ -168,8 +168,24 @@ function deduplicateDejanskaRaba(
   })).sort((a, b) => b.pct - a.pct)
 }
 
+function computeRingAreaM2(ring: [number, number][]): number {
+  if (ring.length < 3) return 0
+  let sum = 0
+  for (let i = 0; i < ring.length; i += 1) {
+    const [x1, y1] = ring[i]!
+    const [x2, y2] = ring[(i + 1) % ring.length]!
+    sum += x1 * y2 - x2 * y1
+  }
+
+  return Math.round(Math.abs(sum) / 2)
+}
+
 function mapLookupToSummary(live: ParcelLookupResult): FreeParcelSummaryResult {
-  const areaGeomM2 = live.totalAreaGeomM2 || live.parcel.areaOfficialM2
+  const ownGeomM2 =
+    live.parcelRingD96 && live.parcelRingD96.length >= 3
+      ? computeRingAreaM2(live.parcelRingD96)
+      : 0
+  const areaGeomM2 = ownGeomM2 > 0 ? ownGeomM2 : live.parcel.areaOfficialM2
   const areaDeltaPct =
     live.parcel.areaOfficialM2 > 0
       ? ((areaGeomM2 - live.parcel.areaOfficialM2) /
@@ -551,11 +567,30 @@ export async function getMergedFreeParcelSummary(
     }
   }
   const buildings = Array.from(buildingMap.values())
-  const totalBuildingFootprint = found.reduce(
+  const buildingRingsD96: [number, number][][] = []
+  const seenRings = new Set<string>()
+  for (const s of found) {
+    for (const ring of s.buildingRingsD96 ?? []) {
+      const firstPt = ring[0]
+      const key = firstPt
+        ? `${String(Math.round(firstPt[0]))}:${String(Math.round(firstPt[1]))}:${String(ring.length)}`
+        : String(buildingRingsD96.length)
+      if (!seenRings.has(key)) {
+        seenRings.add(key)
+        buildingRingsD96.push(ring)
+      }
+    }
+  }
+  const fzFromParcels = found.reduce(
     (acc, s) =>
       acc + (s.existingFz !== null ? s.existingFz * s.areaOfficialM2 : 0),
     0
   )
+  const fzFromRings = buildingRingsD96.reduce(
+    (acc, ring) => acc + computeRingAreaM2(ring),
+    0
+  )
+  const totalBuildingFootprint = fzFromParcels > 0 ? fzFromParcels : fzFromRings
   const existingFz =
     areaOfficialM2 > 0 && totalBuildingFootprint > 0
       ? totalBuildingFootprint / areaOfficialM2
@@ -634,13 +669,6 @@ export async function getMergedFreeParcelSummary(
       ) {
         utilMap.set(u.kind, u)
       }
-    }
-  }
-
-  const buildingRingsD96: [number, number][][] = []
-  for (const s of found) {
-    for (const ring of s.buildingRingsD96 ?? []) {
-      buildingRingsD96.push(ring)
     }
   }
 

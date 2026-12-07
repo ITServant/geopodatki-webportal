@@ -263,23 +263,22 @@ export async function buildUnicodeSummaryPdf(
   const bold = await doc.embedFont(fonts.bold, { subset: true })
 
   const page1 = doc.addPage([595, 842])
-  const page2 = doc.addPage([595, 842])
 
   // Page 1 header
   page1.drawRectangle({
     x: 40,
-    y: 786,
+    y: 788,
     width: 515,
-    height: 28,
+    height: 26,
     color: rgb(0.96, 0.97, 0.98),
   })
   page1.drawText(
     `Povzetek parcele ${input.parcelNumber} – k.o. ${input.koName} (${String(input.koId)})`,
-    { x: 48, y: 796, size: 11.5, font: bold, color: rgb(0.06, 0.09, 0.16) }
+    { x: 48, y: 797, size: 11.5, font: bold, color: rgb(0.06, 0.09, 0.16) }
   )
   page1.drawText(
     "informativni povzetek · geopodatki.si · brezplačni vpogled brez prijave",
-    { x: 40, y: 770, size: 8, font: regular, color: rgb(0.4, 0.45, 0.52) }
+    { x: 40, y: 773, size: 8, font: regular, color: rgb(0.4, 0.45, 0.52) }
   )
 
   const statusLabel = formatBoundaryStatusLabelSl(input.boundaryStatus)
@@ -295,7 +294,7 @@ export async function buildUnicodeSummaryPdf(
     `Obstoječi FZ: ${input.existingFz === null ? "ni podatka" : `${(input.existingFz * 100).toFixed(1).replace(".", ",")} %`}`,
   ].flatMap((l) => wrapTextToWidth(l, regular, 9, 260))
 
-  let y1 = 742
+  let y1 = 746
   for (const line of leftLines.slice(0, 12)) {
     page1.drawText(line, {
       x: 42,
@@ -304,22 +303,24 @@ export async function buildUnicodeSummaryPdf(
       font: regular,
       color: rgb(0.08, 0.11, 0.17),
     })
-    y1 -= 15
+    y1 -= 14.5
   }
 
   drawVectorMapBox(page1, input, regular, bold)
 
   page1.drawLine({
-    start: { x: 40, y: 542 },
-    end: { x: 555, y: 542 },
+    start: { x: 40, y: 544 },
+    end: { x: 555, y: 544 },
     thickness: 0.7,
     color: rgb(0.85, 0.88, 0.91),
   })
 
+  const activeUtilities = input.utilities.filter((u) => !u.opuscenost)
+  const slug = input.parcelNumber.replaceAll("/", "-")
   const bodyLines: string[] = []
   if (input.linkedParcels && input.linkedParcels.length > 1) {
     bodyLines.push(
-      `Povezane parcele stavbe (${String(input.linkedParcels.length)}): ${input.linkedParcels.map((p) => `${p.parcelNumber} (${String(p.areaOfficialM2)} m²)`).join(", ")}`
+      `Združene / povezane parcele (${String(input.linkedParcels.length)}): ${input.linkedParcels.map((p) => `${p.parcelNumber} (${String(p.areaOfficialM2)} m²)`).join(", ")}`
     )
   }
   if (input.inscribedRect) {
@@ -331,7 +332,9 @@ export async function buildUnicodeSummaryPdf(
   bodyLines.push("Namenska raba prostora (NRP):")
   if (input.nrpSplit.length > 0) {
     for (const n of input.nrpSplit) {
-      bodyLines.push(`  · ${n.code} (${n.label}): ${String(n.pct)} %`)
+      bodyLines.push(
+        `  · ${n.code} (${n.label}): ${String(n.pct).replace(".", ",")} %`
+      )
     }
   } else {
     bodyLines.push("  · Podatek občinskega akta še ni digitaliziran")
@@ -346,7 +349,7 @@ export async function buildUnicodeSummaryPdf(
   }
   if (input.buildings && input.buildings.length > 0) {
     bodyLines.push("Stavbe na parceli:")
-    for (const b of input.buildings) {
+    for (const b of input.buildings.slice(0, 5)) {
       const info = [
         b.typeLabel ?? "Stavba",
         b.yearBuilt ? `zgrajena ${String(b.yearBuilt)}` : null,
@@ -363,91 +366,38 @@ export async function buildUnicodeSummaryPdf(
       `Boniteta zemljišča: ${input.bonitete.map((b) => `${String(b.boniteta)} (${String(b.areaM2)} m²)`).join(", ")}`
     )
   }
+  bodyLines.push(
+    `Teren in relief: višina ${input.elevM === null ? "ni podatka" : `${String(input.elevM)} m`} · naklon ${input.slopeDeg === null ? "ni podatka" : `${String(input.slopeDeg).replace(".", ",")}°`} · ekspozicija ${input.aspect ?? "ni podatka"}`,
+    activeUtilities.length > 0
+      ? `Komunalna infrastruktura (ZKGJI): ${activeUtilities
+          .slice(0, 5)
+          .map(
+            (u) =>
+              `${u.kind} (${u.nearestDistanceM === null ? "ni podatka" : `${String(u.nearestDistanceM)} m`})`
+          )
+          .join(" · ")}`
+      : "Komunalna infrastruktura (ZKGJI): podatki vodov za to parcelo še niso vključeni",
+    `Celotna analiza (GZ-1C, OPN, DXF): https://geopodatki.si/analiza/${String(input.koId)}/${slug}`
+  )
 
-  let bodyY = 524
+  let bodyY = 528
   for (const line of bodyLines.flatMap((l) =>
-    wrapTextToWidth(l, regular, 9.5, 510)
+    wrapTextToWidth(l, regular, 9, 512)
   )) {
-    if (bodyY < 56) break
+    if (bodyY < 54) break
     page1.drawText(line, {
       x: 42,
       y: bodyY,
-      size: 9.5,
+      size: 9,
       font: regular,
       color: rgb(0.08, 0.11, 0.17),
     })
-    bodyY -= 14.5
+    bodyY -= 13
   }
 
   page1.drawText(
-    `Stran 1/2 · Datum priprave: ${input.generatedDateSl} · Vir: GURS KN, RPE, MNVP PIS (CC BY 4.0)`,
-    { x: 40, y: 34, size: 8, font: regular, color: rgb(0.45, 0.48, 0.54) }
-  )
-
-  // Page 2
-  page2.drawRectangle({
-    x: 40,
-    y: 786,
-    width: 515,
-    height: 28,
-    color: rgb(0.96, 0.97, 0.98),
-  })
-  page2.drawText(
-    `Teren, infrastruktura in nadaljnji koraki – parcela ${input.parcelNumber}`,
-    { x: 48, y: 796, size: 11.5, font: bold, color: rgb(0.06, 0.09, 0.16) }
-  )
-  page2.drawText("informativni povzetek · geopodatki.si", {
-    x: 40,
-    y: 770,
-    size: 8,
-    font: regular,
-    color: rgb(0.4, 0.45, 0.52),
-  })
-
-  const activeUtilities = input.utilities.filter((u) => !u.opuscenost)
-  const slug = input.parcelNumber.replaceAll("/", "-")
-  const page2Lines = [
-    `Teren in relief: parcela ${input.parcelNumber} (k.o. ${input.koName})`,
-    `  · Nadmorska višina: ${input.elevM === null ? "ni podatka" : `${String(input.elevM)} m`}`,
-    `  · Naklon: ${input.slopeDeg === null ? "ni podatka" : `${String(input.slopeDeg).replace(".", ",")}°`}`,
-    `  · Ekspozicija: ${input.aspect ?? "ni podatka"}`,
-    "",
-    "Bližina komunalne infrastrukture (aktivni vodi ZKGJI, opuščenost = false):",
-    ...(activeUtilities.length > 0
-      ? activeUtilities.map(
-          (u) =>
-            `  · ${u.kind}: ${u.nearestDistanceM === null ? "ni podatka" : `${String(u.nearestDistanceM)} m`} (${u.operator ?? "ni podatka"})`
-        )
-      : ["  · Podatki komunalnih vodov za to parcelo še niso vključeni"]),
-    "",
-    "Kaj je vključeno v celotnem poročilu o nepremičnini:",
-    "  · Preverjanje pogojev gradnje, legalizacije in občinskih pravil OPN s citati",
-    "  · Preverjanje poplavne, plazovite, potresne in varovalne cone (ARSO, ZVKD, ZGS)",
-    "  · Georeferenciran CAD načrt (DXF v EPSG:3794) in GPKG za projektante",
-    `  · Celotna analiza: https://geopodatki.si/analiza/${String(input.koId)}/${slug}`,
-    "",
-    "Viri podatkov: GURS Kataster nepremičnin, DOF025, RPE in MNVP PIS (CC BY 4.0).",
-    `Datum priprave: ${input.generatedDateSl} · Ta dokument je informativni povzetek.`,
-  ]
-
-  let y2 = 740
-  for (const line of page2Lines.flatMap((l) =>
-    wrapTextToWidth(l, regular, 9.5, 510)
-  )) {
-    if (y2 < 56) break
-    page2.drawText(line, {
-      x: 42,
-      y: y2,
-      size: 9.5,
-      font: regular,
-      color: rgb(0.08, 0.11, 0.17),
-    })
-    y2 -= 15
-  }
-
-  page2.drawText(
-    `Stran 2/2 · Datum priprave: ${input.generatedDateSl} · Vir: GURS KN, RPE, MNVP PIS (CC BY 4.0)`,
-    { x: 40, y: 34, size: 8, font: regular, color: rgb(0.45, 0.48, 0.54) }
+    `Datum priprave: ${input.generatedDateSl} · Vir: GURS KN, RPE, MNVP PIS (CC BY 4.0) · Ta dokument je informativni povzetek.`,
+    { x: 40, y: 30, size: 7.5, font: regular, color: rgb(0.45, 0.48, 0.54) }
   )
 
   doc.catalog.set(
