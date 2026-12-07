@@ -43,13 +43,14 @@ import {
   AddressOmnibox,
   type OmniboxSuggestion,
 } from "@/components/search/AddressOmnibox"
-import { formatAreaM2 } from "@/lib/format-si"
+import { formatAreaM2, formatDecimalSI } from "@/lib/format-si"
 import type {
   BuildingSummaryItem,
   DejanskaRabaItem,
   GeoJsonPolygonFeature,
   LinkedParcelItem,
   ParcelLookupResult,
+  UtilityProximityItem,
 } from "@/lib/gurs-wfs"
 import { Link } from "@/lib/navigation"
 
@@ -286,17 +287,21 @@ function buildBuildabilitySummary(parcel: ParcelSummaryV1): string {
 
   return parcel.nrpSplit
     .map((seg) => {
+      const pctStr = formatDecimalSI(
+        seg.pct,
+        Number.isSafeInteger(seg.pct) ? 0 : 1
+      )
       if (seg.code.startsWith("S")) {
-        return `${String(seg.pct)} % stavbno zemljišče`
+        return `${pctStr} % stavbno zemljišče`
       }
       if (seg.code.startsWith("K")) {
-        return `${String(seg.pct)} % kmetijsko`
+        return `${pctStr} % kmetijsko`
       }
       if (seg.code.startsWith("G")) {
-        return `${String(seg.pct)} % gozdno`
+        return `${pctStr} % gozdno`
       }
 
-      return `${String(seg.pct)} % ${seg.label.toLowerCase()}`
+      return `${pctStr} % ${seg.label.toLowerCase()}`
     })
     .join(" · ")
 }
@@ -638,6 +643,19 @@ export function MapPortalClient({
   const [matchedDejanskaRaba, setMatchedDejanskaRaba] = useState<
     DejanskaRabaItem[]
   >([])
+  const [matchedUtilities, setMatchedUtilities] = useState<
+    UtilityProximityItem[]
+  >([])
+  const [matchedTotalAreaM2, setMatchedTotalAreaM2] = useState<number | null>(
+    null
+  )
+  const [matchedExistingFzPct, setMatchedExistingFzPct] = useState<
+    number | null
+  >(null)
+  const [showCombinedParcels, setShowCombinedParcels] = useState(false)
+  const lookupAbortRef = useRef<AbortController | null>(null)
+  const lookupSeqRef = useRef(0)
+  const mapModeRef = useRef<MapMode>(mapMode)
   const [pendingLocation, setPendingLocation] =
     useState<PendingLocation | null>(() => {
       if (initialSample) return null
@@ -716,6 +734,12 @@ export function MapPortalClient({
         | { ko: number; st: string; preserveLabel?: string }
         | { lon: number; lat: number; preserveLabel?: string }
     ): Promise<ParcelLookupResult | null> => {
+      const seq = ++lookupSeqRef.current
+      if (lookupAbortRef.current) {
+        lookupAbortRef.current.abort()
+      }
+      lookupAbortRef.current = new AbortController()
+
       try {
         const params = new URLSearchParams()
         if ("ko" in query) {
@@ -725,14 +749,20 @@ export function MapPortalClient({
           params.set("lon", String(query.lon))
           params.set("lat", String(query.lat))
         }
-        const res = await fetch(`/api/parcels/lookup?${params.toString()}`)
-        if (!res.ok) return null
+        const res = await fetch(`/api/parcels/lookup?${params.toString()}`, {
+          signal: lookupAbortRef.current.signal,
+        })
+        if (!res.ok || seq !== lookupSeqRef.current) return null
         const data = (await res.json()) as ParcelLookupResult
         setMatchedParcel(data.parcel)
         setMatchedBuildings(data.buildings)
         setMatchedLinkedParcels(data.linkedParcels ?? [])
         setMatchedInscribedRect(data.inscribedRect ?? null)
         setMatchedDejanskaRaba(data.dejanskaRaba ?? [])
+        setMatchedUtilities(data.utilities ?? [])
+        setMatchedTotalAreaM2(data.totalAreaOfficialM2 ?? null)
+        setMatchedExistingFzPct(data.existingFzPct ?? null)
+        setShowCombinedParcels(false)
         setPendingLocation(null)
         setHouseSearchError(null)
         if (!query.preserveLabel) {
@@ -754,12 +784,15 @@ export function MapPortalClient({
           data.neighborParcels,
           data.linkedParcels
         )
+        if ("ko" in query && mapRef.current) {
+          const targetWgsForFly = data.parcelGeometry
+            ? computeParcelBboxCenter(data.parcelGeometry)
+            : toWgs84(data.parcel.centroidD96TM)
+          flyToCoordinates(targetWgsForFly, 17.4)
+        }
         const targetWgs = data.parcelGeometry
           ? computeParcelBboxCenter(data.parcelGeometry)
           : toWgs84(data.parcel.centroidD96TM)
-        if ("ko" in query && mapRef.current) {
-          flyToCoordinates(targetWgs, 17.4)
-        }
         syncUrlState({
           ko: data.parcel.koId,
           st: data.parcel.parcelNumber,
@@ -779,6 +812,13 @@ export function MapPortalClient({
     (parcel: ParcelSummaryV1, coords?: [number, number] | null) => {
       setMatchedParcel(parcel)
       setMatchedBuildings(null)
+      setMatchedLinkedParcels([])
+      setMatchedInscribedRect(null)
+      setMatchedDejanskaRaba([])
+      setMatchedUtilities([])
+      setMatchedTotalAreaM2(null)
+      setMatchedExistingFzPct(null)
+      setShowCombinedParcels(false)
       setPendingLocation(null)
       setHouseSearchError(null)
       setSearchInputQuery(
@@ -977,6 +1017,13 @@ export function MapPortalClient({
   const resetToWelcome = useCallback(() => {
     setMatchedParcel(null)
     setMatchedBuildings(null)
+    setMatchedLinkedParcels([])
+    setMatchedInscribedRect(null)
+    setMatchedDejanskaRaba([])
+    setMatchedUtilities([])
+    setMatchedTotalAreaM2(null)
+    setMatchedExistingFzPct(null)
+    setShowCombinedParcels(false)
     setPendingLocation(null)
     setHouseSearchError(null)
     setStreetHouseChips([])
@@ -1022,8 +1069,42 @@ export function MapPortalClient({
   }, [pendingLocation])
 
   useEffect(() => {
-    if (mapRef.current) {
-      applyMapMode(mapRef.current, mapMode)
+    mapModeRef.current = mapMode
+    const map = mapRef.current
+    if (!map) return
+    applyMapMode(map, mapMode)
+    if (
+      (mapMode !== "namenska" && mapMode !== "omejitve") ||
+      map.getZoom() < 14
+    ) {
+      return
+    }
+    const controller = new AbortController()
+    const b = map.getBounds()
+    const bboxParam = `${b.getWest().toFixed(6)},${b.getSouth().toFixed(6)},${b.getEast().toFixed(6)},${b.getNorth().toFixed(6)}`
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/overlays/viewport?mode=${mapMode}&bbox=${bboxParam}`,
+          { signal: controller.signal }
+        )
+        if (!res.ok) return
+        const fc = (await res.json()) as { features?: GeoJsonPolygonFeature[] }
+        const overlaySrc = map.getSource("live-overlays-geo") as
+          | GeoJSONSource
+          | undefined
+        if (overlaySrc && fc.features) {
+          overlaySrc.setData(
+            fc as unknown as Parameters<GeoJSONSource["setData"]>[0]
+          )
+        }
+      } catch {
+        // Aborted or offline
+      }
+    })()
+
+    return () => {
+      controller.abort()
     }
   }, [mapMode])
 
@@ -1060,7 +1141,17 @@ export function MapPortalClient({
     map.on("moveend", () => {
       setIsMapMoving(false)
       if (viewportTimer) clearTimeout(viewportTimer)
-      if (map.getZoom() < 15.8) return
+      const zoom = map.getZoom()
+      const activeMode = mapModeRef.current
+      if (
+        zoom < 15.8 &&
+        !(
+          zoom >= 14 &&
+          (activeMode === "namenska" || activeMode === "omejitve")
+        )
+      ) {
+        return
+      }
       viewportTimer = setTimeout(() => {
         if (viewportAbort) viewportAbort.abort()
         viewportAbort = new AbortController()
@@ -1069,22 +1160,52 @@ export function MapPortalClient({
         const signal = viewportAbort.signal
         void (async () => {
           try {
-            const res = await fetch(`/api/parcels/viewport?bbox=${bboxParam}`, {
-              signal,
-            })
-            if (!res.ok) return
-            const fc = (await res.json()) as null | {
-              features?: GeoJsonPolygonFeature[]
+            const syncParcels = async () => {
+              const r = await fetch(`/api/parcels/viewport?bbox=${bboxParam}`, {
+                signal,
+              })
+              if (!r.ok) return
+              const fc = (await r.json()) as null | {
+                features?: GeoJsonPolygonFeature[]
+              }
+              if (!fc?.features || fc.features.length === 0) return
+              const neighborSrc = map.getSource("live-neighbors-geo") as
+                | GeoJSONSource
+                | undefined
+              if (neighborSrc) {
+                neighborSrc.setData(
+                  fc as unknown as Parameters<GeoJSONSource["setData"]>[0]
+                )
+              }
             }
-            if (!fc?.features || fc.features.length === 0) return
-            const neighborSrc = map.getSource("live-neighbors-geo") as
-              | GeoJSONSource
-              | undefined
-            if (neighborSrc) {
-              neighborSrc.setData(
-                fc as unknown as Parameters<GeoJSONSource["setData"]>[0]
+            const syncOverlays = async () => {
+              const r = await fetch(
+                `/api/overlays/viewport?mode=${activeMode}&bbox=${bboxParam}`,
+                { signal }
               )
+              if (!r.ok) return
+              const fc = (await r.json()) as null | {
+                features?: GeoJsonPolygonFeature[]
+              }
+              if (!fc?.features) return
+              const overlaySrc = map.getSource("live-overlays-geo") as
+                | GeoJSONSource
+                | undefined
+              if (overlaySrc) {
+                overlaySrc.setData(
+                  fc as unknown as Parameters<GeoJSONSource["setData"]>[0]
+                )
+              }
             }
+            const tasks: Promise<void>[] = []
+            if (zoom >= 15.8) tasks.push(syncParcels())
+            if (
+              zoom >= 14 &&
+              (activeMode === "namenska" || activeMode === "omejitve")
+            ) {
+              tasks.push(syncOverlays())
+            }
+            await Promise.all(tasks)
           } catch {
             // Aborted or offline
           }
@@ -1200,12 +1321,6 @@ export function MapPortalClient({
         if (first?.layer?.id === "kn-parcels-fill" && fId !== undefined) {
           syncSelectedFeatureStates([fId])
         }
-        const found = findSampleParcel(koProp, stProp)
-        if (found) {
-          selectSampleParcel(found, [e.lngLat.lng, e.lngLat.lat])
-
-          return
-        }
         const dynamicParcel: ParcelSummaryV1 = {
           schemaVersion: "1.0",
           eid: String(
@@ -1229,6 +1344,13 @@ export function MapPortalClient({
         }
         setMatchedParcel(dynamicParcel)
         setMatchedBuildings(null)
+        setMatchedLinkedParcels([])
+        setMatchedInscribedRect(null)
+        setMatchedDejanskaRaba([])
+        setMatchedUtilities([])
+        setMatchedTotalAreaM2(null)
+        setMatchedExistingFzPct(null)
+        setShowCombinedParcels(false)
         setPendingLocation(null)
         setHouseSearchError(null)
         setSearchInputQuery(
@@ -1243,7 +1365,6 @@ export function MapPortalClient({
         void lookupAndHighlightParcel({
           ko: koProp,
           st: stProp,
-          preserveLabel: stProp,
         })
 
         return
@@ -1253,6 +1374,13 @@ export function MapPortalClient({
       updateSelectedSketch(map, null, null)
       setMatchedParcel(null)
       setMatchedBuildings(null)
+      setMatchedLinkedParcels([])
+      setMatchedInscribedRect(null)
+      setMatchedDejanskaRaba([])
+      setMatchedUtilities([])
+      setMatchedTotalAreaM2(null)
+      setMatchedExistingFzPct(null)
+      setShowCombinedParcels(false)
       setPendingLocation({
         label: "Izbrana točka na zemljevidu",
         coords: [e.lngLat.lng, e.lngLat.lat],
@@ -1271,6 +1399,7 @@ export function MapPortalClient({
     mapRef.current = map
 
     map.once("load", () => {
+      applyMapMode(map, mapModeRef.current)
       const pending = pendingGeoRef.current
       if (pending) {
         updateSelectedSketch(
@@ -1384,21 +1513,51 @@ export function MapPortalClient({
           </div>
 
           {matchedLinkedParcels.length > 1 ? (
-            <div className="rounded-xl border border-[var(--gp-accent)]/30 bg-[var(--gp-surface)] px-3 py-2 text-xs text-[var(--gp-ink)]">
-              Stavba stoji na{" "}
-              <span className="font-semibold">
-                {String(matchedLinkedParcels.length)} parcelah
-              </span>{" "}
-              ({matchedLinkedParcels.map((p) => p.parcelNumber).join(", ")}) ·
-              Skupaj{" "}
-              <span className="gp-num font-semibold">
-                {formatAreaM2(
-                  matchedLinkedParcels.reduce(
-                    (acc, p) => acc + p.areaOfficialM2,
-                    0
-                  )
-                )}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-accent)]/30 bg-[var(--gp-surface)] px-3 py-2 text-xs text-[var(--gp-ink)]">
+              <span>
+                Stavba stoji na{" "}
+                <span className="font-semibold">
+                  {String(matchedLinkedParcels.length)} parcelah
+                </span>{" "}
+                ({matchedLinkedParcels.map((p) => p.parcelNumber).join(", ")}) ·
+                Skupaj{" "}
+                <span className="gp-num font-semibold">
+                  {formatAreaM2(
+                    matchedTotalAreaM2 ??
+                      matchedLinkedParcels.reduce(
+                        (acc, p) => acc + p.areaOfficialM2,
+                        0
+                      )
+                  )}
+                </span>
               </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !showCombinedParcels
+                  setShowCombinedParcels(next)
+                  if (next && mapRef.current) {
+                    const allPts = matchedLinkedParcels.flatMap(
+                      (lp) => lp.geometry.geometry.coordinates[0] ?? []
+                    )
+                    if (allPts.length > 0) {
+                      const bounds = computeRingBounds(allPts)
+                      mapRef.current.fitBounds(
+                        [
+                          [bounds.minX, bounds.minY],
+                          [bounds.maxX, bounds.maxY],
+                        ],
+                        { padding: 64, maxZoom: 18 }
+                      )
+                    }
+                  }
+                }}
+                className="rounded-lg border border-[var(--gp-accent)] bg-[var(--gp-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--gp-accent)] transition hover:bg-[var(--gp-accent)] hover:text-[var(--gp-accent-contrast)]"
+              >
+                {showCombinedParcels
+                  ? "Samo glavna parcela"
+                  : "Prikaži kot celoto"}
+              </button>
             </div>
           ) : null}
 
@@ -1410,11 +1569,20 @@ export function MapPortalClient({
                   className="h-3.5 w-3.5 text-[var(--gp-accent)]"
                   aria-hidden="true"
                 />
-                Velikost zemljišča
+                {showCombinedParcels ? "Skupna površina" : "Velikost zemljišča"}
               </p>
               <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
-                {formatAreaM2(matchedParcel.areaOfficialM2)}
+                {formatAreaM2(
+                  showCombinedParcels && matchedTotalAreaM2
+                    ? matchedTotalAreaM2
+                    : matchedParcel.areaOfficialM2
+                )}
               </p>
+              {showCombinedParcels && matchedExistingFzPct !== null ? (
+                <p className="gp-num mt-0.5 text-[11px] text-[var(--gp-ink-muted)]">
+                  Obstoječi FZ: {formatDecimalSI(matchedExistingFzPct, 1)} %
+                </p>
+              ) : null}
             </div>
             <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
               <p className="flex items-center gap-1.5 text-xs text-[var(--gp-ink-muted)]">
@@ -1474,12 +1642,12 @@ export function MapPortalClient({
             <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3.5 py-2.5 text-xs text-[var(--gp-ink-muted)]">
               Največji včrtani pravokotnik:{" "}
               <span className="gp-num font-semibold text-[var(--gp-ink)]">
-                {matchedInscribedRect.widthM.toFixed(1).replace(".", ",")} m ×{" "}
-                {matchedInscribedRect.heightM.toFixed(1).replace(".", ",")} m (
-                {matchedInscribedRect.areaM2.toFixed(1).replace(".", ",")} m²)
+                {formatDecimalSI(matchedInscribedRect.widthM, 1)} m ×{" "}
+                {formatDecimalSI(matchedInscribedRect.heightM, 1)} m (
+                {formatDecimalSI(matchedInscribedRect.areaM2, 1)} m²)
               </span>
               {matchedDejanskaRaba.length > 0
-                ? ` · ${matchedDejanskaRaba[0]!.label} (${String(matchedDejanskaRaba[0]!.pct)} %)`
+                ? ` · ${matchedDejanskaRaba[0]!.label} (${formatDecimalSI(matchedDejanskaRaba[0]!.pct, Number.isSafeInteger(matchedDejanskaRaba[0]!.pct) ? 0 : 1)} %)`
                 : null}
             </div>
           ) : null}
@@ -1489,29 +1657,58 @@ export function MapPortalClient({
             <p className="text-xs font-semibold text-[var(--gp-ink)]">
               Bližina priključkov
             </p>
-            <div className="grid grid-cols-3 gap-2 text-xs text-[var(--gp-ink-muted)]">
-              <span className="inline-flex items-center gap-1">
-                <Droplets
-                  className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
-                  aria-hidden="true"
-                />
-                Vodovod
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Zap
-                  className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
-                  aria-hidden="true"
-                />
-                Elektrika
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Route
-                  className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
-                  aria-hidden="true"
-                />
-                Javna cesta
-              </span>
-            </div>
+            {matchedUtilities.length > 0 ? (
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-[var(--gp-ink-muted)]">
+                {matchedUtilities.slice(0, 4).map((u) => (
+                  <span key={u.kind} className="inline-flex items-center gap-1">
+                    {u.kind === "Vodovod" ? (
+                      <Droplets
+                        className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
+                        aria-hidden="true"
+                      />
+                    ) : u.kind === "Elektrika" ? (
+                      <Zap
+                        className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Route
+                        className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {u.kind}
+                    {u.nearestDistanceM !== null
+                      ? ` (${String(u.nearestDistanceM)} m)`
+                      : ""}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2 text-xs text-[var(--gp-ink-muted)]">
+                <span className="inline-flex items-center gap-1">
+                  <Droplets
+                    className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
+                    aria-hidden="true"
+                  />
+                  Vodovod
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Zap
+                    className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
+                    aria-hidden="true"
+                  />
+                  Elektrika
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Route
+                    className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
+                    aria-hidden="true"
+                  />
+                  Javna cesta
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Collapsible Expert Details */}
@@ -1527,13 +1724,17 @@ export function MapPortalClient({
                 NRP:{" "}
                 {matchedParcel.nrpSplit.length > 0
                   ? matchedParcel.nrpSplit
-                      .map((s) => `${s.code} (${String(s.pct)} %)`)
+                      .map(
+                        (s) =>
+                          `${s.code} (${formatDecimalSI(s.pct, Number.isSafeInteger(s.pct) ? 0 : 1)} %)`
+                      )
                       .join(", ")
                   : "V preverjanju (občinski akt)"}
               </p>
               <p className="gp-num">
-                D96/TM (EPSG:3794): E {String(matchedParcel.centroidD96TM[0])} ·
-                N {String(matchedParcel.centroidD96TM[1])}
+                D96/TM (EPSG:3794): E{" "}
+                {formatDecimalSI(matchedParcel.centroidD96TM[0], 2)} · N{" "}
+                {formatDecimalSI(matchedParcel.centroidD96TM[1], 2)}
               </p>
             </div>
           </details>
@@ -1548,6 +1749,8 @@ export function MapPortalClient({
             </Link>
             <a
               href={pdfHref}
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-center text-sm font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-bg)]"
             >
               <FileText className="h-4 w-4" aria-hidden="true" />
@@ -1610,8 +1813,8 @@ export function MapPortalClient({
               <div>
                 <p className="text-[var(--gp-ink-muted)]">Koordinate (WGS84)</p>
                 <p className="gp-num mt-0.5 font-mono font-semibold text-[var(--gp-ink)]">
-                  {pendingLocation.coords[1].toFixed(5)}°,{" "}
-                  {pendingLocation.coords[0].toFixed(5)}°
+                  {formatDecimalSI(pendingLocation.coords[1], 5)}°,{" "}
+                  {formatDecimalSI(pendingLocation.coords[0], 5)}°
                 </p>
               </div>
               {d96 ? (
@@ -1620,7 +1823,8 @@ export function MapPortalClient({
                     Državni koordinatni sistem
                   </p>
                   <p className="gp-num mt-0.5 font-mono font-semibold text-[var(--gp-ink)]">
-                    E {String(d96[0])} · N {String(d96[1])}
+                    E {formatDecimalSI(d96[0], 2)} · N{" "}
+                    {formatDecimalSI(d96[1], 2)}
                   </p>
                 </div>
               ) : null}

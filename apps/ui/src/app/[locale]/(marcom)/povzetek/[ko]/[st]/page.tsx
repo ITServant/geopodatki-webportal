@@ -188,7 +188,7 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
                           ? "var(--gp-accent)"
                           : "var(--gp-line-control)",
                     }}
-                    title={`${seg.code}: ${String(seg.pct)} %`}
+                    title={`${seg.code}: ${formatDecimalSI(seg.pct, Number.isSafeInteger(seg.pct) ? 0 : 1)} %`}
                   />
                 ))}
               </div>
@@ -202,7 +202,11 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
                       — {seg.label}
                     </span>
                     <span className="gp-num font-semibold text-[var(--gp-ink)]">
-                      {seg.pct} %
+                      {formatDecimalSI(
+                        seg.pct,
+                        Number.isSafeInteger(seg.pct) ? 0 : 1
+                      )}{" "}
+                      %
                     </span>
                   </li>
                 ))}
@@ -313,7 +317,7 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
               <span className="gp-num font-semibold text-[var(--gp-ink)]">
                 {result.elevM === null
                   ? "ni podatka"
-                  : `${String(result.elevM)} m`}
+                  : `${formatDecimalSI(result.elevM, 0)} m`}
               </span>
             </p>
             <p className="text-sm text-[var(--gp-ink-muted)]">
@@ -321,7 +325,7 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
               <span className="gp-num font-semibold text-[var(--gp-ink)]">
                 {result.slopeDeg === null
                   ? "ni podatka"
-                  : `${String(result.slopeDeg)} °`}
+                  : `${formatDecimalSI(result.slopeDeg, 1)} °`}
               </span>
             </p>
             <p className="text-sm text-[var(--gp-ink-muted)]">
@@ -373,6 +377,8 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
           <div className="flex flex-wrap gap-3">
             <a
               href={`/povzetek/${String(result.koId)}/${encodeURIComponent(result.parcelNumber.replaceAll("/", "-"))}/pdf`}
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-4 py-2 text-sm font-semibold text-[var(--gp-ink)] hover:bg-[var(--gp-bg)]"
             >
               <FileDown className="h-4 w-4" aria-hidden="true" />

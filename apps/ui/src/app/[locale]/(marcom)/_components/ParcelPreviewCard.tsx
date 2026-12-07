@@ -4,7 +4,7 @@ import type { ParcelSummaryV1 } from "@itservant/mod-cadastre"
 import { CheckCircle2, Layers, Lock, MapPin, ShieldAlert } from "lucide-react"
 import { useState } from "react"
 
-import { formatAreaM2, formatDateSI } from "@/lib/format-si"
+import { formatAreaM2, formatDateSI, formatDecimalSI } from "@/lib/format-si"
 
 const NRP_TONE_VAR: Record<
   ParcelSummaryV1["nrpSplit"][number]["tone"],
@@ -267,7 +267,12 @@ export function ParcelPreviewCard({ parcels }: { parcels: ParcelSummaryV1[] }) {
             Namenska raba prostora (NRP)
           </span>
           <span className="gp-num font-mono text-[var(--gp-ink)]">
-            {parcel.nrpSplit.map((s) => `${s.code} ${s.pct} %`).join(" · ")}
+            {parcel.nrpSplit
+              .map(
+                (s) =>
+                  `${s.code} ${formatDecimalSI(s.pct, Number.isSafeInteger(s.pct) ? 0 : 1)} %`
+              )
+              .join(" · ")}
           </span>
         </div>
         <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--gp-surface-muted)]">
@@ -278,7 +283,7 @@ export function ParcelPreviewCard({ parcels }: { parcels: ParcelSummaryV1[] }) {
                 width: `${segment.pct}%`,
                 backgroundColor: NRP_TONE_VAR[segment.tone],
               }}
-              title={`${segment.code}: ${segment.label} (${segment.pct} %)`}
+              title={`${segment.code}: ${segment.label} (${formatDecimalSI(segment.pct, Number.isSafeInteger(segment.pct) ? 0 : 1)} %)`}
             />
           ))}
         </div>

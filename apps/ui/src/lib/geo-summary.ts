@@ -8,9 +8,10 @@ import {
   type SummaryPdfNrpRow,
   type SummaryPdfUtilityRow,
 } from "@itservant/mod-cadastre"
+import { cache } from "react"
 
 import { getGeoPool } from "./geo-db"
-import { lookupParcelByKoSt } from "./gurs-wfs"
+import { lookupParcelByKoSt, type ParcelLookupResult } from "./gurs-wfs"
 
 export interface AddressSuggestion {
   source: "gurs" | "photon"
@@ -55,6 +56,12 @@ export type FreeParcelSummaryResult =
       parcelRingD96?: [number, number][]
       buildingRingsD96?: [number, number][][]
     }
+
+const SUMMARY_CACHE_TTL_MS = 60 * 60 * 1000
+const summaryCache = new Map<
+  string,
+  { expiresAt: number; value: FreeParcelSummaryResult }
+>()
 
 export async function searchAddressSuggestions(
   query: string,
@@ -130,13 +137,81 @@ export async function searchAddressSuggestions(
     }))
 }
 
-export async function getFreeParcelSummary(
+function mapLookupToSummary(live: ParcelLookupResult): FreeParcelSummaryResult {
+  const areaGeomM2 = live.totalAreaGeomM2 || live.parcel.areaOfficialM2
+  const areaDeltaPct =
+    live.parcel.areaOfficialM2 > 0
+      ? ((areaGeomM2 - live.parcel.areaOfficialM2) /
+          live.parcel.areaOfficialM2) *
+        100
+      : 0
+
+  return {
+    kind: "found",
+    eid: live.parcel.eid,
+    koId: live.parcel.koId,
+    koName: live.parcel.koName,
+    parcelNumber: live.parcel.parcelNumber,
+    municipality: live.parcel.municipality,
+    areaOfficialM2: live.parcel.areaOfficialM2,
+    areaGeomM2,
+    areaDeltaPct,
+    boundaryStatus: live.parcel.boundaryStatus,
+    centroidD96X: live.parcel.centroidD96TM[0],
+    centroidD96Y: live.parcel.centroidD96TM[1],
+    existingFz: live.existingFzPct !== null ? live.existingFzPct / 100 : null,
+    elevM: live.terrain.elevM,
+    slopeDeg: live.terrain.slopeDeg,
+    aspect: live.terrain.aspect,
+    nrpSplit: live.parcel.nrpSplit,
+    utilities: live.utilities,
+    dejanskaRaba: live.dejanskaRaba,
+    buildings: live.buildings,
+    bonitete: live.bonitete,
+    inscribedRect: live.inscribedRect,
+    linkedParcels: live.linkedParcels.map((lp) => ({
+      parcelNumber: lp.parcelNumber,
+      areaOfficialM2: lp.areaOfficialM2,
+      ringD96: lp.ringD96,
+    })),
+    parcelRingD96: live.parcelRingD96,
+    buildingRingsD96: live.buildingRingsD96,
+    cacheTag: `parcel:${live.parcel.eid}`,
+  }
+}
+
+async function queryEnrichmentCacheSafe(
+  pool: NonNullable<ReturnType<typeof getGeoPool>>,
+  eid: string
+): Promise<ParcelLookupResult | null> {
+  try {
+    const res = await pool.query<{ payload: ParcelLookupResult }>(
+      `SELECT payload
+       FROM cadastre.parcel_enrichment_cache
+       WHERE parcel_eid = $1
+       LIMIT 1`,
+      [eid]
+    )
+
+    return res.rows[0]?.payload ?? null
+  } catch {
+    return null
+  }
+}
+
+async function fetchFreeParcelSummaryUncached(
   koId: number,
   parcelNumber: string
 ): Promise<FreeParcelSummaryResult | null> {
   const normalizedParcel = parcelNumber.includes("/")
     ? parcelNumber
     : parcelNumber.replaceAll("-", "/")
+
+  const cacheKey = `${String(koId)}:${normalizedParcel}`
+  const memHit = summaryCache.get(cacheKey)
+  if (memHit && memHit.expiresAt > Date.now()) {
+    return memHit.value
+  }
 
   const pool = getGeoPool()
   if (pool) {
@@ -154,11 +229,17 @@ export async function getFreeParcelSummary(
       )
       const redirectRow = redirectRes.rows[0]
       if (redirectRow) {
-        return {
+        const redir: FreeParcelSummaryResult = {
           kind: "redirect",
           newKoId: redirectRow.new_ko_id,
           newParcelNumber: redirectRow.new_parcel_number,
         }
+        summaryCache.set(cacheKey, {
+          expiresAt: Date.now() + SUMMARY_CACHE_TTL_MS,
+          value: redir,
+        })
+
+        return redir
       }
 
       const parcelRes = await pool.query<{
@@ -193,7 +274,7 @@ export async function getFreeParcelSummary(
 
       const p = parcelRes.rows[0]
       if (p) {
-        const [nrpRes, utilRes, geomRes] = await Promise.all([
+        const [nrpRes, utilRes, geomRes, cachedEnrich] = await Promise.all([
           pool.query<{
             nrp_code: string
             nrp_label: string
@@ -232,7 +313,18 @@ export async function getFreeParcelSummary(
              LIMIT 1`,
             [p.eid]
           ),
+          queryEnrichmentCacheSafe(pool, p.eid),
         ])
+
+        if (cachedEnrich) {
+          const summaryFromCache = mapLookupToSummary(cachedEnrich)
+          summaryCache.set(cacheKey, {
+            expiresAt: Date.now() + SUMMARY_CACHE_TTL_MS,
+            value: summaryFromCache,
+          })
+
+          return summaryFromCache
+        }
 
         const gRow = geomRes.rows[0]
         const inscribedRect: InscribedRectResult | null =
@@ -257,7 +349,7 @@ export async function getFreeParcelSummary(
             ? ((p.area_geom_m2 - p.area_official_m2) / p.area_official_m2) * 100
             : 0
 
-        return {
+        const dbSummary: FreeParcelSummaryResult = {
           kind: "found",
           eid: p.eid,
           koId: p.ko_id,
@@ -287,6 +379,12 @@ export async function getFreeParcelSummary(
           inscribedRect,
           cacheTag: `parcel:${p.eid}`,
         }
+        summaryCache.set(cacheKey, {
+          expiresAt: Date.now() + SUMMARY_CACHE_TTL_MS,
+          value: dbSummary,
+        })
+
+        return dbSummary
       }
     } catch {
       // Fallback to offline sample fixtures / live WFS when Geo DB is unreachable or misses
@@ -300,7 +398,7 @@ export async function getFreeParcelSummary(
         item.parcelNumber === normalizedParcel)
   )
   if (fixture) {
-    return {
+    const fixtureResult: FreeParcelSummaryResult = {
       kind: "found",
       eid: fixture.eid,
       koId: fixture.koId,
@@ -328,49 +426,24 @@ export async function getFreeParcelSummary(
       ],
       cacheTag: `parcel:${fixture.eid}`,
     }
+    summaryCache.set(cacheKey, {
+      expiresAt: Date.now() + SUMMARY_CACHE_TTL_MS,
+      value: fixtureResult,
+    })
+
+    return fixtureResult
   }
 
   const live = await lookupParcelByKoSt(koId, normalizedParcel)
   if (!live) return null
 
-  const areaGeomM2 = live.totalAreaGeomM2 || live.parcel.areaOfficialM2
-  const areaDeltaPct =
-    live.parcel.areaOfficialM2 > 0
-      ? ((areaGeomM2 - live.parcel.areaOfficialM2) /
-          live.parcel.areaOfficialM2) *
-        100
-      : 0
+  const mapped = mapLookupToSummary(live)
+  summaryCache.set(cacheKey, {
+    expiresAt: Date.now() + SUMMARY_CACHE_TTL_MS,
+    value: mapped,
+  })
 
-  return {
-    kind: "found",
-    eid: live.parcel.eid,
-    koId: live.parcel.koId,
-    koName: live.parcel.koName,
-    parcelNumber: live.parcel.parcelNumber,
-    municipality: live.parcel.municipality,
-    areaOfficialM2: live.parcel.areaOfficialM2,
-    areaGeomM2,
-    areaDeltaPct,
-    boundaryStatus: live.parcel.boundaryStatus,
-    centroidD96X: live.parcel.centroidD96TM[0],
-    centroidD96Y: live.parcel.centroidD96TM[1],
-    existingFz: live.existingFzPct !== null ? live.existingFzPct / 100 : null,
-    elevM: null,
-    slopeDeg: null,
-    aspect: null,
-    nrpSplit: live.parcel.nrpSplit,
-    utilities: [],
-    dejanskaRaba: live.dejanskaRaba,
-    buildings: live.buildings,
-    bonitete: live.bonitete,
-    inscribedRect: live.inscribedRect,
-    linkedParcels: live.linkedParcels.map((lp) => ({
-      parcelNumber: lp.parcelNumber,
-      areaOfficialM2: lp.areaOfficialM2,
-      ringD96: lp.ringD96,
-    })),
-    parcelRingD96: live.parcelRingD96,
-    buildingRingsD96: live.buildingRingsD96,
-    cacheTag: `parcel:${live.parcel.eid}`,
-  }
+  return mapped
 }
+
+export const getFreeParcelSummary = cache(fetchFreeParcelSummaryUncached)

@@ -40,9 +40,24 @@ export interface BonitetaItem {
   areaM2: number
 }
 
+export interface TerrainInfo {
+  elevM: number | null
+  slopeDeg: number | null
+  aspect: string | null
+}
+
+export interface UtilityProximityItem {
+  kind: string
+  nearestDistanceM: number | null
+  operator: string | null
+  opuscenost: false
+}
+
+type GeoFeatureId = number | string
+
 export interface GeoJsonPolygonFeature {
   type: "Feature"
-  id?: number | string
+  id?: GeoFeatureId
   properties: Record<string, string | number | boolean | null>
   geometry: {
     type: "Polygon"
@@ -64,11 +79,16 @@ export interface ParcelLookupResult {
   inscribedRect: InscribedRectResult | null
   dejanskaRaba: DejanskaRabaItem[]
   bonitete: BonitetaItem[]
+  terrain: TerrainInfo
+  utilities: UtilityProximityItem[]
   parcelRingD96?: [number, number][]
   buildingRingsD96?: [number, number][][]
 }
 
 const GURS_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs"
+const MNVP_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-mnvp-pa/wfs"
+const GERK_WFS_URL = "https://geohub.gov.si/geoserver/wfs"
+const ZKGJI_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-gurs-kgi/wfs"
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const lookupCache = new Map<
   string,
@@ -98,7 +118,7 @@ interface RawWfsParcelFeature {
 interface RawWfsBuildingFeature {
   properties?: {
     EID?: string | number
-    ST_STAVBE?: number | string
+    ST_STAVBE?: GeoFeatureId
     LETO_IZGRADNJE?: number | null
     STEVILO_ETAZ?: number | null
     TIPI_STAVB_NAZIV_SL?: string | null
@@ -116,8 +136,22 @@ interface RawStavbeParcelFeature {
     EID_PARCELA?: string | null
     EID_STAVBA?: string | null
     ST_PARCELE?: string | null
-    ST_STAVBE?: number | string | null
+    ST_STAVBE?: GeoFeatureId | null
     KO_ID?: number | null
+  }
+}
+
+interface RawGpAggFeature {
+  properties?: {
+    EID_STAVBA?: string | null
+    KO_ID?: number | null
+    PARCELE_INFO?: string | null
+  }
+}
+
+interface RawUrejeneMejeFeature {
+  properties?: {
+    UPRAVNI_STATUSI_NAZIV_SL?: string | null
   }
 }
 
@@ -130,7 +164,7 @@ interface RawDejanskaRabaFeature {
 
 interface RawNamenskaRabaFeature {
   properties?: {
-    VRSTA_NAMENSKE_RABE_SIFRA?: number | string | null
+    VRSTA_NAMENSKE_RABE_SIFRA?: GeoFeatureId | null
     VRSTA_NAMENSKE_RABE_NAZIV_SL?: string | null
     DELEZ?: number | null
   }
@@ -141,6 +175,79 @@ interface RawBonitetaFeature {
     BONITETA?: number | null
     POVRSINA?: number | null
   }
+}
+
+interface RawGerkFeature {
+  properties?: {
+    Z_AVG?: number | null
+    NAGIB_AVG?: number | null
+    EXP_AVG?: GeoFeatureId | null
+  }
+}
+
+type ZkgjiStatusValue = boolean | string | number | null
+
+interface RawZkgjiFeature {
+  properties?: {
+    VRSTA_OMREZJA?: string | null
+    OMREZJE?: string | null
+    UPRAVLJAVEC?: string | null
+    OPUSCENOST?: ZkgjiStatusValue
+    STATUS?: string | null
+  }
+  geometry?: null | {
+    type?: string
+    coordinates?: unknown
+  }
+}
+
+interface RawNrpOpnFeature {
+  properties?: {
+    NRP_OZN?: string | null
+    NRP_DOZN?: string | null
+    NRP_OPIS?: string | null
+    EUP_OZN?: string | null
+  }
+  geometry?: RawWfsGeom | null
+}
+
+interface RawOmejitveFeature {
+  properties?: {
+    EID_OMEJITEV?: string | null
+    OPIS?: string | null
+    VIR_OMEJITVE?: string | null
+  }
+  geometry?: RawWfsGeom | null
+}
+
+interface RawPosebniRezimiFeature {
+  properties?: {
+    POSEBNI_REZIM_ID?: GeoFeatureId | null
+    VODOVARSTVENO_OBMOCJE_ID?: GeoFeatureId | null
+    GOZDNI_REZERVAT_ID?: GeoFeatureId | null
+    VAROVALNI_GOZD_ID?: GeoFeatureId | null
+  }
+  geometry?: RawWfsGeom | null
+}
+
+export function classifyNrpTone(
+  code?: string | null,
+  label?: string | null
+): "residential" | "agri" | "forest" | "road" {
+  const c = (code ?? "").trim().toUpperCase()
+  const l = (label ?? "").trim().toLowerCase()
+  if (c.startsWith("K") || l.includes("kmetij")) return "agri"
+  if (c.startsWith("G") || l.includes("gozd")) return "forest"
+  if (
+    c.startsWith("P") ||
+    c.startsWith("C") ||
+    l.includes("promet") ||
+    l.includes("cest")
+  ) {
+    return "road"
+  }
+
+  return "residential"
 }
 
 function pointInRing(x: number, y: number, ring: [number, number][]): boolean {
@@ -202,7 +309,7 @@ function extractOuterRingD96(
 function ringD96ToGeoJsonPolygon(
   ringD96: [number, number][],
   properties: Record<string, string | number | boolean | null>,
-  id?: number | string
+  id?: GeoFeatureId
 ): GeoJsonPolygonFeature {
   const wgsRing: [number, number][] = ringD96.map(([x, y]) =>
     d96tmToWgs84(x, y)
@@ -304,7 +411,7 @@ function parseParcelFeature(
   return { summary, ringD96, geo }
 }
 
-async function fetchWfsJson<T>(url: string, timeoutMs = 8000): Promise<T[]> {
+async function fetchWfsJson<T>(url: string, timeoutMs = 7000): Promise<T[]> {
   try {
     const res = await fetch(url, {
       headers: { "user-agent": "geopodatki.si/1.0 (+https://geopodatki.si)" },
@@ -317,6 +424,30 @@ async function fetchWfsJson<T>(url: string, timeoutMs = 8000): Promise<T[]> {
   } catch {
     return []
   }
+}
+
+function parseRawBuilding(
+  feat: RawWfsBuildingFeature,
+  geomD96: [number, number][]
+): BuildingSummaryItem {
+  const p = feat.properties!
+  const stavbaEid = p.EID ? String(p.EID) : undefined
+  const stStavbe = String(p.ST_STAVBE ?? "")
+  const yearBuilt =
+    typeof p.LETO_IZGRADNJE === "number" && p.LETO_IZGRADNJE > 1000
+      ? p.LETO_IZGRADNJE
+      : null
+  const floors =
+    typeof p.STEVILO_ETAZ === "number" && p.STEVILO_ETAZ > 0
+      ? p.STEVILO_ETAZ
+      : null
+  const typeLabel = p.TIPI_STAVB_NAZIV_SL ?? null
+  const areaM2 =
+    typeof p.BRUTO_TLORISNA_POVRSINA === "number"
+      ? Math.round(p.BRUTO_TLORISNA_POVRSINA)
+      : ringAreaM2(geomD96)
+
+  return { stavbaEid, stStavbe, yearBuilt, floors, typeLabel, areaM2 }
 }
 
 async function fetchBuildingsAround(
@@ -336,9 +467,14 @@ async function fetchBuildingsAround(
     `&srsName=EPSG:3794&count=25&outputFormat=application/json`
 
   const rawBuildings = await fetchWfsJson<RawWfsBuildingFeature>(url)
-  const buildings: BuildingSummaryItem[] = []
-  const buildingGeometries: GeoJsonPolygonFeature[] = []
-  const buildingRingsD96: [number, number][][] = []
+  const insideMatches: {
+    item: BuildingSummaryItem
+    geomD96: [number, number][]
+  }[] = []
+  const nearMatches: {
+    item: BuildingSummaryItem
+    geomD96: [number, number][]
+  }[] = []
 
   for (const feat of rawBuildings) {
     const p = feat.properties
@@ -358,52 +494,43 @@ async function fetchBuildingsAround(
       pointInRing(bCentroid[0], bCentroid[1], parcelRingD96) ||
       geomD96.some(([vx, vy]) => pointInRing(vx, vy, parcelRingD96))
 
-    const nearQuery =
+    if (insideParcel) {
+      insideMatches.push({ item: parseRawBuilding(feat, geomD96), geomD96 })
+    } else if (
       queryPointD96 &&
       Math.hypot(
         bCentroid[0] - queryPointD96[0],
         bCentroid[1] - queryPointD96[1]
-      ) <= 18
-
-    if (!insideParcel && !nearQuery) continue
-
-    const stavbaEid = p.EID ? String(p.EID) : undefined
-    const stStavbe = String(p.ST_STAVBE ?? "")
-    const yearBuilt =
-      typeof p.LETO_IZGRADNJE === "number" && p.LETO_IZGRADNJE > 1000
-        ? p.LETO_IZGRADNJE
-        : null
-    const floors =
-      typeof p.STEVILO_ETAZ === "number" && p.STEVILO_ETAZ > 0
-        ? p.STEVILO_ETAZ
-        : null
-    const typeLabel = p.TIPI_STAVB_NAZIV_SL ?? null
-    const areaM2 =
-      typeof p.BRUTO_TLORISNA_POVRSINA === "number"
-        ? Math.round(p.BRUTO_TLORISNA_POVRSINA)
-        : ringAreaM2(geomD96)
-
-    buildings.push({
-      stavbaEid,
-      stStavbe,
-      yearBuilt,
-      floors,
-      typeLabel,
-      areaM2,
-    })
-    buildingRingsD96.push(geomD96)
-    buildingGeometries.push(
-      ringD96ToGeoJsonPolygon(geomD96, {
-        kind: "STAVBE",
-        st_stavbe: stStavbe,
-        year_built: yearBuilt,
-        floors,
-        type_label: typeLabel,
-      })
-    )
+      ) <= 6
+    ) {
+      nearMatches.push({ item: parseRawBuilding(feat, geomD96), geomD96 })
+    }
   }
 
+  const chosen = insideMatches.length > 0 ? insideMatches : nearMatches
+  const buildings = chosen.map((c) => c.item)
+  const buildingRingsD96 = chosen.map((c) => c.geomD96)
+  const buildingGeometries = chosen.map((c) =>
+    ringD96ToGeoJsonPolygon(c.geomD96, {
+      kind: "STAVBE",
+      st_stavbe: c.item.stStavbe,
+      year_built: c.item.yearBuilt,
+      floors: c.item.floors,
+      type_label: c.item.typeLabel,
+    })
+  )
+
   return { buildings, buildingGeometries, buildingRingsD96 }
+}
+
+function parseParceleInfoList(raw?: string | null): string[] {
+  if (!raw) return []
+
+  return raw
+    .split(/[,;]+/)
+    .map((part) => part.trim())
+    .map((part) => part.replace(/^\d+\s+/, "").trim())
+    .filter((part) => /^\d+(?:\/\d+)?$/.test(part))
 }
 
 async function resolveLinkedParcelsByBuildings(
@@ -429,7 +556,7 @@ async function resolveLinkedParcelsByBuildings(
 
     const spRows = await fetchWfsJson<RawStavbeParcelFeature>(
       spByParcelUrl,
-      5000
+      4500
     )
     const stavbaEids = new Set<string>()
     for (const row of spRows) {
@@ -452,11 +579,16 @@ async function resolveLinkedParcelsByBuildings(
       `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
       `&typeNames=SI.GURS.KN:STAVBE_PARCELE&CQL_FILTER=${encodeURIComponent(`EID_STAVBA IN (${eidList})`)}` +
       `&count=30&outputFormat=application/json`
+    const gpByStavbaUrl =
+      `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+      `&typeNames=SI.GURS.KN:GP_NA_STAVBI_Z_AGG_PARCELAMI&CQL_FILTER=${encodeURIComponent(`EID_STAVBA IN (${eidList})`)}` +
+      `&count=15&outputFormat=application/json`
 
-    const allLinks = await fetchWfsJson<RawStavbeParcelFeature>(
-      spByStavbaUrl,
-      5000
-    )
+    const [allLinks, gpLinks] = await Promise.all([
+      fetchWfsJson<RawStavbeParcelFeature>(spByStavbaUrl, 4500),
+      fetchWfsJson<RawGpAggFeature>(gpByStavbaUrl, 4500),
+    ])
+
     const otherParcelEids = new Set<string>()
     for (const link of allLinks) {
       const pEid = link.properties?.EID_PARCELA
@@ -465,33 +597,60 @@ async function resolveLinkedParcelsByBuildings(
       }
     }
 
-    if (otherParcelEids.size === 0) return [baseLinked]
+    const gpExtraNumbers = new Set<string>()
+    for (const gp of gpLinks) {
+      for (const st of parseParceleInfoList(gp.properties?.PARCELE_INFO)) {
+        if (st !== primary.summary.parcelNumber) {
+          gpExtraNumbers.add(st)
+        }
+      }
+    }
 
-    const pEidList = [...otherParcelEids]
-      .slice(0, 10)
-      .map((id) => `'${id.replaceAll("'", "''")}'`)
-      .join(",")
+    const fetchPromises: Promise<RawWfsParcelFeature[]>[] = []
+    if (otherParcelEids.size > 0) {
+      const pEidList = [...otherParcelEids]
+        .slice(0, 10)
+        .map((id) => `'${id.replaceAll("'", "''")}'`)
+        .join(",")
+      const parcelsUrl =
+        `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+        `&typeNames=SI.GURS.KN:PARCELE&CQL_FILTER=${encodeURIComponent(`EID IN (${pEidList})`)}` +
+        `&srsName=EPSG:3794&count=10&outputFormat=application/json`
+      fetchPromises.push(fetchWfsJson<RawWfsParcelFeature>(parcelsUrl, 4500))
+    }
+    if (gpExtraNumbers.size > 0) {
+      const stList = [...gpExtraNumbers]
+        .slice(0, 8)
+        .map((s) => `'${s.replaceAll("'", "''")}'`)
+        .join(",")
+      const gpParcelsUrl =
+        `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+        `&typeNames=SI.GURS.KN:PARCELE&CQL_FILTER=${encodeURIComponent(`KO_ID=${String(primary.summary.koId)} AND ST_PARCELE IN (${stList})`)}` +
+        `&srsName=EPSG:3794&count=8&outputFormat=application/json`
+      fetchPromises.push(fetchWfsJson<RawWfsParcelFeature>(gpParcelsUrl, 4500))
+    }
 
-    const parcelsUrl =
-      `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
-      `&typeNames=SI.GURS.KN:PARCELE&CQL_FILTER=${encodeURIComponent(`EID IN (${pEidList})`)}` +
-      `&srsName=EPSG:3794&count=10&outputFormat=application/json`
-
-    const rawOthers = await fetchWfsJson<RawWfsParcelFeature>(parcelsUrl, 5000)
+    const fetchedBatches = await Promise.all(fetchPromises)
     const linked: LinkedParcelItem[] = [baseLinked]
-    for (const feat of rawOthers) {
-      const parsed = parseParcelFeature(feat)
-      if (!parsed || parsed.summary.eid === primary.summary.eid) continue
-      linked.push({
-        eid: parsed.summary.eid,
-        koId: parsed.summary.koId,
-        koName: parsed.summary.koName,
-        parcelNumber: parsed.summary.parcelNumber,
-        areaOfficialM2: parsed.summary.areaOfficialM2,
-        boundaryStatus: parsed.summary.boundaryStatus,
-        geometry: parsed.geo,
-        ringD96: parsed.ringD96,
-      })
+    const seenEids = new Set<string>([primary.summary.eid])
+
+    for (const rawOthers of fetchedBatches) {
+      for (const feat of rawOthers) {
+        const parsed = parseParcelFeature(feat)
+        if (parsed && !seenEids.has(parsed.summary.eid)) {
+          seenEids.add(parsed.summary.eid)
+          linked.push({
+            eid: parsed.summary.eid,
+            koId: parsed.summary.koId,
+            koName: parsed.summary.koName,
+            parcelNumber: parsed.summary.parcelNumber,
+            areaOfficialM2: parsed.summary.areaOfficialM2,
+            boundaryStatus: parsed.summary.boundaryStatus,
+            geometry: parsed.geo,
+            ringD96: parsed.ringD96,
+          })
+        }
+      }
     }
 
     return linked
@@ -500,13 +659,146 @@ async function resolveLinkedParcelsByBuildings(
   }
 }
 
+async function fetchBoundaryStatusFallback(
+  centroidD96: [number, number]
+): Promise<ParcelSummaryV1["boundaryStatus"]> {
+  const [cx, cy] = centroidD96
+  const bbox = `${String(cx - 30)},${String(cy - 30)},${String(cx + 30)},${String(cy + 30)},EPSG:3794`
+  const url =
+    `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+    `&typeNames=SI.GURS.KN:UREJENE_MEJE&bbox=${encodeURIComponent(bbox)}` +
+    `&count=5&outputFormat=application/json`
+  const rows = await fetchWfsJson<RawUrejeneMejeFeature>(url, 3500)
+  for (const row of rows) {
+    const parsed = toBoundaryStatus(row.properties?.UPRAVNI_STATUSI_NAZIV_SL)
+    if (parsed !== "UNKNOWN") return parsed
+  }
+
+  return "UNKNOWN"
+}
+
+async function fetchTerrainFromGerk(
+  centroidD96: [number, number]
+): Promise<TerrainInfo> {
+  const [cx, cy] = centroidD96
+  const bbox = `${String(cx - 30)},${String(cy - 30)},${String(cx + 30)},${String(cy + 30)},EPSG:3794`
+  const url =
+    `${GERK_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+    `&typeNames=SI.MKGP.GERK:GH_MKGP_GERK_RABA&bbox=${encodeURIComponent(bbox)}` +
+    `&count=3&outputFormat=application/json`
+  const rows = await fetchWfsJson<RawGerkFeature>(url, 4000)
+  const first = rows[0]?.properties
+  if (!first) return { elevM: null, slopeDeg: null, aspect: null }
+
+  const elevM =
+    typeof first.Z_AVG === "number" && Number.isFinite(first.Z_AVG)
+      ? Math.round(first.Z_AVG)
+      : null
+  const slopeDeg =
+    typeof first.NAGIB_AVG === "number" && Number.isFinite(first.NAGIB_AVG)
+      ? Math.round(first.NAGIB_AVG * 10) / 10
+      : null
+  const aspect =
+    first.EXP_AVG !== undefined && first.EXP_AVG !== null
+      ? String(first.EXP_AVG)
+      : null
+
+  return { elevM, slopeDeg, aspect }
+}
+
+function mapZkgjiKind(raw?: string | null): string {
+  const lower = (raw ?? "").toLowerCase()
+  if (lower.includes("vodovod") || lower.includes("pitn")) return "Vodovod"
+  if (lower.includes("kanal") || lower.includes("odpad")) return "Kanalizacija"
+  if (lower.includes("elektr")) return "Elektrika"
+  if (lower.includes("plin")) return "Plinovod"
+  if (lower.includes("elektronsk") || lower.includes("telekom")) {
+    return "Telekomunikacije"
+  }
+  if (lower.includes("cest") || lower.includes("promet")) return "Javna cesta"
+
+  return "Komunalni vod"
+}
+
+function isActiveZkgjiFeature(
+  p?: RawZkgjiFeature["properties"]
+): p is NonNullable<RawZkgjiFeature["properties"]> {
+  if (!p) return false
+
+  return !(
+    p.OPUSCENOST === true ||
+    p.OPUSCENOST === "true" ||
+    p.OPUSCENOST === 1 ||
+    (p.STATUS ?? "").toLowerCase().includes("opušč")
+  )
+}
+
+function extractFirstCoordPair(coords: unknown): [number, number] | null {
+  let cur: unknown = coords
+  while (Array.isArray(cur) && cur.length > 0) {
+    if (typeof cur[0] === "number" && typeof cur[1] === "number") {
+      return [cur[0], cur[1]]
+    }
+    cur = cur[0]
+  }
+
+  return null
+}
+
+async function fetchUtilitiesFromZkgji(
+  centroidD96: [number, number]
+): Promise<UtilityProximityItem[]> {
+  const [cx, cy] = centroidD96
+  const bbox = `${String(cx - 120)},${String(cy - 120)},${String(cx + 120)},${String(cy + 120)},EPSG:3794`
+  const url =
+    `${ZKGJI_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+    `&typeNames=SI.GURS.KGI:VODA,SI.GURS.KGI:ELEKTRO,SI.GURS.KGI:PLIN,SI.GURS.KGI:TELEKOMUNIKACIJE,SI.GURS.KGI:KANALIZACIJA` +
+    `&bbox=${encodeURIComponent(bbox)}&srsName=EPSG:3794&count=25&outputFormat=application/json`
+
+  const rows = await fetchWfsJson<RawZkgjiFeature>(url, 4000)
+  const bestByKind = new Map<string, UtilityProximityItem>()
+
+  for (const feat of rows) {
+    const p = feat.properties
+    if (!isActiveZkgjiFeature(p)) continue
+    const pt = extractFirstCoordPair(feat.geometry?.coordinates)
+    const dist = pt ? Math.round(Math.hypot(pt[0] - cx, pt[1] - cy)) : null
+    const kind = mapZkgjiKind(p.VRSTA_OMREZJA ?? p.OMREZJE)
+    const prev = bestByKind.get(kind)
+    if (
+      !prev ||
+      (dist !== null &&
+        (prev.nearestDistanceM === null || dist < prev.nearestDistanceM))
+    ) {
+      bestByKind.set(kind, {
+        kind,
+        nearestDistanceM: dist,
+        operator: p.UPRAVLJAVEC ?? null,
+        opuscenost: false,
+      })
+    }
+  }
+
+  const out: UtilityProximityItem[] = []
+  for (const item of bestByKind.values()) {
+    out.push(item)
+  }
+
+  return out.sort(
+    (a, b) => (a.nearestDistanceM ?? 9999) - (b.nearestDistanceM ?? 9999)
+  )
+}
+
 async function fetchParcelOpenEnrichment(
   eid: string,
-  areaOfficialM2: number
+  areaOfficialM2: number,
+  centroidD96: [number, number]
 ): Promise<{
   dejanskaRaba: DejanskaRabaItem[]
   nrpSplit: ParcelSummaryV1["nrpSplit"]
   bonitete: BonitetaItem[]
+  terrain: TerrainInfo
+  utilities: UtilityProximityItem[]
 }> {
   const escapedEid = eid.replaceAll("'", "''")
   const drUrl =
@@ -522,10 +814,12 @@ async function fetchParcelOpenEnrichment(
     `&typeNames=SI.GURS.KN:PARCELE_X_BONITETE&CQL_FILTER=${encodeURIComponent(`EID_PARCELA='${escapedEid}'`)}` +
     `&count=10&outputFormat=application/json`
 
-  const [drRaw, nrpRaw, bonRaw] = await Promise.all([
-    fetchWfsJson<RawDejanskaRabaFeature>(drUrl, 4500),
-    fetchWfsJson<RawNamenskaRabaFeature>(nrpUrl, 4500),
-    fetchWfsJson<RawBonitetaFeature>(bonUrl, 4500),
+  const [drRaw, nrpRaw, bonRaw, terrain, utilities] = await Promise.all([
+    fetchWfsJson<RawDejanskaRabaFeature>(drUrl, 4000),
+    fetchWfsJson<RawNamenskaRabaFeature>(nrpUrl, 4000),
+    fetchWfsJson<RawBonitetaFeature>(bonUrl, 4000),
+    fetchTerrainFromGerk(centroidD96),
+    fetchUtilitiesFromZkgji(centroidD96),
   ])
 
   const dejanskaRaba: DejanskaRabaItem[] = drRaw
@@ -549,16 +843,13 @@ async function fetchParcelOpenEnrichment(
       const code = String(f.properties?.VRSTA_NAMENSKE_RABE_SIFRA ?? "NRP")
       const pct = Math.round(Number(f.properties?.DELEZ ?? 0) * 10) / 10
       if (!label || pct <= 0) return null
-      const lower = label.toLowerCase()
-      const tone = lower.includes("kmetij")
-        ? ("agri" as const)
-        : lower.includes("gozd")
-          ? ("forest" as const)
-          : lower.includes("promet") || lower.includes("cest")
-            ? ("road" as const)
-            : ("residential" as const)
 
-      return { code, label, pct, tone }
+      return {
+        code,
+        label,
+        pct,
+        tone: classifyNrpTone(code, label),
+      }
     })
     .filter((item): item is NonNullable<typeof item> => item !== null)
     .sort((a, b) => b.pct - a.pct)
@@ -573,7 +864,7 @@ async function fetchParcelOpenEnrichment(
     })
     .filter((item): item is BonitetaItem => item !== null)
 
-  return { dejanskaRaba, nrpSplit, bonitete }
+  return { dejanskaRaba, nrpSplit, bonitete, terrain, utilities }
 }
 
 function ringD96ToMultiPolygonWkt(ringD96: [number, number][]): string {
@@ -631,7 +922,7 @@ async function persistParcelToPostgis(
       ]
     )
 
-    if (result.inscribedRect) {
+    if (result.inscribedRect || result.existingFzPct !== null) {
       const r = result.inscribedRect
       await pool.query(
         `INSERT INTO cadastre.parcel_geometry (
@@ -650,12 +941,12 @@ async function persistParcelToPostgis(
            obstojec_fz_pct = EXCLUDED.obstojec_fz_pct`,
         [
           p.eid,
-          r.widthM,
-          r.heightM,
-          r.areaM2,
-          r.rectFillPct,
-          r.elongation,
-          r.orientationDeg,
+          r?.widthM ?? null,
+          r?.heightM ?? null,
+          r?.areaM2 ?? null,
+          r?.rectFillPct ?? null,
+          r?.elongation ?? null,
+          r?.orientationDeg ?? null,
           result.existingFzPct !== null ? result.existingFzPct / 100 : null,
           result.existingFzPct,
         ]
@@ -675,6 +966,15 @@ async function persistParcelToPostgis(
         )
       }
     }
+
+    await pool.query(
+      `INSERT INTO cadastre.parcel_enrichment_cache (parcel_eid, payload, updated_at)
+       VALUES ($1, $2::jsonb, now())
+       ON CONFLICT (parcel_eid) DO UPDATE SET
+         payload = EXCLUDED.payload,
+         updated_at = now()`,
+      [p.eid, JSON.stringify({ ...result, source: "postgis" })]
+    )
   } catch {
     // Non-fatal write-through cache failure
   }
@@ -685,7 +985,7 @@ async function enrichAndBuildResult(
   queryPointD96?: [number, number],
   neighborPool: ParsedParcelFeature[] = []
 ): Promise<ParcelLookupResult> {
-  const [buildingData, enrichment] = await Promise.all([
+  const [buildingData, enrichment, boundaryFallback] = await Promise.all([
     fetchBuildingsAround(
       matched.summary.centroidD96TM,
       matched.ringD96,
@@ -693,9 +993,17 @@ async function enrichAndBuildResult(
     ),
     fetchParcelOpenEnrichment(
       matched.summary.eid,
-      matched.summary.areaOfficialM2
+      matched.summary.areaOfficialM2,
+      matched.summary.centroidD96TM
     ),
+    matched.summary.boundaryStatus === "UNKNOWN"
+      ? fetchBoundaryStatusFallback(matched.summary.centroidD96TM)
+      : Promise.resolve(matched.summary.boundaryStatus),
   ])
+
+  if (boundaryFallback !== "UNKNOWN") {
+    matched.summary.boundaryStatus = boundaryFallback
+  }
 
   const linkedParcels = await resolveLinkedParcelsByBuildings(
     matched,
@@ -737,10 +1045,17 @@ async function enrichAndBuildResult(
     inscribedRect,
     dejanskaRaba: enrichment.dejanskaRaba,
     bonitete: enrichment.bonitete,
+    terrain: enrichment.terrain,
+    utilities: enrichment.utilities,
     parcelRingD96: matched.ringD96,
     buildingRingsD96: buildingData.buildingRingsD96,
   }
 
+  const kostKey = `kost:${String(matched.summary.koId)}:${matched.summary.parcelNumber}`
+  lookupCache.set(kostKey, {
+    expiresAt: Date.now() + CACHE_TTL_MS,
+    data: result,
+  })
   void persistParcelToPostgis(result, matched.ringD96)
 
   return result
@@ -827,6 +1142,26 @@ async function fetchWfsParcelDetailsSafe(
   }
 }
 
+async function queryEnrichmentCacheSafe(
+  pool: NonNullable<ReturnType<typeof getGeoPool>>,
+  eid: string
+): Promise<ParcelLookupResult | null> {
+  try {
+    const res = await pool.query<{ payload: ParcelLookupResult }>(
+      `SELECT payload
+       FROM cadastre.parcel_enrichment_cache
+       WHERE parcel_eid = $1
+         AND updated_at > now() - interval '24 hours'
+       LIMIT 1`,
+      [eid]
+    )
+
+    return res.rows[0]?.payload ?? null
+  } catch {
+    return null
+  }
+}
+
 export async function lookupParcelByKoSt(
   koId: number,
   parcelNumber: string
@@ -853,9 +1188,13 @@ export async function lookupParcelByKoSt(
         boundary_status: "UREJENA" | "NEUREJENA" | "DELNO_UREJENA" | "UNKNOWN"
         centroid_d96_x: number
         centroid_d96_y: number
+        existing_fz: number | null
+        elev_m: number | null
+        slope_deg: number | null
       }>(
         `SELECT eid, ko_id, ko_name, parcel_number, municipality,
-                area_official_m2, boundary_status, centroid_d96_x, centroid_d96_y
+                area_official_m2, boundary_status, centroid_d96_x, centroid_d96_y,
+                existing_fz, elev_m, slope_deg
          FROM cadastre.parcel_public_view
          WHERE ko_id = $1 AND parcel_number = $2
          LIMIT 1`,
@@ -863,7 +1202,17 @@ export async function lookupParcelByKoSt(
       )
       const row = res.rows[0]
       if (row) {
-        const [nrpRes, wfsDetails] = await Promise.all([
+        const cachedPayload = await queryEnrichmentCacheSafe(pool, row.eid)
+        if (cachedPayload) {
+          lookupCache.set(key, {
+            expiresAt: Date.now() + CACHE_TTL_MS,
+            data: cachedPayload,
+          })
+
+          return cachedPayload
+        }
+
+        const [nrpRes, geomRes] = await Promise.all([
           pool.query<{
             nrp_code: string
             nrp_label: string
@@ -875,22 +1224,55 @@ export async function lookupParcelByKoSt(
              ORDER BY share_pct DESC`,
             [row.eid]
           ),
-          fetchWfsParcelDetailsSafe(koId, normalizedSt),
+          pool.query<{
+            max_inscribed_rect_w_m: number | null
+            max_inscribed_rect_h_m: number | null
+            max_inscribed_rect_area_m2: number | null
+            rect_fill_pct: number | null
+            elongation: number | null
+            orientation_deg: number | null
+          }>(
+            `SELECT max_inscribed_rect_w_m, max_inscribed_rect_h_m,
+                    max_inscribed_rect_area_m2, rect_fill_pct,
+                    elongation, orientation_deg
+             FROM cadastre.parcel_geometry
+             WHERE parcel_eid = $1
+             LIMIT 1`,
+            [row.eid]
+          ),
         ])
+
+        const gRow = geomRes.rows[0]
+        const inscribedRectFromDb: InscribedRectResult | null =
+          gRow &&
+          gRow.max_inscribed_rect_w_m !== null &&
+          gRow.max_inscribed_rect_h_m !== null &&
+          gRow.max_inscribed_rect_area_m2 !== null
+            ? {
+                polygon4326: [],
+                polygonD96: [],
+                widthM: gRow.max_inscribed_rect_w_m,
+                heightM: gRow.max_inscribed_rect_h_m,
+                areaM2: gRow.max_inscribed_rect_area_m2,
+                rectFillPct: gRow.rect_fill_pct ?? 0,
+                elongation: gRow.elongation ?? 1,
+                orientationDeg: gRow.orientation_deg ?? 0,
+              }
+            : null
+
+        // Hydrate via WFS only once when enrichment cache is missing
+        const wfsDetails = await fetchWfsParcelDetailsSafe(koId, normalizedSt)
+        if (wfsDetails) {
+          lookupCache.set(key, {
+            expiresAt: Date.now() + CACHE_TTL_MS,
+            data: wfsDetails,
+          })
+
+          return wfsDetails
+        }
+
         const today = new Date()
-        const nrpFromDb = nrpRes.rows.map((n) => ({
-          code: n.nrp_code,
-          label: n.nrp_label,
-          pct: n.share_pct,
-          tone: n.nrp_code.startsWith("K")
-            ? ("agri" as const)
-            : n.nrp_code.startsWith("G")
-              ? ("forest" as const)
-              : n.nrp_code.startsWith("P")
-                ? ("road" as const)
-                : ("residential" as const),
-        }))
-        const result: ParcelLookupResult = {
+        const fallbackResult: ParcelLookupResult = {
           source: "postgis",
           parcel: {
             schemaVersion: "1.0",
@@ -901,39 +1283,45 @@ export async function lookupParcelByKoSt(
             parcelNumber: row.parcel_number,
             areaOfficialM2: row.area_official_m2,
             boundaryStatus: row.boundary_status ?? "UNKNOWN",
-            centroidD96TM: wfsDetails
-              ? wfsDetails.parcel.centroidD96TM
-              : [row.centroid_d96_x, row.centroid_d96_y],
+            centroidD96TM: [row.centroid_d96_x, row.centroid_d96_y],
             hasUnregisteredExtension: false,
             extensionDeltaPct: 0,
             dofEpoch: "DOF025",
             snapshotDate: today.toISOString().slice(0, 10),
-            nrpSplit:
-              nrpFromDb.length > 0
-                ? nrpFromDb
-                : (wfsDetails?.parcel.nrpSplit ?? []),
+            nrpSplit: nrpRes.rows.map((n) => ({
+              code: n.nrp_code,
+              label: n.nrp_label,
+              pct: n.share_pct,
+              tone: classifyNrpTone(n.nrp_code, n.nrp_label),
+            })),
           },
-          buildings: wfsDetails?.buildings ?? [],
-          parcelGeometry: wfsDetails?.parcelGeometry ?? null,
-          buildingGeometries: wfsDetails?.buildingGeometries ?? [],
-          neighborParcels: wfsDetails?.neighborParcels ?? [],
-          linkedParcels: wfsDetails?.linkedParcels ?? [],
-          totalAreaOfficialM2:
-            wfsDetails?.totalAreaOfficialM2 ?? row.area_official_m2,
-          totalAreaGeomM2: wfsDetails?.totalAreaGeomM2 ?? row.area_official_m2,
-          existingFzPct: wfsDetails?.existingFzPct ?? null,
-          inscribedRect: wfsDetails?.inscribedRect ?? null,
-          dejanskaRaba: wfsDetails?.dejanskaRaba ?? [],
-          bonitete: wfsDetails?.bonitete ?? [],
-          parcelRingD96: wfsDetails?.parcelRingD96,
-          buildingRingsD96: wfsDetails?.buildingRingsD96,
+          buildings: [],
+          parcelGeometry: null,
+          buildingGeometries: [],
+          neighborParcels: [],
+          linkedParcels: [],
+          totalAreaOfficialM2: row.area_official_m2,
+          totalAreaGeomM2: row.area_official_m2,
+          existingFzPct:
+            row.existing_fz !== null
+              ? Math.round(row.existing_fz * 1000) / 10
+              : null,
+          inscribedRect: inscribedRectFromDb,
+          dejanskaRaba: [],
+          bonitete: [],
+          terrain: {
+            elevM: row.elev_m,
+            slopeDeg: row.slope_deg,
+            aspect: null,
+          },
+          utilities: [],
         }
         lookupCache.set(key, {
           expiresAt: Date.now() + CACHE_TTL_MS,
-          data: result,
+          data: fallbackResult,
         })
 
-        return result
+        return fallbackResult
       }
     } catch {
       // Fall through to live GURS WFS
@@ -1038,4 +1426,112 @@ export async function fetchParcelsInViewport(
     .filter((item): item is NonNullable<typeof item> => item !== null)
 
   return parsed.map((item) => item.geo)
+}
+
+const overlayCache = new Map<
+  string,
+  { expiresAt: number; features: GeoJsonPolygonFeature[] }
+>()
+
+export async function fetchOverlaysInViewport(
+  mode: "namenska" | "omejitve",
+  minLon: number,
+  minLat: number,
+  maxLon: number,
+  maxLat: number
+): Promise<GeoJsonPolygonFeature[]> {
+  const [minX, minY] = wgs84ToD96tm(minLon, minLat)
+  const [maxX, maxY] = wgs84ToD96tm(maxLon, maxLat)
+  const spanX = Math.abs(maxX - minX)
+  const spanY = Math.abs(maxY - minY)
+
+  if (spanX > 2200 || spanY > 2200 || spanX < 10 || spanY < 10) {
+    return []
+  }
+
+  const x1 = Math.round(Math.min(minX, maxX))
+  const y1 = Math.round(Math.min(minY, maxY))
+  const x2 = Math.round(Math.max(minX, maxX))
+  const y2 = Math.round(Math.max(minY, maxY))
+  const cacheKey = `${mode}:${String(Math.floor(x1 / 100))},${String(Math.floor(y1 / 100))},${String(Math.ceil(x2 / 100))},${String(Math.ceil(y2 / 100))}`
+  const hit = overlayCache.get(cacheKey)
+  if (hit && hit.expiresAt > Date.now()) {
+    return hit.features
+  }
+
+  const bbox = `${String(x1)},${String(y1)},${String(x2)},${String(y2)},EPSG:3794`
+  const features: GeoJsonPolygonFeature[] = []
+
+  if (mode === "namenska") {
+    const url =
+      `${MNVP_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+      `&typeNames=SI.MNVP.PA:NRP_OPN&bbox=${encodeURIComponent(bbox)}` +
+      `&srsName=EPSG:3794&count=120&outputFormat=application/json`
+    const rows = await fetchWfsJson<RawNrpOpnFeature>(url, 6000)
+    for (const row of rows) {
+      const ring = extractOuterRingD96(row.geometry)
+      if (!ring) continue
+      const p = row.properties
+      const code = String(p?.NRP_DOZN ?? p?.NRP_OZN ?? "NRP")
+      const label = p?.NRP_OPIS ?? code
+      features.push(
+        ringD96ToGeoJsonPolygon(ring, {
+          overlayKind: "nrp",
+          nrp: code,
+          tone: classifyNrpTone(code, label),
+          label,
+          eup: p?.EUP_OZN ?? null,
+        })
+      )
+    }
+  } else {
+    const omUrl =
+      `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+      `&typeNames=SI.GURS.KN:OMEJITVE&bbox=${encodeURIComponent(bbox)}` +
+      `&srsName=EPSG:3794&count=80&outputFormat=application/json`
+    const rezUrl =
+      `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+      `&typeNames=SI.GURS.KN:POSEBNI_REZIMI&bbox=${encodeURIComponent(bbox)}` +
+      `&srsName=EPSG:3794&count=80&outputFormat=application/json`
+
+    const [omRows, rezRows] = await Promise.all([
+      fetchWfsJson<RawOmejitveFeature>(omUrl, 5000),
+      fetchWfsJson<RawPosebniRezimiFeature>(rezUrl, 5000),
+    ])
+
+    for (const row of omRows) {
+      const ring = extractOuterRingD96(row.geometry)
+      if (!ring) continue
+      // Strict PII allow-list: strip OSEBA_ID, UPORABNIK, NASLOV_OBCINE, E_MAIL, TELEFON
+      features.push(
+        ringD96ToGeoJsonPolygon(ring, {
+          overlayKind: "omejitev",
+          eid_omejitev: row.properties?.EID_OMEJITEV ?? null,
+          opis: row.properties?.OPIS ?? "Katastrska omejitev",
+          vir: row.properties?.VIR_OMEJITVE ?? null,
+        })
+      )
+    }
+
+    for (const row of rezRows) {
+      const ring = extractOuterRingD96(row.geometry)
+      if (!ring) continue
+      const p = row.properties
+      features.push(
+        ringD96ToGeoJsonPolygon(ring, {
+          overlayKind: "rezim",
+          vvo_id: p?.VODOVARSTVENO_OBMOCJE_ID ?? null,
+          gozdni_rezervat_id: p?.GOZDNI_REZERVAT_ID ?? null,
+          varovalni_gozd_id: p?.VAROVALNI_GOZD_ID ?? null,
+        })
+      )
+    }
+  }
+
+  overlayCache.set(cacheKey, {
+    expiresAt: Date.now() + 60 * 60 * 1000,
+    features,
+  })
+
+  return features
 }

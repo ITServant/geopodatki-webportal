@@ -166,6 +166,10 @@ export function buildOpenMapTilesStyle(
       type: "geojson",
       data: { type: "FeatureCollection", features: [] },
     },
+    "live-overlays-geo": {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] },
+    },
     openmaptiles: {
       type: "vector",
       url: resolvePmtilesUrl(tilesBaseUrl, "slovenia.pmtiles"),
@@ -543,6 +547,51 @@ export function buildOpenMapTilesStyle(
       },
     },
     {
+      id: "live-neighbors-omejitve",
+      type: "line",
+      source: "live-neighbors-geo",
+      filter: ["==", ["get", "urejena"], 0],
+      layout: { visibility: "none" },
+      paint: {
+        "line-color": tokens.statusWarn,
+        "line-width": 1.6,
+        "line-dasharray": [2, 2],
+      },
+    },
+    {
+      id: "live-overlays-nrp",
+      type: "fill",
+      source: "live-overlays-geo",
+      filter: ["==", ["get", "overlayKind"], "nrp"],
+      layout: { visibility: "none" },
+      paint: {
+        "fill-color": [
+          "match",
+          ["get", "tone"],
+          "agri",
+          tokens.nrpAgri,
+          "forest",
+          tokens.forest,
+          "road",
+          tokens.nrpRoad,
+          tokens.nrpResidential,
+        ],
+        "fill-opacity": 0.22,
+      },
+    },
+    {
+      id: "live-overlays-omejitve",
+      type: "line",
+      source: "live-overlays-geo",
+      filter: ["!=", ["get", "overlayKind"], "nrp"],
+      layout: { visibility: "none" },
+      paint: {
+        "line-color": tokens.statusWarn,
+        "line-width": 2,
+        "line-dasharray": [3, 2],
+      },
+    },
+    {
       id: "live-parcel-fill",
       type: "fill",
       source: "active-parcel-geo",
@@ -668,7 +717,10 @@ export function applyMapMode(map: MapLibreMap, mode: MapMode): void {
   const pairs: [string, boolean][] = [
     ["dof025-raster", mode === "ortofoto"],
     ["kn-parcels-nrp", mode === "namenska"],
+    ["live-overlays-nrp", mode === "namenska"],
     ["kn-parcels-omejitve", mode === "omejitve"],
+    ["live-neighbors-omejitve", mode === "omejitve"],
+    ["live-overlays-omejitve", mode === "omejitve"],
   ]
   for (const [layerId, show] of pairs) {
     if (map.getLayer(layerId)) {

@@ -11,7 +11,21 @@ interface DrizzleSessionClient {
   query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
 }
 
+const CIRCUIT_BREAKER_BACKOFF_MS = 30_000
+let geoDbDownUntil = 0
+
+function isConnectivityError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err)
+
+  return /ECONNREFUSED|ETIMEDOUT|ENOTFOUND|timeout|Connection terminated|connect/i.test(
+    msg
+  )
+}
+
 export function getGeoPool(): GeoQueryClient | null {
+  if (Date.now() < geoDbDownUntil) {
+    return null
+  }
   const connectionString = process.env.DATABASE_URL_GEO?.trim()
   if (!connectionString) {
     return null
@@ -30,9 +44,16 @@ export function getGeoPool(): GeoQueryClient | null {
       text: string,
       params?: unknown[]
     ) => {
-      const res = await client.query(text, params)
+      try {
+        const res = await client.query(text, params)
 
-      return { rows: res.rows as T[] }
+        return { rows: res.rows as T[] }
+      } catch (err) {
+        if (isConnectivityError(err)) {
+          geoDbDownUntil = Date.now() + CIRCUIT_BREAKER_BACKOFF_MS
+        }
+        throw err
+      }
     },
   }
 }

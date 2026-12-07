@@ -63,7 +63,7 @@ Two isolated PostgreSQL 16 databases separate transactional state from reproduci
 
 ### 2.1 Cadastre, Spatial Planning & Provenance
 
-- **Unified GURS `KN` Layers Only:** Ingest `SI.GURS.KN:NEP_PARCELE`, `NEP_STAVBE`, `NEP_DELI_STAVB`, `NEP_ETAZE`, `NEP_HISNE_STEVILKE`, `NEP_OST_OMEJITVE`, `NEP_OST_POSEBNI_REZIMI`, `NEP_OST_DEJANSKE_RABE`, `NEP_OST_NAMENSKE_RABE`, `NEP_UREJENE_MEJE`, `NEP_GRADBENE_PARCELE` (verified against `fixtures/wfs/*.xsd`). Legacy `REN` (_Register nepremičnin_) schemas are explicitly excluded.
+- **Unified GURS `KN` Layers Only:** Ingest `SI.GURS.KN:PARCELE`, `STAVBE`, `DELI_STAVB`, `ETAZE`, `HISNE_STEVILKE`, `OMEJITVE`, `POSEBNI_REZIMI`, `PARCELE_X_DEJANSKE_RABE`, `PARCELE_X_NAMENSKE_RABE`, `UREJENE_MEJE`, `STAVBE_PARCELE`, `GP_NA_STAVBI_Z_AGG_PARCELAMI`, and `GRADBENE_PARCELE` (verified against `fixtures/wfs/*.xsd`). Legacy `REN` (_Register nepremičnin_) schemas are explicitly excluded.
 - **Pre-Joined Cross-Tables:** Consume upstream `KN_PARCELE_X_*` cross-tables rather than expensive runtime spatial joins.
 - **Derived Geo-Plane Tables (`derive` ETL stage):**
   - `cadastre.parcel_geometry`: `max_inscribed_rect_w_m`, `max_inscribed_rect_h_m`, `max_inscribed_rect_area_m2`, `rect_fill_pct`, `elongation`, `orientation_deg`, `existing_fz`, `obstojec_fz_pct`.
