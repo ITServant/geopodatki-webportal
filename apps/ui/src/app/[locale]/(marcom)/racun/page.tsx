@@ -1,4 +1,8 @@
-import { BUSINESS_RATE_CARD, PREPAID_PRO_SEPA_OPTION } from "@itservant/mod-ops"
+import {
+  BUSINESS_RATE_CARD,
+  ENTITLEMENT_MATRIX,
+  PREPAID_PRO_SEPA_OPTION,
+} from "@itservant/mod-ops"
 import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
@@ -13,6 +17,13 @@ export const metadata: Metadata = {
     "Upravljanje nakupov, shranjenih parcel, naročnine Pro, ekipnih sedežev in API ključev na portalu geopodatki.si.",
 }
 
+const QUOTA_BY_SKU: Record<string, string> = {
+  b2b_pro_monthly: `${String(ENTITLEMENT_MATRIX.pro.monthlyReports)} celotnih paketov/mesec`,
+  b2b_pro_plus_monthly: `${String(ENTITLEMENT_MATRIX.pro_plus.monthlyReports)} celotnih paketov/mesec`,
+  b2b_studio_monthly: `${String(ENTITLEMENT_MATRIX.studio.monthlyReports)} celotnih paketov/mesec`,
+  b2b_pro_prepaid_6m: `${String(PREPAID_PRO_SEPA_OPTION.packagesIncluded)} paketov v 6 mesecih`,
+}
+
 export default async function RacunPage({
   params,
   searchParams,
@@ -23,24 +34,31 @@ export default async function RacunPage({
   const [{ locale }, query] = await Promise.all([params, searchParams])
   setRequestLocale(locale)
 
+  const normalizedPlan =
+    query.plan === "b2b_pro_6m_sepa"
+      ? PREPAID_PRO_SEPA_OPTION.sku
+      : (query.plan ?? null)
+
   const planOptions = [
     ...BUSINESS_RATE_CARD.map((p) => ({
       sku: p.sku,
       nameSl: p.nameSl,
       monthlyEur: p.amountEur,
       annualMonthlyEur: p.annualMonthlyEur ?? p.amountEur,
+      quotaLabelSl: QUOTA_BY_SKU[p.sku] ?? "",
     })),
     {
       sku: PREPAID_PRO_SEPA_OPTION.sku,
       nameSl: PREPAID_PRO_SEPA_OPTION.nameSl,
       monthlyEur: PREPAID_PRO_SEPA_OPTION.amountEur,
       annualMonthlyEur: PREPAID_PRO_SEPA_OPTION.amountEur,
+      quotaLabelSl: QUOTA_BY_SKU[PREPAID_PRO_SEPA_OPTION.sku] ?? "",
     },
   ]
 
   return (
     <RacunClient
-      initialPlan={query.plan ?? null}
+      initialPlan={normalizedPlan}
       initialBilling={query.billing === "annual" ? "annual" : "monthly"}
       planOptions={planOptions}
     />

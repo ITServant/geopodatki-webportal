@@ -53,7 +53,16 @@ export async function POST(req: NextRequest) {
 
   let token: string
   try {
-    token = createEntitlementCookieValue(check.code, "all")
+    const parcelKey =
+      parsed.data.ko && parsed.data.st
+        ? `${String(parsed.data.ko)}:${parsed.data.st}`
+        : null
+    token = createEntitlementCookieValue(
+      check.code,
+      "all",
+      parcelKey ? [parcelKey] : [],
+      3
+    )
   } catch {
     return NextResponse.json(
       { error: "Strežnik ni pravilno konfiguriran za promocijske kode." },

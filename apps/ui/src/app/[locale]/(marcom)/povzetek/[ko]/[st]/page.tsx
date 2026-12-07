@@ -398,28 +398,36 @@ export default async function FreeParcelSummaryPage({
         <section className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
             <h2 className="text-xl font-bold text-[var(--gp-ink)]">Teren</h2>
-            <p className="text-sm text-[var(--gp-ink-muted)]">
-              Nadmorska višina:{" "}
-              <span className="gp-num font-semibold text-[var(--gp-ink)]">
-                {result.elevM === null
-                  ? "ni podatka"
-                  : `${formatDecimalSI(result.elevM, 0)} m`}
-              </span>
-            </p>
-            <p className="text-sm text-[var(--gp-ink-muted)]">
-              Naklon:{" "}
-              <span className="gp-num font-semibold text-[var(--gp-ink)]">
-                {result.slopeDeg === null
-                  ? "ni podatka"
-                  : `${formatDecimalSI(result.slopeDeg, 1)} °`}
-              </span>
-            </p>
-            <p className="text-sm text-[var(--gp-ink-muted)]">
-              Ekspozicija:{" "}
-              <span className="font-semibold text-[var(--gp-ink)]">
-                {result.aspect ?? "ni podatka"}
-              </span>
-            </p>
+            {result.elevM === null && result.slopeDeg === null ? (
+              <p className="text-sm font-medium text-[var(--gp-ink)]">
+                Urbanizirano območje (podatek GERK ni na voljo)
+              </p>
+            ) : (
+              <>
+                <p className="text-sm text-[var(--gp-ink-muted)]">
+                  Nadmorska višina:{" "}
+                  <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                    {result.elevM === null
+                      ? "ni podatka"
+                      : `${formatDecimalSI(result.elevM, 0)} m`}
+                  </span>
+                </p>
+                <p className="text-sm text-[var(--gp-ink-muted)]">
+                  Naklon:{" "}
+                  <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                    {result.slopeDeg === null
+                      ? "ni podatka"
+                      : `${formatDecimalSI(result.slopeDeg, 1)} °`}
+                  </span>
+                </p>
+                <p className="text-sm text-[var(--gp-ink-muted)]">
+                  Ekspozicija:{" "}
+                  <span className="font-semibold text-[var(--gp-ink)]">
+                    {result.aspect ?? "ni podatka"}
+                  </span>
+                </p>
+              </>
+            )}
           </div>
 
           <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">

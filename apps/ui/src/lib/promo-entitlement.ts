@@ -103,7 +103,9 @@ export async function validatePromoCode(codeRaw: string): Promise<{
 
 export function createEntitlementCookieValue(
   code: string,
-  scope = "all"
+  scope = "all",
+  unlockedParcels: readonly string[] = [],
+  maxUnlocks = 3
 ): string {
   const secret = getSigningSecret()
   if (!secret) {
@@ -114,6 +116,8 @@ export function createEntitlementCookieValue(
   const payload = JSON.stringify({
     code: code.toUpperCase(),
     scope,
+    unlockedParcels: [...new Set(unlockedParcels)].slice(0, maxUnlocks),
+    maxUnlocks,
     exp: Date.now() + ENTITLEMENT_TTL_MS,
   })
   const hexPayload = Buffer.from(payload, "utf8").toString("hex")
@@ -126,8 +130,14 @@ export function createEntitlementCookieValue(
 }
 
 export function verifyEntitlementCookieValue(
-  rawCookie: string | null | undefined
-): { valid: boolean; code?: string } {
+  rawCookie: string | null | undefined,
+  parcelKey?: string
+): {
+  valid: boolean
+  code?: string
+  remainingUnlocks?: number
+  unlockedParcels?: string[]
+} {
   const secret = getSigningSecret()
   if (!secret || !rawCookie) return { valid: false }
   const dotIdx = rawCookie.indexOf(".")
@@ -154,12 +164,38 @@ export function verifyEntitlementCookieValue(
   try {
     const parsed = JSON.parse(
       Buffer.from(hexPayload, "hex").toString("utf8")
-    ) as { code?: string; exp?: number }
+    ) as {
+      code?: string
+      exp?: number
+      unlockedParcels?: string[]
+      maxUnlocks?: number
+    }
     if (!parsed.exp || parsed.exp < Date.now()) {
       return { valid: false }
     }
 
-    return { valid: true, code: parsed.code }
+    const maxUnlocks =
+      typeof parsed.maxUnlocks === "number" && parsed.maxUnlocks > 0
+        ? parsed.maxUnlocks
+        : 3
+    const unlocked = Array.isArray(parsed.unlockedParcels)
+      ? parsed.unlockedParcels
+      : []
+
+    if (
+      parcelKey &&
+      unlocked.length >= maxUnlocks &&
+      !unlocked.includes(parcelKey)
+    ) {
+      return { valid: false }
+    }
+
+    return {
+      valid: true,
+      code: parsed.code,
+      unlockedParcels: unlocked,
+      remainingUnlocks: Math.max(0, maxUnlocks - unlocked.length),
+    }
   } catch {
     return { valid: false }
   }

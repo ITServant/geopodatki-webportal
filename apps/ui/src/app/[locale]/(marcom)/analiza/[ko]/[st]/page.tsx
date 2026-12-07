@@ -19,6 +19,7 @@ import { loadActivePricingSegment } from "@/lib/pricing-loader"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 
 import { AnalizaUnlockClient } from "./_components/AnalizaUnlockClient"
+import { ResetBetaButton } from "./_components/ResetBetaButton"
 
 export const dynamic = "force-dynamic"
 
@@ -76,12 +77,13 @@ export default async function AnalizaPage({
   searchParams,
 }: {
   params: Promise<{ locale: Locale; ko: string; st: string }>
-  searchParams?: Promise<{ parcels?: string; orderId?: string }>
+  searchParams?: Promise<{ parcels?: string; orderId?: string; sku?: string }>
 }) {
   const { locale, ko, st } = await params
   const resolvedSearch = searchParams ? await searchParams : {}
   const parcelsParam = resolvedSearch.parcels?.trim() || undefined
   const orderId = resolvedSearch.orderId?.trim() || null
+  const initialSku = resolvedSearch.sku?.trim() || null
   setRequestLocale(locale)
 
   const koId = Number(ko)
@@ -110,6 +112,7 @@ export default async function AnalizaPage({
 
   const cookieStore = await cookies()
   const entitlementCookie = cookieStore.get(BETA_ENTITLEMENT_COOKIE)?.value
+  const parcelKey = `${String(summary.koId)}:${summary.parcelNumber}`
 
   const [analysis, consumerSegment, unlocked] = await Promise.all([
     buildAnalizaFromSummary(summary),
@@ -117,6 +120,7 @@ export default async function AnalizaPage({
     verifyPaidParcelEntitlement({
       orderId,
       parcelEid: summary.eid,
+      parcelKey,
       entitlementCookie,
       allowedSkus: [
         "pdf_report",
@@ -250,6 +254,7 @@ export default async function AnalizaPage({
                   <FileDown className="h-4 w-4" aria-hidden="true" />
                   GeoPackage (.gpkg)
                 </a>
+                {entitlementCookie ? <ResetBetaButton /> : null}
               </div>
             </section>
 
@@ -409,13 +414,19 @@ export default async function AnalizaPage({
                 <p className="text-sm text-[var(--gp-ink-muted)]">
                   Višina / naklon:{" "}
                   <span className="gp-num font-semibold text-[var(--gp-ink)]">
-                    {summary.elevM === null
-                      ? "ni podatka"
-                      : `${formatDecimalSI(summary.elevM, 0)} m`}{" "}
-                    ·{" "}
-                    {summary.slopeDeg === null
-                      ? "ni podatka"
-                      : `${formatDecimalSI(summary.slopeDeg, 1)}°`}
+                    {summary.elevM === null && summary.slopeDeg === null ? (
+                      "Urbanizirano območje (podatek GERK ni na voljo)"
+                    ) : (
+                      <>
+                        {summary.elevM === null
+                          ? "ni podatka"
+                          : `${formatDecimalSI(summary.elevM, 0)} m`}{" "}
+                        ·{" "}
+                        {summary.slopeDeg === null
+                          ? "ni podatka"
+                          : `${formatDecimalSI(summary.slopeDeg, 1)}°`}
+                      </>
+                    )}
                   </span>
                 </p>
               </div>
@@ -561,6 +572,7 @@ export default async function AnalizaPage({
             parcelNumber={summary.parcelNumber}
             parcelEid={summary.eid}
             unlockOptions={unlockOptions}
+            initialSku={initialSku}
           />
         )}
 

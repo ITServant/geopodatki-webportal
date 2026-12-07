@@ -695,6 +695,12 @@ export function MapPortalClient({
       ? "peek"
       : "closed"
   )
+  const [selectedSkuFromUrl] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null
+    const params = new URLSearchParams(window.location.search)
+
+    return params.get("sku")
+  })
   const [houseNumberInput, setHouseNumberInput] = useState("")
   const [houseSearchBusy, setHouseSearchBusy] = useState(false)
   const [isResolvingParcel, setIsResolvingParcel] = useState(false)
@@ -1857,7 +1863,10 @@ export function MapPortalClient({
                 const parcelsQuery = `?parcels=${encodeURIComponent(slugList)}`
                 const povzetekHref = `/povzetek/${primary.ko}/${primarySlug}${parcelsQuery}`
                 const pdfHref = `/povzetek/${primary.ko}/${primarySlug}/pdf${parcelsQuery}`
-                const analizaHref = `/analiza/${primary.ko}/${primarySlug}${parcelsQuery}`
+                const skuSuffix = selectedSkuFromUrl
+                  ? `&sku=${encodeURIComponent(selectedSkuFromUrl)}`
+                  : ""
+                const analizaHref = `/analiza/${primary.ko}/${primarySlug}${parcelsQuery}${skuSuffix}`
                 const izracunHref = `/izracun?areaM2=${String(Math.round(sumOfficial))}`
 
                 return (
@@ -1971,7 +1980,10 @@ export function MapPortalClient({
       const urlParcelSlug = matchedParcel.parcelNumber.replaceAll("/", "-")
       const povzetekHref = `/povzetek/${String(matchedParcel.koId)}/${encodeURIComponent(urlParcelSlug)}`
       const pdfHref = `${povzetekHref}/pdf`
-      const analizaHref = `/analiza/${String(matchedParcel.koId)}/${encodeURIComponent(urlParcelSlug)}`
+      const skuQuery = selectedSkuFromUrl
+        ? `?sku=${encodeURIComponent(selectedSkuFromUrl)}`
+        : ""
+      const analizaHref = `/analiza/${String(matchedParcel.koId)}/${encodeURIComponent(urlParcelSlug)}${skuQuery}`
 
       return (
         <div className="space-y-4">
@@ -2270,14 +2282,14 @@ export function MapPortalClient({
               Potrebujete poglobljeno poročilo ali CAD načrt?
             </p>
             <p className="text-xs text-[var(--gp-ink-muted)]">
-              Preverjanje pogojev gradnje in legalizacije, občinska pravila ter
-              geodetski DXF načrt.
+              Poročilo in CAD od 9,90 € (celoten paket 19,90 €). Preverjanje
+              pogojev gradnje, legalizacije in občinskih pravil OPN.
             </p>
             <Link
               href={analizaHref}
               className="inline-flex text-xs font-semibold text-[var(--gp-accent)] underline-offset-4 hover:underline"
             >
-              Poročilo in DXF od 9,90 €
+              Naročite poročilo in CAD
             </Link>
           </div>
         </div>

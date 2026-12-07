@@ -243,7 +243,11 @@ interface RawZkgjiFeature {
 interface RawNrpOpnFeature {
   properties?: {
     NRP_OZN?: string | null
+    NRP_OZNAKA?: string | null
     NRP_DOZN?: string | null
+    PODROBNA_NRP?: string | null
+    VRSTA_NRP?: string | null
+    NAMENSKA_RABA?: string | null
     NRP_OPIS?: string | null
     EUP_OZN?: string | null
   }
@@ -1893,8 +1897,19 @@ export async function fetchOverlaysInViewport(
       const ring = extractOuterRingD96(row.geometry)
       if (!ring) continue
       const p = row.properties
-      const code = p?.NRP_OZN?.trim() || p?.NRP_DOZN?.trim() || "NRP"
-      const label = p?.NRP_OPIS?.trim() || code
+      const code =
+        p?.NRP_OZN?.trim() ||
+        p?.NRP_OZNAKA?.trim() ||
+        p?.NRP_DOZN?.trim() ||
+        p?.PODROBNA_NRP?.trim() ||
+        p?.VRSTA_NRP?.trim() ||
+        p?.NAMENSKA_RABA?.trim() ||
+        "NRP"
+      const label =
+        p?.NRP_OPIS?.trim() ||
+        p?.NAMENSKA_RABA?.trim() ||
+        p?.VRSTA_NRP?.trim() ||
+        code
       const baseTone = classifyNrpTone(code, label)
       const nrpTone =
         baseTone === "agri"

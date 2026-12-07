@@ -19,15 +19,19 @@ export function AnalizaUnlockClient({
   parcelNumber,
   parcelEid,
   unlockOptions,
+  initialSku,
 }: {
   readonly koId: number
   readonly parcelNumber: string
   readonly parcelEid: string
   readonly unlockOptions: readonly UnlockOption[]
+  readonly initialSku?: string | null
 }) {
   const router = useRouter()
   const [selectedSku, setSelectedSku] = useState(
-    unlockOptions[2]?.sku ?? "bundle_pdf_dxf"
+    initialSku && unlockOptions.some((o) => o.sku === initialSku)
+      ? initialSku
+      : (unlockOptions[2]?.sku ?? "bundle_pdf_dxf")
   )
   const [paymentMethod, setPaymentMethod] = useState<"card" | "bank_transfer">(
     "card"

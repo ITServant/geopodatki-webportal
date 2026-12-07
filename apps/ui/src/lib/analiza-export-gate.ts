@@ -25,15 +25,19 @@ const UUID_RE =
 export async function verifyPaidParcelEntitlement(input: {
   orderId: string | null
   parcelEid: string
+  parcelKey?: string
   allowedSkus: readonly string[]
   entitlementCookie?: string | null
+  sessionUserId?: string | null
 }): Promise<boolean> {
-  if (verifyEntitlementCookieValue(input.entitlementCookie).valid) {
+  if (
+    verifyEntitlementCookieValue(input.entitlementCookie, input.parcelKey).valid
+  ) {
     return true
   }
 
   const conn = process.env.DATABASE_URL_APP?.trim()
-  if (!conn || !input.orderId || !UUID_RE.test(input.orderId)) {
+  if (!conn) {
     return false
   }
 
@@ -44,29 +48,56 @@ export async function verifyPaidParcelEntitlement(input: {
   const client = db.$client ?? db.session?.client
   if (!client) return false
 
-  try {
-    const res = await client.query(
-      `SELECT o.order_id
-       FROM ops.order_ext o
-       JOIN pricing.price_version pv ON pv.id = o.price_version_id
-       WHERE o.order_id = $1
-         AND o.payment_state = 'paid'
-         AND (
-           o.parcel_eid = $2
-           OR (
-             o.parcel_eid IS NULL
-             AND pv.sku NOT IN ('pdf_report', 'dxf_only', 'bundle_pdf_dxf')
+  if (input.orderId && UUID_RE.test(input.orderId)) {
+    try {
+      const res = await client.query(
+        `SELECT o.order_id
+         FROM ops.order_ext o
+         JOIN pricing.price_version pv ON pv.id = o.price_version_id
+         WHERE o.order_id = $1
+           AND o.payment_state = 'paid'
+           AND (
+             o.parcel_eid = $2
+             OR (
+               o.parcel_eid IS NULL
+               AND pv.sku NOT IN ('pdf_report', 'dxf_only', 'bundle_pdf_dxf')
+             )
            )
-         )
-         AND pv.sku = ANY($3::text[])
-       LIMIT 1`,
-      [input.orderId, input.parcelEid, [...input.allowedSkus]]
-    )
+           AND pv.sku = ANY($3::text[])
+         LIMIT 1`,
+        [input.orderId, input.parcelEid, [...input.allowedSkus]]
+      )
 
-    return res.rows.length > 0
-  } catch {
-    return false
+      if (res.rows.length > 0) {
+        return true
+      }
+    } catch {
+      // Fall through to subscription check
+    }
   }
+
+  if (input.sessionUserId) {
+    try {
+      const subRes = await client.query(
+        `SELECT o.order_id
+         FROM ops.order_ext o
+         JOIN pricing.price_version pv ON pv.id = o.price_version_id
+         WHERE o.user_id = $1
+           AND o.payment_state = 'paid'
+           AND pv.sku IN ('b2b_pro_monthly', 'b2b_pro_plus_monthly', 'b2b_studio_monthly', 'b2b_pro_prepaid_6m')
+         ORDER BY o.created_at DESC
+         LIMIT 1`,
+        [input.sessionUserId]
+      )
+      if (subRes.rows.length > 0) {
+        return true
+      }
+    } catch {
+      return false
+    }
+  }
+
+  return false
 }
 
 type CutoffStatus = "proposed" | "enacted" | "superseded"

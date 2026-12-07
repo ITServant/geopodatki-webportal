@@ -37,6 +37,7 @@ export async function GET(
   const paid = await verifyPaidParcelEntitlement({
     orderId,
     parcelEid: summary.eid,
+    parcelKey: `${String(summary.koId)}:${summary.parcelNumber}`,
     entitlementCookie: req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value,
     allowedSkus: [
       "pdf_report",
