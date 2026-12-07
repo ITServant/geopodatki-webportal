@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 
+import { AdminHeader } from "@/components/AdminHeader"
 import { authClient } from "@/lib/auth-client"
 
 export function LoginClient() {
@@ -55,88 +56,91 @@ export function LoginClient() {
   }
 
   return (
-    <main className="min-h-screen bg-zinc-50 px-6 py-12 text-zinc-900">
-      <div className="mx-auto mt-24 max-w-md space-y-6 rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm">
-        <div>
-          <p className="font-mono text-xs font-medium text-emerald-700">
-            admin.geopodatki.si
-          </p>
-          <h1 className="mt-1 text-xl font-semibold text-zinc-900">
-            Prijava operaterja
-          </h1>
-          <p className="mt-1 text-xs text-zinc-600">
-            Uporabite strojni ali brskalniški ključ Passkey ali e-poštno
-            prijavo.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={handlePasskeySignIn}
-          disabled={loading}
-          className="w-full rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-50"
-        >
-          {loading ? "Preverjanje..." : "Prijava s ključem Passkey"}
-        </button>
-
-        <div className="relative flex items-center py-1">
-          <div className="flex-grow border-t border-zinc-200" />
-          <span className="mx-3 flex-shrink text-[11px] text-zinc-500">
-            ali z geslom
-          </span>
-          <div className="flex-grow border-t border-zinc-200" />
-        </div>
-
-        <form onSubmit={handleEmailSignIn} className="space-y-3">
+    <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+      <AdminHeader />
+      <main className="mx-auto w-full max-w-[1440px] px-4 pb-16 sm:px-6 lg:px-8">
+        <div className="mx-auto mt-20 max-w-md space-y-6 rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-8 shadow-sm">
           <div>
-            <label
-              htmlFor="operator-email"
-              className="block text-xs font-medium text-zinc-700"
-            >
-              E-pošta
-            </label>
-            <input
-              id="operator-email"
-              type="email"
-              required
-              autoComplete="username webauthn"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-emerald-700"
-            />
+            <p className="font-mono text-xs font-medium text-[var(--gp-accent)]">
+              admin.geopodatki.si
+            </p>
+            <h1 className="mt-1 text-xl font-semibold text-[var(--gp-ink)]">
+              Prijava operaterja
+            </h1>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+              Uporabite strojni ali brskalniški ključ Passkey oziroma e-poštno
+              prijavo.
+            </p>
           </div>
-          <div>
-            <label
-              htmlFor="operator-password"
-              className="block text-xs font-medium text-zinc-700"
-            >
-              Geslo
-            </label>
-            <input
-              id="operator-password"
-              type="password"
-              required
-              autoComplete="current-password webauthn"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-emerald-700"
-            />
-          </div>
+
           <button
-            type="submit"
+            type="button"
+            onClick={handlePasskeySignIn}
             disabled={loading}
-            className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-4 py-2 text-xs font-semibold text-zinc-800 transition hover:bg-zinc-100 disabled:opacity-50"
+            className="w-full rounded-lg bg-[var(--gp-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent-strong)] disabled:opacity-50"
           >
-            Prijava z e-pošto in geslom
+            {loading ? "Preverjanje..." : "Prijava s ključem Passkey"}
           </button>
-        </form>
 
-        {error ? (
-          <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-            {error}
-          </p>
-        ) : null}
-      </div>
-    </main>
+          <div className="relative flex items-center py-1">
+            <div className="flex-grow border-t border-[var(--gp-border)]" />
+            <span className="mx-3 flex-shrink text-[11px] text-[var(--gp-ink-muted)]">
+              ali z geslom
+            </span>
+            <div className="flex-grow border-t border-[var(--gp-border)]" />
+          </div>
+
+          <form onSubmit={handleEmailSignIn} className="space-y-3">
+            <div>
+              <label
+                htmlFor="operator-email"
+                className="block text-xs font-medium text-[var(--gp-ink)]"
+              >
+                E-pošta
+              </label>
+              <input
+                id="operator-email"
+                type="email"
+                required
+                autoComplete="username webauthn"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] transition outline-none focus:border-[var(--gp-accent)]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="operator-password"
+                className="block text-xs font-medium text-[var(--gp-ink)]"
+              >
+                Geslo
+              </label>
+              <input
+                id="operator-password"
+                type="password"
+                required
+                autoComplete="current-password webauthn"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] transition outline-none focus:border-[var(--gp-accent)]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface-muted)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] disabled:opacity-50"
+            >
+              Prijava z e-pošto in geslom
+            </button>
+          </form>
+
+          {error ? (
+            <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400">
+              {error}
+            </p>
+          ) : null}
+        </div>
+      </main>
+    </div>
   )
 }

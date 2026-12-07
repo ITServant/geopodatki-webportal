@@ -1,6 +1,7 @@
 import { desc } from "@repo/db"
 import { headers } from "next/headers"
 
+import { AdminHeader } from "@/components/AdminHeader"
 import {
   type AlertRow,
   CommandCenterClient,
@@ -49,28 +50,31 @@ export default async function ControlPlanePage() {
 
   if (!auth.authorized) {
     return (
-      <main className="min-h-screen bg-zinc-50 px-6 py-12 text-zinc-900">
-        <div className="mx-auto mt-24 max-w-md space-y-4 rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm">
-          <p className="font-mono text-xs font-medium text-emerald-700">
-            admin.geopodatki.si
-          </p>
-          <h1 className="text-xl font-semibold text-zinc-900">
-            Potrebna je prijava operaterja
-          </h1>
-          <p className="text-xs leading-relaxed text-zinc-600">
-            {auth.reason ??
-              "Prijavite se s ključem Passkey, Cloudflare Access ali sejo operaterja."}
-          </p>
-          <div className="pt-2">
-            <a
-              href="/login"
-              className="inline-flex w-full items-center justify-center rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800"
-            >
-              Prijava s ključem Passkey
-            </a>
+      <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+        <AdminHeader />
+        <main className="mx-auto w-full max-w-[1440px] px-4 pb-16 sm:px-6 lg:px-8">
+          <div className="mx-auto mt-20 max-w-md space-y-4 rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-8 shadow-sm">
+            <p className="font-mono text-xs font-medium text-[var(--gp-accent)]">
+              admin.geopodatki.si
+            </p>
+            <h1 className="text-xl font-semibold text-[var(--gp-ink)]">
+              Potrebna je prijava operaterja
+            </h1>
+            <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+              {auth.reason ??
+                "Prijavite se s ključem Passkey, storitvijo Cloudflare Access ali sejo operaterja."}
+            </p>
+            <div className="pt-2">
+              <a
+                href="/login"
+                className="inline-flex w-full items-center justify-center rounded-lg bg-[var(--gp-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent-strong)]"
+              >
+                Prijava s ključem Passkey
+              </a>
+            </div>
           </div>
-        </div>
-      </main>
+        </main>
+      </div>
     )
   }
 
@@ -140,14 +144,17 @@ export default async function ControlPlanePage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0C0E] pb-12">
-      <CommandCenterClient
-        controlPlaneUrl={controlPlaneUrl}
-        umamiBaseUrl={umamiBaseUrl}
-        tenants={tenants}
-        alerts={alerts}
-      />
-      <OpsConsolePanel />
+    <div className="min-h-screen bg-[var(--gp-bg)] pb-12 text-[var(--gp-ink)]">
+      <AdminHeader />
+      <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-8">
+        <CommandCenterClient
+          controlPlaneUrl={controlPlaneUrl}
+          umamiBaseUrl={umamiBaseUrl}
+          tenants={tenants}
+          alerts={alerts}
+        />
+        <OpsConsolePanel />
+      </div>
     </div>
   )
 }

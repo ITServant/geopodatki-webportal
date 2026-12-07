@@ -1,17 +1,51 @@
 import "@repo/design-system/styles.css"
 import "./globals.css"
 
+import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google"
 import type { ReactNode } from "react"
 
+const fontPlusJakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-plus-jakarta",
+  display: "swap",
+})
+
+const fontInter = Inter({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-inter",
+  display: "swap",
+})
+
+const fontJetBrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-jetbrains-mono",
+  display: "swap",
+})
+
 export const metadata = {
-  title: "Command center",
-  description: "Tenant entitlement registry, telemetry, and advisory radar",
+  title: "Nadzorna plošča | admin.geopodatki.si",
+  description:
+    "Nadzorna plošča za upravljanje najemnikov, naročil in telemetrije",
+  robots: { index: false, follow: false },
 }
+
+const THEME_INIT_SCRIPT =
+  '(function(){try{var t=localStorage.getItem("gp-theme");if(t==="dark"||t==="light"){document.documentElement.dataset.theme=t;}else{document.documentElement.dataset.theme="light";}}catch(e){document.documentElement.dataset.theme="light";}})();'
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className="dark">
-      <body className="min-h-screen bg-[#0B0C0E] text-zinc-100 antialiased">
+    <html
+      lang="sl"
+      suppressHydrationWarning
+      className={`${fontPlusJakarta.variable} ${fontInter.variable} ${fontJetBrainsMono.variable}`}
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-[var(--gp-bg)] font-sans text-[var(--gp-ink)] antialiased">
         {children}
       </body>
     </html>

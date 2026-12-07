@@ -1,1 +1,73 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: light;
+
+  /* Surface & Paper */
+  --gp-bg: #fafaf9;
+  --gp-surface: #ffffff;
+  --gp-surface-muted: #f1f5f9;
+
+  /* Ink & Borders */
+  --gp-ink: #0f172a;
+  --gp-ink-muted: #475569;
+  --gp-line: #e2e8f0;
+  --gp-border: #e2e8f0;
+  --gp-line-control: #64748b;
+
+  /* Brand Accent */
+  --gp-accent: #b4532a;
+  --gp-accent-strong: #96411e;
+  --gp-accent-contrast: #ffffff;
+
+  /* Status */
+  --gp-status-ok: #0f766e;
+  --gp-status-warn: #b45309;
+  --gp-status-danger: #b91c1c;
+  --gp-status-contrast: #ffffff;
+
+  /* Navigation */
+  --gp-nav-bg: rgb(255 255 255 / 0.92);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surface & Paper */
+  --gp-bg: #0b111a;
+  --gp-surface: #131c2b;
+  --gp-surface-muted: #1e293b;
+
+  /* Ink & Borders */
+  --gp-ink: #f8fafc;
+  --gp-ink-muted: #94a3b8;
+  --gp-line: #1e293b;
+  --gp-border: #1e293b;
+  --gp-line-control: #64748b;
+
+  /* Brand Accent */
+  --gp-accent: #f97316;
+  --gp-accent-strong: #ea580c;
+  --gp-accent-contrast: #0b111a;
+
+  /* Status */
+  --gp-status-ok: #0f766e;
+  --gp-status-warn: #b45309;
+  --gp-status-danger: #b91c1c;
+  --gp-status-contrast: #ffffff;
+
+  /* Navigation */
+  --gp-nav-bg: rgb(19 28 43 / 0.9);
+}
+
+@theme inline {
+  --font-sans:
+    var(--font-plus-jakarta), var(--font-inter), ui-sans-serif, system-ui,
+    sans-serif;
+  --font-mono:
+    var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+.gp-num {
+  font-variant-numeric: tabular-nums;
+}
