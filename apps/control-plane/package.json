@@ -13,16 +13,19 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@better-auth/passkey": "^1.6.19",
     "@itservant/core": "workspace:*",
     "@itservant/mod-admin-ui": "workspace:*",
     "@itservant/mod-ops": "workspace:*",
     "@itservant/mod-telemetry": "workspace:*",
     "@repo/db": "workspace:*",
     "@repo/design-system": "workspace:*",
+    "better-auth": "1.6.19",
     "drizzle-orm": "^0.45.4",
     "next": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",

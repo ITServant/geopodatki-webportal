@@ -10,22 +10,32 @@ interface DrizzleSessionClient {
   query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
 }
 
-function getSigningSecret(): string {
-  return (
+function getSigningSecret(): string | null {
+  const secret =
     process.env.PROMO_SIGNING_SECRET?.trim() ||
     process.env.BETTER_AUTH_SECRET?.trim() ||
-    process.env.AUTH_SECRET?.trim() ||
-    "geopodatki-public-beta-entitlement-key-2026"
-  )
+    process.env.AUTH_SECRET?.trim()
+
+  if (secret && secret.length >= 32) {
+    return secret
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    return null
+  }
+
+  return "dev-promo-entitlement-key-32-chars"
 }
 
 function getEnvPromoCodes(): Set<string> {
+  const configured = process.env.BETA_PROMO_CODES
   const raw =
-    process.env.BETA_PROMO_CODES?.trim() ||
-    (process.env.NODE_ENV === "production" &&
-    process.env.STRICT_BETA_PROMO === "true"
-      ? ""
-      : DEFAULT_BETA_CODES)
+    configured !== undefined
+      ? configured.trim()
+      : process.env.NODE_ENV === "production" ||
+          process.env.STRICT_BETA_PROMO === "true"
+        ? ""
+        : DEFAULT_BETA_CODES
 
   return new Set(
     raw
@@ -64,24 +74,20 @@ export async function validatePromoCode(codeRaw: string): Promise<{
     if (!client) return { valid: false, code: normalized, discountPct: 0 }
 
     const res = await client.query(
-      `SELECT code, discount_pct
-       FROM ops.promo_code
+      `UPDATE ops.promo_code
+       SET used_count = used_count + 1
        WHERE upper(code) = $1
          AND active = true
+         AND discount_pct = 100
          AND (expires_at IS NULL OR expires_at > now())
          AND (max_uses IS NULL OR used_count < max_uses)
-       LIMIT 1`,
+       RETURNING code, discount_pct`,
       [normalized]
     )
     const row = res.rows[0] as
       | undefined
       | { code: string; discount_pct: number }
-    if (row && Number(row.discount_pct) > 0) {
-      await client.query(
-        `UPDATE ops.promo_code SET used_count = used_count + 1 WHERE upper(code) = $1`,
-        [normalized]
-      )
-
+    if (row && Number(row.discount_pct) === 100) {
       return {
         valid: true,
         code: row.code.toUpperCase(),
@@ -99,6 +105,12 @@ export function createEntitlementCookieValue(
   code: string,
   scope = "all"
 ): string {
+  const secret = getSigningSecret()
+  if (!secret) {
+    throw new Error(
+      "PROMO_SIGNING_SECRET or BETTER_AUTH_SECRET (>= 32 chars) is required in production."
+    )
+  }
   const payload = JSON.stringify({
     code: code.toUpperCase(),
     scope,
@@ -106,7 +118,7 @@ export function createEntitlementCookieValue(
   })
   const hexPayload = Buffer.from(payload, "utf8").toString("hex")
   const sig = crypto
-    .createHmac("sha256", getSigningSecret())
+    .createHmac("sha256", secret)
     .update(hexPayload)
     .digest("hex")
 
@@ -116,7 +128,8 @@ export function createEntitlementCookieValue(
 export function verifyEntitlementCookieValue(
   rawCookie: string | null | undefined
 ): { valid: boolean; code?: string } {
-  if (!rawCookie) return { valid: false }
+  const secret = getSigningSecret()
+  if (!secret || !rawCookie) return { valid: false }
   const dotIdx = rawCookie.indexOf(".")
   if (dotIdx <= 0) return { valid: false }
 
@@ -125,7 +138,7 @@ export function verifyEntitlementCookieValue(
   if (!hexPayload || !sig) return { valid: false }
 
   const expectedSig = crypto
-    .createHmac("sha256", getSigningSecret())
+    .createHmac("sha256", secret)
     .update(hexPayload)
     .digest("hex")
 

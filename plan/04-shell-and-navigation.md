@@ -1,6 +1,6 @@
 # 04 — Shell Architecture & Navigation Primitives
 
-> **`geopodatki.si` Routes:** Public `(marcom)` shell (`apps/ui`) serves `/`, `/pravno`, `/povzetek/[ko]/[st]`, `/cenik/zasebniki`, `/cenik/podjetja`, `/ponudba/[token]` (`noindex`), `/vodnik/*`, with zero `/admin` routes. Operator workflows live on `apps/control-plane` (`ops.geopodatki.si`, Cloudflare Access).
+> **`geopodatki.si` Routes:** Public `(marcom)` shell (`apps/ui`) serves `/`, `/pravno`, `/povzetek/[ko]/[st]`, `/cenik/zasebniki`, `/cenik/podjetja`, `/ponudba/[token]` (`noindex`), `/vodnik/*`, with zero `/admin` routes. Operator workflows live on `apps/control-plane` (`admin.geopodatki.si`, Cloudflare Access).
 
 ## 1. Parameterized Dual-Layout Topology
 

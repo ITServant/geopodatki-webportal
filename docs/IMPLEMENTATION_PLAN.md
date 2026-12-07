@@ -20,7 +20,7 @@
 | `B8`  | Data/liability lawyer sign-off on GZ-1C safe-harbor copy & `potentialBlockers` framing                                 | Data/Liability Lawyer                | Phase 1b      | Required before public launch of legalization pre-check                                                        |
 | `B9`  | `opn_rule` curation & sign-off for pilot municipalities (Ljubljana, Koper)                                             | _Pooblaščeni prostorski načrtovalec_ | Phase 4       | Rules marked `unverified` until signed off                                                                     |
 | `B10` | Stage B decoupling of 61 `apps/ui/src` `@repo/strapi-types` imports & `apps/ui/Dockerfile` before `rm -rf apps/strapi` | Engineering                          | Phase 1.5     | Keep `apps/strapi` on disk during Stage A docs work so `geopodatki-ui` Coolify builds stay green               |
-| `B11` | Cloudflare Access policy & `ops.geopodatki.si` DNS/origin wiring for `apps/control-plane`                              | Ops / Infrastructure                 | Phase 1.5     | Local/staging control-plane testing behind VPN until Cloudflare Access is active                               |
+| `B11` | Cloudflare Access policy & `admin.geopodatki.si` DNS/origin wiring for `apps/control-plane`                            | Ops / Infrastructure                 | Phase 1.5     | Local/staging control-plane testing behind VPN until Cloudflare Access is active                               |
 | `B12` | Confirm whether kernel `@itservant/mod-commerce` supports recurring / Stripe Billing                                   | Engineering                          | Phase 1.5     | Use `mod-ops` subscription state machine + Stripe Billing adapter if kernel lacks recurring support            |
 | `B13` | Dunning grace-window & seat proration policy sign-off                                                                  | Product / Ops                        | Phase 1.5     | Default configurable windows in `ops.policy`; block subscription launch until signed off                       |
 | `B14` | Confirm current Slovenian calendar-year VAT registration threshold (`60 000` EUR seeded, 80 % alert)                   | Accountant                           | Phase 1.5     | Seeded `vat_threshold_eur = 60000` (`_preveriti pri računovodji_`) with `80%` alert in `ops.revenue_ytd`       |
@@ -28,8 +28,8 @@
 ### Role & Mandate Matrix
 
 - **Tax Advisor / Accountant:** Non-VAT invoice wording, threshold monitoring (`B14`), normiranec vs. actual-cost memo (`B3`), `accounting.invoice_sequence` & ZDavPR Art. 9 sign-off (`B7`).
-- **Operator (`ops.geopodatki.si`):** Executes `mod-ops` commands (`company.verify`, `order.mark_bank_paid`, `offer.create`, `opn_rule.publish`), monitors `ops.revenue_ytd`, and performs monthly VAT threshold desk-checks.
-- **Approver (`ops.geopodatki.si`):** Two-person sign-off for `refund_approval_threshold_eur`, `tax_regime.switch`, and `invoice.void_and_credit`.
+- **Operator (`admin.geopodatki.si`):** Executes `mod-ops` commands (`company.verify`, `order.mark_bank_paid`, `offer.create`, `opn_rule.publish`), monitors `ops.revenue_ytd`, and performs monthly VAT threshold desk-checks.
+- **Approver (`admin.geopodatki.si`):** Two-person sign-off for `refund_approval_threshold_eur`, `tax_regime.switch`, and `invoice.void_and_credit`.
 - **Data / Liability Lawyer:** GZ-1C safe-harbor copy, `potentialBlockers` non-assertive framing (`B8`), CC BY 4.0 compliance.
 - **_Pooblaščeni prostorski načrtovalec_:** Curate and sign off `cadastre_meta.opn_rule` (`reviewed_by`, `reviewed_at`, `confidence`) for Ljubljana & Koper (`B9`).
 - **Partner _Geodet_ & Partner _Arhitekt_:** Validate DXF `EPSG:3794` layer fidelity, `ezdxf` tolerances, and `recommendedNextSteps` lead-routing hooks.
@@ -108,7 +108,7 @@
   1. Create Drizzle schemas & migrations for `ops.*` (`command`, `command_event`, `command_approval`, `order_ext`, `policy`, `company`, `offer`, `offer_line`, `revenue_ytd`) and `pricing.*` (`product`, `price_version` with immutability trigger, `promo`, `promo_redemption`).
   2. Implement `packages/mod-ops` Command Set v1, idempotency, two-person approvals, `ops.company` trigram autocomplete + `company.verify` / `company.merge` / `company.mark_stale`, VAT-threshold dashboard (`ops.revenue_ytd` + 80 % alert), and read-only SQL gateway.
   3. Build public pricing pages `/cenik/zasebniki` and `/cenik/podjetja` (backed by `pricing.price_version` with `tax_regime = 'non_vat'`, rendering `Cena je končna. Nismo zavezanci za DDV.`), custom offer route `/ponudba/[token]` (`noindex`), `bank_transfer` (Revolut Business SEPA) + Stripe card checkout flows (`awaiting_bank_transfer` + `order.mark_bank_paid`), beta reviewer promo unlock (`POST /api/checkout/promo` for `PRIJATELJ100` / `GEODET-TEST` / `ANZE-DEMO`), and the 4-column `ECO VIVO d.o.o.` institutional footer + `/pravno/[slug]` & `/vodnik/[slug]` docs.
-  4. Extend `apps/control-plane` (`ops.geopodatki.si`, Cloudflare Access) using `@itservant/mod-admin-ui` primitives.
+  4. Extend `apps/control-plane` (`admin.geopodatki.si`, Cloudflare Access) using `@itservant/mod-admin-ui` primitives.
 - **Exit Criteria:**
   - `pricing.price_version` blocks `UPDATE`/`DELETE`; `ops.command_event` blocks `UPDATE`/`DELETE`.
   - Approval guard passes both `require_second_approver = false` (solo self-approval requires non-empty `reason` and writes `self_approved = true` + `ops.command_event`) and `require_second_approver = true` (rejects `approver_id = command.actor_id`).

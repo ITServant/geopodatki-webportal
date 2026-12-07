@@ -1,8 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server"
 
 import { lookupParcelByCoords, lookupParcelByKoSt } from "@/lib/gurs-wfs"
+import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
+
+const lookupRateLimiter = new BoundedRateLimiter(90, 60_000)
 
 export async function GET(req: NextRequest) {
+  const clientIp = getTrustedClientIp(req.headers)
+  if (!lookupRateLimiter.check(clientIp).allowed) {
+    return NextResponse.json(
+      { error: "Preveč poizvedb. Počakajte trenutek." },
+      { status: 429 }
+    )
+  }
+
   const koParam = req.nextUrl.searchParams.get("ko")
   const stParam = req.nextUrl.searchParams.get("st")
 

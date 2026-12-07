@@ -18,6 +18,7 @@ export interface SummaryPdfDejanskaRabaRow {
 }
 
 export interface SummaryPdfBuildingRow {
+  stavbaEid?: string
   stStavbe: string
   yearBuilt: number | null
   floors: number | null

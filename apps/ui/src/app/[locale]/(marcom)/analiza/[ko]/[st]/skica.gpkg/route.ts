@@ -1,6 +1,7 @@
 import { computeArtifactSha256 } from "@itservant/mod-cadastre"
 import { NextResponse, type NextRequest } from "next/server"
 
+import { buildAnalizaGpkg } from "@/lib/analiza-cad-export"
 import {
   buildAnalizaFromSummary,
   verifyPaidParcelEntitlement,
@@ -8,13 +9,21 @@ import {
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 
+function safeDecode(raw: string): string {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}
+
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ ko: string; st: string }> }
 ) {
   const { ko, st } = await context.params
   const koId = Number(ko)
-  const parcelNumber = decodeURIComponent(st)
+  const parcelNumber = safeDecode(st)
   const parcelsParam = req.nextUrl.searchParams.get("parcels")
   const summary =
     Number.isSafeInteger(koId) && koId > 0
@@ -52,12 +61,16 @@ export async function GET(
 
   const elaborate = await buildAnalizaFromSummary(summary)
   const contentHash = computeArtifactSha256(elaborate, "1.0.0")
+  const gpkgBuffer = await buildAnalizaGpkg(summary, elaborate)
+  const safeFileParcel = summary.parcelNumber.replaceAll(/[^a-zA-Z0-9_-]/g, "_")
 
-  return NextResponse.json({
-    status: "queued",
-    format: "gpkg",
-    srs: "EPSG:3794",
-    contentHash,
-    objectKey: `geopodatki-exports/gpkg/${contentHash}.gpkg`,
+  return new NextResponse(new Uint8Array(gpkgBuffer), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/geopackage+sqlite3",
+      "Content-Disposition": `attachment; filename="skica-${String(koId)}-${safeFileParcel}.gpkg"`,
+      ETag: `"${contentHash}"`,
+      "Cache-Control": "private, no-store",
+    },
   })
 }

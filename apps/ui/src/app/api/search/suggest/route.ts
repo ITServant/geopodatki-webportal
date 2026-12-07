@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from "node:crypto"
+
 import { PhotonFallbackClient } from "@itservant/mod-cadastre"
 import { NextResponse, type NextRequest } from "next/server"
 
@@ -5,10 +7,12 @@ import {
   searchAddressSuggestions,
   type AddressSuggestion,
 } from "@/lib/geo-summary"
+import { getTrustedClientIp } from "@/lib/rate-limit"
 
 const WINDOW_MS = 60_000
 const ANON_LIMIT = 60
 const B2B_LIMIT = 600
+const MAX_BUCKETS = 5000
 const rateBucket = new Map<string, number[]>()
 
 export function resetSuggestRateLimiter(): void {
@@ -16,12 +20,7 @@ export function resetSuggestRateLimiter(): void {
 }
 
 function getClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for")
-  if (forwarded) {
-    return forwarded.split(",", 1)[0]?.trim() ?? "unknown"
-  }
-
-  return req.headers.get("x-real-ip") ?? "unknown"
+  return getTrustedClientIp(req.headers)
 }
 
 function isValidB2bApiKey(rawKey: string | null): boolean {
@@ -35,7 +34,18 @@ function isValidB2bApiKey(rawKey: string | null): boolean {
     return false
   }
 
-  return configured.includes(trimmed)
+  const trimmedHash = createHash("sha256").update(trimmed, "utf8").digest()
+
+  return configured.some((candidate) => {
+    const candidateHash = createHash("sha256")
+      .update(candidate, "utf8")
+      .digest()
+
+    return (
+      trimmedHash.length === candidateHash.length &&
+      timingSafeEqual(trimmedHash, candidateHash)
+    )
+  })
 }
 
 function checkRateLimit(
@@ -58,6 +68,10 @@ function checkRateLimit(
   }
 
   recent.push(now)
+  if (!rateBucket.has(bucketKey) && rateBucket.size >= MAX_BUCKETS) {
+    const oldestKey = rateBucket.keys().next().value
+    if (oldestKey !== undefined) rateBucket.delete(oldestKey)
+  }
   rateBucket.set(bucketKey, recent)
 
   return { limited: false, retryAfterSec: 0 }

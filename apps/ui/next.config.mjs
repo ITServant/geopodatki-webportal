@@ -39,26 +39,21 @@ const nextConfig = {
     "prosemirror-view",
   ],
   images: {
-    dangerouslyAllowLocalIP: true,
     formats: ["image/webp"],
     minimumCacheTTL: 60 * 60,
     deviceSizes: [420, 768, 1024, 1440, 2048],
     remotePatterns: [
-      { protocol: "https", hostname: "*" },
-      { protocol: "http", hostname: "127.0.0.1" },
-      {
-        protocol: "http",
-        // eslint-disable-next-line sonarjs/no-hardcoded-ip -- Internal home lab S3 endpoint fallback
-        hostname: process.env.NEXT_PUBLIC_S3_HOSTNAME || "192.168.200.200",
-        port: "9000",
-        pathname: "/**",
-      },
-      {
-        protocol: "http",
-        // eslint-disable-next-line sonarjs/no-hardcoded-ip -- Internal home lab S3 endpoint fallback
-        hostname: process.env.NEXT_PUBLIC_S3_HOSTNAME || "192.168.200.200",
-        pathname: "/**",
-      },
+      { protocol: "https", hostname: "geopodatki.si" },
+      { protocol: "https", hostname: "ipi.eprostor.gov.si" },
+      ...(process.env.NEXT_PUBLIC_S3_HOSTNAME
+        ? [
+            {
+              protocol: "https",
+              hostname: process.env.NEXT_PUBLIC_S3_HOSTNAME,
+              pathname: "/**",
+            },
+          ]
+        : []),
     ],
   },
   headers: async () => [

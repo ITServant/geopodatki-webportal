@@ -23,6 +23,31 @@ import {
   TelemetryCollector,
 } from "@itservant/mod-telemetry"
 
+export interface TransactionalOutboxSqlClient extends OutboxSqlClient {
+  runInTransaction?: <T>(
+    fn: (txSql: OutboxSqlClient) => Promise<T>
+  ) => Promise<T>
+}
+
+async function withOptionalTransaction<T>(
+  sql: TransactionalOutboxSqlClient,
+  fn: (txSql: OutboxSqlClient) => Promise<T>
+): Promise<T> {
+  if (sql.runInTransaction) {
+    return sql.runInTransaction(fn)
+  }
+  await sql.query("BEGIN")
+  try {
+    const out = await fn(sql)
+    await sql.query("COMMIT")
+
+    return out
+  } catch (error) {
+    await sql.query("ROLLBACK")
+    throw error
+  }
+}
+
 export function createCrmOutboxSubscriber(): OutboxSubscriber {
   return {
     id: "crm",
@@ -46,7 +71,7 @@ export function createCrmOutboxDispatcher(options?: {
 }
 
 export async function drainAllPendingBrands(
-  sql: OutboxSqlClient,
+  sql: TransactionalOutboxSqlClient,
   dispatcher: OutboxDispatcher
 ): Promise<number> {
   const brandsResult = await sql.query<{ brand_id: string }>(
@@ -59,23 +84,17 @@ export async function drainAllPendingBrands(
   let totalDispatched = 0
 
   for (const row of brandsResult.rows ?? []) {
-    await sql.query("BEGIN")
-    try {
-      const summary = await dispatcher.drainBrandBatch(sql, row.brand_id)
-
-      await sql.query("COMMIT")
-      totalDispatched += summary.dispatched
-    } catch (error) {
-      await sql.query("ROLLBACK")
-      throw error
-    }
+    const summary = await withOptionalTransaction(sql, (txSql) =>
+      dispatcher.drainBrandBatch(txSql, row.brand_id)
+    )
+    totalDispatched += summary.dispatched
   }
 
   return totalDispatched
 }
 
 export async function runDailyGatedCrmPrune(
-  sql: OutboxSqlClient
+  sql: TransactionalOutboxSqlClient
 ): Promise<number> {
   const entitlements = await sql.query<{
     brand_id: string
@@ -97,22 +116,17 @@ export async function runDailyGatedCrmPrune(
     const allowUi = resolved.capabilitiesByModule.crm?.allowUi ?? true
 
     if (!allowUi) {
-      await sql.query("BEGIN")
-      try {
-        await sql.query("SELECT set_config('app.brand_id', $1, true)", [
+      const res = await withOptionalTransaction(sql, async (txSql) => {
+        await txSql.query("SELECT set_config('app.brand_id', $1, true)", [
           row.brand_id,
         ])
-        const res = await pruneGatedActivities(sql, row.brand_id, {
+
+        return pruneGatedActivities(txSql, row.brand_id, {
           allowUi: false,
           retainDays: 90,
         })
-
-        await sql.query("COMMIT")
-        totalDeleted += res.deletedCount
-      } catch (error) {
-        await sql.query("ROLLBACK")
-        throw error
-      }
+      })
+      totalDeleted += res.deletedCount
     }
   }
 
@@ -120,7 +134,7 @@ export async function runDailyGatedCrmPrune(
 }
 
 export function startOutboxScheduler(
-  sql: OutboxSqlClient,
+  sql: TransactionalOutboxSqlClient,
   options?: {
     pollIntervalMs?: number
     pruneIntervalMs?: number
@@ -188,7 +202,7 @@ export function startOutboxScheduler(
 }
 
 export async function runDailyTelemetryCycle(
-  sql: OutboxSqlClient,
+  sql: TransactionalOutboxSqlClient,
   options?: {
     buildSha?: string
     mountedModules?: readonly EntitlementModuleId[]
@@ -234,29 +248,24 @@ export async function runDailyTelemetryCycle(
   let transmitted = 0
 
   for (const brandId of brandIds) {
-    await sql.query("BEGIN")
-    try {
-      const heartbeat = await collector.collectForBrand(sql, {
+    await withOptionalTransaction(sql, async (txSql) => {
+      const heartbeat = await collector.collectForBrand(txSql, {
         brandId,
         buildSha,
         mountedModules,
         providers,
       })
 
-      await transmitter.transmit(sql, heartbeat)
-      await sql.query("COMMIT")
-      transmitted += 1
-    } catch (error) {
-      await sql.query("ROLLBACK")
-      throw error
-    }
+      await transmitter.transmit(txSql, heartbeat)
+    })
+    transmitted += 1
   }
 
   return transmitted
 }
 
 export function startTelemetryScheduler(
-  sql: OutboxSqlClient,
+  sql: TransactionalOutboxSqlClient,
   options?: {
     intervalMs?: number
     onError?: (err: unknown) => void

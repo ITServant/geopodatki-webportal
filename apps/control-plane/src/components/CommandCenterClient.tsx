@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 
+import { authClient } from "@/lib/auth-client"
+
 export interface TenantRow {
   brandId: string
   displayName: string
@@ -46,6 +48,26 @@ export function CommandCenterClient({
   const [preview, setPreview] = useState<GeneratedManifestPreview | null>(null)
   const [generatingBrand, setGeneratingBrand] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [passkeyMsg, setPasskeyMsg] = useState<string | null>(null)
+
+  const handleAddPasskey = async () => {
+    setPasskeyMsg(null)
+    try {
+      const res = await authClient.passkey.addPasskey({
+        name: "geopodatki-admin",
+      })
+      if (res?.error) {
+        setPasskeyMsg(
+          res.error.message ?? "Dodajanje ključa Passkey ni uspelo."
+        )
+
+        return
+      }
+      setPasskeyMsg("Ključ Passkey je uspešno registriran.")
+    } catch {
+      setPasskeyMsg("Dodajanje ključa Passkey zahteva aktivno sejo.")
+    }
+  }
 
   const handleGenerateTrialManifest = async (
     brandId: string,
@@ -101,7 +123,14 @@ export function CommandCenterClient({
               Command center
             </h1>
           </div>
-          <div className="flex flex-wrap gap-3 text-xs text-zinc-400">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400">
+            <button
+              type="button"
+              onClick={handleAddPasskey}
+              className="rounded-md border border-emerald-500/40 bg-emerald-950/30 px-3 py-1.5 font-medium text-emerald-200 hover:bg-emerald-900/40"
+            >
+              Dodaj ključ Passkey
+            </button>
             <span className="rounded-md border border-white/[0.08] bg-[#131519] px-3 py-1.5">
               Hub: {controlPlaneUrl}
             </span>
@@ -109,6 +138,9 @@ export function CommandCenterClient({
               Analytics: {umamiBaseUrl}
             </span>
           </div>
+          {passkeyMsg ? (
+            <p className="w-full text-xs text-emerald-300">{passkeyMsg}</p>
+          ) : null}
         </header>
 
         <section aria-label="Portfolio overview" className="space-y-4">

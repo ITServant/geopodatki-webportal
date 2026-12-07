@@ -18,16 +18,17 @@ function verifyStripeSignature(
   secret: string
 ): boolean {
   if (!signatureHeader) return false
-  const parts = new Map<string, string>()
+  let timestamp: string | null = null
+  const v1Signatures: string[] = []
   for (const segment of signatureHeader.split(",")) {
     const [k, v] = segment.split("=", 2)
-    if (k && v) {
-      parts.set(k.trim(), v.trim())
-    }
+    const key = k?.trim()
+    const val = v?.trim()
+    if (!key || !val) continue
+    if (key === "t") timestamp = val
+    if (key === "v1") v1Signatures.push(val)
   }
-  const timestamp = parts.get("t")
-  const v1 = parts.get("v1")
-  if (!timestamp || !v1) return false
+  if (!timestamp || v1Signatures.length === 0) return false
 
   const ageSec = Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp))
   if (!Number.isFinite(ageSec) || ageSec > 300) return false
@@ -36,12 +37,15 @@ function verifyStripeSignature(
     .update(`${timestamp}.${rawBody}`, "utf8")
     .digest("hex")
   const expectedBuf = Buffer.from(expectedHex, "utf8")
-  const actualBuf = Buffer.from(v1, "utf8")
 
-  return (
-    expectedBuf.length === actualBuf.length &&
-    timingSafeEqual(expectedBuf, actualBuf)
-  )
+  return v1Signatures.some((v1) => {
+    const actualBuf = Buffer.from(v1, "utf8")
+
+    return (
+      expectedBuf.length === actualBuf.length &&
+      timingSafeEqual(expectedBuf, actualBuf)
+    )
+  })
 }
 
 /**
@@ -71,7 +75,12 @@ export async function POST(req: NextRequest) {
   let payload: {
     id?: string
     type?: string
-    data?: { object?: { metadata?: { order_id?: string } } }
+    data?: {
+      object?: {
+        payment_status?: string
+        metadata?: { order_id?: string }
+      }
+    }
   }
   try {
     payload = JSON.parse(rawBody) as typeof payload
@@ -83,9 +92,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ received: true, deduplicated: true })
   }
 
-  const orderId = payload.data?.object?.metadata?.order_id
+  const sessionObj = payload.data?.object
+  const orderId = sessionObj?.metadata?.order_id
   if (
     payload.type !== "checkout.session.completed" ||
+    sessionObj?.payment_status !== "paid" ||
     !orderId ||
     !UUID_RE.test(orderId)
   ) {

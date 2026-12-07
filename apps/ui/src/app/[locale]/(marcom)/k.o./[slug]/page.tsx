@@ -1,5 +1,6 @@
 import { PRIMER_PRIKAZA_PARCELS } from "@itservant/mod-cadastre"
 import type { Metadata } from "next"
+import { notFound } from "next/navigation"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
@@ -15,8 +16,19 @@ interface PageProps {
   params: Promise<{ locale: Locale; slug: string }>
 }
 
-async function getKoParcels(slug: string) {
-  const decoded = decodeURIComponent(slug)
+const VALID_KO_SLUG_RE = /^[\p{L}0-9 .,'()/-]{1,80}$/u
+
+function decodeValidSlug(slug: string): string | null {
+  try {
+    const decoded = decodeURIComponent(slug).trim()
+
+    return VALID_KO_SLUG_RE.test(decoded) ? decoded : null
+  } catch {
+    return null
+  }
+}
+
+async function getKoParcels(decoded: string) {
   const numericKo = Number(decoded)
   const pool = getGeoPool()
 
@@ -66,7 +78,7 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { slug } = await params
-  const decoded = decodeURIComponent(slug)
+  const decoded = decodeValidSlug(slug) ?? "Katastrska občina"
 
   return {
     title: `Katastrska občina ${decoded} | geopodatki.si`,
@@ -78,7 +90,12 @@ export default async function KoPage({ params }: PageProps) {
   const { locale, slug } = await params
   setRequestLocale(locale)
 
-  const { label, parcels } = await getKoParcels(slug)
+  const decoded = decodeValidSlug(slug)
+  if (!decoded) {
+    notFound()
+  }
+
+  const { label, parcels } = await getKoParcels(decoded)
   const cacheTags = parcels.map((p) => `parcel:${p.eid}`).join(",")
 
   const jsonLd = {
@@ -99,7 +116,9 @@ export default async function KoPage({ params }: PageProps) {
     >
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(jsonLd).replaceAll("<", String.raw`\u003c`),
+        }}
       />
       <MarcomHeader />
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">

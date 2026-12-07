@@ -1,8 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server"
 
 import { fetchParcelsInViewport } from "@/lib/gurs-wfs"
+import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
+
+const viewportLimiter = new BoundedRateLimiter(120, 60_000)
 
 export async function GET(req: NextRequest) {
+  if (!viewportLimiter.check(getTrustedClientIp(req.headers)).allowed) {
+    return NextResponse.json(
+      { type: "FeatureCollection", features: [], error: "Preveč poizvedb." },
+      { status: 429 }
+    )
+  }
+
   const bboxParam = req.nextUrl.searchParams.get("bbox")
   if (!bboxParam) {
     return NextResponse.json(

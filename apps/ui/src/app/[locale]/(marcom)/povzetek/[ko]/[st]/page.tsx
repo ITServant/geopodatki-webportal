@@ -44,7 +44,12 @@ export async function generateMetadata({
     return { title: "Povzetek parcele | geopodatki.si" }
   }
 
-  const parcelNumber = decodeURIComponent(st)
+  let parcelNumber: string
+  try {
+    parcelNumber = decodeURIComponent(st)
+  } catch {
+    parcelNumber = st
+  }
 
   const res = await getFreeParcelSummary(koId, parcelNumber)
   if (!res || res.kind !== "found") {
@@ -71,7 +76,12 @@ export default async function FreeParcelSummaryPage({
     notFound()
   }
 
-  const parcelNumber = decodeURIComponent(st)
+  let parcelNumber: string
+  try {
+    parcelNumber = decodeURIComponent(st)
+  } catch {
+    parcelNumber = st
+  }
   const result = await getMergedFreeParcelSummary(
     koId,
     parcelNumber,
@@ -116,7 +126,9 @@ export default async function FreeParcelSummaryPage({
     >
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(jsonLd).replaceAll("<", String.raw`\u003c`),
+        }}
       />
       <MarcomHeader />
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">

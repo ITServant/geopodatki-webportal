@@ -1,20 +1,28 @@
-import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
 
 import type { NextRequest } from "next/server"
 
+import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
+
 const BBOX_RE =
   /^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/
 const ORIGIN_SHIFT = 20_037_508.342789244
-const CACHE_ROOT = path.join(
-  /*turbopackIgnore: true*/ process.cwd(),
-  ".next",
-  "cache",
-  "dof025"
-)
+const SI_3857_BOUNDS = {
+  minX: 1_460_000,
+  minY: 5_640_000,
+  maxX: 1_870_000,
+  maxY: 5_950_000,
+}
+const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"])
+const CACHE_ROOT =
+  process.env.DOF_CACHE_DIR?.trim() ||
+  path.join(/*turbopackIgnore: true*/ process.cwd(), ".next", "cache", "dof025")
 const MEMORY_CACHE_LIMIT = 400
+const MAX_DISK_CACHE_WRITES = 4000
 const memoryTileCache = new Map<string, Uint8Array>()
+const writtenDiskKeys: string[] = []
+const dofMissLimiter = new BoundedRateLimiter(120, 60_000)
 
 function zxyToMercatorBbox(z: number, x: number, y: number): string {
   const n = 2 ** z
@@ -41,10 +49,12 @@ function parseValidZxy(
     Number.isSafeInteger(z) &&
     Number.isSafeInteger(x) &&
     Number.isSafeInteger(y) &&
-    z >= 0 &&
-    z <= 22 &&
+    z >= 7 &&
+    z <= 20 &&
     x >= 0 &&
-    y >= 0
+    y >= 0 &&
+    x < 2 ** z &&
+    y < 2 ** z
   ) {
     return [z, x, y]
   }
@@ -52,16 +62,28 @@ function parseValidZxy(
   return null
 }
 
-function getCacheRelativePath(
-  zxy: [number, number, number] | null,
-  bbox: string
-): string {
-  if (zxy) {
-    return `${String(zxy[0])}/${String(zxy[1])}/${String(zxy[2])}.jpg`
+function bboxIntersectsSlovenia(bboxStr: string): boolean {
+  const parts = bboxStr.split(",").map(Number)
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) {
+    return false
   }
-  const hash = crypto.createHash("sha256").update(bbox).digest("hex")
+  const [x1, y1, x2, y2] = parts as [number, number, number, number]
+  if (x2 <= x1 || y2 <= y1) return false
 
-  return `bbox/${hash.slice(0, 2)}/${hash}.jpg`
+  return (
+    x2 >= SI_3857_BOUNDS.minX &&
+    x1 <= SI_3857_BOUNDS.maxX &&
+    y2 >= SI_3857_BOUNDS.minY &&
+    y1 <= SI_3857_BOUNDS.maxY
+  )
+}
+
+function getCacheRelativePath(
+  zxy: [number, number, number] | null
+): string | null {
+  if (!zxy) return null
+
+  return `${String(zxy[0])}/${String(zxy[1])}/${String(zxy[2])}.jpg`
 }
 
 function rememberInMemory(key: string, data: Uint8Array): void {
@@ -87,6 +109,17 @@ async function writeDiskTile(relPath: string, data: Uint8Array): Promise<void> {
     const fullPath = path.join(CACHE_ROOT, relPath)
     await fs.mkdir(path.dirname(fullPath), { recursive: true })
     await fs.writeFile(fullPath, data)
+    writtenDiskKeys.push(relPath)
+    if (writtenDiskKeys.length > MAX_DISK_CACHE_WRITES) {
+      const oldest = writtenDiskKeys.shift()
+      if (oldest && oldest !== relPath) {
+        try {
+          await fs.unlink(path.join(CACHE_ROOT, oldest))
+        } catch {
+          // Ignore missing evicted cache file
+        }
+      }
+    }
   } catch {
     // Non-fatal if cache directory is read-only
   }
@@ -108,33 +141,44 @@ export async function GET(req: NextRequest) {
     return new Response("Neveljaven parameter bbox.", { status: 400 })
   }
 
-  const relPath = getCacheRelativePath(zxy, bbox)
-  const memHit = memoryTileCache.get(relPath)
-  if (memHit) {
-    return new Response(Buffer.from(memHit), {
-      status: 200,
-      headers: {
-        "content-type": "image/jpeg",
-        "content-length": String(memHit.byteLength),
-        "cache-control": "public, max-age=86400",
-        "x-dof-cache": "HIT-MEM",
-      },
-    })
+  if (!bboxIntersectsSlovenia(bbox)) {
+    return new Response(null, { status: 204 })
   }
 
-  const diskHit = await readDiskTile(relPath)
-  if (diskHit) {
-    rememberInMemory(relPath, diskHit)
+  const relPath = getCacheRelativePath(zxy)
+  if (relPath) {
+    const memHit = memoryTileCache.get(relPath)
+    if (memHit) {
+      return new Response(Buffer.from(memHit), {
+        status: 200,
+        headers: {
+          "content-type": "image/jpeg",
+          "content-length": String(memHit.byteLength),
+          "cache-control": "public, max-age=86400",
+          "x-dof-cache": "HIT-MEM",
+        },
+      })
+    }
 
-    return new Response(Buffer.from(diskHit), {
-      status: 200,
-      headers: {
-        "content-type": "image/jpeg",
-        "content-length": String(diskHit.byteLength),
-        "cache-control": "public, max-age=86400",
-        "x-dof-cache": "HIT-DISK",
-      },
-    })
+    const diskHit = await readDiskTile(relPath)
+    if (diskHit) {
+      rememberInMemory(relPath, diskHit)
+
+      return new Response(Buffer.from(diskHit), {
+        status: 200,
+        headers: {
+          "content-type": "image/jpeg",
+          "content-length": String(diskHit.byteLength),
+          "cache-control": "public, max-age=86400",
+          "x-dof-cache": "HIT-DISK",
+        },
+      })
+    }
+  }
+
+  const clientIp = getTrustedClientIp(req.headers)
+  if (!dofMissLimiter.check(clientIp).allowed) {
+    return new Response("Preveč zahtevkov za posnetek.", { status: 429 })
   }
 
   const upstreamUrl =
@@ -151,17 +195,23 @@ export async function GET(req: NextRequest) {
         },
         signal: AbortSignal.timeout(9000),
       })
-      const contentType = res.headers.get("content-type") ?? ""
-      if (res.ok && contentType.startsWith("image/")) {
+      const rawCt =
+        (res.headers.get("content-type") ?? "")
+          .split(";", 1)[0]
+          ?.trim()
+          .toLowerCase() ?? ""
+      if (res.ok && ALLOWED_IMAGE_TYPES.has(rawCt)) {
         const bytes = new Uint8Array(await res.arrayBuffer())
         if (bytes.byteLength > 0) {
-          rememberInMemory(relPath, bytes)
-          void writeDiskTile(relPath, bytes)
+          if (relPath) {
+            rememberInMemory(relPath, bytes)
+            void writeDiskTile(relPath, bytes)
+          }
 
           return new Response(Buffer.from(bytes), {
             status: 200,
             headers: {
-              "content-type": contentType,
+              "content-type": rawCt,
               "content-length": String(bytes.byteLength),
               "cache-control": "public, max-age=86400",
               "x-dof-cache": "MISS",

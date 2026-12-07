@@ -1,7 +1,9 @@
 import { execFile } from "node:child_process"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import { promisify } from "node:util"
 
 import {
@@ -22,6 +24,7 @@ import {
   runDeriveStageAndActivate,
   type GursSnapshotBatch,
 } from "@itservant/mod-cadastre"
+import { closeAllAppDbs, getAppDb } from "@repo/db"
 import { createLogging } from "@repo/logging"
 
 const execFileAsync = promisify(execFile)
@@ -31,7 +34,10 @@ const { logger } = createLogging({
   environment: process.env.NODE_ENV ?? "development",
 })
 
-export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
+export function createWorkerRunner(
+  sql: SqlExecutor,
+  geoSql: SqlExecutor = sql
+): WorkerRunner {
   const runner = new WorkerRunner({
     sql,
     queues: [
@@ -86,53 +92,57 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
   runner.registerHandler("capi.retry", capiRetryHandler)
   runner.registerHandler("mod-consent/capi-retry", capiRetryHandler)
 
-  runner.registerHandler("ingest-gurs", async (ctx: JobHandlerContext) => {
-    const batch = ctx.job.payload as unknown as GursSnapshotBatch
-    const ingestSql = {
-      query: async <T = Record<string, unknown>>(
-        text: string,
-        params?: unknown[]
-      ) => {
-        const rows = await ctx.sql<T>(text, params)
+  runner.registerHandler(
+    "ingest-gurs",
+    async (payload: GursSnapshotBatch, _ctx: JobHandlerContext) => {
+      const ingestSql = {
+        query: async <T = Record<string, unknown>>(
+          text: string,
+          params?: unknown[]
+        ) => {
+          const rows = await geoSql<T>(text, params)
 
-        return { rows: [...rows] }
-      },
+          return { rows: [...rows] }
+        },
+      }
+
+      await ingestGursSnapshot(ingestSql, payload)
+      await runDeriveStageAndActivate(ingestSql, payload.snapshotId)
     }
+  )
 
-    await ingestGursSnapshot(ingestSql, batch)
-    await runDeriveStageAndActivate(ingestSql, batch.snapshotId)
-  })
+  runner.registerHandler(
+    "build-pmtiles",
+    async (payload: { zoom?: unknown }, _ctx: JobHandlerContext) => {
+      const zoom = typeof payload?.zoom === "number" ? payload.zoom : 15
+      const tileSql = {
+        query: async <T = Record<string, unknown>>(
+          text: string,
+          params?: unknown[]
+        ) => {
+          const rows = await geoSql<T>(text, params)
 
-  runner.registerHandler("build-pmtiles", async (ctx: JobHandlerContext) => {
-    const zoom =
-      typeof (ctx.job.payload as { zoom?: unknown }).zoom === "number"
-        ? (ctx.job.payload as { zoom: number }).zoom
-        : 15
-    const tileSql = {
-      query: async <T = Record<string, unknown>>(
-        text: string,
-        params?: unknown[]
-      ) => {
-        const rows = await ctx.sql<T>(text, params)
-
-        return { rows: [...rows] }
-      },
+          return { rows: [...rows] }
+        },
+      }
+      const archives = await buildGursPmtilesArchives(tileSql, zoom)
+      logger.info("Built GURS PMTiles archives", {
+        layers: archives.map((a) => ({
+          layer: a.layer,
+          tiles: a.entries.length,
+          meanTileBytes: Math.round(a.meanTileBytes),
+        })),
+      })
     }
-    const archives = await buildGursPmtilesArchives(tileSql, zoom)
-    logger.info("Built GURS PMTiles archives", {
-      layers: archives.map((a) => ({
-        layer: a.layer,
-        tiles: a.entries.length,
-        meanTileBytes: Math.round(a.meanTileBytes),
-      })),
-    })
-  })
+  )
 
-  const runCadastreExport = async (ctx: JobHandlerContext) => {
-    const payload = ctx.job.payload as {
+  const runCadastreExport = async (
+    payload: {
       elaborate: ElaborateV1
       exporterVersion?: string
-    }
+    },
+    _ctx: JobHandlerContext
+  ) => {
     const exporterVersion = payload.exporterVersion ?? "1.0.0"
     const contentHash = computeArtifactSha256(
       payload.elaborate,
@@ -183,52 +193,56 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
 
   runner.registerHandler("export-dxf", runCadastreExport)
   runner.registerHandler("export-gpkg", runCadastreExport)
-  runner.registerHandler("export-pdf", async (ctx: JobHandlerContext) => {
-    const payload = ctx.job.payload as {
-      elaborate: ElaborateV1
-      exporterVersion?: string
-      generatedDateSl?: string
+  runner.registerHandler(
+    "export-pdf",
+    async (
+      payload: {
+        elaborate: ElaborateV1
+        exporterVersion?: string
+        generatedDateSl?: string
+      },
+      _ctx: JobHandlerContext
+    ) => {
+      const result = buildAnalizaReportPdf(payload.elaborate, {
+        exporterVersion: payload.exporterVersion,
+        generatedDateSl: payload.generatedDateSl,
+      })
+      const outDir =
+        process.env.EXPORT_OUT_DIR?.trim() ??
+        path.join(tmpdir(), "geopodatki-artifacts")
+      const { mkdir } = await import("node:fs/promises")
+      await mkdir(path.join(outDir, "pdf"), { recursive: true })
+      await writeFile(
+        path.join(outDir, "pdf", `${result.contentHash}.pdf`),
+        result.pdfBytes
+      )
+      logger.info("Generated and persisted Porocilo PDF export", {
+        contentHash: result.contentHash,
+        objectKey: result.objectKey,
+        bytes: result.pdfBytes.length,
+      })
     }
-    const result = buildAnalizaReportPdf(payload.elaborate, {
-      exporterVersion: payload.exporterVersion,
-      generatedDateSl: payload.generatedDateSl,
-    })
-    const outDir =
-      process.env.EXPORT_OUT_DIR?.trim() ??
-      path.join(tmpdir(), "geopodatki-artifacts")
-    const { mkdir } = await import("node:fs/promises")
-    await mkdir(path.join(outDir, "pdf"), { recursive: true })
-    await writeFile(
-      path.join(outDir, "pdf", `${result.contentHash}.pdf`),
-      result.pdfBytes
-    )
-    logger.info("Generated and persisted Porocilo PDF export", {
-      contentHash: result.contentHash,
-      objectKey: result.objectKey,
-      bytes: result.pdfBytes.length,
-    })
-  })
+  )
 
   runner.registerHandler(
     "gurs.incremental_sync",
-    async (ctx: JobHandlerContext) => {
-      const res = await runIncrementalGursDeltaSync(ctx.sql)
+    async (_payload: Record<string, unknown>, _ctx: JobHandlerContext) => {
+      const res = await runIncrementalGursDeltaSync(geoSql)
       logger.info("Completed GURS incremental delta sync", res)
     }
   )
 
   runner.registerHandler(
     "gurs.monthly_reconcile",
-    async (ctx: JobHandlerContext) => {
+    async (payload: { snapshotId?: unknown }, _ctx: JobHandlerContext) => {
       const now = new Date()
       const fallbackIso = now.toISOString().slice(0, 10)
       const snapshotId =
-        typeof (ctx.job.payload as { snapshotId?: unknown }).snapshotId ===
-        "string"
-          ? (ctx.job.payload as { snapshotId: string }).snapshotId
+        typeof payload?.snapshotId === "string"
+          ? payload.snapshotId
           : `gurs-kn-${fallbackIso}`
-      await ctx.sql("SELECT cadastre.activate_snapshot($1)", [snapshotId])
-      await ctx.sql("ANALYZE cadastre.parcels; ANALYZE cadastre.buildings;")
+      await geoSql("SELECT cadastre.activate_snapshot($1)", [snapshotId])
+      await geoSql("ANALYZE cadastre.parcels; ANALYZE cadastre.buildings;")
       logger.info("Completed monthly GURS reconciliation", { snapshotId })
     }
   )
@@ -243,11 +257,71 @@ import {
 import {
   startOutboxScheduler,
   startTelemetryScheduler,
+  type TransactionalOutboxSqlClient,
 } from "./outbox-worker.js"
 
-export async function bootstrapWorker(sql: SqlExecutor): Promise<void> {
-  const runner = createWorkerRunner(sql)
-  const outboxSql = {
+interface PgPoolLike {
+  query: <T = Record<string, unknown>>(
+    text: string,
+    params?: readonly unknown[]
+  ) => Promise<{ rows: T[]; rowCount?: number | null }>
+  connect?: () => Promise<{
+    query: <T = Record<string, unknown>>(
+      text: string,
+      params?: readonly unknown[]
+    ) => Promise<{ rows: T[]; rowCount?: number | null }>
+    release: () => void
+  }>
+}
+
+function createTransactionalClientFromPool(
+  pool: PgPoolLike
+): TransactionalOutboxSqlClient {
+  return {
+    query: (text, params) => pool.query(text, params),
+    runInTransaction: async (fn) => {
+      if (!pool.connect) {
+        await pool.query("BEGIN")
+        try {
+          const out = await fn({ query: (t, p) => pool.query(t, p) })
+          await pool.query("COMMIT")
+
+          return out
+        } catch (error) {
+          await pool.query("ROLLBACK")
+          throw error
+        }
+      }
+      const client = await pool.connect()
+      try {
+        await client.query("BEGIN")
+        const out = await fn({
+          query: (t, p) => client.query(t, p),
+        })
+        await client.query("COMMIT")
+
+        return out
+      } catch (error) {
+        await client.query("ROLLBACK")
+        throw error
+      } finally {
+        client.release()
+      }
+    },
+  }
+}
+
+export async function bootstrapWorker(
+  sql: SqlExecutor,
+  options?: {
+    geoSql?: SqlExecutor
+    outboxClient?: TransactionalOutboxSqlClient
+    onShutdown?: () => Promise<void>
+  }
+): Promise<void> {
+  const geoSql = options?.geoSql ?? sql
+  const runner = createWorkerRunner(sql, geoSql)
+  const outboxSql: TransactionalOutboxSqlClient = options?.outboxClient ?? {
     query: async <T = Record<string, unknown>>(
       text: string,
       params?: unknown[]
@@ -274,7 +348,7 @@ export async function bootstrapWorker(sql: SqlExecutor): Promise<void> {
       })
     },
   })
-  const stopGursSyncScheduler = startGursSyncScheduler(sql, {
+  const stopGursSyncScheduler = startGursSyncScheduler(geoSql, {
     onIncremental: (res) => {
       logger.info("Daily GURS delta sync finished", res)
     },
@@ -287,18 +361,52 @@ export async function bootstrapWorker(sql: SqlExecutor): Promise<void> {
       })
     },
   })
+
+  const healthPort = Number(process.env.WORKER_HEALTH_PORT ?? "3004")
+  const healthServer = createServer((req, res) => {
+    if (req.url === "/health" || req.url === "/api/health") {
+      const now = new Date()
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(
+        JSON.stringify({
+          status: "ok",
+          service: "worker",
+          timestamp: now.toISOString(),
+        })
+      )
+
+      return
+    }
+    res.writeHead(404)
+    res.end()
+  })
+  healthServer.listen(
+    Number.isFinite(healthPort) && healthPort > 0 ? healthPort : 3004,
+    "0.0.0.0"
+  )
+
   logger.info("Starting background worker service", {
     queues: runner["queues"],
+    healthPort,
   })
 
   runner.start()
 
+  let shuttingDown = false
   const shutdown = async (signal: string) => {
+    if (shuttingDown) return
+    shuttingDown = true
     logger.info(`Received ${signal}, draining in-flight jobs...`)
     stopOutboxScheduler()
     stopTelemetryScheduler()
     stopGursSyncScheduler()
     await runner.stop()
+    await new Promise<void>((resolve) => {
+      healthServer.close(() => resolve())
+    })
+    if (options?.onShutdown) {
+      await options.onShutdown()
+    }
     logger.info("Worker drained successfully. Exiting.")
     // eslint-disable-next-line unicorn/no-process-exit
     process.exit(0)
@@ -310,6 +418,73 @@ export async function bootstrapWorker(sql: SqlExecutor): Promise<void> {
   process.on("SIGINT", () => {
     void shutdown("SIGINT")
   })
+}
+
+async function startWorkerFromEnv() {
+  const appUrl =
+    process.env.DATABASE_URL_APP?.trim() || process.env.DATABASE_URL?.trim()
+  if (!appUrl) {
+    logger.error(
+      "DATABASE_URL_APP (or DATABASE_URL) is required to start worker."
+    )
+    // eslint-disable-next-line unicorn/no-process-exit
+    process.exit(1)
+  }
+  const geoUrl = process.env.DATABASE_URL_GEO?.trim() || appUrl
+
+  const appDb = getAppDb(appUrl) as unknown as { $client?: PgPoolLike }
+  const geoDb = getAppDb(geoUrl) as unknown as { $client?: PgPoolLike }
+  const appPool = appDb.$client
+  const geoPool = geoDb.$client
+  if (!appPool || !geoPool) {
+    throw new Error("Failed to initialize PostgreSQL pools for worker.")
+  }
+
+  const appSql: SqlExecutor = async <T = Record<string, unknown>>(
+    text: string,
+    params?: readonly unknown[]
+  ) => {
+    const res = await appPool.query<T>(text, params)
+
+    return res.rows
+  }
+  const geoSql: SqlExecutor = async <T = Record<string, unknown>>(
+    text: string,
+    params?: readonly unknown[]
+  ) => {
+    const res = await geoPool.query<T>(text, params)
+
+    return res.rows
+  }
+
+  await bootstrapWorker(appSql, {
+    geoSql,
+    outboxClient: createTransactionalClientFromPool(appPool),
+    onShutdown: async () => {
+      await closeAllAppDbs()
+    },
+  })
+}
+
+const isDirectEntrypoint =
+  typeof process.argv[1] === "string" &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+
+if (isDirectEntrypoint) {
+  process.on("unhandledRejection", (reason) => {
+    logger.error("Unhandled promise rejection in worker", {
+      error: reason instanceof Error ? reason.message : String(reason),
+    })
+  })
+  try {
+    await startWorkerFromEnv()
+  } catch (error) {
+    logger.error("Worker bootstrap failed", {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    // eslint-disable-next-line unicorn/no-process-exit
+    process.exit(1)
+  }
 }
 
 export {

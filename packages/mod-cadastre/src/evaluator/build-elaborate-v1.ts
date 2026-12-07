@@ -12,8 +12,11 @@ import {
 
 export interface ElaborateBuildingInput {
   stavbaEid: string
+  stStavbe?: string | null
   registeredInKn: boolean
   yearBuilt: number | null
+  floors?: number | null
+  typeLabel?: string | null
   partsCount: number
   footprintAreaM2: number | null
   cadastreFootprintAreaM2: number | null
@@ -52,7 +55,9 @@ export interface ElaborateV1Input {
   eupCode: string | null
   opnRules: ElaborateOpnRuleInput[]
   buildings: ElaborateBuildingInput[]
+  linkedParcels?: { parcelNumber: string; areaOfficialM2: number }[]
   cutoffStatus?: "proposed" | "enacted" | "superseded"
+  filingHorizon?: string
   dofArchiveEnabled?: boolean
   preCutoffDofVisible?: boolean
   arsoHazards: ArsoHazardLookup
@@ -99,6 +104,10 @@ function evaluateBuilding(b: ElaborateBuildingInput) {
 
   return {
     stavbaEid: b.stavbaEid,
+    stStavbe: b.stStavbe ?? null,
+    yearBuilt: b.yearBuilt,
+    floors: b.floors ?? null,
+    typeLabel: b.typeLabel ?? null,
     registrationStatus,
     footprintAreaM2: b.footprintAreaM2,
     footprintDeltaPct,
@@ -190,36 +199,51 @@ export function buildElaborateV1(input: ElaborateV1Input): ElaborateV1 {
   }))
 
   const evaluatedBuildings = input.buildings.map((b) => evaluateBuilding(b))
-  const primaryBuilding = input.buildings[0]
   const dofArchiveEnabled = input.dofArchiveEnabled ?? false
 
   const hasBuildings = input.buildings.length > 0
-  const yearBuilt = primaryBuilding?.yearBuilt ?? null
-  const partsCount = primaryBuilding?.partsCount ?? 0
+  const knownYears = input.buildings
+    .map((b) => b.yearBuilt)
+    .filter((y): y is number => y !== null)
+  const yearBuilt = knownYears.length > 0 ? Math.min(...knownYears) : null
+  const totalPartsCount = input.buildings.reduce(
+    (acc, b) => acc + Math.max(0, b.partsCount),
+    0
+  )
+  const allHaveParts =
+    hasBuildings && input.buildings.every((b) => b.partsCount > 0)
+  const anyYearUnknown =
+    hasBuildings && input.buildings.some((b) => b.yearBuilt === null)
+  const anyAfter2005 =
+    hasBuildings &&
+    input.buildings.some((b) => b.yearBuilt !== null && b.yearBuilt > 2005)
+  const anyAfter2006 =
+    hasBuildings &&
+    input.buildings.some((b) => b.yearBuilt !== null && b.yearBuilt > 2006)
   const extensionSuspected = evaluatedBuildings.some(
     (b) => b.extensionSuspected
   )
 
   const existenceTest2005 = !hasBuildings
     ? "NOT_APPLICABLE"
-    : yearBuilt !== null && yearBuilt <= 2005 && !extensionSuspected
-      ? "PASS_LIKELY"
-      : yearBuilt !== null && yearBuilt <= 2005
+    : anyAfter2005
+      ? "FAIL_LIKELY"
+      : anyYearUnknown || extensionSuspected
         ? "UNCERTAIN"
-        : "FAIL_LIKELY"
+        : "PASS_LIKELY"
 
   const permitPresumption2006 = !hasBuildings
     ? "NOT_APPLICABLE"
-    : yearBuilt !== null && yearBuilt <= 2006 && partsCount > 0
-      ? "PASS_LIKELY"
-      : yearBuilt !== null && yearBuilt <= 2006
+    : anyAfter2006
+      ? "FAIL_LIKELY"
+      : anyYearUnknown || !allHaveParts
         ? "UNCERTAIN"
-        : "FAIL_LIKELY"
+        : "PASS_LIKELY"
 
   const evidenceClass = selectEvidenceClass({
     knYearBuilt: yearBuilt,
     cutoffYear: 2005,
-    hasPartsRegistered: partsCount > 0,
+    hasPartsRegistered: allHaveParts,
     preCutoffDofAvailable: dofArchiveEnabled,
     preCutoffDofVisible: input.preCutoffDofVisible,
     extensionSuspected,
@@ -243,34 +267,86 @@ export function buildElaborateV1(input: ElaborateV1Input): ElaborateV1 {
     })
   }
 
+  const requiredPillars: {
+    kind: "water" | "electricity" | "wastewater" | "road"
+    label: string
+  }[] = [
+    { kind: "water", label: "vodovod" },
+    { kind: "electricity", label: "elektroenergetsko omrežje" },
+    { kind: "wastewater", label: "kanalizacija" },
+    { kind: "road", label: "javni cestni dostop" },
+  ]
+  const presentPillars = new Set(
+    activeUtilities
+      .filter((u) => u.nearestDistanceM === null || u.nearestDistanceM <= 120)
+      .map((u) => u.kind)
+  )
+  const missingPillars = requiredPillars
+    .filter((p) => !presentPillars.has(p.kind))
+    .map((p) => p.label)
+
   const potentialBlockers: ElaborateV1["legalizationReadiness"]["potentialBlockers"] =
     [
       {
         blocker: "NI_MINIMALNE_KOMUNALNE_OSKRBE",
-        basis: activeUtilities.length > 0 ? "procedural_unknown" : "observed",
+        basis: missingPillars.length === 0 ? "procedural_unknown" : "observed",
         evidence:
-          activeUtilities.length > 0
-            ? "Priključitev in zmogljivost preverja upravljavec GJI v upravnem postopku."
-            : "V evidenci ZKGJI ni zaznanih aktivnih komunalnih vodov v bližini.",
-        severity: activeUtilities.length > 0 ? "info" : "caution",
+          missingPillars.length === 0
+            ? "Vsi štirje stebri minimalne komunalne oskrbe (vodovod, elektrika, kanalizacija, dostop) so zaznani v bližini; priključitev in zmogljivost potrdi upravljavec GJI."
+            : activeUtilities.length > 0
+              ? `V evidenci ZKGJI manjkajo naslednji stebri minimalne komunalne oskrbe: ${missingPillars.join(", ")}.`
+              : "V evidenci ZKGJI ni zaznanih aktivnih komunalnih vodov v bližini.",
+        severity: missingPillars.length === 0 ? "info" : "caution",
       },
     ]
 
   const recommendedNextSteps: ElaborateV1["legalizationReadiness"]["recommendedNextSteps"] =
-    [
-      {
-        step: "Naročite geodetsko preveritev meja in dejanskega obsega stavbe",
-        providerType: "geodet",
-        leadHook: "geodet_precheck",
-        legalBasis: "GZ-1C Art. 146.a",
-      },
-      {
-        step: "Preverite projektno skladnost in zahteve mnenjedajalcev",
-        providerType: "projektant",
-        leadHook: "projektant_review",
-        legalBasis: "GZ-1",
-      },
-    ]
+    []
+
+  if (
+    hasBuildings &&
+    evaluatedBuildings.some(
+      (b) => b.registrationStatus !== "REGISTERED" || b.extensionSuspected
+    )
+  ) {
+    recommendedNextSteps.push({
+      step: "Naročite geodetsko dokumentacijo za vpis stavbe v kataster nepremičnin in posnetek obstoječega stanja",
+      providerType: "geodet",
+      leadHook: "geodet_vpis_stavbe",
+      legalBasis: "GZ-1C, 146.a čl.",
+    })
+  } else {
+    recommendedNextSteps.push({
+      step: "Naročite posnetek obstoječega stanja in geodetsko preveritev dejanskega obsega stavbe",
+      providerType: "geodet",
+      leadHook: "geodet_precheck",
+      legalBasis: "GZ-1C, 146.a čl.",
+    })
+  }
+
+  if (input.boundaryStatus !== "UREJENA") {
+    recommendedNextSteps.push({
+      step: "Izvedite geodetsko ureditev meje parcele (status meje v KN ni urejen)",
+      providerType: "geodet",
+      leadHook: "geodet_meja",
+      legalBasis: "ZKN",
+    })
+  }
+
+  recommendedNextSteps.push(
+    {
+      step: "Pridobite potrdila upravljavcev gospodarske javne infrastrukture (GJI) o priključenosti oziroma možnosti priključitve",
+      providerType: "upravljavec_gji",
+      leadHook: "gji_potrdila",
+      legalBasis: "GZ-1, 46. čl.",
+    },
+    {
+      step: "Preverite projektno skladnost in zahteve pristojnih mnenjedajalcev",
+      providerType: "projektant",
+      leadHook: "projektant_review",
+      legalBasis: "GZ-1",
+    }
+  )
 
   const now = new Date()
 
@@ -301,11 +377,12 @@ export function buildElaborateV1(input: ElaborateV1Input): ElaborateV1 {
     },
     openQuestions,
     buildings: evaluatedBuildings,
+    linkedParcels: input.linkedParcels,
     legalizationReadiness: {
       cutoffStatus: input.cutoffStatus ?? "proposed",
       existenceTest2005,
       permitPresumption2006,
-      filingHorizon: "2030-12-31",
+      filingHorizon: input.filingHorizon ?? "2030-12-31",
       evidenceClass,
       evidence: [
         {
@@ -328,11 +405,12 @@ export function buildElaborateV1(input: ElaborateV1Input): ElaborateV1 {
           kind: "kn_parts",
           label: "Evidentirani deli stavbe v KN",
           year: null,
-          strength: partsCount > 0 ? "moderate" : "weak",
-          available: partsCount > 0,
-          note:
-            partsCount > 0
-              ? `Število delov: ${String(partsCount)}`
+          strength: allHaveParts ? "moderate" : "weak",
+          available: allHaveParts,
+          note: allHaveParts
+            ? `Število delov: ${String(totalPartsCount)}`
+            : hasBuildings
+              ? "stavba nima evidentiranih delov"
               : "ni podatka",
         },
       ],

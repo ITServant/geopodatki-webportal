@@ -39,6 +39,7 @@ const ElaborateUtilitySchema = z.object({
     "wastewater",
     "electricity",
     "gas",
+    "district_heating",
     "telecom",
   ]),
   nearestDistanceM: z.number().nullable(),
@@ -74,6 +75,10 @@ const ElaborateOpenQuestionSchema = z.object({
 
 const ElaborateBuildingSchema = z.object({
   stavbaEid: z.string(),
+  stStavbe: z.string().nullable().optional(),
+  yearBuilt: z.number().int().nullable().optional(),
+  floors: z.number().int().nullable().optional(),
+  typeLabel: z.string().nullable().optional(),
   registrationStatus: z.enum([
     "REGISTERED",
     "REGISTERED_NO_PARTS",
@@ -184,6 +189,11 @@ const ElaborateAttributionSchema = z.object({
   sources: z.array(z.string()),
 })
 
+const ElaborateLinkedParcelSchema = z.object({
+  parcelNumber: z.string(),
+  areaOfficialM2: z.number(),
+})
+
 export const ElaborateV1Schema = z.object({
   schemaVersion: z.literal("1.0"),
   generatedAt: z.string().datetime(),
@@ -195,6 +205,7 @@ export const ElaborateV1Schema = z.object({
   zoning: ElaborateZoningSchema,
   openQuestions: z.array(ElaborateOpenQuestionSchema),
   buildings: z.array(ElaborateBuildingSchema),
+  linkedParcels: z.array(ElaborateLinkedParcelSchema).optional(),
   legalizationReadiness: ElaborateLegalizationReadinessSchema,
   hazardsAndCivilProtection: ElaborateHazardsSchema,
   attribution: ElaborateAttributionSchema,

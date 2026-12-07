@@ -6,6 +6,7 @@ import {
 } from "@itservant/mod-cadastre"
 import { getAppDb } from "@repo/db"
 
+import { getGeoPool } from "./geo-db"
 import { getFreeParcelSummary } from "./geo-summary"
 import { verifyEntitlementCookieValue } from "./promo-entitlement"
 
@@ -50,7 +51,13 @@ export async function verifyPaidParcelEntitlement(input: {
        JOIN pricing.price_version pv ON pv.id = o.price_version_id
        WHERE o.order_id = $1
          AND o.payment_state = 'paid'
-         AND (o.parcel_eid IS NULL OR o.parcel_eid = $2)
+         AND (
+           o.parcel_eid = $2
+           OR (
+             o.parcel_eid IS NULL
+             AND pv.sku NOT IN ('pdf_report', 'dxf_only', 'bundle_pdf_dxf')
+           )
+         )
          AND pv.sku = ANY($3::text[])
        LIMIT 1`,
       [input.orderId, input.parcelEid, [...input.allowedSkus]]
@@ -62,15 +69,85 @@ export async function verifyPaidParcelEntitlement(input: {
   }
 }
 
+type CutoffStatus = "proposed" | "enacted" | "superseded"
+
+interface LegalizationCutoffMeta {
+  status: CutoffStatus
+  filingHorizon: string
+  expiresAt: number
+}
+
+let cutoffMetaCache: LegalizationCutoffMeta | null = null
+
+async function getLegalizationCutoffMeta(): Promise<{
+  status: CutoffStatus
+  filingHorizon: string
+}> {
+  if (cutoffMetaCache && cutoffMetaCache.expiresAt > Date.now()) {
+    return {
+      status: cutoffMetaCache.status,
+      filingHorizon: cutoffMetaCache.filingHorizon,
+    }
+  }
+
+  const fallback = {
+    status: "proposed" as const,
+    filingHorizon: "2030-12-31",
+  }
+
+  const pool = getGeoPool()
+  if (!pool) return fallback
+
+  try {
+    const res = await pool.query<{
+      status: CutoffStatus
+      filing_horizon: string | Date
+    }>(
+      `SELECT status, filing_horizon::text AS filing_horizon
+       FROM cadastre_meta.legalization_cutoff
+       WHERE id = 'gz1c_existence_2005'
+       LIMIT 1`
+    )
+    const row = res.rows[0]
+    if (!row) return fallback
+    const status =
+      row.status === "enacted" || row.status === "superseded"
+        ? row.status
+        : "proposed"
+    const filingHorizon = String(row.filing_horizon ?? "2030-12-31").slice(
+      0,
+      10
+    )
+    cutoffMetaCache = {
+      status,
+      filingHorizon,
+      expiresAt: Date.now() + 5 * 60 * 1000,
+    }
+
+    return { status, filingHorizon }
+  } catch {
+    return fallback
+  }
+}
+
 export async function buildAnalizaFromSummary(
   summary: GeoParcelFound
 ): Promise<ElaborateV1> {
   const arsoAdapter = new PartialHazardAdapter()
   const urszrAdapter = new FeatureFlaggedUrszrAdapter({ enabled: false })
-  const [arso, urszr] = await Promise.all([
+  const [arsoRaw, urszr, cutoffMeta] = await Promise.all([
     arsoAdapter.lookupByParcel(summary.eid),
     urszrAdapter.lookupByParcel(summary.eid),
+    getLegalizationCutoffMeta(),
   ])
+
+  const arso = {
+    ...arsoRaw,
+    waterProtectionVvo:
+      summary.regimes?.waterProtectionVvo ?? arsoRaw.waterProtectionVvo,
+    floodHazard: summary.regimes?.floodHazard ?? arsoRaw.floodHazard,
+    natura2000: summary.regimes?.natura2000 || arsoRaw.natura2000,
+  }
 
   const mapUtilityKind = (
     raw: string
@@ -80,18 +157,49 @@ export async function buildAnalizaFromSummary(
     | "wastewater"
     | "electricity"
     | "gas"
+    | "district_heating"
     | "telecom"
     | null => {
     const l = raw.toLowerCase()
     if (l.includes("cest") || l === "road") return "road"
-    if (l.includes("vod") || l === "water") return "water"
+    if (l.includes("plin") || l === "gas") return "gas"
+    if (
+      l.includes("vročevod") ||
+      l.includes("vrocevod") ||
+      l.includes("toplovod") ||
+      l === "district_heating"
+    ) {
+      return "district_heating"
+    }
     if (l.includes("kanal") || l === "wastewater") return "wastewater"
     if (l.includes("elektr") || l === "electricity") return "electricity"
-    if (l.includes("plin") || l === "gas") return "gas"
-    if (l.includes("telekom") || l === "telecom") return "telecom"
+    if (l.includes("telekom") || l.includes("komunikac") || l === "telecom") {
+      return "telecom"
+    }
+    if (l.includes("vod") || l === "water") return "water"
 
     return null
   }
+
+  const fallbackForest =
+    summary.nrpSplit.some(
+      (n) =>
+        n.code.toUpperCase().startsWith("G") ||
+        n.label.toLowerCase().includes("gozd")
+    ) ||
+    (summary.dejanskaRaba ?? []).some((d) =>
+      d.label.toLowerCase().includes("gozd")
+    )
+      ? "Gozdno zemljišče"
+      : null
+
+  const fallbackAgri = summary.nrpSplit.some((n) =>
+    n.code.toUpperCase().startsWith("K1")
+  )
+    ? ("K1" as const)
+    : summary.nrpSplit.some((n) => n.code.toUpperCase().startsWith("K2"))
+      ? ("K2" as const)
+      : null
 
   return buildElaborateV1({
     snapshotId: "gurs-kn-2026-12",
@@ -140,19 +248,28 @@ export async function buildAnalizaFromSummary(
     eupCode: null,
     opnRules: [],
     buildings: (summary.buildings ?? []).map((b) => ({
-      stavbaEid: `${summary.eid}:${b.stStavbe}`,
+      stavbaEid: b.stavbaEid ?? `${summary.eid}:${b.stStavbe}`,
       stStavbe: b.stStavbe,
       registeredInKn: true,
       yearBuilt: b.yearBuilt,
       floors: b.floors,
-      partsCount: b.partsCount ?? 1,
-      footprintAreaM2: b.areaM2 ?? 0,
-      cadastreFootprintAreaM2: b.areaM2 ?? 0,
+      typeLabel: b.typeLabel,
+      partsCount: b.partsCount ?? 0,
+      footprintAreaM2: b.areaM2 ?? null,
+      cadastreFootprintAreaM2: b.areaM2 ?? null,
     })),
+    linkedParcels: summary.linkedParcels?.map((lp) => ({
+      parcelNumber: lp.parcelNumber,
+      areaOfficialM2: lp.areaOfficialM2,
+    })),
+    cutoffStatus: cutoffMeta.status,
+    filingHorizon: cutoffMeta.filingHorizon,
     arsoHazards: arso,
     urszrHazards: urszr,
-    evrdHeritage: [],
-    roadCorridor: null,
+    evrdHeritage: summary.regimes?.evrdHeritage ?? [],
+    roadCorridor: summary.regimes?.roadCorridor ?? null,
+    zgsForestZone: summary.regimes?.zgsForestZone ?? fallbackForest,
+    mkgpAgriClass: summary.regimes?.mkgpAgriClass ?? fallbackAgri,
   })
 }
 

@@ -1,6 +1,6 @@
 # Upstream Kernel Platform Plan (SSOT)
 
-> **`geopodatki.si` Project Overlay:** For `geopodatki.si`, Strapi v5 (`05-cms-schemas.md`) is dropped in favor of **MDX-as-code** (`apps/ui/content/**/*.mdx` + Orama `search-index.json`) and **`packages/mod-ops`** (`ops.*` / `pricing.*`) on `apps/control-plane` (`ops.geopodatki.si`). See [`docs/MASTER_PLAN.md`](../docs/MASTER_PLAN.md), [`docs/IMPLEMENTATION_PLAN.md`](../docs/IMPLEMENTATION_PLAN.md), [`docs/DESIGN_SYSTEM.md`](../docs/DESIGN_SYSTEM.md), and [`docs/adr/README.md`](../docs/adr/README.md) (`ADR-0001`–`0007`).
+> **`geopodatki.si` Project Overlay:** For `geopodatki.si`, Strapi v5 (`05-cms-schemas.md`) is dropped in favor of **MDX-as-code** (`apps/ui/content/**/*.mdx` + Orama `search-index.json`) and **`packages/mod-ops`** (`ops.*` / `pricing.*`) on `apps/control-plane` (`admin.geopodatki.si`). See [`docs/MASTER_PLAN.md`](../docs/MASTER_PLAN.md), [`docs/IMPLEMENTATION_PLAN.md`](../docs/IMPLEMENTATION_PLAN.md), [`docs/DESIGN_SYSTEM.md`](../docs/DESIGN_SYSTEM.md), and [`docs/adr/README.md`](../docs/adr/README.md) (`ADR-0001`–`0007`).
 
 This directory is the **single source of truth (SSOT)** for the `nextjs-stack-template` platform architecture, modular harvesting, and governance.
 

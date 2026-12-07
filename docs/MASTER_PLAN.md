@@ -8,7 +8,7 @@
 
 ### 1.1 Monorepo & Kernel Integrity
 
-- **Baseline:** `stack-template` Tier-2 profile (`profiles/tier2.json`): Next.js 16 App Router (`apps/ui`), React 19, background worker (`apps/worker`), Operator Control Plane (`apps/control-plane` on dedicated origin `ops.geopodatki.si`, Cloudflare Access), and Playwright QA (`qa/tests/playwright`). `apps/strapi` (Strapi v5) is dropped (`ADR-0001`); `apps/docs` (Docusaurus) is deferred and generated from `mod-ops` command OpenAPI into `apps/ui/api-docs`.
+- **Baseline:** `stack-template` Tier-2 profile (`profiles/tier2.json`): Next.js 16 App Router (`apps/ui`), React 19, background worker (`apps/worker`), Operator Control Plane (`apps/control-plane` on dedicated origin `admin.geopodatki.si`, Cloudflare Access), and Playwright QA (`qa/tests/playwright`). `apps/strapi` (Strapi v5) is dropped (`ADR-0001`); `apps/docs` (Docusaurus) is deferred and generated from `mod-ops` command OpenAPI into `apps/ui/api-docs`.
 - **Kernel Preservation:** `kernel.manifest.json` and all signed kernel packages (`@itservant/core`, `@itservant/mod-geo`, `@itservant/mod-commerce`, `@itservant/mod-admin-ui`, `@itservant/mod-crm`, `@itservant/mod-forms`, `@itservant/mod-consent`, `@itservant/mod-telemetry`, etc.) remain **untouched**.
 - **New Domain Workspaces:**
   - `packages/mod-cadastre` (`@itservant/mod-cadastre`): GURS KN / RPE / PIS / ARSO / URSZR / eVRD / GERK ETL adapters, `ElaborateV1` Zod contract, GZ-1C legalization readiness evaluator, and DXF/PDF/GPKG export orchestration.
@@ -24,7 +24,7 @@
 5. **Payment → Entitlement Never Blocked:** Accounting, Minimax, or company-verification failures never block payment confirmation or customer entitlement/download.
 6. **No PII in Geo Plane:** `geopodatki_geo` never stores personal names, tax IDs, or owner metadata (enforced by allow-list + CI tripwire regex).
 7. **Atomic Geo Cutover:** Production geo-plane swaps occur exclusively via `cadastre_meta.activate_snapshot()` inside a single transaction.
-8. **No `/admin` in `apps/ui`:** Public `apps/ui` exposes zero `/admin` routes; all operator workflows live on `apps/control-plane` (`ops.geopodatki.si`).
+8. **No `/admin` in `apps/ui`:** Public `apps/ui` exposes zero `/admin` routes; all operator workflows live on `apps/control-plane` (`admin.geopodatki.si`).
 
 ### 1.2 Dual-Database Split (`coolify-db`, PostgreSQL 16)
 
@@ -370,9 +370,9 @@ Python `ezdxf` CLI subprocess in `apps/worker` consumes `ElaborateV1` (`0m / 25m
 
 ---
 
-## X. Operator Control Plane (`ops.geopodatki.si`)
+## X. Operator Control Plane (`admin.geopodatki.si`)
 
-`apps/control-plane` (1,646 LOC verified baseline, extending `@itservant/mod-admin-ui` with Refine as headless fallback; Directus, Payload, and ToolJet explicitly rejected) runs on a dedicated origin (`ops.geopodatki.si`) behind Cloudflare Access and enforces §1.1b Architectural Invariants.
+`apps/control-plane` (1,646 LOC verified baseline, extending `@itservant/mod-admin-ui` with Refine as headless fallback; Directus, Payload, and ToolJet explicitly rejected) runs on a dedicated origin (`admin.geopodatki.si`) behind Cloudflare Access and enforces §1.1b Architectural Invariants.
 
 ### X.1 `ops.*` Schema (`geopodatki_app`)
 
@@ -644,7 +644,7 @@ CREATE TABLE pricing.promo_redemption (
 - **Routes & Information Architecture (Free Summary vs. Paid Analysis):**
   - **Free Summary Layer (L2, Indexable):** `/povzetek/[ko]/[st]` (no login, SSR `< 300 ms`, `JSON-LD Place`, `parcel:<eid>` cache tag) + `/povzetek/[ko]/[st]/pdf` (free 2-page PDF, watermark `"informativni povzetek"`, rate-limit `5/IP/day`), `/izracun` (public parcel-agnostic profitability calculator, all rates user-editable, labelled `"vaše predpostavke"`), `/iskalnik` (criteria search over `parcel_public_view`: NRP code, area range, boundary status, legalization class, utility presence, slope range, min inscribed-rectangle dimension), `/obcina/[slug]`, `/k.o./[slug]`, `/vodnik/*`, `/cenik/zasebniki`, `/cenik/podjetja`.
   - **Paid, Offer & Workspace Layer (L3, `Disallow` in `robots.ts` / `noindex`):** `/analiza/[ko]/[st]` + `/dokument.pdf` + `/skica.dxf` + `/skica.gpkg` (paid L3 _poročilo o nepremičnini_), `/ponudba/[token]` (`noindex`), `/moje/parcele` (favourites, rejected hidden on map, compare ≤ 5, asking price + listing URL, merge into one _gradbena parcela_), `/partnerji` directory, `/api-docs` (`mod-ops` OpenAPI), white-label export (own logo + `.docx`, Studio/Enterprise only).
-  - **Operator Origin (Separate):** `ops.geopodatki.si` (`apps/control-plane`, Cloudflare Access, never linked from `apps/ui`, zero `/admin` routes in `apps/ui`).
+  - **Operator Origin (Separate):** `admin.geopodatki.si` (`apps/control-plane`, Cloudflare Access, never linked from `apps/ui`, zero `/admin` routes in `apps/ui`).
 - **Naming Guard (Mandatory UI/URL/Copy Rule):** Never render `"elaborat"` or `"izvod"` in UI, URLs, or user-facing copy — both are regulated terms. Free = `"povzetek"`, paid = `"analiza"` / `"poročilo o nepremičnini"`.
 - **AI Crawler Policy (`robots.ts` & `/llms.txt`):** `robots.ts` allows AI crawlers on `/`, `/povzetek/*`, `/obcina/*`, `/k.o./*`, `/vodnik/*` and disallows `/analiza/*`, `/moje/*`, `/api/*`. Publish `/llms.txt` pointing at the free summary layer.
 - **Zero-DB Map Clicks & Granular ISR:** MapLibre clicks read `ko`/`st` via `queryRenderedFeatures` (zero PG queries). Public SEO routes (`/povzetek/[ko]/[st]`, `/obcina/[slug]`, `/k.o./[slug]`) read `parcel_public_view` with `parcel:<eid>` cache tags (`use cache`) and `JSON-LD` `Place`/`Dataset` markup.

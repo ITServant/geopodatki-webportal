@@ -6,6 +6,9 @@ import {
   createEntitlementCookieValue,
   validatePromoCode,
 } from "@/lib/promo-entitlement"
+import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
+
+const promoRateLimiter = new BoundedRateLimiter(10, 60_000)
 
 const PromoSchema = z.object({
   code: z.string().min(1).max(64),
@@ -14,6 +17,14 @@ const PromoSchema = z.object({
 })
 
 export async function POST(req: NextRequest) {
+  const clientIp = getTrustedClientIp(req.headers)
+  if (!promoRateLimiter.check(clientIp).allowed) {
+    return NextResponse.json(
+      { error: "Preveč poskusov. Počakajte minuto in poskusite znova." },
+      { status: 429 }
+    )
+  }
+
   let rawBody: unknown
   try {
     rawBody = await req.json()
@@ -40,7 +51,16 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const token = createEntitlementCookieValue(check.code, "all")
+  let token: string
+  try {
+    token = createEntitlementCookieValue(check.code, "all")
+  } catch {
+    return NextResponse.json(
+      { error: "Strežnik ni pravilno konfiguriran za promocijske kode." },
+      { status: 503 }
+    )
+  }
+
   const response = NextResponse.json({
     ok: true,
     code: check.code,
@@ -51,6 +71,7 @@ export async function POST(req: NextRequest) {
 
   response.cookies.set(BETA_ENTITLEMENT_COOKIE, token, {
     httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     maxAge: 7 * 24 * 60 * 60,

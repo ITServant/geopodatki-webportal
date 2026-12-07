@@ -57,8 +57,16 @@ export default async function ControlPlanePage() {
           </h1>
           <p className="mt-2 text-xs text-zinc-400">
             {auth.reason ??
-              "Sign in via Cloudflare Access or provide an operator token."}
+              "Sign in via Passkey, Cloudflare Access, or operator session."}
           </p>
+          <div className="mt-4">
+            <a
+              href="/login"
+              className="inline-block rounded-md bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-500"
+            >
+              Prijava s ključem Passkey / geslom
+            </a>
+          </div>
         </div>
       </main>
     )
@@ -66,7 +74,7 @@ export default async function ControlPlanePage() {
 
   const db = getControlPlaneDb()
   const controlPlaneUrl =
-    process.env.CONTROL_PLANE_URL ?? "https://webapps.sluga.me"
+    process.env.CONTROL_PLANE_URL ?? "https://admin.geopodatki.si"
   const umamiBaseUrl =
     process.env.UMAMI_BASE_URL ?? "https://analytics.sluga.me"
 

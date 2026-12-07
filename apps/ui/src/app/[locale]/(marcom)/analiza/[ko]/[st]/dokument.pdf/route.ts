@@ -1,4 +1,3 @@
-import { buildAnalizaReportPdf } from "@itservant/mod-cadastre"
 import { NextResponse, type NextRequest } from "next/server"
 
 import {
@@ -7,6 +6,15 @@ import {
 } from "@/lib/analiza-export-gate"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
+import { buildUnicodeAnalizaPdf } from "@/lib/unicode-analiza-pdf"
+
+function safeDecode(raw: string): string {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}
 
 export async function GET(
   req: NextRequest,
@@ -14,7 +22,7 @@ export async function GET(
 ) {
   const { ko, st } = await context.params
   const koId = Number(ko)
-  const parcelNumber = decodeURIComponent(st)
+  const parcelNumber = safeDecode(st)
   const parcelsParam = req.nextUrl.searchParams.get("parcels")
   const summary =
     Number.isSafeInteger(koId) && koId > 0
@@ -51,13 +59,17 @@ export async function GET(
   }
 
   const elaborate = await buildAnalizaFromSummary(summary)
-  const { pdfBytes, contentHash } = buildAnalizaReportPdf(elaborate)
+  const { pdfBytes, contentHash } = await buildUnicodeAnalizaPdf(
+    summary,
+    elaborate
+  )
+  const safeFileParcel = summary.parcelNumber.replaceAll(/[^a-zA-Z0-9_-]/g, "_")
 
   return new NextResponse(Buffer.from(pdfBytes), {
     status: 200,
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="porocilo-${String(koId)}-${parcelNumber.replaceAll("/", "_")}.pdf"`,
+      "Content-Disposition": `attachment; filename="porocilo-${String(koId)}-${safeFileParcel}.pdf"`,
       ETag: `"${contentHash}"`,
       "Cache-Control": "private, no-store",
     },

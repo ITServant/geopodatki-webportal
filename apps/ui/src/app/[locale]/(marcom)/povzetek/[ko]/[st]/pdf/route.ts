@@ -2,10 +2,12 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import { formatDateSI } from "@/lib/format-si"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
+import { getTrustedClientIp } from "@/lib/rate-limit"
 import { buildUnicodeSummaryPdf } from "@/lib/unicode-summary-pdf"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const DAILY_PDF_LIMIT = 5
+const MAX_PDF_RATE_ENTRIES = 5000
 const pdfRateBucket = new Map<string, number[]>()
 
 export function resetSummaryPdfRateLimiter(): void {
@@ -13,12 +15,7 @@ export function resetSummaryPdfRateLimiter(): void {
 }
 
 function getClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for")
-  if (forwarded) {
-    return forwarded.split(",", 1)[0]?.trim() ?? "unknown"
-  }
-
-  return req.headers.get("x-real-ip") ?? "unknown"
+  return getTrustedClientIp(req.headers)
 }
 
 function checkPdfRateLimit(ip: string): {
@@ -38,6 +35,10 @@ function checkPdfRateLimit(ip: string): {
   }
 
   recent.push(now)
+  if (!pdfRateBucket.has(ip) && pdfRateBucket.size >= MAX_PDF_RATE_ENTRIES) {
+    const oldestIp = pdfRateBucket.keys().next().value
+    if (oldestIp !== undefined) pdfRateBucket.delete(oldestIp)
+  }
   pdfRateBucket.set(ip, recent)
 
   return { limited: false, retryAfterSec: 0 }
@@ -68,7 +69,12 @@ export async function GET(
     return NextResponse.json({ error: "Neveljavna k.o." }, { status: 400 })
   }
 
-  const parcelNumber = decodeURIComponent(st)
+  let parcelNumber: string
+  try {
+    parcelNumber = decodeURIComponent(st)
+  } catch {
+    parcelNumber = st
+  }
   const parcelsParam = req.nextUrl.searchParams.get("parcels")
   const summary = await getMergedFreeParcelSummary(
     koId,

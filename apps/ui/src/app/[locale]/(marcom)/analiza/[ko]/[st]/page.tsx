@@ -1,3 +1,4 @@
+import { formatBoundaryStatusLabelSl } from "@itservant/mod-cadastre"
 import { CheckCircle2, FileDown, Lock } from "lucide-react"
 import type { Metadata } from "next"
 import { cookies } from "next/headers"
@@ -28,10 +29,47 @@ export const metadata: Metadata = {
 
 const CUTOFF_STATUS_SL: Record<"proposed" | "enacted" | "superseded", string> =
   {
-    proposed: "predlagani rok",
-    enacted: "veljavni rok",
+    proposed: "predlagani rok (GZ-1C EPA 0256-X)",
+    enacted: "veljavni rok (GZ-1C)",
     superseded: "nadomeščeni rok",
   }
+
+const LEGAL_STATUS_SL: Record<string, string> = {
+  PASS_LIKELY: "verjetno izpolnjen",
+  UNCERTAIN: "negotov — zahteva preveritev",
+  FAIL_LIKELY: "verjetno ni izpolnjen",
+  NOT_APPLICABLE: "ni relevantno (brez stavb)",
+}
+
+const REG_STATUS_SL: Record<string, string> = {
+  REGISTERED: "Vpisana z deli stavbe",
+  REGISTERED_NO_PARTS: "Vpisana brez evidentiranih delov",
+  UNREGISTERED_LIKELY: "Ni vpisana v KN",
+}
+
+const UTILITY_LABEL_SL: Record<string, string> = {
+  water: "Vodovod",
+  electricity: "Elektroenergetsko omrežje",
+  wastewater: "Kanalizacija",
+  road: "Javni cestni dostop",
+  gas: "Plinovod",
+  district_heating: "Vročevod ali toplovod",
+  telecom: "Elektronske komunikacije",
+}
+
+const SEVERITY_LABEL_SL: Record<string, string> = {
+  info: "Informativno",
+  caution: "Opozorilo",
+  blocking: "Omejitev",
+}
+
+function safeDecodeParam(raw: string): string {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}
 
 export default async function AnalizaPage({
   params,
@@ -51,7 +89,7 @@ export default async function AnalizaPage({
     notFound()
   }
 
-  const parcelNumber = decodeURIComponent(st)
+  const parcelNumber = safeDecodeParam(st)
   const summary = await getMergedFreeParcelSummary(
     koId,
     parcelNumber,
@@ -61,8 +99,12 @@ export default async function AnalizaPage({
     notFound()
   }
   if (summary.kind === "redirect") {
+    const redirParams = new URLSearchParams()
+    if (parcelsParam) redirParams.set("parcels", parcelsParam)
+    if (orderId) redirParams.set("orderId", orderId)
+    const redirQs = redirParams.toString()
     permanentRedirect(
-      `/analiza/${String(summary.newKoId)}/${encodeURIComponent(summary.newParcelNumber.replaceAll("/", "-"))}`
+      `/analiza/${String(summary.newKoId)}/${encodeURIComponent(summary.newParcelNumber.replaceAll("/", "-"))}${redirQs ? `?${redirQs}` : ""}`
     )
   }
 
@@ -115,9 +157,14 @@ export default async function AnalizaPage({
   const primarySlug = encodeURIComponent(
     (parcelsParam ? parcelNumber : summary.parcelNumber).replaceAll("/", "-")
   )
-  const parcelsQuery = parcelsParam
-    ? `?parcels=${encodeURIComponent(parcelsParam)}`
-    : ""
+  const downloadParams = new URLSearchParams()
+  if (parcelsParam) downloadParams.set("parcels", parcelsParam)
+  if (orderId) downloadParams.set("orderId", orderId)
+  const baseDownloadQs = downloadParams.toString()
+  const baseDownloadQuery = baseDownloadQs ? `?${baseDownloadQs}` : ""
+  const dxfParams = new URLSearchParams(downloadParams)
+  dxfParams.set("buffer", "100")
+  const dxfDownloadQuery = `?${dxfParams.toString()}`
   const backHref = `/?ko=${String(summary.koId)}&st=${primarySlug}${
     parcelsParam ? `&parcels=${encodeURIComponent(parcelsParam)}` : ""
   }`
@@ -177,7 +224,7 @@ export default async function AnalizaPage({
               </h2>
               <div className="mt-3 flex flex-wrap gap-3">
                 <a
-                  href={`/analiza/${String(summary.koId)}/${primarySlug}/dokument.pdf${parcelsQuery}`}
+                  href={`/analiza/${String(summary.koId)}/${primarySlug}/dokument.pdf${baseDownloadQuery}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
@@ -186,7 +233,7 @@ export default async function AnalizaPage({
                   Poročilo o nepremičnini (PDF)
                 </a>
                 <a
-                  href={`/analiza/${String(summary.koId)}/${primarySlug}/skica.dxf${parcelsQuery}${parcelsQuery ? "&" : "?"}buffer=100`}
+                  href={`/analiza/${String(summary.koId)}/${primarySlug}/skica.dxf${dxfDownloadQuery}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
@@ -195,7 +242,7 @@ export default async function AnalizaPage({
                   DXF (EPSG:3794 · 100 m pas)
                 </a>
                 <a
-                  href={`/analiza/${String(summary.koId)}/${primarySlug}/skica.gpkg${parcelsQuery}`}
+                  href={`/analiza/${String(summary.koId)}/${primarySlug}/skica.gpkg${baseDownloadQuery}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
@@ -204,6 +251,138 @@ export default async function AnalizaPage({
                   GeoPackage (.gpkg)
                 </a>
               </div>
+            </section>
+
+            <section className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-bold">
+                  GZ-1C presoja legalizacije in status meje
+                </h2>
+                <span className="rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-1 font-mono text-xs font-semibold">
+                  Razred {analysis.legalizationReadiness.evidenceClass} · Rok{" "}
+                  {analysis.legalizationReadiness.filingHorizon}
+                </span>
+              </div>
+              <div className="grid gap-3 text-sm sm:grid-cols-3">
+                <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+                  <p className="text-xs text-[var(--gp-ink-muted)]">
+                    Test obstoja pred 1. 1. 2005
+                  </p>
+                  <p className="mt-1 font-semibold text-[var(--gp-ink)]">
+                    {LEGAL_STATUS_SL[
+                      analysis.legalizationReadiness.existenceTest2005
+                    ] ?? analysis.legalizationReadiness.existenceTest2005}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+                  <p className="text-xs text-[var(--gp-ink-muted)]">
+                    Domneva gradbenega dovoljenja (2006)
+                  </p>
+                  <p className="mt-1 font-semibold text-[var(--gp-ink)]">
+                    {LEGAL_STATUS_SL[
+                      analysis.legalizationReadiness.permitPresumption2006
+                    ] ?? analysis.legalizationReadiness.permitPresumption2006}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+                  <p className="text-xs text-[var(--gp-ink-muted)]">
+                    Status meje v katastru nepremičnin
+                  </p>
+                  <p className="mt-1 font-semibold text-[var(--gp-ink)]">
+                    {formatBoundaryStatusLabelSl(
+                      analysis.parcel.boundaryStatus
+                    )}
+                  </p>
+                </div>
+              </div>
+              <ul className="space-y-1 text-xs text-[var(--gp-ink-muted)]">
+                {analysis.legalizationReadiness.evidence.map((ev) => (
+                  <li key={ev.kind}>
+                    <span className="font-semibold text-[var(--gp-ink)]">
+                      {ev.label}:
+                    </span>{" "}
+                    {ev.note}
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            {analysis.linkedParcels && analysis.linkedParcels.length > 1 ? (
+              <section className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+                <h2 className="text-base font-bold">
+                  Združene parcele v gradbenem sklopu
+                </h2>
+                <div className="flex flex-wrap gap-2">
+                  {analysis.linkedParcels.map((lp) => (
+                    <span
+                      key={lp.parcelNumber}
+                      className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-1 text-xs font-medium"
+                    >
+                      Parcela {lp.parcelNumber} ·{" "}
+                      {formatAreaM2(lp.areaOfficialM2)}
+                    </span>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
+            <section className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+              <h2 className="text-base font-bold">
+                Evidentirane stavbe (STAVBE in DELI_STAVB)
+              </h2>
+              {analysis.buildings.length === 0 ? (
+                <p className="text-sm text-[var(--gp-ink-muted)]">
+                  Na obravnavani parceli v katastru stavb ni evidentiranih
+                  stavb.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[var(--gp-line)] text-[var(--gp-ink-muted)]">
+                        <th className="py-2 pr-3 font-semibold">Stavba</th>
+                        <th className="py-2 pr-3 font-semibold">
+                          Leto izgradnje
+                        </th>
+                        <th className="py-2 pr-3 font-semibold">Deli stavbe</th>
+                        <th className="py-2 pr-3 font-semibold">Tloris</th>
+                        <th className="py-2 font-semibold">Status vpisa</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--gp-line)]">
+                      {analysis.buildings.map((b) => (
+                        <tr key={b.stavbaEid}>
+                          <td className="py-2 pr-3 font-medium">
+                            {b.stStavbe ? `Stavba ${b.stStavbe}` : b.stavbaEid}
+                            {b.typeLabel ? (
+                              <span className="block text-[11px] text-[var(--gp-ink-muted)]">
+                                {b.typeLabel}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="gp-num py-2 pr-3">
+                            {b.yearBuilt !== null && b.yearBuilt !== undefined
+                              ? String(b.yearBuilt)
+                              : "ni podatka"}
+                          </td>
+                          <td className="gp-num py-2 pr-3">
+                            {String(b.partsCount)}
+                          </td>
+                          <td className="gp-num py-2 pr-3">
+                            {b.footprintAreaM2 !== null
+                              ? formatAreaM2(b.footprintAreaM2)
+                              : "ni podatka"}
+                          </td>
+                          <td className="py-2">
+                            {REG_STATUS_SL[b.registrationStatus] ??
+                              b.registrationStatus}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </section>
 
             <section className="grid gap-4 sm:grid-cols-2">
@@ -243,7 +422,7 @@ export default async function AnalizaPage({
 
               <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
                 <h2 className="text-base font-bold">
-                  Namenska raba in komunalni vodi
+                  Namenska raba in stebri ZKGJI
                 </h2>
                 <p className="text-sm text-[var(--gp-ink-muted)]">
                   NRP:{" "}
@@ -253,17 +432,28 @@ export default async function AnalizaPage({
                       : "Podatek občinskega akta še ni digitaliziran"}
                   </span>
                 </p>
-                <p className="text-sm text-[var(--gp-ink-muted)]">
-                  Aktivni vodi ZKGJI:{" "}
-                  <span className="font-semibold text-[var(--gp-ink)]">
-                    {summary.utilities.length > 0
-                      ? summary.utilities
-                          .slice(0, 4)
-                          .map((u) => u.kind)
-                          .join(", ")
-                      : "ni podatka"}
-                  </span>
-                </p>
+                <ul className="space-y-1 text-xs text-[var(--gp-ink-muted)]">
+                  {(
+                    ["water", "electricity", "wastewater", "road"] as const
+                  ).map((pillar) => {
+                    const match = analysis.utilities.find(
+                      (u) => u.kind === pillar
+                    )
+
+                    return (
+                      <li key={pillar}>
+                        <span className="font-semibold text-[var(--gp-ink)]">
+                          {UTILITY_LABEL_SL[pillar]}:
+                        </span>{" "}
+                        {match
+                          ? match.nearestDistanceM !== null
+                            ? `${formatDecimalSI(match.nearestDistanceM, 1)} m${match.operator ? ` (${match.operator})` : ""}`
+                            : "zaznano v bližini"
+                          : "ni zaznano v ZKGJI"}
+                      </li>
+                    )
+                  })}
+                </ul>
                 <p className="text-xs text-[var(--gp-ink-muted)]">
                   Uradno lastništvo preverite v{" "}
                   <Link
@@ -275,6 +465,94 @@ export default async function AnalizaPage({
                   .
                 </p>
               </div>
+            </section>
+
+            <section className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+                <h2 className="text-base font-bold">
+                  Mnenjedajalci in varstveni režimi
+                </h2>
+                <ul className="space-y-2 text-xs">
+                  {analysis.legalizationReadiness.mnenjedajalci.map((m) => (
+                    <li
+                      key={`${m.agency}-${m.basis}`}
+                      className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5"
+                    >
+                      <span className="font-semibold text-[var(--gp-ink)]">
+                        {m.agency} (
+                        {SEVERITY_LABEL_SL[m.severity] ?? m.severity}
+                        ):
+                      </span>{" "}
+                      <span className="text-[var(--gp-ink-muted)]">
+                        {m.basis}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+                <h2 className="text-base font-bold">
+                  Ovire in stroškovna opozorila
+                </h2>
+                <ul className="space-y-2 text-xs text-[var(--gp-ink-muted)]">
+                  {analysis.legalizationReadiness.potentialBlockers.map(
+                    (pb) => (
+                      <li
+                        key={pb.blocker}
+                        className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5"
+                      >
+                        <span className="font-semibold text-[var(--gp-ink)]">
+                          Komunalna oskrba:
+                        </span>{" "}
+                        {pb.evidence}
+                      </li>
+                    )
+                  )}
+                  {analysis.legalizationReadiness.costWarnings.map((cw) => (
+                    <li
+                      key={cw}
+                      className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5"
+                    >
+                      {cw}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </section>
+
+            <section className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+              <h2 className="text-base font-bold">
+                Priporočeni naslednji koraki
+              </h2>
+              <ol className="list-decimal space-y-1.5 pl-5 text-sm text-[var(--gp-ink-muted)]">
+                {analysis.legalizationReadiness.recommendedNextSteps.map(
+                  (ns) => (
+                    <li key={ns.leadHook}>
+                      <span className="font-medium text-[var(--gp-ink)]">
+                        {ns.step}
+                      </span>{" "}
+                      <span className="font-mono text-xs">
+                        ({ns.legalBasis})
+                      </span>
+                    </li>
+                  )
+                )}
+              </ol>
+              {analysis.openQuestions.length > 0 ? (
+                <div className="mt-3 border-t border-[var(--gp-line)] pt-3">
+                  <p className="text-xs font-semibold text-[var(--gp-ink)]">
+                    Odprta vprašanja za preveritev
+                  </p>
+                  <ul className="mt-1 space-y-1 text-xs text-[var(--gp-ink-muted)]">
+                    {analysis.openQuestions.map((oq) => (
+                      <li key={oq.question}>
+                        {oq.question} — {oq.whatWouldResolveIt}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </section>
           </div>
         ) : (

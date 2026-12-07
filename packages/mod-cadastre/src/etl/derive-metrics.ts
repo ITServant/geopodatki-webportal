@@ -70,7 +70,14 @@ export function resolveParcelTerrain(input: ParcelTerrainInput) {
 
 export interface RawUtilityProximity {
   parcelEid: string
-  kind: "road" | "water" | "wastewater" | "electricity" | "gas" | "telecom"
+  kind:
+    | "road"
+    | "water"
+    | "wastewater"
+    | "electricity"
+    | "gas"
+    | "district_heating"
+    | "telecom"
   nearestDistanceM: number | null
   isUnderground: boolean | null
   operator: string | null

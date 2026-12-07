@@ -10,6 +10,11 @@ import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
+import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
+
+const checkoutRateLimiter = new BoundedRateLimiter(20, 60_000)
+const SINGLE_PARCEL_SKUS = new Set(["pdf_report", "dxf_only", "bundle_pdf_dxf"])
+
 const CheckoutRequestSchema = z.object({
   sku: z.string().min(1),
   paymentMethod: z.enum(["card", "bank_transfer"]),
@@ -37,6 +42,14 @@ const PAID_SKUS = [
 ]
 
 export async function POST(req: NextRequest) {
+  const clientIp = getTrustedClientIp(req.headers)
+  if (!checkoutRateLimiter.check(clientIp).allowed) {
+    return NextResponse.json(
+      { error: "Preveč zahtevkov za naročilo. Počakajte minuto." },
+      { status: 429 }
+    )
+  }
+
   let rawBody: unknown
   try {
     rawBody = await req.json()
@@ -62,6 +75,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { error: "Neznan plačljivi artikel." },
       { status: 404 }
+    )
+  }
+
+  if (SINGLE_PARCEL_SKUS.has(sku) && !parcelEid?.trim()) {
+    return NextResponse.json(
+      { error: "Za posamezno parcelo je obvezen identifikator parcelEid." },
+      { status: 400 }
     )
   }
 

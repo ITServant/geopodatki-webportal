@@ -73,9 +73,13 @@ export async function POST(req: NextRequest) {
     payload: { offerId, token, sku: body.sku, quantity: body.quantity },
   })
 
+  const appPublicUrl = (
+    process.env.APP_PUBLIC_URL ?? "https://geopodatki.si"
+  ).replace(/\/$/, "")
+
   return NextResponse.json({
     offerId,
     token,
-    offerUrl: `/ponudba/${token}`,
+    offerUrl: `${appPublicUrl}/ponudba/${token}`,
   })
 }

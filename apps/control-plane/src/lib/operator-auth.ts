@@ -5,6 +5,8 @@ import {
   verify,
 } from "node:crypto"
 
+import { getControlPlaneAuth } from "./passkey-auth"
+
 export interface OperatorAuthResult {
   authorized: boolean
   status: 200 | 401 | 403
@@ -226,11 +228,46 @@ export async function authorizeControlPlaneOperator(
     }
   }
 
+  const cookieHeader = headerSource.get("cookie")
+  if (cookieHeader) {
+    const auth = getControlPlaneAuth()
+    if (auth) {
+      try {
+        const session = await auth.api.getSession({
+          headers: new Headers({ cookie: cookieHeader }),
+        })
+        const email = session?.user?.email?.toLowerCase()
+        if (session?.user && email) {
+          const allowedEmails = (process.env.ADMIN_OPERATOR_EMAILS ?? "")
+            .split(",")
+            .map((e) => e.trim().toLowerCase())
+            .filter(Boolean)
+          if (allowedEmails.length === 0 || allowedEmails.includes(email)) {
+            return {
+              authorized: true,
+              status: 200,
+              actor: email,
+            }
+          }
+
+          return {
+            authorized: false,
+            status: 403,
+            reason: "Uporabnik ni na seznamu pooblaščenih operaterjev",
+          }
+        }
+      } catch {
+        // Fall through to fail-closed check
+      }
+    }
+  }
+
   // Fail closed in production or whenever auth is explicitly configured
   if (
     nodeEnv === "production" ||
     Boolean(expectedOperatorToken) ||
-    Boolean(cfTeamDomain && cfAud)
+    Boolean(cfTeamDomain && cfAud) ||
+    Boolean(process.env.BETTER_AUTH_SECRET)
   ) {
     return {
       authorized: false,

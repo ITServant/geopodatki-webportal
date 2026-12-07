@@ -13,7 +13,7 @@ Pre-flight verification (`docs/verification/2026-12-kernel-strapi.md`) confirmed
 Drop Strapi v5 from the target architecture:
 
 1. Editorial, legal, and guide content moves to MDX-as-code (`apps/ui/content/**/*.mdx`, `ADR-0004`).
-2. Curated operational data (`opn_rule`, `ops.company`, `ops.offer`, `pricing.*`) moves to Drizzle schemas in `packages/mod-ops` and `cadastre_meta`, authored through `apps/control-plane` (`ops.geopodatki.si`).
+2. Curated operational data (`opn_rule`, `ops.company`, `ops.offer`, `pricing.*`) moves to Drizzle schemas in `packages/mod-ops` and `cadastre_meta`, authored through `apps/control-plane` (`admin.geopodatki.si`).
 3. Execute removal in two stages: Stage A updates docs/ADRs/plans while keeping `apps/strapi` on disk so `geopodatki-ui` Coolify builds stay green; Stage B (`B10`) decouples the 61 `apps/ui/src` imports and `apps/ui/Dockerfile`, then deletes `apps/strapi` and `packages/strapi-types`.
 
 ## Consequences

@@ -69,30 +69,41 @@ ENV BETTER_AUTH_SECRET=dummy-build-secret
 ARG APP_PUBLIC_URL
 ARG STRAPI_URL
 ARG STRAPI_REST_READONLY_API_KEY # Sensitive data should not be used in the ARG or ENV commands!
+ARG NEXT_PUBLIC_APP_SLUG=geopodatki
+ARG NEXT_PUBLIC_TILES_BASE_URL
+ARG NEXT_PUBLIC_MAP_GLYPHS_URL
+ARG NEXT_PUBLIC_SENTRY_DSN
+ARG NEXT_PUBLIC_ENABLE_LIQUID_GLASS
 ENV APP_PUBLIC_URL=${APP_PUBLIC_URL}
 ENV STRAPI_URL=${STRAPI_URL}
 ENV STRAPI_REST_READONLY_API_KEY=${STRAPI_REST_READONLY_API_KEY}
+ENV NEXT_PUBLIC_APP_SLUG=${NEXT_PUBLIC_APP_SLUG}
+ENV NEXT_PUBLIC_TILES_BASE_URL=${NEXT_PUBLIC_TILES_BASE_URL}
+ENV NEXT_PUBLIC_MAP_GLYPHS_URL=${NEXT_PUBLIC_MAP_GLYPHS_URL}
+ENV NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN}
+ENV NEXT_PUBLIC_ENABLE_LIQUID_GLASS=${NEXT_PUBLIC_ENABLE_LIQUID_GLASS}
 
-RUN pnpm --filter @repo/ui... build
+RUN pnpm --filter @repo/ui... build && rm -f /app/apps/${APP}/.next/standalone/.env /app/apps/${APP}/.next/standalone/.env.*
 
 # ---
-FROM node:24-alpine AS runner
+FROM node:24-slim AS runner
 ARG APP
+ENV NODE_ENV=production
 
 # Don't run production as root for security reasons
-RUN addgroup --system --gid 1001 nextjs
-RUN adduser --system --uid 1001 nextjs
-USER nextjs
+RUN groupadd --system --gid 1001 nextjs \
+  && useradd --system --uid 1001 --gid nextjs nextjs
 
-COPY --from=builder /app/apps/${APP}/next.config.mjs .
-COPY --from=builder /app/apps/${APP}/package.json .
+WORKDIR /app
 
-# Automatically leverage output traces to reduce image size - https://nextjs.org/docs/app/api-reference/config/next-config-js/output
-# next.config.mjs's `output` options has to be set to "standalone" to make this work (see README)
 COPY --from=builder --chown=nextjs:nextjs /app/apps/${APP}/.next/standalone ./
 COPY --from=builder --chown=nextjs:nextjs /app/apps/${APP}/.next/static ./apps/${APP}/.next/static
 COPY --from=builder --chown=nextjs:nextjs /app/apps/${APP}/public ./apps/${APP}/public
+COPY --from=builder --chown=nextjs:nextjs /app/apps/${APP}/content ./apps/${APP}/content
 
-WORKDIR /apps/${APP}
+USER nextjs
+WORKDIR /app/apps/${APP}
 EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 CMD ["node", "server.js"]

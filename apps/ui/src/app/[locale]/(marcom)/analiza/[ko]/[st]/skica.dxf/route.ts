@@ -1,6 +1,7 @@
 import { computeArtifactSha256 } from "@itservant/mod-cadastre"
 import { NextResponse, type NextRequest } from "next/server"
 
+import { buildAnalizaDxf } from "@/lib/analiza-cad-export"
 import {
   buildAnalizaFromSummary,
   verifyPaidParcelEntitlement,
@@ -8,14 +9,28 @@ import {
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 
+function safeDecode(raw: string): string {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}
+
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ ko: string; st: string }> }
 ) {
   const { ko, st } = await context.params
   const koId = Number(ko)
-  const parcelNumber = decodeURIComponent(st)
+  const parcelNumber = safeDecode(st)
   const parcelsParam = req.nextUrl.searchParams.get("parcels")
+  const rawBuffer = Number(req.nextUrl.searchParams.get("buffer") ?? "100")
+  const bufferM =
+    Number.isFinite(rawBuffer) && rawBuffer >= 20 && rawBuffer <= 500
+      ? Math.round(rawBuffer)
+      : 100
+
   const summary =
     Number.isSafeInteger(koId) && koId > 0
       ? await getMergedFreeParcelSummary(koId, parcelNumber, parcelsParam)
@@ -52,12 +67,16 @@ export async function GET(
 
   const elaborate = await buildAnalizaFromSummary(summary)
   const contentHash = computeArtifactSha256(elaborate, "1.0.0")
+  const dxfContent = buildAnalizaDxf(summary, elaborate, bufferM)
+  const safeFileParcel = summary.parcelNumber.replaceAll(/[^a-zA-Z0-9_-]/g, "_")
 
-  return NextResponse.json({
-    status: "queued",
-    format: "dxf",
-    srs: "EPSG:3794",
-    contentHash,
-    objectKey: `geopodatki-exports/dxf/${contentHash}.dxf`,
+  return new NextResponse(dxfContent, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/dxf; charset=utf-8",
+      "Content-Disposition": `attachment; filename="skica-${String(koId)}-${safeFileParcel}.dxf"`,
+      ETag: `"${contentHash}"`,
+      "Cache-Control": "private, no-store",
+    },
   })
 }

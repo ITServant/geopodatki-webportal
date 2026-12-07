@@ -4,10 +4,12 @@ import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
 import { getEnvVar } from "@/lib/env-vars"
+import { getTrustedClientIp } from "@/lib/rate-limit"
 
 const BRAND_ID = "geopodatki"
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000
 const RATE_LIMIT_MAX_REQUESTS = 10
+const MAX_LEAD_BUCKETS = 5000
 
 const ipRequests = new Map<string, number[]>()
 
@@ -42,18 +44,17 @@ function isRateLimited(ip: string): boolean {
   }
 
   recent.push(now)
+  if (!ipRequests.has(ip) && ipRequests.size >= MAX_LEAD_BUCKETS) {
+    const oldestIp = ipRequests.keys().next().value
+    if (oldestIp !== undefined) ipRequests.delete(oldestIp)
+  }
   ipRequests.set(ip, recent)
 
   return false
 }
 
 function getClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for")
-  if (forwarded) {
-    return forwarded.split(",", 1)[0]?.trim() || "unknown"
-  }
-
-  return req.headers.get("x-real-ip")?.trim() || "unknown"
+  return getTrustedClientIp(req.headers)
 }
 
 /**
@@ -232,7 +233,11 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     )
   } catch (error) {
-    console.error("Failed to persist CRM waitlist lead:", error)
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "unknown"
+    console.error("Failed to persist CRM waitlist lead", { code })
 
     return NextResponse.json(
       { error: "Failed to persist lead" },

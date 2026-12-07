@@ -11,7 +11,11 @@ import {
 import { cache } from "react"
 
 import { getGeoPool } from "./geo-db"
-import { lookupParcelByKoSt, type ParcelLookupResult } from "./gurs-wfs"
+import {
+  lookupParcelByKoSt,
+  type ParcelLookupResult,
+  type ParcelRegimesInfo,
+} from "./gurs-wfs"
 
 export interface AddressSuggestion {
   source: "gurs" | "photon"
@@ -55,13 +59,27 @@ export type FreeParcelSummaryResult =
       linkedParcels?: SummaryPdfLinkedParcel[]
       parcelRingD96?: [number, number][]
       buildingRingsD96?: [number, number][][]
+      regimes?: ParcelRegimesInfo
     }
 
 const SUMMARY_CACHE_TTL_MS = 60 * 60 * 1000
+const MAX_SUMMARY_CACHE_ENTRIES = 500
 const summaryCache = new Map<
   string,
   { expiresAt: number; value: FreeParcelSummaryResult }
 >()
+
+function setSummaryCache(key: string, value: FreeParcelSummaryResult): void {
+  if (summaryCache.has(key)) summaryCache.delete(key)
+  summaryCache.set(key, {
+    expiresAt: Date.now() + SUMMARY_CACHE_TTL_MS,
+    value,
+  })
+  if (summaryCache.size > MAX_SUMMARY_CACHE_ENTRIES) {
+    const oldest = summaryCache.keys().next().value
+    if (oldest !== undefined) summaryCache.delete(oldest)
+  }
+}
 
 export async function searchAddressSuggestions(
   query: string,
@@ -226,6 +244,7 @@ function mapLookupToSummary(live: ParcelLookupResult): FreeParcelSummaryResult {
     })),
     parcelRingD96: live.parcelRingD96,
     buildingRingsD96: live.buildingRingsD96,
+    regimes: live.regimes,
     cacheTag: `parcel:${live.parcel.eid}`,
   }
 }
@@ -368,12 +387,46 @@ async function fetchFreeParcelSummaryUncached(
 
         if (cachedEnrich) {
           const summaryFromCache = mapLookupToSummary(cachedEnrich)
-          summaryCache.set(cacheKey, {
-            expiresAt: Date.now() + SUMMARY_CACHE_TTL_MS,
-            value: summaryFromCache,
-          })
+          setSummaryCache(cacheKey, summaryFromCache)
 
           return summaryFromCache
+        }
+
+        let buildingRows: {
+          stavba_eid: string
+          year_built: number | null
+          footprint_area_m2: number | null
+          parts_count: number
+        }[] = []
+        try {
+          const buildingsRes = await pool.query<{
+            stavba_eid: string
+            year_built: number | null
+            footprint_area_m2: number | null
+            parts_count: number
+          }>(
+            `SELECT
+               b.stavba_eid,
+               b.year_built,
+               b.footprint_area_m2,
+               COALESCE((SELECT COUNT(*)::int FROM cadastre.building_parts bp WHERE bp.stavba_eid = b.stavba_eid), 0) AS parts_count
+             FROM cadastre.buildings b
+             WHERE b.parcel_eid = $1`,
+            [p.eid]
+          )
+          buildingRows = buildingsRes.rows
+        } catch {
+          buildingRows = []
+        }
+
+        if (buildingRows.length === 0) {
+          const liveFallback = await lookupParcelByKoSt(koId, normalizedParcel)
+          if (liveFallback) {
+            const mappedLive = mapLookupToSummary(liveFallback)
+            setSummaryCache(cacheKey, mappedLive)
+
+            return mappedLive
+          }
         }
 
         const gRow = geomRes.rows[0]
@@ -427,12 +480,21 @@ async function fetchFreeParcelSummaryUncached(
             operator: u.operator,
           })),
           inscribedRect,
+          buildings: buildingRows.map((b, idx) => ({
+            stavbaEid: b.stavba_eid,
+            stStavbe: String(idx + 1),
+            yearBuilt: b.year_built,
+            floors: null,
+            areaM2:
+              b.footprint_area_m2 !== null
+                ? Math.round(b.footprint_area_m2)
+                : null,
+            typeLabel: null,
+            partsCount: b.parts_count,
+          })),
           cacheTag: `parcel:${p.eid}`,
         }
-        summaryCache.set(cacheKey, {
-          expiresAt: Date.now() + SUMMARY_CACHE_TTL_MS,
-          value: dbSummary,
-        })
+        setSummaryCache(cacheKey, dbSummary)
 
         return dbSummary
       }
@@ -498,8 +560,16 @@ async function fetchFreeParcelSummaryUncached(
 
 export const getFreeParcelSummary = cache(fetchFreeParcelSummaryUncached)
 
+function safeDecodeURIComponent(raw: string): string {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}
+
 function normalizeParcelSt(raw: string): string {
-  const decoded = decodeURIComponent(raw).trim()
+  const decoded = safeDecodeURIComponent(raw).trim()
 
   return decoded.includes("/") ? decoded : decoded.replaceAll("-", "/")
 }
@@ -679,6 +749,28 @@ export async function getMergedFreeParcelSummary(
     return best
   }, null)
 
+  const evrdSet = new Set<string>()
+  let roadCorridor: string | null = null
+  let waterProtectionVvo: string | null = null
+  let zgsForestZone: string | null = null
+  let mkgpAgriClass: "K1" | "K2" | null = null
+  let natura2000 = false
+  let floodHazard: string | null = null
+  for (const s of found) {
+    const r = s.regimes
+    if (!r) continue
+    for (const h of r.evrdHeritage) evrdSet.add(h)
+    if (!roadCorridor && r.roadCorridor) roadCorridor = r.roadCorridor
+    if (!waterProtectionVvo && r.waterProtectionVvo) {
+      waterProtectionVvo = r.waterProtectionVvo
+    }
+    if (!zgsForestZone && r.zgsForestZone) zgsForestZone = r.zgsForestZone
+    if (r.mkgpAgriClass === "K1") mkgpAgriClass = "K1"
+    else if (!mkgpAgriClass && r.mkgpAgriClass === "K2") mkgpAgriClass = "K2"
+    if (r.natura2000) natura2000 = true
+    if (!floodHazard && r.floodHazard) floodHazard = r.floodHazard
+  }
+
   return {
     ...primaryRes,
     parcelNumber: found.map((s) => s.parcelNumber).join(" + "),
@@ -701,5 +793,14 @@ export async function getMergedFreeParcelSummary(
     })),
     parcelRingD96: primaryRes.parcelRingD96,
     buildingRingsD96,
+    regimes: {
+      evrdHeritage: [...evrdSet],
+      roadCorridor,
+      waterProtectionVvo,
+      zgsForestZone,
+      mkgpAgriClass,
+      natura2000,
+      floodHazard,
+    },
   }
 }

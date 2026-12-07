@@ -1,8 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server"
 
 import { fetchOverlaysInViewport } from "@/lib/gurs-wfs"
+import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
+
+const overlayLimiter = new BoundedRateLimiter(90, 60_000)
 
 export async function GET(req: NextRequest) {
+  if (!overlayLimiter.check(getTrustedClientIp(req.headers)).allowed) {
+    return NextResponse.json(
+      { type: "FeatureCollection", features: [], error: "Preveč poizvedb." },
+      { status: 429 }
+    )
+  }
+
   const modeParam = req.nextUrl.searchParams.get("mode")
 
   if (modeParam !== "namenska" && modeParam !== "omejitve") {

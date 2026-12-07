@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from "node:crypto"
+
 import { NextResponse } from "next/server"
 
 import { MODULE_REGISTRY } from "@/modules/registry.generated"
@@ -34,10 +36,19 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const webhookSecret = process.env.CONTROL_PLANE_WEBHOOK_SECRET
-  const authHeader = request.headers.get("authorization")
+  const webhookSecret = process.env.CONTROL_PLANE_WEBHOOK_SECRET?.trim()
+  if (!webhookSecret) {
+    return NextResponse.json(
+      { error: "Webhook secret is not configured" },
+      { status: 503 }
+    )
+  }
 
-  if (webhookSecret && authHeader !== `Bearer ${webhookSecret}`) {
+  const authHeader = request.headers.get("authorization") ?? ""
+  const expected = `Bearer ${webhookSecret}`
+  const authHash = createHash("sha256").update(authHeader, "utf8").digest()
+  const expectedHash = createHash("sha256").update(expected, "utf8").digest()
+  if (!timingSafeEqual(authHash, expectedHash)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 

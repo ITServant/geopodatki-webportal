@@ -10,7 +10,7 @@ Operator workflows (`price_version.publish`, `offer.create`, `order.mark_bank_pa
 
 ## Decision
 
-Route every operator mutation through a single write path in `packages/mod-ops` exposed via `apps/control-plane` (`ops.geopodatki.si`, extending `@itservant/mod-admin-ui` with Refine as headless fallback; Directus, Payload, and ToolJet rejected):
+Route every operator mutation through a single write path in `packages/mod-ops` exposed via `apps/control-plane` (`admin.geopodatki.si`, extending `@itservant/mod-admin-ui` with Refine as headless fallback; Directus, Payload, and ToolJet rejected):
 
 1. Every mutation is a named, Zod-validated, idempotent command recorded in `ops.command` with an append-only `ops.command_event` log (`REVOKE UPDATE, DELETE`).
 2. Threshold-governed commands (`refund_approval_threshold_eur`, `tax_regime.switch`, `invoice.void_and_credit`) support two configurable `ops.policy` modes:

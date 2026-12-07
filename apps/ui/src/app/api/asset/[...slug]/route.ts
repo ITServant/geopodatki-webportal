@@ -19,8 +19,15 @@ async function handler(
   request: Request,
   { params }: { params: Promise<{ slug: string[] }> }
 ) {
+  if (process.env.STRAPI_ENABLED !== "true") {
+    return NextResponse.json({ error: "Not found" }, { status: 404 })
+  }
   const { slug } = await params
-  const path = Array.isArray(slug) ? slug.join("/") : slug
+  const segments = Array.isArray(slug) ? slug : [slug]
+  if (segments.some((s) => s === "." || s === ".." || s.includes("\\"))) {
+    return NextResponse.json({ error: "Invalid path" }, { status: 400 })
+  }
+  const path = segments.join("/")
 
   if (!path.startsWith("uploads/")) {
     // allow only uploads to be fetched through this proxy

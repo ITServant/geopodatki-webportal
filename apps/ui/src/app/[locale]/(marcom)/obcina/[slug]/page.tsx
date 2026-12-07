@@ -1,5 +1,6 @@
 import { PRIMER_PRIKAZA_PARCELS } from "@itservant/mod-cadastre"
 import type { Metadata } from "next"
+import { notFound } from "next/navigation"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
@@ -15,8 +16,19 @@ interface PageProps {
   params: Promise<{ locale: Locale; slug: string }>
 }
 
-async function getMunicipalityParcels(slug: string) {
-  const name = decodeURIComponent(slug)
+const VALID_OBCINA_SLUG_RE = /^[\p{L}0-9 .,'()/-]{1,80}$/u
+
+function decodeValidObcinaSlug(slug: string): string | null {
+  try {
+    const decoded = decodeURIComponent(slug).trim()
+
+    return VALID_OBCINA_SLUG_RE.test(decoded) ? decoded : null
+  } catch {
+    return null
+  }
+}
+
+async function getMunicipalityParcels(name: string) {
   const pool = getGeoPool()
   if (pool) {
     const res = await pool.query<{
@@ -56,7 +68,7 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { slug } = await params
-  const name = decodeURIComponent(slug)
+  const name = decodeValidObcinaSlug(slug) ?? "Občina"
 
   return {
     title: `Občina ${name} — kataster in prostorski podatki | geopodatki.si`,
@@ -68,7 +80,12 @@ export default async function ObcinaPage({ params }: PageProps) {
   const { locale, slug } = await params
   setRequestLocale(locale)
 
-  const { name, parcels } = await getMunicipalityParcels(slug)
+  const validSlug = decodeValidObcinaSlug(slug)
+  if (!validSlug) {
+    notFound()
+  }
+
+  const { name, parcels } = await getMunicipalityParcels(validSlug)
   const cacheTags = parcels.map((p) => `parcel:${p.eid}`).join(",")
 
   const jsonLd = {
@@ -89,7 +106,9 @@ export default async function ObcinaPage({ params }: PageProps) {
     >
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(jsonLd).replaceAll("<", String.raw`\u003c`),
+        }}
       />
       <MarcomHeader />
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
