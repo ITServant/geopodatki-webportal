@@ -167,7 +167,7 @@
 - **Dependencies:** Phase 3 & Phase 4.
 - **Packages / Files:** `packages/mod-cadastre`, `packages/mod-commerce`, `packages/mod-crm`, `packages/mod-forms`, `packages/mod-ops`, `apps/control-plane`, `apps/worker`, `apps/ui`.
 - **Technical Tasks:**
-  1. Implement B2B subscription tiers (`b2b_pro_monthly`, `b2b_pro_plus_monthly`, `b2b_studio_monthly`, `b2b_enterprise`, `credits_10`, `credits_25`) with atomic PostgreSQL quota enforcement, scoped API keys, DXF fair-use cap (`200/day`), and batch CSV → DXF/GPKG exports.
+  1. Implement B2B subscription tiers (`b2b_pro_monthly`, `b2b_pro_plus_monthly`, `b2b_studio_monthly`, `b2b_pro_prepaid_6m`, `b2b_enterprise`) with `-20 %` annual billing, atomic PostgreSQL quota enforcement (`10/30/80` packages/mo), scoped API keys, DXF fair-use cap (`100/day`), batch CSV → DXF/GPKG exports, and the `/racun` Pro workspace.
   2. Expose `cadastre_meta.parcel_change_log` as a `spremembe na parceli` watchlist feed for B2B subscribers.
   3. Wire `recommendedNextSteps[]` hooks into `@itservant/mod-crm` + `@itservant/mod-forms` lead routing (_geodet_, _arhitekt_, _projektant_, _odvetnik_) and publish `/partnerji` directory, `/api-docs` (`mod-ops` OpenAPI), and Studio/Enterprise agency tier (offer UI, `/ponudba/[token]` accept flow, white-label own logo + `.docx`).
   4. Publish programmatic Slovenian regulatory & legalization guides as MDX in `apps/ui/content/vodnik/*` indexed into `public/search-index.json`.

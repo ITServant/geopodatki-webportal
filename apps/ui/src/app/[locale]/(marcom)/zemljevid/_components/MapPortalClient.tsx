@@ -697,6 +697,7 @@ export function MapPortalClient({
   )
   const [houseNumberInput, setHouseNumberInput] = useState("")
   const [houseSearchBusy, setHouseSearchBusy] = useState(false)
+  const [isResolvingParcel, setIsResolvingParcel] = useState(false)
   const [houseSearchError, setHouseSearchError] = useState<string | null>(null)
   const [streetHouseChips, setStreetHouseChips] = useState<OmniboxSuggestion[]>(
     []
@@ -903,15 +904,20 @@ export function MapPortalClient({
       addressLabel: string,
       centroid: [number, number] | null
     ) => {
-      const resolved = await lookupAndHighlightParcel({
-        ko: koId,
-        st: parcelNumber,
-        preserveLabel: addressLabel,
-      })
-      if (resolved) return
-      const sample = findSampleParcel(koId, parcelNumber)
-      if (sample) {
-        selectSampleParcel(sample, centroid)
+      setIsResolvingParcel(true)
+      try {
+        const resolved = await lookupAndHighlightParcel({
+          ko: koId,
+          st: parcelNumber,
+          preserveLabel: addressLabel,
+        })
+        if (resolved) return
+        const sample = findSampleParcel(koId, parcelNumber)
+        if (sample) {
+          selectSampleParcel(sample, centroid)
+        }
+      } finally {
+        setIsResolvingParcel(false)
       }
     },
     [lookupAndHighlightParcel, selectSampleParcel]
@@ -925,6 +931,7 @@ export function MapPortalClient({
         flyToCoordinates(item.centroid, 17.2)
       }
       if (item.koId !== null && item.parcelNumber) {
+        setSheetState("peek")
         void resolveKoStSuggestion(
           item.koId,
           item.parcelNumber,
@@ -943,6 +950,7 @@ export function MapPortalClient({
         const [lon, lat] = toWgs84(item.centroid)
         setMatchedParcel(null)
         setMatchedBuildings(null)
+        setIsResolvingParcel(true)
         setPendingLocation({
           label: item.addressLabel,
           coords: [lon, lat],
@@ -953,11 +961,18 @@ export function MapPortalClient({
           coords: [lon, lat],
         })
         setSheetState("peek")
-        void lookupAndHighlightParcel({
-          lon,
-          lat,
-          preserveLabel: item.addressLabel,
-        })
+        async function resolveHouseParcel() {
+          try {
+            await lookupAndHighlightParcel({
+              lon,
+              lat,
+              preserveLabel: item.addressLabel,
+            })
+          } finally {
+            setIsResolvingParcel(false)
+          }
+        }
+        resolveHouseParcel()
 
         return
       }
@@ -2264,6 +2279,25 @@ export function MapPortalClient({
             >
               Poročilo in DXF od 9,90 €
             </Link>
+          </div>
+        </div>
+      )
+    }
+
+    if (isResolvingParcel && !matchedParcel) {
+      return (
+        <div className="space-y-4 py-2" aria-live="polite">
+          <div className="flex items-center gap-2 text-sm font-semibold text-[var(--gp-ink)]">
+            <span className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--gp-accent)]" />
+            Pridobivamo podatke o parceli...
+          </div>
+          <div className="space-y-2.5 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4">
+            <div className="h-4 w-2/3 animate-pulse rounded bg-[var(--gp-surface-muted)]" />
+            <div className="h-3 w-1/2 animate-pulse rounded bg-[var(--gp-surface-muted)]" />
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <div className="h-12 animate-pulse rounded-lg bg-[var(--gp-surface-muted)]" />
+              <div className="h-12 animate-pulse rounded-lg bg-[var(--gp-surface-muted)]" />
+            </div>
           </div>
         </div>
       )

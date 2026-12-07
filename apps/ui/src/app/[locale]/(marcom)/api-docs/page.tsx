@@ -4,8 +4,13 @@ import type { Metadata } from "next"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import { Link } from "@/lib/navigation"
 
 import { CopySnippetButton } from "./_components/CopySnippetButton"
+
+function formatIntSI(n: number): string {
+  return String(Math.round(n)).replaceAll(/\B(?=(\d{3})+(?!\d))/g, " ")
+}
 
 export const metadata: Metadata = {
   title: "API dokumentacija | geopodatki.si",
@@ -79,7 +84,7 @@ export default function ApiDocsPage() {
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
       <MarcomHeader />
-      <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div className="space-y-3">
           <h1 className="text-2xl font-semibold tracking-tight">
             API dokumentacija (OpenAPI 3.1)
@@ -105,6 +110,12 @@ export default function ApiDocsPage() {
               text="https://geopodatki.si/api/openapi.json"
               label="Kopiraj URL"
             />
+            <Link
+              href="/racun"
+              className="inline-flex min-h-[36px] items-center rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+            >
+              Ustvarite X-API-Key v Moj račun
+            </Link>
           </div>
         </div>
 
@@ -187,12 +198,14 @@ export default function ApiDocsPage() {
               {tiers.map((tier) => (
                 <tr key={tier.name}>
                   <td className="px-4 py-3 font-medium">{tier.name}</td>
-                  <td className="px-4 py-3 font-mono">{tier.monthlyReports}</td>
                   <td className="px-4 py-3 font-mono">
-                    {tier.dailyDxfHardBlock}
+                    {formatIntSI(tier.monthlyReports)}
                   </td>
                   <td className="px-4 py-3 font-mono">
-                    {tier.monthlyApiRequests}
+                    {formatIntSI(tier.dailyDxfHardBlock)}
+                  </td>
+                  <td className="px-4 py-3 font-mono">
+                    {formatIntSI(tier.monthlyApiRequests)}
                   </td>
                   <td className="px-4 py-3 text-[var(--gp-ink-muted)]">
                     Brez prenosa
@@ -202,9 +215,8 @@ export default function ApiDocsPage() {
             </tbody>
           </table>
         </div>
-
-        <MarcomFooter />
       </div>
+      <MarcomFooter />
     </div>
   )
 }

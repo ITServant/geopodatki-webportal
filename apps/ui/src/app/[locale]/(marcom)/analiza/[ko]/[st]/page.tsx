@@ -135,22 +135,22 @@ export default async function AnalizaPage({
 
   const unlockOptions = [
     {
-      sku: "pdf_report",
-      title: "Poročilo o nepremičnini (PDF)",
-      price: priceBySku.get("pdf_report") ?? 14.9,
-      desc: "GZ-1C preverjanje legalizacije, OPN pravila, mnenjedajalci in varna opozorila.",
+      sku: "dxf_only",
+      title: "CAD paket (DXF + GPKG)",
+      price: priceBySku.get("dxf_only") ?? 9.9,
+      desc: "AutoCAD R2018 DXF v EPSG:3794 (D96/TM) in GPKG s 100 m kontekstnim pasom.",
     },
     {
-      sku: "dxf_only",
-      title: "DXF (EPSG:3794) + GPKG",
-      price: priceBySku.get("dxf_only") ?? 9.9,
-      desc: "AutoCAD R2018 DXF v D96/TM in GPKG s 100 m kontekstnim pasom.",
+      sku: "pdf_report",
+      title: "Poročilo o nepremičnini",
+      price: priceBySku.get("pdf_report") ?? 14.9,
+      desc: "GZ-1C analiza legalizacije, OPN pravila s citati, mnenjedajalci in varna opozorila.",
     },
     {
       sku: "bundle_pdf_dxf",
-      title: "Paket poročilo + DXF + GPKG",
+      title: "Celoten paket (Poročilo + DXF + GPKG)",
       price: priceBySku.get("bundle_pdf_dxf") ?? 19.9,
-      desc: "Celotno poročilo in geodetski izvoz DXF/GPKG v enem paketu.",
+      desc: "Prihranek 4,90 €. Velja tudi za združeno gradbeno parcelo do 5 parcel.",
     },
   ]
 

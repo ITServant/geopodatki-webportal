@@ -20,9 +20,9 @@ export {
 export {
   BUSINESS_RATE_CARD,
   CONSUMER_RATE_CARD,
-  CREDITS_RATE_CARD,
   ENTITLEMENT_MATRIX,
   NON_VAT_PRICE_LABEL,
+  PREPAID_PRO_SEPA_OPTION,
   type PriceVersionDisplay,
 } from "./pricing/catalog.js"
 export {

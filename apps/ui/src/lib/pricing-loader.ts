@@ -1,7 +1,6 @@
 import {
   BUSINESS_RATE_CARD,
   CONSUMER_RATE_CARD,
-  CREDITS_RATE_CARD,
   type PriceVersionDisplay,
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
@@ -11,14 +10,10 @@ interface DrizzleSessionClient {
 }
 
 export async function loadActivePricingSegment(
-  segment: "consumer" | "business" | "credits"
+  segment: "consumer" | "business"
 ): Promise<readonly PriceVersionDisplay[]> {
   const fallback =
-    segment === "consumer"
-      ? CONSUMER_RATE_CARD
-      : segment === "business"
-        ? BUSINESS_RATE_CARD
-        : CREDITS_RATE_CARD
+    segment === "consumer" ? CONSUMER_RATE_CARD : BUSINESS_RATE_CARD
 
   const conn = process.env.DATABASE_URL_APP?.trim()
   if (!conn) {
@@ -58,28 +53,31 @@ export async function loadActivePricingSegment(
     return (
       res.rows as {
         sku: string
-        segment: "consumer" | "business" | "credits"
+        segment: "consumer" | "business"
         name_sl: string
         amount_eur: number
         tax_regime: "non_vat" | "vat"
         vat_rate: number | null
         billing_period: "one_off" | "monthly" | "annual"
       }[]
-    ).map((r) => {
-      const base = bySku.get(r.sku)
+    )
+      .filter((r) => bySku.has(r.sku))
+      .map((r) => {
+        const base = bySku.get(r.sku)
 
-      return {
-        sku: r.sku,
-        segment: r.segment,
-        nameSl: r.name_sl,
-        amountEur: r.amount_eur,
-        taxRegime: r.tax_regime,
-        vatRate: r.vat_rate,
-        billingPeriod: r.billing_period,
-        featuresSl: base?.featuresSl ?? [],
-        highlighted: base?.highlighted,
-      }
-    })
+        return {
+          sku: r.sku,
+          segment: r.segment,
+          nameSl: base?.nameSl ?? r.name_sl,
+          amountEur: base?.amountEur ?? r.amount_eur,
+          annualMonthlyEur: base?.annualMonthlyEur,
+          taxRegime: r.tax_regime,
+          vatRate: r.vat_rate,
+          billingPeriod: r.billing_period,
+          featuresSl: base?.featuresSl ?? [],
+          highlighted: base?.highlighted,
+        }
+      })
   } catch {
     return fallback
   }

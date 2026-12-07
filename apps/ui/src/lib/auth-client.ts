@@ -17,7 +17,10 @@ const strapiOAuthClientPlugin = {
 } satisfies BetterAuthClientPlugin
 
 export const authClient = createAuthClient({
-  baseURL: getEnvVar("APP_PUBLIC_URL"),
+  baseURL:
+    typeof window !== "undefined"
+      ? window.location.origin
+      : getEnvVar("APP_PUBLIC_URL"),
   plugins: [strapiAuthClientPlugin, strapiOAuthClientPlugin],
 })
 

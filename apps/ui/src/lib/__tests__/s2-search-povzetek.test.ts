@@ -76,12 +76,12 @@ describe("Sprint S2 /api/search/suggest & /povzetek PDF", () => {
     fetchSpy.mockRestore()
   })
 
-  it("streams a 2-page watermarked PDF and enforces 5 downloads/IP/day", async () => {
+  it("streams a 1-page watermarked PDF and enforces 10 downloads/IP/hour", async () => {
     const context = {
       params: Promise.resolve({ locale: "sl", ko: "1736", st: "412/3" }),
     }
 
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 10; i++) {
       const req = new NextRequest(
         "http://localhost/povzetek/1736/412%2F3/pdf",
         { headers: { "x-forwarded-for": "203.0.113.55" } }
@@ -97,13 +97,13 @@ describe("Sprint S2 /api/search/suggest & /povzetek PDF", () => {
       }
     }
 
-    const sixth = await pdfGet(
+    const eleventh = await pdfGet(
       new NextRequest("http://localhost/povzetek/1736/412%2F3/pdf", {
         headers: { "x-forwarded-for": "203.0.113.55" },
       }),
       context
     )
-    expect(sixth.status).toBe(429)
-    expect(sixth.headers.get("Retry-After")).toBeTruthy()
+    expect(eleventh.status).toBe(429)
+    expect(eleventh.headers.get("Retry-After")).toBeTruthy()
   })
 })

@@ -22,10 +22,9 @@ export default async function CenikZasebnikiPage({
   const { locale } = await params
   setRequestLocale(locale)
 
-  const [consumerItems, businessPlans, creditPacks] = await Promise.all([
+  const [consumerItems, businessPlans] = await Promise.all([
     loadActivePricingSegment("consumer"),
     loadActivePricingSegment("business"),
-    loadActivePricingSegment("credits"),
   ])
 
   return (
@@ -33,7 +32,6 @@ export default async function CenikZasebnikiPage({
       initialTab="zasebniki"
       consumerItems={consumerItems}
       businessPlans={businessPlans}
-      creditPacks={creditPacks}
       nonVatLabel={NON_VAT_PRICE_LABEL}
     />
   )

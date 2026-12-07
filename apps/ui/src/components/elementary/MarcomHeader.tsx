@@ -1,10 +1,11 @@
 "use client"
 
-import { ChevronDown, Wrench } from "lucide-react"
+import { ChevronDown, User, Wrench } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Logo } from "@/components/brand/Logo"
 import { ThemeToggle } from "@/components/theme/ThemeToggle"
+import { getSessionCSR } from "@/lib/auth-client"
 import { Link } from "@/lib/navigation"
 
 const NAV_LINKS = [
@@ -22,7 +23,22 @@ const ADVANCED_TOOLS = [
 
 export function MarcomHeader() {
   const [toolsOpen, setToolsOpen] = useState(false)
+  const [isSignedIn, setIsSignedIn] = useState(false)
   const menuRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    async function checkSession() {
+      try {
+        const res = await getSessionCSR()
+        if (res.data?.user) {
+          setIsSignedIn(true)
+        }
+      } catch {
+        // Ignore session fetch errors on public pages
+      }
+    }
+    checkSession()
+  }, [])
 
   useEffect(() => {
     const onOutside = (event: MouseEvent) => {
@@ -66,8 +82,18 @@ export function MarcomHeader() {
           ))}
         </nav>
 
-        {/* Right: Napredna orodja dropdown + ThemeToggle */}
+        {/* Right: Napredna orodja dropdown + Moj račun / Prijava + ThemeToggle */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <Link
+            href="/racun"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 text-xs font-medium text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:bg-[var(--gp-surface-muted)] sm:px-3 sm:text-sm"
+          >
+            <User
+              className="h-3.5 w-3.5 text-[var(--gp-accent)]"
+              aria-hidden="true"
+            />
+            <span>{isSignedIn ? "Moj račun" : "Prijava"}</span>
+          </Link>
           <div ref={menuRef} className="relative">
             <button
               type="button"

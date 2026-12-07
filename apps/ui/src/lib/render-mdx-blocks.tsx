@@ -4,6 +4,25 @@ import { Link } from "@/lib/navigation"
 
 const INLINE_TOKEN_RE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g
 
+function renderCodeSpans(text: string, keyPrefix: string): ReactNode[] {
+  const parts = text.split(/(`[^`]+`)/g)
+
+  return parts.map((part, idx) => {
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code
+          key={`${keyPrefix}-code-${String(idx)}`}
+          className="rounded bg-[var(--gp-surface-muted)] px-1.5 py-0.5 font-mono text-[0.9em] text-[var(--gp-ink)]"
+        >
+          {part.slice(1, -1)}
+        </code>
+      )
+    }
+
+    return <span key={`${keyPrefix}-txt-${String(idx)}`}>{part}</span>
+  })
+}
+
 export function renderInlineMarkdown(text: string): ReactNode[] {
   const tokens = text.split(INLINE_TOKEN_RE)
 
@@ -12,7 +31,7 @@ export function renderInlineMarkdown(text: string): ReactNode[] {
     if (token.startsWith("**") && token.endsWith("**")) {
       return (
         <strong key={key} className="font-semibold text-[var(--gp-ink)]">
-          {token.slice(2, -2)}
+          {renderCodeSpans(token.slice(2, -2), key)}
         </strong>
       )
     }
@@ -20,7 +39,7 @@ export function renderInlineMarkdown(text: string): ReactNode[] {
       return (
         <code
           key={key}
-          className="rounded bg-[var(--gp-surface-muted)] px-1.5 py-0.5 font-mono text-xs text-[var(--gp-ink)]"
+          className="rounded bg-[var(--gp-surface-muted)] px-1.5 py-0.5 font-mono text-[0.9em] text-[var(--gp-ink)]"
         >
           {token.slice(1, -1)}
         </code>
@@ -81,7 +100,7 @@ export function renderMdxBlocks(rawContent: string): ReactNode[] {
           id={anchorId}
           className="pt-4 text-xl font-bold tracking-tight text-[var(--gp-ink)]"
         >
-          {headingText}
+          {renderInlineMarkdown(headingText)}
         </h2>
       )
     }
@@ -91,18 +110,37 @@ export function renderMdxBlocks(rawContent: string): ReactNode[] {
           key={blockKey}
           className="pt-2 text-base font-semibold text-[var(--gp-ink)]"
         >
-          {block.slice(4).trim()}
+          {renderInlineMarkdown(block.slice(4).trim())}
         </h3>
+      )
+    }
+    if (block.startsWith("#### ")) {
+      return (
+        <h4
+          key={blockKey}
+          className="pt-1 text-sm font-semibold text-[var(--gp-ink)]"
+        >
+          {renderInlineMarkdown(block.slice(5).trim())}
+        </h4>
       )
     }
 
     const lines = block.split("\n").map((l) => l.trim())
     if (lines.every((l) => l.startsWith("- "))) {
       return (
-        <ul key={blockKey} className="list-disc space-y-2 pl-5">
+        <ul key={blockKey} className="space-y-3 pl-1">
           {lines.map((l, liIdx) => (
-            <li key={`${blockKey}-ul-${String(liIdx)}`}>
-              {renderInlineMarkdown(l.slice(2))}
+            <li
+              key={`${blockKey}-ul-${String(liIdx)}`}
+              className="flex items-start gap-3 leading-relaxed"
+            >
+              <span
+                aria-hidden="true"
+                className="mt-2.5 h-0.5 w-3 shrink-0 rounded-full bg-[var(--gp-accent)]"
+              />
+              <span className="min-w-0 flex-1">
+                {renderInlineMarkdown(l.slice(2))}
+              </span>
             </li>
           ))}
         </ul>

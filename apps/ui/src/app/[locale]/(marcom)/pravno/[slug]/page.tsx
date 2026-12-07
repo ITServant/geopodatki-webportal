@@ -11,6 +11,7 @@ import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { Link } from "@/lib/navigation"
 import { renderMdxBlocks } from "@/lib/render-mdx-blocks"
+import { safeJsonLd } from "@/lib/safe-json-ld"
 
 const LEGAL_DOCS = [
   {
@@ -91,8 +92,66 @@ export default async function PravnoDocPage({
 
   const siblingDocs = LEGAL_DOCS.filter((item) => item.slug !== slug)
 
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Article",
+        headline: doc.title,
+        description: doc.description,
+        inLanguage: "sl",
+        publisher: {
+          "@type": "Organization",
+          name: "ECO VIVO d.o.o.",
+          url: "https://geopodatki.si",
+        },
+        mainEntityOfPage: `https://geopodatki.si/pravno/${slug}`,
+      },
+      {
+        "@type": "FAQPage",
+        mainEntity: [
+          {
+            "@type": "Question",
+            name: doc.title,
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: doc.description,
+            },
+          },
+        ],
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: "Domov",
+            item: "https://geopodatki.si/",
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: "Pravno",
+            item: "https://geopodatki.si/pravno",
+          },
+          {
+            "@type": "ListItem",
+            position: 3,
+            name: doc.title,
+            item: `https://geopodatki.si/pravno/${slug}`,
+          },
+        ],
+      },
+    ],
+  }
+
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
+      />
       <MarcomHeader />
       <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         {/* Top Breadcrumb + Back Buttons */}

@@ -14,21 +14,21 @@ export interface B2bQuotaLimits {
 
 export const B2B_QUOTA_TIERS: Record<B2bQuotaSku, B2bQuotaLimits> = {
   b2b_pro_monthly: {
-    monthlyReports: 8,
-    dailyDxfHardBlock: 200,
+    monthlyReports: 10,
+    dailyDxfHardBlock: 100,
     monthlyApiRequests: 1000,
     rolloverAllowed: false,
   },
   b2b_pro_plus_monthly: {
-    monthlyReports: 25,
-    dailyDxfHardBlock: 200,
+    monthlyReports: 30,
+    dailyDxfHardBlock: 100,
     monthlyApiRequests: 5000,
     rolloverAllowed: false,
   },
   b2b_studio_monthly: {
-    monthlyReports: 60,
-    dailyDxfHardBlock: 200,
-    monthlyApiRequests: 25_000,
+    monthlyReports: 80,
+    dailyDxfHardBlock: 100,
+    monthlyApiRequests: 20_000,
     rolloverAllowed: false,
   },
 }

@@ -82,6 +82,17 @@ export function IskalnikClient({
             Filtrirajte zemljišča glede na namensko rabo, velikost, urejenost
             meje in naklon terena.
           </p>
+          <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3.5 py-2 text-xs text-[var(--gp-ink-muted)]">
+            Javna beta: kriterijsko iskanje trenutno pokriva indeksirane k.o. —
+            za celotno Slovenijo uporabite{" "}
+            <Link
+              href="/"
+              className="font-semibold text-[var(--gp-accent)] underline"
+            >
+              interaktivni zemljevid
+            </Link>
+            .
+          </p>
         </div>
 
         <form

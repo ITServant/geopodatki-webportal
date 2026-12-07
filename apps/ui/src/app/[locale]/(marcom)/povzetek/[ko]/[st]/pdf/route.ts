@@ -2,11 +2,12 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import { formatDateSI } from "@/lib/format-si"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
+import { verifySummaryPdfToken } from "@/lib/pdf-token"
 import { getTrustedClientIp } from "@/lib/rate-limit"
 import { buildUnicodeSummaryPdf } from "@/lib/unicode-summary-pdf"
 
-const DAY_MS = 24 * 60 * 60 * 1000
-const DAILY_PDF_LIMIT = 5
+const HOUR_MS = 60 * 60 * 1000
+const HOURLY_PDF_LIMIT = 10
 const MAX_PDF_RATE_ENTRIES = 5000
 const pdfRateBucket = new Map<string, number[]>()
 
@@ -23,13 +24,16 @@ function checkPdfRateLimit(ip: string): {
   retryAfterSec: number
 } {
   const now = Date.now()
-  const cutoff = now - DAY_MS
+  const cutoff = now - HOUR_MS
   const recent = (pdfRateBucket.get(ip) ?? []).filter((ts) => ts > cutoff)
 
-  if (recent.length >= DAILY_PDF_LIMIT) {
+  if (recent.length >= HOURLY_PDF_LIMIT) {
     pdfRateBucket.set(ip, recent)
     const oldest = recent[0] ?? now
-    const retryAfterSec = Math.max(1, Math.ceil((oldest + DAY_MS - now) / 1000))
+    const retryAfterSec = Math.max(
+      1,
+      Math.ceil((oldest + HOUR_MS - now) / 1000)
+    )
 
     return { limited: true, retryAfterSec }
   }
@@ -54,7 +58,7 @@ export async function GET(
     return NextResponse.json(
       {
         error:
-          "Dosegli ste dnevno omejitev 5 brezplačnih prenosov PDF povzetka.",
+          "Dosegli ste urno omejitev 10 brezplačnih prenosov PDF povzetka.",
       },
       {
         status: 429,
@@ -75,6 +79,34 @@ export async function GET(
   } catch {
     parcelNumber = st
   }
+  const token = req.nextUrl.searchParams.get("t")
+  const referer = req.headers.get("referer") ?? ""
+  const isSameOrigin =
+    referer.includes("geopodatki.si") ||
+    referer.includes("localhost") ||
+    referer.includes("127.0.0.1")
+  const tokenValid = verifySummaryPdfToken(
+    token,
+    koId,
+    parcelNumber.replaceAll("-", "/")
+  )
+  const tokenValidRaw = verifySummaryPdfToken(token, koId, parcelNumber)
+
+  if (
+    process.env.NODE_ENV === "production" &&
+    !tokenValid &&
+    !tokenValidRaw &&
+    !isSameOrigin
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Prenos PDF povzetka zahteva veljaven žeton s spletne strani /povzetek.",
+      },
+      { status: 403 }
+    )
+  }
+
   const parcelsParam = req.nextUrl.searchParams.get("parcels")
   const summary = await getMergedFreeParcelSummary(
     koId,

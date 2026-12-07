@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic"
 export const metadata: Metadata = {
   title: "Cenik | geopodatki.si",
   description:
-    "Pregled cen za zasebnike (enkratna poročila in DXF/GPKG) ter podjetja (paketi Pro, Pro+, Studio in krediti). Cena je končna.",
+    "Pregled cen za zasebnike (enkratna poročila in DXF/GPKG) ter podjetja (paketi Pro, Pro+ in Studio). Cena je končna.",
 }
 
 export default async function CenikPage({
@@ -30,10 +30,9 @@ export default async function CenikPage({
   const initialTab: CenikTab =
     query.tab === "podjetja" ? "podjetja" : "zasebniki"
 
-  const [consumerItems, businessPlans, creditPacks] = await Promise.all([
+  const [consumerItems, businessPlans] = await Promise.all([
     loadActivePricingSegment("consumer"),
     loadActivePricingSegment("business"),
-    loadActivePricingSegment("credits"),
   ])
 
   return (
@@ -41,7 +40,6 @@ export default async function CenikPage({
       initialTab={initialTab}
       consumerItems={consumerItems}
       businessPlans={businessPlans}
-      creditPacks={creditPacks}
       nonVatLabel={NON_VAT_PRICE_LABEL}
     />
   )

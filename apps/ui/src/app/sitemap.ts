@@ -19,10 +19,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     return []
   }
 
-  const baseUrl = getEnvVar("APP_PUBLIC_URL")
-  if (!baseUrl) {
-    return []
-  }
+  const baseUrl = getEnvVar("APP_PUBLIC_URL") || "https://geopodatki.si"
 
   const rootUrl = new URL("/", baseUrl)
   const zemljevidUrl = new URL("/zemljevid", baseUrl)
@@ -132,6 +129,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.8,
     },
     ...[
+      "/cenik",
+      "/racun",
       "/vodnik/kako-brati-povzetek",
       "/vodnik/legalizacija-gz-1c",
       "/pravno/impressum",

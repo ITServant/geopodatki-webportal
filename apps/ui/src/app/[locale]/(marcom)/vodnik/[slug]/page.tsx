@@ -11,6 +11,7 @@ import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { Link } from "@/lib/navigation"
 import { renderMdxBlocks } from "@/lib/render-mdx-blocks"
+import { safeJsonLd } from "@/lib/safe-json-ld"
 
 const GUIDES_LIST = [
   {
@@ -89,8 +90,71 @@ export default async function VodnikGuidePage({
     notFound()
   }
 
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Article",
+        headline: guide.title,
+        description: guide.description,
+        inLanguage: "sl",
+        author: {
+          "@type": "Organization",
+          name: "ECO VIVO d.o.o.",
+          url: "https://geopodatki.si",
+        },
+        publisher: {
+          "@type": "Organization",
+          name: "geopodatki.si",
+          url: "https://geopodatki.si",
+        },
+        mainEntityOfPage: `https://geopodatki.si/vodnik/${slug}`,
+      },
+      {
+        "@type": "FAQPage",
+        mainEntity: [
+          {
+            "@type": "Question",
+            name: guide.title,
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: guide.description,
+            },
+          },
+        ],
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: "Domov",
+            item: "https://geopodatki.si/",
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: "Vodnik",
+            item: "https://geopodatki.si/vodnik",
+          },
+          {
+            "@type": "ListItem",
+            position: 3,
+            name: guide.title,
+            item: `https://geopodatki.si/vodnik/${slug}`,
+          },
+        ],
+      },
+    ],
+  }
+
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
+      />
       <MarcomHeader />
       <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">

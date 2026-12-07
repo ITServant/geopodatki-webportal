@@ -32,6 +32,9 @@ export function AnalizaUnlockClient({
   const [paymentMethod, setPaymentMethod] = useState<"card" | "bank_transfer">(
     "card"
   )
+  const [buyerEmail, setBuyerEmail] = useState("")
+  const [companyName, setCompanyName] = useState("")
+  const [taxNumber, setTaxNumber] = useState("")
   const [promoCode, setPromoCode] = useState("")
   const [promoBusy, setPromoBusy] = useState(false)
   const [promoError, setPromoError] = useState<string | null>(null)
@@ -44,6 +47,9 @@ export function AnalizaUnlockClient({
     paymentMethod: string
     amountEur: number
     taxClause: string
+    checkoutUrl?: string
+    demoMode?: boolean
+    message?: string
     upn?: { reference: string; purpose: string; termDays: number }
   }>(null)
 
@@ -83,8 +89,16 @@ export function AnalizaUnlockClient({
     }
   }
 
-  const handleCheckout = async () => {
+  const handleCheckout = async (e: React.FormEvent) => {
+    e.preventDefault()
     if (!activeOption) return
+    if (!buyerEmail.trim() || !buyerEmail.includes("@")) {
+      setCheckoutError(
+        "Vnesite veljaven e-poštni naslov kupca za dostavo dokumentacije."
+      )
+
+      return
+    }
     setCheckoutBusy(true)
     setCheckoutError(null)
     setCheckoutResult(null)
@@ -96,6 +110,9 @@ export function AnalizaUnlockClient({
           sku: activeOption.sku,
           paymentMethod,
           parcelEid,
+          buyerEmail: buyerEmail.trim(),
+          companyName: companyName.trim() || undefined,
+          taxNumber: taxNumber.trim() || undefined,
         }),
       })
       const data = (await res.json()) as {
@@ -103,6 +120,9 @@ export function AnalizaUnlockClient({
         paymentMethod?: string
         amountEur?: number
         taxClause?: string
+        checkoutUrl?: string
+        demoMode?: boolean
+        message?: string
         upn?: { reference: string; purpose: string; termDays: number }
         error?: string
       }
@@ -111,11 +131,18 @@ export function AnalizaUnlockClient({
 
         return
       }
+      if (data.checkoutUrl) {
+        window.location.assign(data.checkoutUrl)
+
+        return
+      }
       setCheckoutResult({
         orderId: data.orderId,
         paymentMethod: data.paymentMethod ?? paymentMethod,
         amountEur: data.amountEur ?? activeOption.price,
         taxClause: data.taxClause ?? NON_VAT_PRICE_LABEL,
+        demoMode: data.demoMode,
+        message: data.message,
         upn: data.upn,
       })
     } catch {
@@ -128,17 +155,32 @@ export function AnalizaUnlockClient({
   return (
     <div className="space-y-6">
       {/* Package Cards */}
-      <section className="grid gap-4 sm:grid-cols-3">
+      <section
+        role="radiogroup"
+        aria-label="Izbira paketa za analizo parcele"
+        className="grid gap-4 sm:grid-cols-3"
+      >
         {unlockOptions.map((item) => {
           const selected = item.sku === selectedSku
 
           return (
             <div
               key={item.sku}
-              className={`gp-price flex flex-col justify-between rounded-xl border p-5 transition ${
+              role="radio"
+              aria-checked={selected}
+              tabIndex={0}
+              onClick={() => {
+                setSelectedSku(item.sku)
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" && e.key !== " ") return
+                e.preventDefault()
+                setSelectedSku(item.sku)
+              }}
+              className={`gp-price flex cursor-pointer flex-col justify-between rounded-xl border p-5 transition ${
                 selected
-                  ? "border-[var(--gp-accent-strong)] bg-[var(--gp-surface)] ring-1 ring-[var(--gp-accent-strong)]"
-                  : "border-[var(--gp-line)] bg-[var(--gp-surface)]"
+                  ? "border-[var(--gp-accent-strong)] bg-[var(--gp-surface)] ring-2 ring-[var(--gp-accent-strong)]/25"
+                  : "border-[var(--gp-line)] bg-[var(--gp-surface)] hover:border-[var(--gp-accent)]"
               }`}
             >
               <div>
@@ -152,19 +194,15 @@ export function AnalizaUnlockClient({
                   {item.desc}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedSku(item.sku)
-                }}
+              <span
                 className={`mt-5 inline-flex justify-center rounded-full px-4 py-2 text-sm font-semibold transition ${
                   selected
                     ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
-                    : "border border-[var(--gp-line-control)] bg-[var(--gp-bg)] text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
+                    : "border border-[var(--gp-line-control)] bg-[var(--gp-bg)] text-[var(--gp-ink)]"
                 }`}
               >
                 {selected ? "Izbrano" : "Izberite paket"}
-              </button>
+              </span>
             </div>
           )
         })}
@@ -184,8 +222,7 @@ export function AnalizaUnlockClient({
             </h3>
           </div>
           <p className="text-xs text-[var(--gp-ink-muted)]">
-            Če ste prejeli vabilo za javno beto ali recenzentsko kodo (npr.{" "}
-            <span className="font-mono font-semibold">PRIJATELJ100</span>), jo
+            Če ste prejeli vabilo za javno beto ali recenzentsko kodo, jo
             vnesite za takojšen brezplačni odklep.
           </p>
           <div className="flex gap-2">
@@ -195,7 +232,7 @@ export function AnalizaUnlockClient({
               onChange={(e) => {
                 setPromoCode(e.target.value)
               }}
-              placeholder="Vnesite promocijsko kodo"
+              placeholder="npr. BETA-2026"
               aria-label="Promocijska koda"
               className="min-w-0 flex-1 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
             />
@@ -221,10 +258,74 @@ export function AnalizaUnlockClient({
         </form>
 
         {/* Checkout */}
-        <div className="space-y-3 border-t border-[var(--gp-line)] pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+        <form
+          onSubmit={(e) => {
+            void handleCheckout(e)
+          }}
+          className="space-y-3 border-t border-[var(--gp-line)] pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-6"
+        >
           <h3 className="text-base font-bold text-[var(--gp-ink)]">
             Nakup paketa: {activeOption?.title}
           </h3>
+          <div className="space-y-2">
+            <div>
+              <label
+                htmlFor="buyer-email"
+                className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
+              >
+                E-poštni naslov kupca *
+              </label>
+              <input
+                id="buyer-email"
+                type="email"
+                required
+                value={buyerEmail}
+                onChange={(e) => {
+                  setBuyerEmail(e.target.value)
+                }}
+                placeholder="ime@podjetje.si"
+                className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
+              />
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="buyer-company"
+                  className="mb-1 block text-xs font-medium text-[var(--gp-ink-muted)]"
+                >
+                  Naziv podjetja (neobvezno)
+                </label>
+                <input
+                  id="buyer-company"
+                  type="text"
+                  value={companyName}
+                  onChange={(e) => {
+                    setCompanyName(e.target.value)
+                  }}
+                  placeholder="npr. Geodezija d.o.o."
+                  className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="buyer-tax"
+                  className="mb-1 block text-xs font-medium text-[var(--gp-ink-muted)]"
+                >
+                  Davčna številka (neobvezno)
+                </label>
+                <input
+                  id="buyer-tax"
+                  type="text"
+                  value={taxNumber}
+                  onChange={(e) => {
+                    setTaxNumber(e.target.value)
+                  }}
+                  placeholder="npr. SI12345678"
+                  className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
+                />
+              </div>
+            </div>
+          </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -267,11 +368,8 @@ export function AnalizaUnlockClient({
             {NON_VAT_PRICE_LABEL} Operater: ECO VIVO d.o.o.
           </p>
           <button
-            type="button"
+            type="submit"
             disabled={checkoutBusy}
-            onClick={() => {
-              void handleCheckout()
-            }}
             className="w-full rounded-full bg-[var(--gp-accent-strong)] px-4 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
           >
             {checkoutBusy ? "Pripravljam naročilo..." : "Nadaljujte na plačilo"}
@@ -289,17 +387,17 @@ export function AnalizaUnlockClient({
               {checkoutResult.upn ? (
                 <p className="mt-1 text-[var(--gp-ink-muted)]">
                   Referenca UPN: {checkoutResult.upn.reference} · Rok:{" "}
-                  {checkoutResult.upn.termDays} dni
+                  {checkoutResult.upn.termDays} dni · Prejemnik: ECO VIVO d.o.o.
                 </p>
               ) : (
                 <p className="mt-1 text-[var(--gp-ink-muted)]">
-                  Pripravljeno za kartično plačilo (
-                  {formatEur(checkoutResult.amountEur)}).
+                  {checkoutResult.message ??
+                    `Pripravljeno za kartično plačilo (${formatEur(checkoutResult.amountEur)}).`}
                 </p>
               )}
             </div>
           ) : null}
-        </div>
+        </form>
       </section>
     </div>
   )

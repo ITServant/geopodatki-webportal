@@ -538,39 +538,39 @@ CREATE TABLE ops.offer_line (
 
 | SKU              | Price     | Contents                                                                                                                 |
 | :--------------- | :-------- | :----------------------------------------------------------------------------------------------------------------------- |
-| `summary_free`   | `0,00 €`  | Map, `/povzetek`, both areas, land use, NRP %, existing FZ, geometry, terrain, utility proximity, watermarked 2-page PDF |
-| `pdf_report`     | `14,90 €` | Full analiza: hazards, legalization screen, OPN rules + citations, mnenjedajalci, next steps, cost warnings              |
-| `dxf_only`       | `9,90 €`  | DXF (D96/TM) + GPKG, 100 m buffer                                                                                        |
-| `bundle_pdf_dxf` | `19,90 €` | Report + DXF + GPKG                                                                                                      |
-| `pack_3_bundles` | `49,00 €` | 3 × `bundle_pdf_dxf`, 18 % off, 12-month validity                                                                        |
+| `summary_free`   | `0,00 €`  | Map, `/povzetek`, both areas, land use, NRP %, existing FZ, geometry, terrain, utility proximity, watermarked 1-page PDF |
+| `dxf_only`       | `9,90 €`  | CAD paket (DXF in EPSG:3794 + GPKG, 100 m buffer)                                                                        |
+| `pdf_report`     | `14,90 €` | Poročilo o nepremičnini: hazards, GZ-1C legalization screen, OPN rules + citations, mnenjedajalci, next steps            |
+| `bundle_pdf_dxf` | `19,90 €` | Celoten paket (Poročilo + DXF + GPKG; prihranek 4,90 €; velja tudi za združeno gradbeno parcelo do 5 parcel)             |
 
-### Y.2 Business Rate Card (`segment = 'business'`, all-in, no DDV) & Credits
+### Y.2 Business Rate Card (`segment = 'business'`, all-in, no DDV)
 
-| SKU                    | Price/mo   | Contents                                                                                                                                       |
-| :--------------------- | :--------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
-| `b2b_pro_monthly`      | `49,00 €`  | `8` reports/mo (`6,13 €/report` effective), unlimited DXF (fair-use 200/day), API 1 000 req/mo, 1 seat, 10 parcel watchlist                    |
-| `b2b_pro_plus_monthly` | `99,00 €`  | `25` reports/mo (`3,96 €/report` effective), batch CSV→DXF (50/job), API 5 000 req/mo, 3 seats, 50 watchlist, 1 white-label template           |
-| `b2b_studio_monthly`   | `189,00 €` | `60` reports/mo (`3,15 €/report` effective), batch 200/job, API 20 000 req/mo, 5 seats, 250 watchlist, white-label + `.docx`, priority support |
-| `b2b_enterprise`       | offer only | Volume, SLA, SSO, integration, dedicated support, invoicing on terms                                                                           |
+| SKU                    | Price/mo (Annual -20 %) | Contents                                                                                                                       |
+| :--------------------- | :---------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
+| `b2b_pro_monthly`      | `49,00 €` (`39,00 €`)   | `10` celotnih paketov/mes, neomejen samostojni DXF (poštena raba 100/dan), API 1 000 req/mo, 1 seat, presežek `4,90 € / paket` |
+| `b2b_pro_plus_monthly` | `99,00 €` (`79,00 €`)   | `30` celotnih paketov/mes, paketni uvoz CSV→DXF (50 parcel/opravilo), API 5 000 req/mo, 3 seats, shranjeni projekti v oblaku   |
+| `b2b_studio_monthly`   | `189,00 €` (`149,00 €`) | `80` celotnih paketov/mes, lastna glava in logotip na PDF poročilih, API 20 000 req/mo, 5 seats, prioritetna podpora           |
+| `b2b_pro_prepaid_6m`   | `249,00 €` / 6 mes      | 6-mesečni predplačniški zakup `Pro` (60 paketov) prek nakazila na TRR (Revolut Business SEPA)                                  |
+| `b2b_enterprise`       | offer only              | Volume, SLA, SSO, integration, dedicated support, invoicing on terms                                                           |
 
-- **Annual Billing & Zero Rollover:** `×10` monthly (two months free), billed upfront. **Monthly subscription report quotas reset each billing cycle with zero rollover** (positioning `credits_10` / `credits_25` as 24-month no-commitment packs for irregular buyers).
-- **Overage Beyond Quota:** Pro `7,50 €`, Pro+ `6,50 €`, Studio `5,50 €` per report. DXF over fair-use (`200/day`) is blocked, never billed.
-- **Credits (`segment = 'credits'`, 24-month expiry, no auto-renew, no VAT line):** `credits_10` = `129,00 €` (`12,90 €/report`, 13 % off); `credits_25` = `289,00 €` (`11,56 €/report`, 22 % off).
-- **White-Label Rule:** White-label export exists only inside `b2b_studio_monthly` (`189,00 €/mo`) and `b2b_enterprise` (and `1` template in `b2b_pro_plus_monthly`); no standalone white-label SKU exists.
-- **DXF Packaging Rule:** DXF appears only as `dxf_only` (`9,90 €`) and inside `bundle_pdf_dxf` (`19,90 €`) / `pack_3_bundles` (`49,00 €`) — no third consumer DXF variant.
+- **Annual Billing (-20 %) & Zero Rollover:** `39,00 € / 79,00 € / 149,00 €` monthly equivalent when billed annually. **Monthly subscription report quotas reset each billing cycle with zero rollover.**
+- **Overage Beyond Quota:** `4,90 €` per package. DXF over fair-use (`100/day`) is blocked, never billed.
+- **White-Label Rule:** White-label PDF header and logo exists inside `b2b_studio_monthly` (`189,00 €/mo`) and `b2b_enterprise`; no standalone white-label SKU exists.
+- **DXF Packaging Rule:** DXF appears only as `dxf_only` (`9,90 €`) and inside `bundle_pdf_dxf` (`19,90 €`) — no third consumer DXF variant.
+- **Pro Workspace (`/racun`):** B2B CTAs route to `/racun?plan=...` for authentication, Stripe Subscription / Revolut Business SEPA proforma activation, saved parcels, team seats, and `X-API-Key` management.
 
 ### Y.3 Entitlement Matrix
 
-| Capability            | `free` | `pro`                | `pro_plus`           | `studio`             | `enterprise`   |
-| :-------------------- | :----- | :------------------- | :------------------- | :------------------- | :------------- |
-| Monthly reports       | —      | `8` (zero rollover)  | `25` (zero rollover) | `60` (zero rollover) | custom         |
-| Report overage        | —      | `7,50 €`             | `6,50 €`             | `5,50 €`             | contract       |
-| DXF fair-use cap      | —      | 200/day (hard block) | 200/day (hard block) | 200/day (hard block) | custom         |
-| Batch CSV→DXF         | —      | —                    | 50/job               | 200/job              | custom         |
-| API requests/mo       | —      | 1 000                | 5 000                | 20 000               | custom         |
-| Seats                 | 1      | 1                    | 3                    | 5                    | custom         |
-| Watchlist parcels     | —      | 10                   | 50                   | 250                  | custom         |
-| White-label / `.docx` | —      | —                    | 1 template           | full + `.docx`       | full + `.docx` |
+| Capability        | `free` | `pro`                | `pro_plus`           | `studio`             | `enterprise`   |
+| :---------------- | :----- | :------------------- | :------------------- | :------------------- | :------------- |
+| Monthly packages  | —      | `10` (zero rollover) | `30` (zero rollover) | `80` (zero rollover) | custom         |
+| Package overage   | —      | `4,90 €`             | `4,90 €`             | `4,90 €`             | contract       |
+| DXF fair-use cap  | —      | 100/day (hard block) | 100/day (hard block) | 100/day (hard block) | custom         |
+| Batch CSV→DXF     | —      | —                    | 50/job               | 200/job              | custom         |
+| API requests/mo   | —      | 1 000                | 5 000                | 20 000               | custom         |
+| Seats             | 1      | 1                    | 3                    | 5                    | custom         |
+| Watchlist parcels | —      | 10                   | 50                   | 250                  | custom         |
+| White-label PDF   | —      | —                    | —                    | logo + header        | full + `.docx` |
 
 Generated from a single TypeScript capability table in `packages/mod-ops`; never duplicated manually. Monthly subscription report quotas reset each billing cycle with zero rollover.
 

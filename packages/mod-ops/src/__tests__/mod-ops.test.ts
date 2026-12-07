@@ -7,7 +7,6 @@ import {
   consumeDailyDxfQuota,
   consumeMonthlyReportQuota,
   CONSUMER_RATE_CARD,
-  CREDITS_RATE_CARD,
   ENTITLEMENT_MATRIX,
   evaluateCommandApproval,
   executeModOpsCommand,
@@ -15,6 +14,7 @@ import {
   hashApiKey,
   NON_VAT_PRICE_LABEL,
   normalizeSiTaxNumber,
+  PREPAID_PRO_SEPA_OPTION,
   validateScopedApiKey,
 } from "../index.js"
 
@@ -119,17 +119,17 @@ describe("mod-ops Phase 1.5 core", () => {
   it("exposes single-source non-VAT rate cards and monotonic B2B quotas with zero rollover", () => {
     expect(NON_VAT_PRICE_LABEL).toBe("Cena je končna. Nismo zavezanci za DDV.")
     expect(CONSUMER_RATE_CARD.map((p) => p.amountEur)).toEqual([
-      0, 9.9, 14.9, 19.9, 49,
+      0, 9.9, 14.9, 19.9,
     ])
     expect(BUSINESS_RATE_CARD.map((p) => p.amountEur)).toEqual([49, 99, 189])
-    expect(CREDITS_RATE_CARD.map((p) => p.amountEur)).toEqual([129, 289])
-    expect(ENTITLEMENT_MATRIX.pro.monthlyReports).toBe(8)
-    expect(ENTITLEMENT_MATRIX.pro_plus.monthlyReports).toBe(25)
-    expect(ENTITLEMENT_MATRIX.studio.monthlyReports).toBe(60)
+    expect(PREPAID_PRO_SEPA_OPTION.amountEur).toBe(249)
+    expect(ENTITLEMENT_MATRIX.pro.monthlyReports).toBe(10)
+    expect(ENTITLEMENT_MATRIX.pro_plus.monthlyReports).toBe(30)
+    expect(ENTITLEMENT_MATRIX.studio.monthlyReports).toBe(80)
     expect(ENTITLEMENT_MATRIX.pro.rollover).toBe(false)
   })
 
-  it("enforces atomic B2B quotas (8/25/60, 200/day DXF) and scoped API key checks", async () => {
+  it("enforces atomic B2B quotas (10/30/80, 100/day DXF) and scoped API key checks", async () => {
     expect(B2B_QUOTA_TIERS.b2b_pro_monthly.rolloverAllowed).toBe(false)
     const rawKey = "gp_live_demo_secret_key"
     const record = {
@@ -147,7 +147,7 @@ describe("mod-ops Phase 1.5 core", () => {
     const mockSql = {
       query: async <T = Record<string, unknown>>(text: string) => {
         if (text.includes("ops.b2b_usage_monthly")) {
-          return { rows: [{ reports_used: 8 } as T] }
+          return { rows: [{ reports_used: 10 } as T] }
         }
 
         return { rows: [] }
@@ -160,8 +160,8 @@ describe("mod-ops Phase 1.5 core", () => {
     })
     expect(okQuota).toEqual({
       allowed: true,
-      used: 8,
-      limit: 8,
+      used: 10,
+      limit: 10,
       periodKey: "2026-12",
     })
 
@@ -171,6 +171,6 @@ describe("mod-ops Phase 1.5 core", () => {
       dayKey: "2026-12-06",
     })
     expect(blockedDxf.allowed).toBe(false)
-    expect(blockedDxf.limit).toBe(200)
+    expect(blockedDxf.limit).toBe(100)
   })
 })

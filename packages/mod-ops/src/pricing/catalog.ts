@@ -1,8 +1,9 @@
 export interface PriceVersionDisplay {
   sku: string
-  segment: "consumer" | "business" | "credits"
+  segment: "consumer" | "business"
   nameSl: string
   amountEur: number
+  annualMonthlyEur?: number
   taxRegime: "non_vat" | "vat"
   vatRate: number | null
   billingPeriod: "one_off" | "monthly" | "annual"
@@ -25,13 +26,13 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
       "Zemljevid in javni /povzetek",
       "Uradna in geometrijska površina",
       "Namenska raba (NRP %) in obstoječi FZ",
-      "Vodni žig informativni povzetek (2-stranski PDF)",
+      "Informativni povzetek (1 stran / PDF)",
     ],
   },
   {
     sku: "dxf_only",
     segment: "consumer",
-    nameSl: "DXF + GPKG",
+    nameSl: "CAD paket (DXF + GPKG)",
     amountEur: 9.9,
     taxRegime: "non_vat",
     vatRate: null,
@@ -45,7 +46,7 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
   {
     sku: "pdf_report",
     segment: "consumer",
-    nameSl: "Poročilo o nepremičnini (PDF)",
+    nameSl: "Poročilo o nepremičnini",
     amountEur: 14.9,
     taxRegime: "non_vat",
     vatRate: null,
@@ -59,30 +60,16 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
   {
     sku: "bundle_pdf_dxf",
     segment: "consumer",
-    nameSl: "Paket poročilo + DXF + GPKG",
+    nameSl: "Celoten paket (Poročilo + DXF + GPKG)",
     amountEur: 19.9,
     taxRegime: "non_vat",
     vatRate: null,
     billingPeriod: "one_off",
     highlighted: true,
     featuresSl: [
-      "Poročilo o nepremičnini (PDF)",
-      "Geodetski izvoz DXF (EPSG:3794) + GPKG",
-      "Vsa opozorila o stroških in pravni pogoji",
-    ],
-  },
-  {
-    sku: "pack_3_bundles",
-    segment: "consumer",
-    nameSl: "Paket 3 × (poročilo + DXF)",
-    amountEur: 49,
-    taxRegime: "non_vat",
-    vatRate: null,
-    billingPeriod: "one_off",
-    featuresSl: [
-      "3 × celoten paket poročilo + DXF + GPKG",
-      "18 % popust za primerjavo več parcel",
-      "Veljavnost 12 mesecev brez naročnine",
+      "Prihranek 4,90 € glede na posamezni nakup",
+      "Velja tudi za združeno gradbeno parcelo do 5 parcel",
+      "Poročilo PDF + geodetski izvoz DXF (EPSG:3794) + GPKG",
     ],
   },
 ]
@@ -93,14 +80,15 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     segment: "business",
     nameSl: "Pro",
     amountEur: 49,
+    annualMonthlyEur: 39,
     taxRegime: "non_vat",
     vatRate: null,
     billingPeriod: "monthly",
     featuresSl: [
-      "8 poročil/mesec (brez prenosa v naslednji mesec)",
-      "Neomejen DXF (poštena raba 200/dan)",
-      "API 1 000 zahtev/mesec, 1 sedež, 10 parcel na seznamu",
-      "Presežek nad kvoto: 7,50 € / poročilo",
+      "10 celotnih paketov/mes (Poročilo + DXF + GPKG)",
+      "Neomejen samostojni DXF (poštena raba 100/dan)",
+      "1 uporabnik, API 1 000 zahtev/mes",
+      "Presežek nad kvoto: 4,90 € / paket",
     ],
   },
   {
@@ -108,15 +96,16 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     segment: "business",
     nameSl: "Pro+",
     amountEur: 99,
+    annualMonthlyEur: 79,
     taxRegime: "non_vat",
     vatRate: null,
     billingPeriod: "monthly",
     highlighted: true,
     featuresSl: [
-      "25 poročil/mesec (brez prenosa v naslednji mesec)",
-      "Paketni izvoz CSV → DXF (50/opravilo)",
-      "API 5 000 zahtev/mesec, 3 sedeži, 50 parcel, 1 predloga",
-      "Presežek nad kvoto: 6,50 € / poročilo",
+      "30 celotnih paketov/mes (Poročilo + DXF + GPKG)",
+      "Paketni uvoz CSV → DXF (50 parcel/opravilo)",
+      "3 uporabniki, shranjeni projekti v oblaku",
+      "API 5 000 zahtev/mes",
     ],
   },
   {
@@ -124,46 +113,28 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     segment: "business",
     nameSl: "Studio",
     amountEur: 189,
+    annualMonthlyEur: 149,
     taxRegime: "non_vat",
     vatRate: null,
     billingPeriod: "monthly",
     featuresSl: [
-      "60 poročil/mesec (brez prenosa v naslednji mesec)",
-      "Paketni izvoz 200/opravilo, API 20 000 zahtev/mesec",
-      "5 sedežev, 250 parcel, lastna blagovna znamka + .docx, prednostna podpora",
-      "Presežek nad kvoto: 5,50 € / poročilo",
+      "80 celotnih paketov/mes (Poročilo + DXF + GPKG)",
+      "Lastna glava in logotip na PDF poročilih",
+      "5 uporabnikov, prioritetna podpora",
+      "API 20 000 zahtev/mes",
     ],
   },
 ]
 
-export const CREDITS_RATE_CARD: readonly PriceVersionDisplay[] = [
-  {
-    sku: "credits_10",
-    segment: "credits",
-    nameSl: "10 kreditov",
-    amountEur: 129,
-    taxRegime: "non_vat",
-    vatRate: null,
-    billingPeriod: "one_off",
-    featuresSl: [
-      "12,90 € na poročilo (13 % popust)",
-      "Veljavnost 24 mesecev, brez samodejnega podaljšanja",
-    ],
-  },
-  {
-    sku: "credits_25",
-    segment: "credits",
-    nameSl: "25 kreditov",
-    amountEur: 289,
-    taxRegime: "non_vat",
-    vatRate: null,
-    billingPeriod: "one_off",
-    featuresSl: [
-      "11,56 € na poročilo (22 % popust)",
-      "Veljavnost 24 mesecev, brez samodejnega podaljšanja",
-    ],
-  },
-]
+export const PREPAID_PRO_SEPA_OPTION = {
+  sku: "b2b_pro_prepaid_6m",
+  nameSl: "6-mesečni predplačniški zakup Pro",
+  amountEur: 249,
+  months: 6,
+  packagesIncluded: 60,
+  noteSl:
+    "6-mesečni predplačniški zakup Pro (249,00 € za 6 mesecev, 60 paketov) prek nakazila na TRR (Revolut Business SEPA).",
+} as const
 
 export const ENTITLEMENT_MATRIX = {
   free: {
@@ -178,9 +149,9 @@ export const ENTITLEMENT_MATRIX = {
     rollover: false,
   },
   pro: {
-    monthlyReports: 8,
-    overageEur: 7.5,
-    dxfFairUsePerDay: 200,
+    monthlyReports: 10,
+    overageEur: 4.9,
+    dxfFairUsePerDay: 100,
     batchMaxPerJob: 0,
     apiReqPerMonth: 1000,
     seats: 1,
@@ -189,20 +160,20 @@ export const ENTITLEMENT_MATRIX = {
     rollover: false,
   },
   pro_plus: {
-    monthlyReports: 25,
-    overageEur: 6.5,
-    dxfFairUsePerDay: 200,
+    monthlyReports: 30,
+    overageEur: 4.9,
+    dxfFairUsePerDay: 100,
     batchMaxPerJob: 50,
     apiReqPerMonth: 5000,
     seats: 3,
     watchlistParcels: 50,
-    whiteLabel: true,
+    whiteLabel: false,
     rollover: false,
   },
   studio: {
-    monthlyReports: 60,
-    overageEur: 5.5,
-    dxfFairUsePerDay: 200,
+    monthlyReports: 80,
+    overageEur: 4.9,
+    dxfFairUsePerDay: 100,
     batchMaxPerJob: 200,
     apiReqPerMonth: 20_000,
     seats: 5,

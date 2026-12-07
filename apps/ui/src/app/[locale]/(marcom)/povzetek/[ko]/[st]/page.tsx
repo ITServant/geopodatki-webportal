@@ -1,4 +1,7 @@
-import { formatBoundaryStatusLabelSl } from "@itservant/mod-cadastre"
+import {
+  d96tmToWgs84,
+  formatBoundaryStatusLabelSl,
+} from "@itservant/mod-cadastre"
 import { CheckCircle2, AlertTriangle, Lock, FileDown } from "lucide-react"
 import type { Metadata } from "next"
 import { notFound, permanentRedirect } from "next/navigation"
@@ -17,6 +20,8 @@ import {
   getMergedFreeParcelSummary,
 } from "@/lib/geo-summary"
 import { Link } from "@/lib/navigation"
+import { signSummaryPdfToken } from "@/lib/pdf-token"
+import { safeJsonLd } from "@/lib/safe-json-ld"
 
 export const revalidate = 600
 
@@ -107,16 +112,65 @@ export default async function FreeParcelSummaryPage({
   const badge = boundaryLabel(result.boundaryStatus)
   const areaDeltaHighlight = Math.abs(result.areaDeltaPct) > 1
 
+  const [geoLon, geoLat] = d96tmToWgs84(
+    result.centroidD96X,
+    result.centroidD96Y
+  )
+  const canonicalSummaryUrl = `https://geopodatki.si/povzetek/${String(result.koId)}/${encodeURIComponent(result.parcelNumber.replaceAll("/", "-"))}`
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "Place",
-    name: `Parcela ${result.parcelNumber}, k.o. ${result.koName}`,
-    identifier: result.eid,
-    address: {
-      "@type": "PostalAddress",
-      addressLocality: result.municipality,
-      addressCountry: "SI",
-    },
+    "@graph": [
+      {
+        "@type": "Place",
+        name: `Parcela ${result.parcelNumber}, k.o. ${result.koName}`,
+        identifier: result.eid,
+        geo: {
+          "@type": "GeoCoordinates",
+          latitude: geoLat,
+          longitude: geoLon,
+        },
+        address: {
+          "@type": "PostalAddress",
+          addressLocality: result.municipality,
+          addressCountry: "SI",
+        },
+      },
+      {
+        "@type": "Dataset",
+        name: `Katastrski in prostorski povzetek parcele ${result.parcelNumber} (k.o. ${result.koId})`,
+        description: `Uradna površina ${String(result.areaOfficialM2)} m², občina ${result.municipality}, viri GURS KN in MNVP PIS.`,
+        license: "https://creativecommons.org/licenses/by/4.0/",
+        creator: {
+          "@type": "Organization",
+          name: "ECO VIVO d.o.o.",
+          url: "https://geopodatki.si",
+        },
+        url: canonicalSummaryUrl,
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: "Zemljevid",
+            item: "https://geopodatki.si/",
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: `k.o. ${result.koName} (${String(result.koId)})`,
+            item: `https://geopodatki.si/k.o./${String(result.koId)}`,
+          },
+          {
+            "@type": "ListItem",
+            position: 3,
+            name: `Parcela ${result.parcelNumber}`,
+            item: canonicalSummaryUrl,
+          },
+        ],
+      },
+    ],
   }
 
   return (
@@ -127,7 +181,7 @@ export default async function FreeParcelSummaryPage({
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify(jsonLd).replaceAll("<", String.raw`\u003c`),
+          __html: safeJsonLd(jsonLd),
         }}
       />
       <MarcomHeader />
@@ -408,7 +462,9 @@ export default async function FreeParcelSummaryPage({
           </div>
           <div className="flex flex-wrap gap-3">
             <a
-              href={`/povzetek/${String(result.koId)}/${primarySlug}/pdf${parcelsQuery}`}
+              href={`/povzetek/${String(result.koId)}/${primarySlug}/pdf?t=${encodeURIComponent(
+                signSummaryPdfToken(result.koId, result.parcelNumber)
+              )}${parcelsParam ? `&parcels=${encodeURIComponent(parcelsParam)}` : ""}`}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-4 py-2 text-sm font-semibold text-[var(--gp-ink)] hover:bg-[var(--gp-bg)]"
