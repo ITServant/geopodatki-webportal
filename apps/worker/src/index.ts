@@ -48,6 +48,8 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
       "export-dxf",
       "export-gpkg",
       "export-pdf",
+      "gurs.incremental_sync",
+      "gurs.monthly_reconcile",
     ],
     idleIntervalMs: 5000,
     busyIntervalMs: 250,
@@ -207,9 +209,37 @@ export function createWorkerRunner(sql: SqlExecutor): WorkerRunner {
     })
   })
 
+  runner.registerHandler(
+    "gurs.incremental_sync",
+    async (ctx: JobHandlerContext) => {
+      const res = await runIncrementalGursDeltaSync(ctx.sql)
+      logger.info("Completed GURS incremental delta sync", res)
+    }
+  )
+
+  runner.registerHandler(
+    "gurs.monthly_reconcile",
+    async (ctx: JobHandlerContext) => {
+      const now = new Date()
+      const fallbackIso = now.toISOString().slice(0, 10)
+      const snapshotId =
+        typeof (ctx.job.payload as { snapshotId?: unknown }).snapshotId ===
+        "string"
+          ? (ctx.job.payload as { snapshotId: string }).snapshotId
+          : `gurs-kn-${fallbackIso}`
+      await ctx.sql("SELECT cadastre.activate_snapshot($1)", [snapshotId])
+      await ctx.sql("ANALYZE cadastre.parcels; ANALYZE cadastre.buildings;")
+      logger.info("Completed monthly GURS reconciliation", { snapshotId })
+    }
+  )
+
   return runner
 }
 
+import {
+  runIncrementalGursDeltaSync,
+  startGursSyncScheduler,
+} from "./gurs-sync-scheduler.js"
 import {
   startOutboxScheduler,
   startTelemetryScheduler,
@@ -244,6 +274,19 @@ export async function bootstrapWorker(sql: SqlExecutor): Promise<void> {
       })
     },
   })
+  const stopGursSyncScheduler = startGursSyncScheduler(sql, {
+    onIncremental: (res) => {
+      logger.info("Daily GURS delta sync finished", res)
+    },
+    onMonthly: (snapshotId) => {
+      logger.info("Monthly GURS reconciliation finished", { snapshotId })
+    },
+    onError: (err) => {
+      logger.error("GURS sync scheduler cycle failed", {
+        error: err instanceof Error ? err.message : String(err),
+      })
+    },
+  })
   logger.info("Starting background worker service", {
     queues: runner["queues"],
   })
@@ -254,6 +297,7 @@ export async function bootstrapWorker(sql: SqlExecutor): Promise<void> {
     logger.info(`Received ${signal}, draining in-flight jobs...`)
     stopOutboxScheduler()
     stopTelemetryScheduler()
+    stopGursSyncScheduler()
     await runner.stop()
     logger.info("Worker drained successfully. Exiting.")
     // eslint-disable-next-line unicorn/no-process-exit

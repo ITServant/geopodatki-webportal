@@ -103,10 +103,13 @@ interface HoveredParcelInfo {
 }
 
 interface MergedParcelItem {
-  id: number
+  id: number | string
   ko: string
   st: string
   area: number
+  areaGeom?: number
+  buildingFootprintM2?: number
+  geometry?: GeoJsonPolygonFeature | null
 }
 
 interface PilotExampleItem {
@@ -653,6 +656,7 @@ export function MapPortalClient({
     number | null
   >(null)
   const [showCombinedParcels, setShowCombinedParcels] = useState(false)
+  const [showMergedSummary, setShowMergedSummary] = useState(false)
   const lookupAbortRef = useRef<AbortController | null>(null)
   const lookupSeqRef = useRef(0)
   const mapModeRef = useRef<MapMode>(mapMode)
@@ -1029,6 +1033,7 @@ export function MapPortalClient({
     setStreetHouseChips([])
     setSearchInputQuery("")
     setMergedParcels([])
+    setShowMergedSummary(false)
     syncSelectedFeatureStates([])
     updateSelectedSketch(mapRef.current, null, null)
     updateActiveParcelGeo(mapRef.current, null, [], [])
@@ -1288,31 +1293,132 @@ export function MapPortalClient({
       const stProp = String(first?.properties?.st ?? "")
       const areaProp = Number(first?.properties?.area ?? 0)
 
-      if (
-        first &&
-        first.layer?.id === "kn-parcels-fill" &&
-        fId !== undefined &&
-        mergeModeRef.current
-      ) {
-        setMergedParcels((prev) => {
-          const exists = prev.some((p) => p.id === Number(fId))
-          const next = exists
-            ? prev.filter((p) => p.id !== Number(fId))
-            : prev.length >= 5
-              ? prev
-              : [
-                  ...prev,
-                  {
-                    id: Number(fId),
-                    ko: String(koProp),
-                    st: stProp,
-                    area: areaProp,
-                  },
-                ]
-          syncSelectedFeatureStates(next.map((item) => item.id))
+      if (mergeModeRef.current) {
+        const toggleMergedItem = (item: MergedParcelItem) => {
+          setMergedParcels((prev) => {
+            const exists = prev.some(
+              (p) => p.ko === item.ko && p.st === item.st
+            )
+            const next = exists
+              ? prev.filter((p) => !(p.ko === item.ko && p.st === item.st))
+              : prev.length >= 5
+                ? prev
+                : [...prev, item]
 
-          return next
-        })
+            const numericIds = next
+              .map((n) => n.id)
+              .filter((id): id is number => typeof id === "number")
+            syncSelectedFeatureStates(numericIds)
+
+            const activeGeo = next
+              .map((n) => n.geometry)
+              .find((g): g is GeoJsonPolygonFeature => Boolean(g))
+            updateActiveParcelGeo(
+              map,
+              activeGeo ?? null,
+              [],
+              [],
+              next
+                .filter((n) => n.geometry)
+                .map((n) => ({
+                  eid: String(n.id),
+                  koId: Number(n.ko),
+                  koName: n.ko,
+                  parcelNumber: n.st,
+                  areaOfficialM2: n.area,
+                  boundaryStatus: "UNKNOWN",
+                  geometry: n.geometry!,
+                  ringD96: [],
+                }))
+            )
+
+            return next
+          })
+        }
+
+        if (Number.isSafeInteger(koProp) && stProp) {
+          const itemId = fId ?? `${String(koProp)}:${stProp}`
+          toggleMergedItem({
+            id: itemId,
+            ko: String(koProp),
+            st: stProp,
+            area: areaProp,
+          })
+          void (async () => {
+            try {
+              const r = await fetch(
+                `/api/parcels/lookup?ko=${String(koProp)}&st=${encodeURIComponent(stProp)}`
+              )
+              if (!r.ok) return
+              const data = (await r.json()) as ParcelLookupResult
+              const bArea = (data.buildings ?? []).reduce(
+                (acc, b) => acc + (b.areaM2 ?? 0),
+                0
+              )
+              setMergedParcels((prev) => {
+                const updated = prev.map((p) =>
+                  p.ko === String(koProp) && p.st === stProp
+                    ? {
+                        ...p,
+                        area: data.parcel.areaOfficialM2,
+                        areaGeom: data.totalAreaGeomM2,
+                        buildingFootprintM2: bArea,
+                        geometry: data.parcelGeometry,
+                      }
+                    : p
+                )
+                const linkedForMap = updated
+                  .filter((n) => n.geometry)
+                  .map((n) => ({
+                    eid: String(n.id),
+                    koId: Number(n.ko),
+                    koName: n.ko,
+                    parcelNumber: n.st,
+                    areaOfficialM2: n.area,
+                    boundaryStatus: "UNKNOWN" as const,
+                    geometry: n.geometry!,
+                    ringD96: [],
+                  }))
+                updateActiveParcelGeo(
+                  map,
+                  linkedForMap[0]?.geometry ?? null,
+                  [],
+                  [],
+                  linkedForMap
+                )
+
+                return updated
+              })
+            } catch {
+              // Ignore lookup failure in merge mode
+            }
+          })()
+        } else {
+          void (async () => {
+            try {
+              const r = await fetch(
+                `/api/parcels/lookup?lon=${String(e.lngLat.lng)}&lat=${String(e.lngLat.lat)}`
+              )
+              if (!r.ok) return
+              const data = (await r.json()) as ParcelLookupResult
+              const bArea = (data.buildings ?? []).reduce(
+                (acc, b) => acc + (b.areaM2 ?? 0),
+                0
+              )
+              toggleMergedItem({
+                id: data.parcel.eid,
+                ko: String(data.parcel.koId),
+                st: data.parcel.parcelNumber,
+                area: data.parcel.areaOfficialM2,
+                areaGeom: data.totalAreaGeomM2,
+                buildingFootprintM2: bArea,
+                geometry: data.parcelGeometry,
+              })
+            } catch {
+              // Ignore empty click in merge mode
+            }
+          })()
+        }
 
         return
       }
@@ -1464,6 +1570,123 @@ export function MapPortalClient({
   ])
 
   const renderInspectorContent = () => {
+    if (showMergedSummary && mergedParcels.length > 0) {
+      const sumOfficial = mergedParcels.reduce((acc, p) => acc + p.area, 0)
+      const sumGeom = mergedParcels.reduce(
+        (acc, p) => acc + (p.areaGeom ?? p.area),
+        0
+      )
+      const sumBuildings = mergedParcels.reduce(
+        (acc, p) => acc + (p.buildingFootprintM2 ?? 0),
+        0
+      )
+      const combinedFzPct =
+        sumOfficial > 0 && sumBuildings > 0
+          ? (sumBuildings / sumOfficial) * 100
+          : null
+
+      return (
+        <div className="space-y-4">
+          <button
+            type="button"
+            onClick={() => {
+              setShowMergedSummary(false)
+            }}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--gp-ink-muted)] transition hover:text-[var(--gp-accent)]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            Nazaj
+          </button>
+
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+              Združene parcele (
+              {formatSelectedParcelsCount(mergedParcels.length)})
+            </h2>
+            <p className="text-xs text-[var(--gp-ink-muted)]">
+              Skupni pregled izbranih sosednjih parcel
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 text-sm">
+            <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+              <p className="text-xs text-[var(--gp-ink-muted)]">
+                Skupna uradna površina
+              </p>
+              <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
+                {formatAreaM2(sumOfficial)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+              <p className="text-xs text-[var(--gp-ink-muted)]">
+                Geometrijska / FZ
+              </p>
+              <p className="gp-num mt-1 text-sm font-semibold text-[var(--gp-ink)]">
+                {formatAreaM2(sumGeom)}
+                {combinedFzPct !== null
+                  ? ` · FZ ${formatDecimalSI(combinedFzPct, 1)} %`
+                  : ""}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-[var(--gp-ink-muted)] uppercase">
+              Izbrane parcele
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {mergedParcels.map((mp) => (
+                <span
+                  key={`${mp.ko}:${mp.st}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-2.5 py-1 text-xs font-medium text-[var(--gp-ink)]"
+                >
+                  <span className="gp-num">
+                    k.o. {mp.ko} · {mp.st} ({formatAreaM2(mp.area)})
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Odstrani parcelo ${mp.st}`}
+                    onClick={() => {
+                      setMergedParcels((prev) => {
+                        const next = prev.filter(
+                          (item) => !(item.ko === mp.ko && item.st === mp.st)
+                        )
+                        const linkedForMap = next
+                          .filter((n) => n.geometry)
+                          .map((n) => ({
+                            eid: String(n.id),
+                            koId: Number(n.ko),
+                            koName: n.ko,
+                            parcelNumber: n.st,
+                            areaOfficialM2: n.area,
+                            boundaryStatus: "UNKNOWN" as const,
+                            geometry: n.geometry!,
+                            ringD96: [],
+                          }))
+                        updateActiveParcelGeo(
+                          mapRef.current,
+                          linkedForMap[0]?.geometry ?? null,
+                          [],
+                          [],
+                          linkedForMap
+                        )
+                        if (next.length === 0) setShowMergedSummary(false)
+
+                        return next
+                      })
+                    }}
+                    className="rounded-full p-0.5 text-[var(--gp-ink-muted)] hover:text-[var(--gp-accent)]"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )
+    }
+
     if (matchedParcel) {
       const isUrejena = matchedParcel.boundaryStatus === "UREJENA"
       const urlParcelSlug = matchedParcel.parcelNumber.replaceAll("/", "-")
@@ -2158,7 +2381,7 @@ export function MapPortalClient({
                   </span>
                 </div>
               ) : (
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-4">
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       className="h-3 w-3 rounded-sm"
@@ -2172,6 +2395,13 @@ export function MapPortalClient({
                       style={{ backgroundColor: "var(--gp-map-water)" }}
                     />
                     Vodna in varovalna območja
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-3 w-3 rounded-sm border border-[var(--gp-accent)]"
+                      style={{ backgroundColor: "var(--gp-accent)" }}
+                    />
+                    Kulturna dediščina — eVRD
                   </span>
                 </div>
               )}
@@ -2205,12 +2435,16 @@ export function MapPortalClient({
                 Izbrano: {formatSelectedParcelsCount(mergedParcels.length)} ·
                 Skupaj {formatAreaM2(totalMergedArea)}
               </p>
-              <Link
-                href="/moje/parcele"
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMergedSummary(true)
+                  setSheetState("peek")
+                }}
                 className="shrink-0 rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
               >
-                Primerjaj
-              </Link>
+                Primerjaj / Povzetek
+              </button>
             </div>
           ) : null}
 

@@ -583,12 +583,39 @@ export function buildOpenMapTilesStyle(
       id: "live-overlays-omejitve",
       type: "line",
       source: "live-overlays-geo",
-      filter: ["!=", ["get", "overlayKind"], "nrp"],
+      filter: [
+        "all",
+        ["!=", ["get", "overlayKind"], "nrp"],
+        ["!=", ["get", "overlayKind"], "evrd"],
+      ],
       layout: { visibility: "none" },
       paint: {
         "line-color": tokens.statusWarn,
         "line-width": 2,
         "line-dasharray": [3, 2],
+      },
+    },
+    {
+      id: "live-overlays-evrd-fill",
+      type: "fill",
+      source: "live-overlays-geo",
+      filter: ["==", ["get", "overlayKind"], "evrd"],
+      layout: { visibility: "none" },
+      paint: {
+        "fill-color": tokens.accent,
+        "fill-opacity": 0.14,
+      },
+    },
+    {
+      id: "live-overlays-evrd-outline",
+      type: "line",
+      source: "live-overlays-geo",
+      filter: ["==", ["get", "overlayKind"], "evrd"],
+      layout: { visibility: "none" },
+      paint: {
+        "line-color": tokens.accent,
+        "line-width": 1.8,
+        "line-dasharray": [4, 2],
       },
     },
     {
@@ -721,6 +748,8 @@ export function applyMapMode(map: MapLibreMap, mode: MapMode): void {
     ["kn-parcels-omejitve", mode === "omejitve"],
     ["live-neighbors-omejitve", mode === "omejitve"],
     ["live-overlays-omejitve", mode === "omejitve"],
+    ["live-overlays-evrd-fill", mode === "omejitve"],
+    ["live-overlays-evrd-outline", mode === "omejitve"],
   ]
   for (const [layerId, show] of pairs) {
     if (map.getLayer(layerId)) {

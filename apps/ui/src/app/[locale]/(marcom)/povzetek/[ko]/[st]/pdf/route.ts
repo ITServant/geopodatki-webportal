@@ -1,8 +1,8 @@
-import { buildSummaryPdf } from "@itservant/mod-cadastre"
 import { NextResponse, type NextRequest } from "next/server"
 
 import { formatDateSI } from "@/lib/format-si"
 import { getFreeParcelSummary } from "@/lib/geo-summary"
+import { buildUnicodeSummaryPdf } from "@/lib/unicode-summary-pdf"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const DAILY_PDF_LIMIT = 5
@@ -85,7 +85,7 @@ export async function GET(
     )
   }
 
-  const pdfBytes = buildSummaryPdf({
+  const pdfBytes = await buildUnicodeSummaryPdf({
     eid: summary.eid,
     koId: summary.koId,
     koName: summary.koName,

@@ -89,6 +89,8 @@ const GURS_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs"
 const MNVP_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-mnvp-pa/wfs"
 const GERK_WFS_URL = "https://geohub.gov.si/geoserver/wfs"
 const ZKGJI_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-gurs-kgi/wfs"
+const EVRD_REST_URL =
+  "https://geohub.gov.si/ags/rest/services/MK/eVRD_prenos/MapServer/0/query"
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const lookupCache = new Map<
   string,
@@ -1493,10 +1495,23 @@ export async function fetchOverlaysInViewport(
       `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
       `&typeNames=SI.GURS.KN:POSEBNI_REZIMI&bbox=${encodeURIComponent(bbox)}` +
       `&srsName=EPSG:3794&count=80&outputFormat=application/json`
+    const evrdUrl =
+      `${EVRD_REST_URL}?where=1%3D1` +
+      `&geometry=${encodeURIComponent(`${String(x1)},${String(y1)},${String(x2)},${String(y2)}`)}` +
+      `&geometryType=esriGeometryEnvelope&inSR=3794&spatialRel=esriSpatialRelIntersects` +
+      `&outFields=EID,ZVRST,VARSTVENI_REZIM&outSR=4326&f=geojson&resultRecordCount=80`
 
-    const [omRows, rezRows] = await Promise.all([
+    const [omRows, rezRows, evrdRows] = await Promise.all([
       fetchWfsJson<RawOmejitveFeature>(omUrl, 5000),
       fetchWfsJson<RawPosebniRezimiFeature>(rezUrl, 5000),
+      fetchWfsJson<{
+        properties?: {
+          EID?: string | null
+          ZVRST?: string | null
+          VARSTVENI_REZIM?: string | null
+        }
+        geometry?: RawWfsGeom | null
+      }>(evrdUrl, 4000),
     ])
 
     for (const row of omRows) {
@@ -1525,6 +1540,20 @@ export async function fetchOverlaysInViewport(
           varovalni_gozd_id: p?.VAROVALNI_GOZD_ID ?? null,
         })
       )
+    }
+
+    for (const row of evrdRows) {
+      const wgsRing = extractOuterRingD96(row.geometry)
+      if (!wgsRing) continue
+      features.push({
+        type: "Feature",
+        properties: {
+          overlayKind: "evrd",
+          zvrst: row.properties?.ZVRST ?? "Kulturna dediščina",
+          rezim: row.properties?.VARSTVENI_REZIM ?? null,
+        },
+        geometry: { type: "Polygon", coordinates: [wgsRing] },
+      })
     }
   }
 

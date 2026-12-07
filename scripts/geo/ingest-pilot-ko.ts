@@ -815,11 +815,15 @@ async function uploadToRustFs(
   const endpoint = (
     process.env.S3_ENDPOINT || "http://192.168.200.200:9000"
   ).replace(/\/$/, "")
-  const bucket = process.env.S3_BUCKET || "geopodatki-tiles"
+  const bucket = process.env.S3_TILES_BUCKET || "geopodatki-tiles"
   const accessKey =
-    process.env.S3_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID
+    process.env.S3_TILES_ACCESS_KEY_ID ||
+    process.env.S3_ACCESS_KEY_ID ||
+    process.env.AWS_ACCESS_KEY_ID
   const secretKey =
-    process.env.S3_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY
+    process.env.S3_TILES_SECRET_ACCESS_KEY ||
+    process.env.S3_SECRET_ACCESS_KEY ||
+    process.env.AWS_SECRET_ACCESS_KEY
 
   if (!accessKey || !secretKey) {
     console.warn("S3 credentials missing; skipping RustFS upload.")
