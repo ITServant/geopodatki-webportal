@@ -75,11 +75,12 @@ function syncUrlState(params: {
   q?: string | null
   ko?: number | null
   st?: string | null
+  parcels?: string[] | null
   coords?: [number, number] | null
 }): void {
   if (typeof window === "undefined") return
   const url = new URL(window.location.href)
-  for (const k of ["q", "ko", "st", "lat", "lon"]) {
+  for (const k of ["q", "ko", "st", "parcels", "lat", "lon"]) {
     url.searchParams.delete(k)
   }
   if (params.q) url.searchParams.set("q", params.q)
@@ -87,6 +88,12 @@ function syncUrlState(params: {
     url.searchParams.set("ko", String(params.ko))
   }
   if (params.st) url.searchParams.set("st", params.st)
+  if (params.parcels && params.parcels.length >= 2) {
+    url.searchParams.set(
+      "parcels",
+      params.parcels.map((s) => s.replaceAll("/", "-")).join(",")
+    )
+  }
   if (params.coords) {
     const [lon, lat] = toWgs84(params.coords)
     url.searchParams.set("lon", lon.toFixed(6))
@@ -613,6 +620,13 @@ export function MapPortalClient({
   const initialQuery = searchParams.get("q") ?? ""
   const initialKo = Number(searchParams.get("ko") ?? "")
   const initialSt = searchParams.get("st") ?? ""
+  const initialParcelsRaw = searchParams.get("parcels") ?? ""
+  const initialParcels = initialParcelsRaw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => (s.includes("/") ? s : s.replaceAll("-", "/")))
+    .slice(0, 5)
   const initialLat = Number(searchParams.get("lat") ?? "")
   const initialLon = Number(searchParams.get("lon") ?? "")
   const hasExplicitCoords =
@@ -674,7 +688,12 @@ export function MapPortalClient({
       return null
     })
   const [sheetState, setSheetState] = useState<"peek" | "expanded" | "closed">(
-    initialSample || initialQuery || hasExplicitCoords ? "peek" : "closed"
+    initialSample ||
+      initialQuery ||
+      hasExplicitCoords ||
+      (Number.isSafeInteger(initialKo) && Boolean(initialSt))
+      ? "peek"
+      : "closed"
   )
   const [houseNumberInput, setHouseNumberInput] = useState("")
   const [houseSearchBusy, setHouseSearchBusy] = useState(false)
@@ -688,6 +707,7 @@ export function MapPortalClient({
   const initialMountRef = useRef({
     initialKo,
     initialSt,
+    initialParcels,
     initialLon,
     initialLat,
     initialQuery,
@@ -699,6 +719,21 @@ export function MapPortalClient({
   useEffect(() => {
     mergeModeRef.current = mergeMode
   }, [mergeMode])
+
+  useEffect(() => {
+    if (mergedParcels.length < 2) return
+    const primary = mergedParcels[0]
+    if (!primary) return
+    const koNum = Number(primary.ko)
+    const firstGeom = primary.geometry
+    const coords = firstGeom ? computeParcelBboxCenter(firstGeom) : null
+    syncUrlState({
+      ko: Number.isSafeInteger(koNum) ? koNum : null,
+      st: primary.st,
+      parcels: mergedParcels.map((p) => p.st),
+      coords,
+    })
+  }, [mergedParcels])
 
   const syncSelectedFeatureStates = useCallback((ids: (number | string)[]) => {
     const map = mapRef.current
@@ -1528,14 +1563,127 @@ export function MapPortalClient({
         flyToCoordinates(target, 17.4)
       }
     })
+    map.on("styledata", () => {
+      applyMapMode(map, mapModeRef.current)
+    })
 
     const initTimer = setTimeout(() => {
       if (Number.isSafeInteger(init.initialKo) && init.initialSt) {
-        void lookupAndHighlightParcel({
-          ko: init.initialKo,
-          st: init.initialSt,
-          preserveLabel: init.initialSt,
-        })
+        const normalizedPrimary = init.initialSt.includes("/")
+          ? init.initialSt
+          : init.initialSt.replaceAll("-", "/")
+        const mergedList = Array.from(
+          new Set([normalizedPrimary, ...init.initialParcels])
+        ).slice(0, 5)
+
+        if (mergedList.length >= 2) {
+          setMergeMode(true)
+          setShowMergedSummary(true)
+          setSheetState("peek")
+          void (async () => {
+            try {
+              const results = await Promise.all(
+                mergedList.map(async (st) => {
+                  const res = await fetch(
+                    `/api/parcels/lookup?ko=${String(init.initialKo)}&st=${encodeURIComponent(st)}`
+                  )
+                  if (!res.ok) return null
+
+                  return (await res.json()) as ParcelLookupResult
+                })
+              )
+              const found = results.filter(
+                (r): r is ParcelLookupResult => r !== null
+              )
+              const primaryRes = found[0]
+              if (!primaryRes) return
+
+              const items: MergedParcelItem[] = found.map((r) => ({
+                id: r.parcel.eid,
+                ko: String(r.parcel.koId),
+                st: r.parcel.parcelNumber,
+                area: r.parcel.areaOfficialM2,
+                areaGeom: r.parcel.areaOfficialM2,
+                buildingFootprintM2:
+                  r.existingFzPct !== null
+                    ? Math.round(
+                        (r.existingFzPct / 100) * r.parcel.areaOfficialM2
+                      )
+                    : 0,
+                geometry: r.parcelGeometry,
+              }))
+              const linkedForMap = found
+                .filter((r) => r.parcelGeometry)
+                .map((r) => ({
+                  eid: String(r.parcel.eid),
+                  koId: r.parcel.koId,
+                  koName: r.parcel.koName,
+                  parcelNumber: r.parcel.parcelNumber,
+                  areaOfficialM2: r.parcel.areaOfficialM2,
+                  boundaryStatus: r.parcel.boundaryStatus,
+                  geometry: r.parcelGeometry!,
+                  ringD96: [] as [number, number][],
+                }))
+              const combinedBuildings = found.flatMap(
+                (r) => r.buildingGeometries
+              )
+
+              setMergedParcels(items)
+              setMatchedParcel(primaryRes.parcel)
+              setMatchedBuildings(primaryRes.buildings)
+              setMatchedLinkedParcels(linkedForMap)
+              setMatchedInscribedRect(primaryRes.inscribedRect ?? null)
+              setMatchedDejanskaRaba(primaryRes.dejanskaRaba ?? [])
+              setMatchedUtilities(primaryRes.utilities ?? [])
+              setMatchedTotalAreaM2(
+                items.reduce((acc, item) => acc + item.area, 0)
+              )
+              setMatchedExistingFzPct(primaryRes.existingFzPct ?? null)
+              setSearchInputQuery(
+                `${primaryRes.parcel.koName} (${String(primaryRes.parcel.koId)}), parcela ${primaryRes.parcel.parcelNumber}`
+              )
+
+              const hydratedPrimary: ParcelLookupResult = {
+                ...primaryRes,
+                buildingGeometries: combinedBuildings,
+                linkedParcels: linkedForMap,
+              }
+              pendingGeoRef.current = hydratedPrimary
+              if (mapRef.current) {
+                updateSelectedSketch(
+                  mapRef.current,
+                  primaryRes.parcelGeometry,
+                  primaryRes.parcel.centroidD96TM,
+                  primaryRes.inscribedRect
+                )
+                updateActiveParcelGeo(
+                  mapRef.current,
+                  primaryRes.parcelGeometry,
+                  combinedBuildings,
+                  primaryRes.neighborParcels,
+                  linkedForMap
+                )
+                const target = primaryRes.parcelGeometry
+                  ? computeParcelBboxCenter(primaryRes.parcelGeometry)
+                  : toWgs84(primaryRes.parcel.centroidD96TM)
+                flyToCoordinates(target, 17.2)
+              }
+            } catch {
+              // Fallback to single lookup
+              void lookupAndHighlightParcel({
+                ko: init.initialKo,
+                st: init.initialSt,
+                preserveLabel: init.initialSt,
+              })
+            }
+          })()
+        } else {
+          void lookupAndHighlightParcel({
+            ko: init.initialKo,
+            st: init.initialSt,
+            preserveLabel: init.initialSt,
+          })
+        }
       } else if (init.hasExplicitCoords && !init.initialSample) {
         const [wgsLon, wgsLat] = toWgs84([init.initialLon, init.initialLat])
         void lookupAndHighlightParcel({
@@ -2449,10 +2597,10 @@ export function MapPortalClient({
                   return !prev
                 })
               }}
-              className={`gp-map-overlay pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
+              className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
                 mergeMode
-                  ? "border-[var(--gp-accent)] bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
-                  : "border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
+                  ? "border-[var(--gp-accent-strong)] bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
+                  : "gp-map-overlay border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
               }`}
             >
               <Combine className="h-3.5 w-3.5" aria-hidden="true" />
