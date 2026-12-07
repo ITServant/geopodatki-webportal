@@ -73,7 +73,7 @@ export function IskalnikClient({
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
       <MarcomHeader />
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div className="space-y-1 pt-2">
           <h1 className="text-[clamp(1.75rem,3.6vw,2.6rem)] font-extrabold tracking-[-0.02em]">
             Iskalnik parcel po merilih
@@ -298,9 +298,8 @@ export function IskalnikClient({
             )
           })}
         </section>
-
-        <MarcomFooter />
       </div>
+      <MarcomFooter />
     </div>
   )
 }

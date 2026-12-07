@@ -1,4 +1,5 @@
 import "@repo/design-system/styles.css"
+import "./globals.css"
 
 import type { ReactNode } from "react"
 

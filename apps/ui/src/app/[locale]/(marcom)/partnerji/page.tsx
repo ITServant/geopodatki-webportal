@@ -15,7 +15,7 @@ export default function PartnerjiPage() {
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
       <MarcomHeader />
-      <div className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[1440px] space-y-8 px-4 py-8 sm:px-6 lg:px-8">
         <div className="space-y-2 pt-2">
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
             Imenik strokovnih partnerjev
@@ -28,9 +28,8 @@ export default function PartnerjiPage() {
         </div>
 
         <PartnerjiClient />
-
-        <MarcomFooter />
       </div>
+      <MarcomFooter />
     </div>
   )
 }

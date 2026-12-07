@@ -38,7 +38,7 @@ export function CenikTabbedView({
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
       <MarcomHeader />
-      <div className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[1440px] space-y-8 px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex flex-col items-center space-y-4 pt-2 text-center">
           <div className="space-y-1.5">
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
@@ -285,9 +285,8 @@ export function CenikTabbedView({
         <p className="text-center text-xs text-[var(--gp-ink-muted)]">
           {nonVatLabel}
         </p>
-
-        <MarcomFooter />
       </div>
+      <MarcomFooter />
     </div>
   )
 }

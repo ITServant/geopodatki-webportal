@@ -49,22 +49,24 @@ export default async function ControlPlanePage() {
 
   if (!auth.authorized) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#0B0C0E] px-6 text-zinc-100">
-        <div className="max-w-md rounded-xl border border-white/[0.08] bg-[#131519] p-6">
-          <p className="text-xs text-zinc-400">Access restricted</p>
-          <h1 className="mt-1 text-lg font-medium text-zinc-100">
-            Operator authentication required
-          </h1>
-          <p className="mt-2 text-xs text-zinc-400">
-            {auth.reason ??
-              "Sign in via Passkey, Cloudflare Access, or operator session."}
+      <main className="min-h-screen bg-zinc-50 px-6 py-12 text-zinc-900">
+        <div className="mx-auto mt-24 max-w-md space-y-4 rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm">
+          <p className="font-mono text-xs font-medium text-emerald-700">
+            admin.geopodatki.si
           </p>
-          <div className="mt-4">
+          <h1 className="text-xl font-semibold text-zinc-900">
+            Potrebna je prijava operaterja
+          </h1>
+          <p className="text-xs leading-relaxed text-zinc-600">
+            {auth.reason ??
+              "Prijavite se s ključem Passkey, Cloudflare Access ali sejo operaterja."}
+          </p>
+          <div className="pt-2">
             <a
               href="/login"
-              className="inline-block rounded-md bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-500"
+              className="inline-flex w-full items-center justify-center rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800"
             >
-              Prijava s ključem Passkey / geslom
+              Prijava s ključem Passkey
             </a>
           </div>
         </div>

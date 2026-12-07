@@ -135,7 +135,7 @@ export function MojeParceleClient() {
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
       <MarcomHeader />
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
           <div>
             <h1 className="text-[clamp(1.75rem,3.6vw,2.6rem)] font-extrabold">
@@ -393,9 +393,8 @@ export function MojeParceleClient() {
             </table>
           </section>
         ) : null}
-
-        <MarcomFooter />
       </div>
+      <MarcomFooter />
     </div>
   )
 }

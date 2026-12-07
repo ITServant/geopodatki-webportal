@@ -131,7 +131,7 @@ export default async function FreeParcelSummaryPage({
         }}
       />
       <MarcomHeader />
-      <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div>
           <Link
             href={`/?ko=${String(result.koId)}&st=${primarySlug}${parcelsParam ? `&parcels=${encodeURIComponent(parcelsParam)}` : ""}`}
@@ -424,9 +424,8 @@ export default async function FreeParcelSummaryPage({
             </Link>
           </div>
         </section>
-
-        <MarcomFooter />
       </div>
+      <MarcomFooter />
     </div>
   )
 }

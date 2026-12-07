@@ -172,7 +172,7 @@ export default async function AnalizaPage({
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
       <MarcomHeader />
-      <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div>
           <Link
             href={backHref}
@@ -567,9 +567,8 @@ export default async function AnalizaPage({
         <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-4 text-xs text-[var(--gp-ink-muted)]">
           {analysis.legalizationReadiness.safeHarborNoticeSl}
         </p>
-
-        <MarcomFooter />
       </div>
+      <MarcomFooter />
     </div>
   )
 }

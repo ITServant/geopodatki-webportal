@@ -41,7 +41,7 @@ const LEGAL_BOTTOM_LINKS = [
 export function MarcomFooter() {
   return (
     <footer className="mt-12 w-full border-t border-[var(--gp-line)] bg-[var(--gp-surface)] text-sm text-[var(--gp-ink-muted)]">
-      <div className="mx-auto max-w-[1440px] space-y-8 px-4 py-10 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[1440px] space-y-8 px-4 py-10 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
           {/* Column 1: Operater */}
           <div className="space-y-3">

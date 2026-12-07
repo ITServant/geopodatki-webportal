@@ -38,7 +38,7 @@ export function IzracunClient() {
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
       <MarcomHeader />
-      <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
           <div>
             <span className="inline-block rounded-full bg-[var(--gp-surface-muted)] px-3 py-1 font-mono text-xs font-semibold text-[var(--gp-accent)]">
@@ -168,9 +168,8 @@ export function IzracunClient() {
             </p>
           </div>
         </section>
-
-        <MarcomFooter />
       </div>
+      <MarcomFooter />
     </div>
   )
 }

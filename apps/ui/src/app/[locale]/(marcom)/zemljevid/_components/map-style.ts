@@ -775,6 +775,8 @@ export function applyMapMode(map: MapLibreMap, mode: MapMode): void {
   const vis = (show: boolean) => (show ? "visible" : "none")
   const pairs: [string, boolean][] = [
     ["dof025-raster", mode === "ortofoto"],
+    ["kn-parcels-fill", mode !== "namenska"],
+    ["live-neighbors-fill", mode !== "namenska"],
     ["kn-parcels-nrp", mode === "namenska"],
     ["live-overlays-nrp-fill", mode === "namenska"],
     ["live-overlays-nrp-outline", mode === "namenska"],

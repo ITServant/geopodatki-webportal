@@ -39,7 +39,7 @@ export function MarcomHeader() {
 
   return (
     <header className="sticky top-0 z-40 h-14 w-full border-b border-[var(--gp-line)] bg-[var(--gp-nav-bg)] backdrop-blur-md">
-      <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
+      <div className="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
         {/* Left: Logo + Javna beta */}
         <div className="flex shrink-0 items-center gap-2">
           <Link href="/" className="inline-flex shrink-0 items-center">

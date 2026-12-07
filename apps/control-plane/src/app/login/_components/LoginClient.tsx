@@ -55,14 +55,16 @@ export function LoginClient() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#0B0C0E] px-6 text-zinc-100">
-      <div className="w-full max-w-md space-y-6 rounded-xl border border-white/[0.08] bg-[#131519] p-6">
+    <main className="min-h-screen bg-zinc-50 px-6 py-12 text-zinc-900">
+      <div className="mx-auto mt-24 max-w-md space-y-6 rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm">
         <div>
-          <p className="text-xs text-zinc-400">admin.geopodatki.si</p>
-          <h1 className="mt-1 text-xl font-medium text-zinc-100">
+          <p className="font-mono text-xs font-medium text-emerald-700">
+            admin.geopodatki.si
+          </p>
+          <h1 className="mt-1 text-xl font-semibold text-zinc-900">
             Prijava operaterja
           </h1>
-          <p className="mt-1 text-xs text-zinc-400">
+          <p className="mt-1 text-xs text-zinc-600">
             Uporabite strojni ali brskalniški ključ Passkey ali e-poštno
             prijavo.
           </p>
@@ -72,24 +74,24 @@ export function LoginClient() {
           type="button"
           onClick={handlePasskeySignIn}
           disabled={loading}
-          className="w-full rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+          className="w-full rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-50"
         >
           {loading ? "Preverjanje..." : "Prijava s ključem Passkey"}
         </button>
 
         <div className="relative flex items-center py-1">
-          <div className="flex-grow border-t border-white/[0.08]" />
+          <div className="flex-grow border-t border-zinc-200" />
           <span className="mx-3 flex-shrink text-[11px] text-zinc-500">
             ali z geslom
           </span>
-          <div className="flex-grow border-t border-white/[0.08]" />
+          <div className="flex-grow border-t border-zinc-200" />
         </div>
 
         <form onSubmit={handleEmailSignIn} className="space-y-3">
           <div>
             <label
               htmlFor="operator-email"
-              className="block text-xs text-zinc-400"
+              className="block text-xs font-medium text-zinc-700"
             >
               E-pošta
             </label>
@@ -100,13 +102,13 @@ export function LoginClient() {
               autoComplete="username webauthn"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0B0C0E] px-3 py-2 text-sm text-zinc-100 outline-none focus:border-emerald-500"
+              className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-emerald-700"
             />
           </div>
           <div>
             <label
               htmlFor="operator-password"
-              className="block text-xs text-zinc-400"
+              className="block text-xs font-medium text-zinc-700"
             >
               Geslo
             </label>
@@ -117,20 +119,20 @@ export function LoginClient() {
               autoComplete="current-password webauthn"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0B0C0E] px-3 py-2 text-sm text-zinc-100 outline-none focus:border-emerald-500"
+              className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-emerald-700"
             />
           </div>
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-md border border-white/[0.12] bg-white/[0.06] px-4 py-2 text-xs font-medium text-zinc-100 hover:bg-white/[0.12] disabled:opacity-50"
+            className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-4 py-2 text-xs font-semibold text-zinc-800 transition hover:bg-zinc-100 disabled:opacity-50"
           >
             Prijava z e-pošto in geslom
           </button>
         </form>
 
         {error ? (
-          <p className="rounded-md border border-rose-500/30 bg-rose-950/30 px-3 py-2 text-xs text-rose-300">
+          <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
             {error}
           </p>
         ) : null}
