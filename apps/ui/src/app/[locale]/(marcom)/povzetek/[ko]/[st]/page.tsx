@@ -12,13 +12,17 @@ import {
   formatDecimalSI,
   formatDistanceKm,
 } from "@/lib/format-si"
-import { getFreeParcelSummary } from "@/lib/geo-summary"
+import {
+  getFreeParcelSummary,
+  getMergedFreeParcelSummary,
+} from "@/lib/geo-summary"
 import { Link } from "@/lib/navigation"
 
 export const revalidate = 600
 
 interface PageProps {
   params: Promise<{ locale: Locale; ko: string; st: string }>
+  searchParams?: Promise<{ parcels?: string }>
 }
 
 function boundaryLabel(
@@ -53,8 +57,13 @@ export async function generateMetadata({
   }
 }
 
-export default async function FreeParcelSummaryPage({ params }: PageProps) {
+export default async function FreeParcelSummaryPage({
+  params,
+  searchParams,
+}: PageProps) {
   const { locale, ko, st } = await params
+  const resolvedSearch = searchParams ? await searchParams : {}
+  const parcelsParam = resolvedSearch.parcels?.trim() || undefined
   setRequestLocale(locale)
 
   const koId = Number(ko)
@@ -63,7 +72,11 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
   }
 
   const parcelNumber = decodeURIComponent(st)
-  const result = await getFreeParcelSummary(koId, parcelNumber)
+  const result = await getMergedFreeParcelSummary(
+    koId,
+    parcelNumber,
+    parcelsParam
+  )
   if (!result) {
     notFound()
   }
@@ -73,6 +86,13 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
       `/povzetek/${String(result.newKoId)}/${encodeURIComponent(result.newParcelNumber.replaceAll("/", "-"))}`
     )
   }
+
+  const primarySlug = encodeURIComponent(
+    (parcelsParam ? parcelNumber : result.parcelNumber).replaceAll("/", "-")
+  )
+  const parcelsQuery = parcelsParam
+    ? `?parcels=${encodeURIComponent(parcelsParam)}`
+    : ""
 
   const badge = boundaryLabel(result.boundaryStatus)
   const areaDeltaHighlight = Math.abs(result.areaDeltaPct) > 1
@@ -376,7 +396,7 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
           </div>
           <div className="flex flex-wrap gap-3">
             <a
-              href={`/povzetek/${String(result.koId)}/${encodeURIComponent(result.parcelNumber.replaceAll("/", "-"))}/pdf`}
+              href={`/povzetek/${String(result.koId)}/${primarySlug}/pdf${parcelsQuery}`}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-4 py-2 text-sm font-semibold text-[var(--gp-ink)] hover:bg-[var(--gp-bg)]"
@@ -385,7 +405,7 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
               Prenesite brezplačni PDF
             </a>
             <Link
-              href={`/analiza/${String(result.koId)}/${encodeURIComponent(result.parcelNumber.replaceAll("/", "-"))}`}
+              href={`/analiza/${String(result.koId)}/${primarySlug}${parcelsQuery}`}
               className="inline-flex items-center rounded-full bg-[var(--gp-accent)] px-5 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent-strong)]"
             >
               Odklenite poročilo o nepremičnini

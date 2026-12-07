@@ -137,6 +137,37 @@ export async function searchAddressSuggestions(
     }))
 }
 
+function deduplicateDejanskaRaba(
+  rows: SummaryPdfDejanskaRabaRow[] | undefined,
+  areaOfficialM2: number
+): SummaryPdfDejanskaRabaRow[] | undefined {
+  if (!rows || rows.length === 0) return rows
+  const grouped = new Map<
+    string,
+    { label: string; pct: number; areaM2: number }
+  >()
+  for (const r of rows) {
+    const label = r.label.trim()
+    if (!label || r.pct <= 0) continue
+    const prev = grouped.get(label)
+    if (prev) {
+      prev.pct += r.pct
+      prev.areaM2 += r.areaM2
+    } else {
+      grouped.set(label, { label, pct: r.pct, areaM2: r.areaM2 })
+    }
+  }
+
+  return Array.from(grouped.values(), (row) => ({
+    label: row.label,
+    pct: Math.round(row.pct * 10) / 10,
+    areaM2:
+      areaOfficialM2 > 0
+        ? Math.round((areaOfficialM2 * row.pct) / 100)
+        : Math.round(row.areaM2),
+  })).sort((a, b) => b.pct - a.pct)
+}
+
 function mapLookupToSummary(live: ParcelLookupResult): FreeParcelSummaryResult {
   const areaGeomM2 = live.totalAreaGeomM2 || live.parcel.areaOfficialM2
   const areaDeltaPct =
@@ -165,7 +196,10 @@ function mapLookupToSummary(live: ParcelLookupResult): FreeParcelSummaryResult {
     aspect: live.terrain.aspect,
     nrpSplit: live.parcel.nrpSplit,
     utilities: live.utilities,
-    dejanskaRaba: live.dejanskaRaba,
+    dejanskaRaba: deduplicateDejanskaRaba(
+      live.dejanskaRaba,
+      live.parcel.areaOfficialM2
+    ),
     buildings: live.buildings,
     bonitete: live.bonitete,
     inscribedRect: live.inscribedRect,
@@ -447,3 +481,197 @@ async function fetchFreeParcelSummaryUncached(
 }
 
 export const getFreeParcelSummary = cache(fetchFreeParcelSummaryUncached)
+
+function normalizeParcelSt(raw: string): string {
+  const decoded = decodeURIComponent(raw).trim()
+
+  return decoded.includes("/") ? decoded : decoded.replaceAll("-", "/")
+}
+
+export async function getMergedFreeParcelSummary(
+  koId: number,
+  primaryParcel: string,
+  parcelsParam?: string | null
+): Promise<FreeParcelSummaryResult | null> {
+  if (!parcelsParam || !parcelsParam.trim()) {
+    return getFreeParcelSummary(koId, primaryParcel)
+  }
+
+  const normalizedPrimary = normalizeParcelSt(primaryParcel)
+  const requestedSet = new Set<string>([normalizedPrimary])
+  for (const part of parcelsParam.split(",")) {
+    const clean = normalizeParcelSt(part)
+    if (clean) requestedSet.add(clean)
+    if (requestedSet.size >= 5) break
+  }
+
+  if (requestedSet.size <= 1) {
+    return getFreeParcelSummary(koId, primaryParcel)
+  }
+
+  const results = await Promise.all(
+    Array.from(requestedSet, (st) => getFreeParcelSummary(koId, st))
+  )
+  const primaryRes = results[0]
+  if (!primaryRes) return null
+  if (primaryRes.kind === "redirect") return primaryRes
+
+  const found = results.filter(
+    (r): r is Extract<FreeParcelSummaryResult, { kind: "found" }> =>
+      r !== null && r.kind === "found"
+  )
+  if (found.length <= 1) return primaryRes
+
+  const areaOfficialM2 = found.reduce((acc, s) => acc + s.areaOfficialM2, 0)
+  const areaGeomM2 = found.reduce((acc, s) => acc + s.areaGeomM2, 0)
+  const areaDeltaPct =
+    areaOfficialM2 > 0
+      ? ((areaGeomM2 - areaOfficialM2) / areaOfficialM2) * 100
+      : 0
+
+  const allUrejena = found.every((s) => s.boundaryStatus === "UREJENA")
+  const anyUrejena = found.some(
+    (s) =>
+      s.boundaryStatus === "UREJENA" || s.boundaryStatus === "DELNO_UREJENA"
+  )
+  const boundaryStatus: Extract<
+    FreeParcelSummaryResult,
+    { kind: "found" }
+  >["boundaryStatus"] = allUrejena
+    ? "UREJENA"
+    : anyUrejena
+      ? "DELNO_UREJENA"
+      : primaryRes.boundaryStatus
+
+  const buildingMap = new Map<string, SummaryPdfBuildingRow>()
+  for (const s of found) {
+    for (const b of s.buildings ?? []) {
+      const key = `${b.stStavbe}:${String(b.areaM2 ?? 0)}`
+      if (!buildingMap.has(key)) buildingMap.set(key, b)
+    }
+  }
+  const buildings = Array.from(buildingMap.values())
+  const totalBuildingFootprint = found.reduce(
+    (acc, s) =>
+      acc + (s.existingFz !== null ? s.existingFz * s.areaOfficialM2 : 0),
+    0
+  )
+  const existingFz =
+    areaOfficialM2 > 0 && totalBuildingFootprint > 0
+      ? totalBuildingFootprint / areaOfficialM2
+      : primaryRes.existingFz
+
+  const drWeighted = new Map<string, { label: string; areaM2: number }>()
+  for (const s of found) {
+    for (const r of s.dejanskaRaba ?? []) {
+      const key = r.label.trim()
+      const prev = drWeighted.get(key)
+      const partArea =
+        r.areaM2 > 0 ? r.areaM2 : (s.areaOfficialM2 * r.pct) / 100
+      if (prev) {
+        prev.areaM2 += partArea
+      } else {
+        drWeighted.set(key, {
+          label: key,
+          areaM2: partArea,
+        })
+      }
+    }
+  }
+  const dejanskaRaba: SummaryPdfDejanskaRabaRow[] = Array.from(
+    drWeighted.values(),
+    (row) => ({
+      label: row.label,
+      pct:
+        areaOfficialM2 > 0
+          ? Math.round((row.areaM2 / areaOfficialM2) * 1000) / 10
+          : 0,
+      areaM2: Math.round(row.areaM2),
+    })
+  ).sort((a, b) => b.pct - a.pct)
+
+  const nrpWeighted = new Map<
+    string,
+    { code: string; label: string; areaM2: number }
+  >()
+  for (const s of found) {
+    for (const n of s.nrpSplit) {
+      const key = `${n.code}::${n.label}`
+      const partArea = (s.areaOfficialM2 * n.pct) / 100
+      const prev = nrpWeighted.get(key)
+      if (prev) {
+        prev.areaM2 += partArea
+      } else {
+        nrpWeighted.set(key, {
+          code: n.code,
+          label: n.label,
+          areaM2: partArea,
+        })
+      }
+    }
+  }
+  const nrpSplit = Array.from(nrpWeighted.values(), (row) => ({
+    code: row.code,
+    label: row.label,
+    pct:
+      areaOfficialM2 > 0
+        ? Math.round((row.areaM2 / areaOfficialM2) * 1000) / 10
+        : 0,
+  })).sort((a, b) => b.pct - a.pct)
+
+  const utilMap = new Map<
+    string,
+    { kind: string; nearestDistanceM: number | null; operator: string | null }
+  >()
+  for (const s of found) {
+    for (const u of s.utilities) {
+      const prev = utilMap.get(u.kind)
+      if (
+        !prev ||
+        (u.nearestDistanceM !== null &&
+          (prev.nearestDistanceM === null ||
+            u.nearestDistanceM < prev.nearestDistanceM))
+      ) {
+        utilMap.set(u.kind, u)
+      }
+    }
+  }
+
+  const buildingRingsD96: [number, number][][] = []
+  for (const s of found) {
+    for (const ring of s.buildingRingsD96 ?? []) {
+      buildingRingsD96.push(ring)
+    }
+  }
+
+  const bestInscribed = found.reduce<InscribedRectResult | null>((best, s) => {
+    if (!s.inscribedRect) return best
+    if (!best || s.inscribedRect.areaM2 > best.areaM2) return s.inscribedRect
+
+    return best
+  }, null)
+
+  return {
+    ...primaryRes,
+    parcelNumber: found.map((s) => s.parcelNumber).join(" + "),
+    areaOfficialM2,
+    areaGeomM2,
+    areaDeltaPct,
+    boundaryStatus,
+    existingFz,
+    nrpSplit,
+    utilities: Array.from(utilMap.values()).sort(
+      (a, b) => (a.nearestDistanceM ?? 9999) - (b.nearestDistanceM ?? 9999)
+    ),
+    dejanskaRaba,
+    buildings,
+    inscribedRect: bestInscribed,
+    linkedParcels: found.map((s) => ({
+      parcelNumber: s.parcelNumber,
+      areaOfficialM2: s.areaOfficialM2,
+      ringD96: s.parcelRingD96,
+    })),
+    parcelRingD96: primaryRes.parcelRingD96,
+    buildingRingsD96,
+  }
+}

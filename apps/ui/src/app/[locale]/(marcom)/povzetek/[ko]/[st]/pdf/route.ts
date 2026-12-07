@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 
 import { formatDateSI } from "@/lib/format-si"
-import { getFreeParcelSummary } from "@/lib/geo-summary"
+import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { buildUnicodeSummaryPdf } from "@/lib/unicode-summary-pdf"
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -69,7 +69,12 @@ export async function GET(
   }
 
   const parcelNumber = decodeURIComponent(st)
-  const summary = await getFreeParcelSummary(koId, parcelNumber)
+  const parcelsParam = req.nextUrl.searchParams.get("parcels")
+  const summary = await getMergedFreeParcelSummary(
+    koId,
+    parcelNumber,
+    parcelsParam
+  )
   if (!summary) {
     return NextResponse.json({ error: "Parcela ni najdena." }, { status: 404 })
   }
@@ -111,7 +116,7 @@ export async function GET(
     buildingRingsD96: summary.buildingRingsD96,
   })
 
-  const safeSlug = summary.parcelNumber.replaceAll("/", "-")
+  const safeSlug = parcelNumber.replaceAll("/", "-")
 
   return new NextResponse(Buffer.from(pdfBytes), {
     status: 200,

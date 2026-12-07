@@ -87,7 +87,8 @@ export interface ParcelLookupResult {
 
 const GURS_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs"
 const MNVP_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-mnvp-pa/wfs"
-const GERK_WFS_URL = "https://geohub.gov.si/geoserver/wfs"
+const GERK_REST_URL =
+  "https://geohub.gov.si/ags/rest/services/TEMELJNE_VSEBINE/GH_MKGP_GERK_RABA/MapServer/1550/query"
 const ZKGJI_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-gurs-kgi/wfs"
 const EVRD_REST_URL =
   "https://geohub.gov.si/ags/rest/services/MK/eVRD_prenos/MapServer/0/query"
@@ -159,6 +160,7 @@ interface RawUrejeneMejeFeature {
 
 interface RawDejanskaRabaFeature {
   properties?: {
+    DEJANSKE_RABE_SIFRA?: GeoFeatureId | null
     DEJANSKE_RABE_NAZIV?: string | null
     DELEZ?: number | null
   }
@@ -191,6 +193,10 @@ type ZkgjiStatusValue = boolean | string | number | null
 
 interface RawZkgjiFeature {
   properties?: {
+    GJI_TEMATIKE_NAZIV_SL?: string | null
+    ID_UPRAVLJAVCA?: string | null
+    GJI_OPUSCENOSTI_SIFRA?: number | null
+    GJI_OPUSCENOSTI_NAZIV_SL?: string | null
     VRSTA_OMREZJA?: string | null
     OMREZJE?: string | null
     UPRAVLJAVEC?: string | null
@@ -679,44 +685,66 @@ async function fetchBoundaryStatusFallback(
   return "UNKNOWN"
 }
 
+function formatAspectLabel(
+  raw: GeoFeatureId | null | undefined
+): string | null {
+  if (raw === undefined || raw === null) return null
+  const num = Number(raw)
+  if (!Number.isFinite(num)) return String(raw)
+  const deg = ((Math.round(num) % 360) + 360) % 360
+  const dirs = ["S", "SV", "V", "JV", "J", "JZ", "Z", "SZ"]
+  const dir = dirs[Math.round(deg / 45) % 8] ?? "S"
+
+  return `${String(deg)}° (${dir})`
+}
+
 async function fetchTerrainFromGerk(
   centroidD96: [number, number]
 ): Promise<TerrainInfo> {
   const [cx, cy] = centroidD96
-  const bbox = `${String(cx - 30)},${String(cy - 30)},${String(cx + 30)},${String(cy + 30)},EPSG:3794`
+  const envelope = `${String(cx - 60)},${String(cy - 60)},${String(cx + 60)},${String(cy + 60)}`
   const url =
-    `${GERK_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
-    `&typeNames=SI.MKGP.GERK:GH_MKGP_GERK_RABA&bbox=${encodeURIComponent(bbox)}` +
-    `&count=3&outputFormat=application/json`
-  const rows = await fetchWfsJson<RawGerkFeature>(url, 4000)
-  const first = rows[0]?.properties
-  if (!first) return { elevM: null, slopeDeg: null, aspect: null }
+    `${GERK_REST_URL}?geometry=${encodeURIComponent(envelope)}` +
+    `&geometryType=esriGeometryEnvelope&inSR=3794&spatialRel=esriSpatialRelIntersects` +
+    `&outFields=Z_AVG,NAGIB_AVG,EXP_AVG&returnGeometry=false&resultRecordCount=3&f=json`
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(4000) })
+    if (!res.ok) return { elevM: null, slopeDeg: null, aspect: null }
+    const json = (await res.json()) as {
+      features?: { attributes?: RawGerkFeature["properties"] }[]
+    }
+    const first = json.features?.[0]?.attributes
+    if (!first) return { elevM: null, slopeDeg: null, aspect: null }
 
-  const elevM =
-    typeof first.Z_AVG === "number" && Number.isFinite(first.Z_AVG)
-      ? Math.round(first.Z_AVG)
-      : null
-  const slopeDeg =
-    typeof first.NAGIB_AVG === "number" && Number.isFinite(first.NAGIB_AVG)
-      ? Math.round(first.NAGIB_AVG * 10) / 10
-      : null
-  const aspect =
-    first.EXP_AVG !== undefined && first.EXP_AVG !== null
-      ? String(first.EXP_AVG)
-      : null
+    const elevM =
+      typeof first.Z_AVG === "number" && Number.isFinite(first.Z_AVG)
+        ? Math.round(first.Z_AVG)
+        : null
+    const slopeDeg =
+      typeof first.NAGIB_AVG === "number" && Number.isFinite(first.NAGIB_AVG)
+        ? Math.round(first.NAGIB_AVG * 10) / 10
+        : null
 
-  return { elevM, slopeDeg, aspect }
+    return { elevM, slopeDeg, aspect: formatAspectLabel(first.EXP_AVG) }
+  } catch {
+    return { elevM: null, slopeDeg: null, aspect: null }
+  }
 }
 
 function mapZkgjiKind(raw?: string | null): string {
   const lower = (raw ?? "").toLowerCase()
   if (lower.includes("vodovod") || lower.includes("pitn")) return "Vodovod"
   if (lower.includes("kanal") || lower.includes("odpad")) return "Kanalizacija"
-  if (lower.includes("elektr")) return "Elektrika"
-  if (lower.includes("plin")) return "Plinovod"
-  if (lower.includes("elektronsk") || lower.includes("telekom")) {
+  if (
+    lower.includes("elektronsk") ||
+    lower.includes("telekom") ||
+    lower.includes("komunikac")
+  ) {
     return "Telekomunikacije"
   }
+  if (lower.includes("elektr")) return "Elektrika"
+  if (lower.includes("plin")) return "Plinovod"
+  if (lower.includes("toplo") || lower.includes("vročevod")) return "Vročevod"
   if (lower.includes("cest") || lower.includes("promet")) return "Javna cesta"
 
   return "Komunalni vod"
@@ -726,6 +754,17 @@ function isActiveZkgjiFeature(
   p?: RawZkgjiFeature["properties"]
 ): p is NonNullable<RawZkgjiFeature["properties"]> {
   if (!p) return false
+  if (
+    p.GJI_OPUSCENOSTI_SIFRA !== undefined &&
+    p.GJI_OPUSCENOSTI_SIFRA !== null &&
+    p.GJI_OPUSCENOSTI_SIFRA !== 1
+  ) {
+    return false
+  }
+  const opLabel = (p.GJI_OPUSCENOSTI_NAZIV_SL ?? "").toLowerCase()
+  if (opLabel.includes("opuščen") && !opLabel.includes("neopuščen")) {
+    return false
+  }
 
   return !(
     p.OPUSCENOST === true ||
@@ -735,16 +774,24 @@ function isActiveZkgjiFeature(
   )
 }
 
-function extractFirstCoordPair(coords: unknown): [number, number] | null {
-  let cur: unknown = coords
-  while (Array.isArray(cur) && cur.length > 0) {
-    if (typeof cur[0] === "number" && typeof cur[1] === "number") {
-      return [cur[0], cur[1]]
+function minDistToCoords(
+  coords: unknown,
+  cx: number,
+  cy: number
+): number | null {
+  if (!Array.isArray(coords) || coords.length === 0) return null
+  if (typeof coords[0] === "number" && typeof coords[1] === "number") {
+    return Math.hypot(coords[0] - cx, coords[1] - cy)
+  }
+  let best: number | null = null
+  for (const child of coords) {
+    const d = minDistToCoords(child, cx, cy)
+    if (d !== null && (best === null || d < best)) {
+      best = d
     }
-    cur = cur[0]
   }
 
-  return null
+  return best
 }
 
 async function fetchUtilitiesFromZkgji(
@@ -754,8 +801,8 @@ async function fetchUtilitiesFromZkgji(
   const bbox = `${String(cx - 120)},${String(cy - 120)},${String(cx + 120)},${String(cy + 120)},EPSG:3794`
   const url =
     `${ZKGJI_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
-    `&typeNames=SI.GURS.KGI:VODA,SI.GURS.KGI:ELEKTRO,SI.GURS.KGI:PLIN,SI.GURS.KGI:TELEKOMUNIKACIJE,SI.GURS.KGI:KANALIZACIJA` +
-    `&bbox=${encodeURIComponent(bbox)}&srsName=EPSG:3794&count=25&outputFormat=application/json`
+    `&typeNames=SI.GURS.KGI:LINIJE` +
+    `&bbox=${encodeURIComponent(bbox)}&srsName=EPSG:3794&count=60&outputFormat=application/json`
 
   const rows = await fetchWfsJson<RawZkgjiFeature>(url, 4000)
   const bestByKind = new Map<string, UtilityProximityItem>()
@@ -763,9 +810,11 @@ async function fetchUtilitiesFromZkgji(
   for (const feat of rows) {
     const p = feat.properties
     if (!isActiveZkgjiFeature(p)) continue
-    const pt = extractFirstCoordPair(feat.geometry?.coordinates)
-    const dist = pt ? Math.round(Math.hypot(pt[0] - cx, pt[1] - cy)) : null
-    const kind = mapZkgjiKind(p.VRSTA_OMREZJA ?? p.OMREZJE)
+    const rawDist = minDistToCoords(feat.geometry?.coordinates, cx, cy)
+    const dist = rawDist !== null ? Math.round(rawDist) : null
+    const kind = mapZkgjiKind(
+      p.GJI_TEMATIKE_NAZIV_SL ?? p.VRSTA_OMREZJA ?? p.OMREZJE
+    )
     const prev = bestByKind.get(kind)
     if (
       !prev ||
@@ -775,7 +824,7 @@ async function fetchUtilitiesFromZkgji(
       bestByKind.set(kind, {
         kind,
         nearestDistanceM: dist,
-        operator: p.UPRAVLJAVEC ?? null,
+        operator: p.ID_UPRAVLJAVCA ?? p.UPRAVLJAVEC ?? null,
         opuscenost: false,
       })
     }
@@ -824,20 +873,37 @@ async function fetchParcelOpenEnrichment(
     fetchUtilitiesFromZkgji(centroidD96),
   ])
 
-  const dejanskaRaba: DejanskaRabaItem[] = drRaw
-    .map((f) => {
-      const label = f.properties?.DEJANSKE_RABE_NAZIV?.trim()
-      const pct = Number(f.properties?.DELEZ ?? 0)
-      if (!label || pct <= 0) return null
+  const drMap = new Map<
+    string,
+    { code?: string; label: string; rawPct: number }
+  >()
+  for (const f of drRaw) {
+    const label = f.properties?.DEJANSKE_RABE_NAZIV?.trim()
+    const pct = Number(f.properties?.DELEZ ?? 0)
+    if (!label || pct <= 0) continue
+    const code =
+      f.properties?.DEJANSKE_RABE_SIFRA !== undefined &&
+      f.properties?.DEJANSKE_RABE_SIFRA !== null
+        ? String(f.properties.DEJANSKE_RABE_SIFRA)
+        : undefined
+    const key = `${code ?? ""}::${label}`
+    const prev = drMap.get(key)
+    if (prev) {
+      prev.rawPct += pct
+    } else {
+      drMap.set(key, { code, label, rawPct: pct })
+    }
+  }
 
-      return {
-        label,
-        pct: Math.round(pct * 10) / 10,
-        areaM2: Math.round((areaOfficialM2 * pct) / 100),
-      }
+  const dejanskaRaba: DejanskaRabaItem[] = Array.from(
+    drMap.values(),
+    (row) => ({
+      code: row.code,
+      label: row.label,
+      pct: Math.round(row.rawPct * 10) / 10,
+      areaM2: Math.round((areaOfficialM2 * row.rawPct) / 100),
     })
-    .filter((item): item is DejanskaRabaItem => item !== null)
-    .sort((a, b) => b.pct - a.pct)
+  ).sort((a, b) => b.pct - a.pct)
 
   const nrpSplit: ParcelSummaryV1["nrpSplit"] = nrpRaw
     .map((f) => {
@@ -1447,7 +1513,7 @@ export async function fetchOverlaysInViewport(
   const spanX = Math.abs(maxX - minX)
   const spanY = Math.abs(maxY - minY)
 
-  if (spanX > 2200 || spanY > 2200 || spanX < 10 || spanY < 10) {
+  if (spanX > 12000 || spanY > 12000 || spanX < 10 || spanY < 10) {
     return []
   }
 
@@ -1474,15 +1540,25 @@ export async function fetchOverlaysInViewport(
       const ring = extractOuterRingD96(row.geometry)
       if (!ring) continue
       const p = row.properties
-      const code = String(p?.NRP_DOZN ?? p?.NRP_OZN ?? "NRP")
-      const label = p?.NRP_OPIS ?? code
+      const code = p?.NRP_OZN?.trim() || p?.NRP_DOZN?.trim() || "NRP"
+      const label = p?.NRP_OPIS?.trim() || code
+      const baseTone = classifyNrpTone(code, label)
+      const nrpTone =
+        baseTone === "agri"
+          ? "agricultural"
+          : baseTone === "road"
+            ? "mixed"
+            : baseTone
       features.push(
         ringD96ToGeoJsonPolygon(ring, {
           overlayKind: "nrp",
           nrp: code,
-          tone: classifyNrpTone(code, label),
+          nrpCode: code,
+          nrpLabel: label,
+          nrpTone,
+          tone: baseTone,
           label,
-          eup: p?.EUP_OZN ?? null,
+          eup: p?.EUP_OZN?.trim() || null,
         })
       )
     }

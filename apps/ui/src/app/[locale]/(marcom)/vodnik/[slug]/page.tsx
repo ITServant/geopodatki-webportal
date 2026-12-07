@@ -26,6 +26,15 @@ const GUIDES = new Map([
         "Zakaj se uradna površina v katastru razlikuje od geometrijske površine in kdaj je priporočljiva geodetska ureditev meje.",
     },
   ],
+  [
+    "zakaj-ne-prikazujemo-lastnikov-ezk",
+    {
+      title:
+        "Zakaj ne prikazujemo lastnikov parcel in kako jih preverite v eZK",
+      description:
+        "Pojasnilo glede varstva osebnih podatkov (GDPR in ZVOP-2), povezovanja parcel prek STAVBE_PARCELE ter navodila za uradni vpogled v Elektronsko zemljiško knjigo (eZK).",
+    },
+  ],
 ])
 
 function renderInlineMarkdown(text: string): ReactNode[] {

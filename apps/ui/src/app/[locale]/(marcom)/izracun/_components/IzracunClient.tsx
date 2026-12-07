@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
@@ -9,6 +9,21 @@ import { formatDecimalSI, formatEur } from "@/lib/format-si"
 export function IzracunClient() {
   const [landPriceEur, setLandPriceEur] = useState(120_000)
   const [areaM2, setAreaM2] = useState(600)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const rawArea = params.get("areaM2")
+    if (!rawArea) return
+    const parsed = Number(rawArea)
+    if (!Number.isFinite(parsed) || parsed <= 0) return
+    const rafId = requestAnimationFrame(() => {
+      setAreaM2(Math.round(parsed))
+    })
+
+    return () => {
+      cancelAnimationFrame(rafId)
+    }
+  }, [])
   const [gfaM2, setGfaM2] = useState(220)
   const [buildCostPerM2, setBuildCostPerM2] = useState(1850)
   const [utilityContributionEur, setUtilityContributionEur] = useState(14_000)

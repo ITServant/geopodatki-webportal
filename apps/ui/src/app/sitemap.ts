@@ -45,6 +45,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/vodnik/urejena-meja-in-odstopanje-povrsine",
     baseUrl
   )
+  const vodnikEzkUrl = new URL(
+    "/vodnik/zakaj-ne-prikazujemo-lastnikov-ezk",
+    baseUrl
+  )
 
   const staticRoutes: MetadataRoute.Sitemap = [
     {
@@ -119,6 +123,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
     {
       url: vodnikMejaUrl.href,
+      changeFrequency: "monthly",
+      priority: 0.8,
+    },
+    {
+      url: vodnikEzkUrl.href,
       changeFrequency: "monthly",
       priority: 0.8,
     },

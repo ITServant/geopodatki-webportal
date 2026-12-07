@@ -6,11 +6,9 @@ import { setRequestLocale } from "next-intl/server"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
-import {
-  buildAnalizaFromSummary,
-  getFreeParcelSummary,
-} from "@/lib/analiza-export-gate"
+import { buildAnalizaFromSummary } from "@/lib/analiza-export-gate"
 import { formatAreaM2, formatEur } from "@/lib/format-si"
+import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { Link } from "@/lib/navigation"
 import { loadActivePricingSegment } from "@/lib/pricing-loader"
 
@@ -30,10 +28,14 @@ const CUTOFF_STATUS_SL: Record<"proposed" | "enacted" | "superseded", string> =
 
 export default async function AnalizaPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: Locale; ko: string; st: string }>
+  searchParams?: Promise<{ parcels?: string }>
 }) {
   const { locale, ko, st } = await params
+  const resolvedSearch = searchParams ? await searchParams : {}
+  const parcelsParam = resolvedSearch.parcels?.trim() || undefined
   setRequestLocale(locale)
 
   const koId = Number(ko)
@@ -42,7 +44,11 @@ export default async function AnalizaPage({
   }
 
   const parcelNumber = decodeURIComponent(st)
-  const summary = await getFreeParcelSummary(koId, parcelNumber)
+  const summary = await getMergedFreeParcelSummary(
+    koId,
+    parcelNumber,
+    parcelsParam
+  )
   if (!summary) {
     notFound()
   }

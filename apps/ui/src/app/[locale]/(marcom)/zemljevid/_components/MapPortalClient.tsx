@@ -657,6 +657,7 @@ export function MapPortalClient({
   >(null)
   const [showCombinedParcels, setShowCombinedParcels] = useState(false)
   const [showMergedSummary, setShowMergedSummary] = useState(false)
+  const [savedMergedGroup, setSavedMergedGroup] = useState(false)
   const lookupAbortRef = useRef<AbortController | null>(null)
   const lookupSeqRef = useRef(0)
   const mapModeRef = useRef<MapMode>(mapMode)
@@ -1080,7 +1081,7 @@ export function MapPortalClient({
     applyMapMode(map, mapMode)
     if (
       (mapMode !== "namenska" && mapMode !== "omejitve") ||
-      map.getZoom() < 14
+      map.getZoom() < 13
     ) {
       return
     }
@@ -1151,7 +1152,7 @@ export function MapPortalClient({
       if (
         zoom < 15.8 &&
         !(
-          zoom >= 14 &&
+          zoom >= 13 &&
           (activeMode === "namenska" || activeMode === "omejitve")
         )
       ) {
@@ -1572,10 +1573,6 @@ export function MapPortalClient({
   const renderInspectorContent = () => {
     if (showMergedSummary && mergedParcels.length > 0) {
       const sumOfficial = mergedParcels.reduce((acc, p) => acc + p.area, 0)
-      const sumGeom = mergedParcels.reduce(
-        (acc, p) => acc + (p.areaGeom ?? p.area),
-        0
-      )
       const sumBuildings = mergedParcels.reduce(
         (acc, p) => acc + (p.buildingFootprintM2 ?? 0),
         0
@@ -1611,21 +1608,22 @@ export function MapPortalClient({
           <div className="grid grid-cols-2 gap-2.5 text-sm">
             <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
               <p className="text-xs text-[var(--gp-ink-muted)]">
-                Skupna uradna površina
+                Skupna površina
               </p>
               <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
                 {formatAreaM2(sumOfficial)}
               </p>
             </div>
             <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
-              <p className="text-xs text-[var(--gp-ink-muted)]">
-                Geometrijska / FZ
-              </p>
+              <p className="text-xs text-[var(--gp-ink-muted)]">Obstoječi FZ</p>
               <p className="gp-num mt-1 text-sm font-semibold text-[var(--gp-ink)]">
-                {formatAreaM2(sumGeom)}
-                {combinedFzPct !== null
-                  ? ` · FZ ${formatDecimalSI(combinedFzPct, 1)} %`
-                  : ""}
+                {sumBuildings > 0
+                  ? `${formatAreaM2(sumBuildings)}${
+                      combinedFzPct !== null
+                        ? ` · FZ ${formatDecimalSI(combinedFzPct, 1)} %`
+                        : ""
+                    }`
+                  : "Brez stavb"}
               </p>
             </div>
           </div>
@@ -1683,6 +1681,124 @@ export function MapPortalClient({
               ))}
             </div>
           </div>
+
+          {mergedParcels.length >= 2
+            ? (() => {
+                const primary = mergedParcels[0]!
+                const primarySlug = encodeURIComponent(
+                  primary.st.replaceAll("/", "-")
+                )
+                const slugList = mergedParcels
+                  .map((mp) => mp.st.replaceAll("/", "-"))
+                  .join(",")
+                const parcelsQuery = `?parcels=${encodeURIComponent(slugList)}`
+                const povzetekHref = `/povzetek/${primary.ko}/${primarySlug}${parcelsQuery}`
+                const pdfHref = `/povzetek/${primary.ko}/${primarySlug}/pdf${parcelsQuery}`
+                const analizaHref = `/analiza/${primary.ko}/${primarySlug}${parcelsQuery}`
+                const izracunHref = `/izracun?areaM2=${String(Math.round(sumOfficial))}`
+
+                return (
+                  <div className="space-y-2 border-t border-[var(--gp-line)] pt-3">
+                    <Link
+                      href={povzetekHref}
+                      className="flex w-full items-center justify-center rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3.5 py-2.5 text-center text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
+                    >
+                      Poglejte skupni povzetek (brezplačno)
+                    </Link>
+                    <a
+                      href={pdfHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex w-full items-center justify-center rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3.5 py-2.5 text-center text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
+                    >
+                      Prenesite skupni PDF (brezplačno)
+                    </a>
+                    <Link
+                      href={analizaHref}
+                      className="flex w-full items-center justify-center rounded-xl bg-[var(--gp-accent-strong)] px-3.5 py-2.5 text-center text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+                    >
+                      Naročite skupni DXF in poročilo (gradbena parcela)
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          const raw = localStorage.getItem(
+                            "gp_workspace_parcels_v1"
+                          )
+                          const existing = raw
+                            ? (JSON.parse(raw) as Record<string, unknown>[])
+                            : []
+                          const next = [...existing]
+                          for (const mp of mergedParcels) {
+                            const idx = next.findIndex(
+                              (item) =>
+                                Number(item.koId) === Number(mp.ko) &&
+                                String(item.parcelNumber) === mp.st
+                            )
+                            const record = {
+                              eid: String(mp.id),
+                              koId: Number(mp.ko),
+                              koName: mp.ko,
+                              parcelNumber: mp.st,
+                              municipality: "Slovenija",
+                              areaOfficialM2: mp.area,
+                              favourite: true,
+                              rejected: false,
+                              askingPriceEur: "",
+                              listingUrl: "",
+                              selectedForCompare: true,
+                              selectedForMerge: true,
+                            }
+                            if (idx !== -1) {
+                              next[idx] = { ...next[idx], ...record }
+                            } else {
+                              next.push(record)
+                            }
+                          }
+                          localStorage.setItem(
+                            "gp_workspace_parcels_v1",
+                            JSON.stringify(next)
+                          )
+                          const nowDate = new Date()
+                          localStorage.setItem(
+                            "gp_workspace_merged_groups_v1",
+                            JSON.stringify([
+                              {
+                                ko: primary.ko,
+                                parcels: mergedParcels.map((m) => m.st),
+                                areaM2: Math.round(sumOfficial),
+                                savedAt: nowDate.toISOString(),
+                              },
+                            ])
+                          )
+                          setSavedMergedGroup(true)
+                        } catch {
+                          // ignore storage errors
+                        }
+                      }}
+                      className="flex w-full items-center justify-center rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3.5 py-2.5 text-center text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
+                    >
+                      Shrani kot gradbeno parcelo v Moje parcele
+                    </button>
+                    {savedMergedGroup ? (
+                      <Link
+                        href="/moje/parcele"
+                        className="block text-center text-xs font-semibold text-[var(--gp-accent)] hover:underline"
+                      >
+                        Shranjeno. Odprite Moje parcele →
+                      </Link>
+                    ) : null}
+                    <Link
+                      href={izracunHref}
+                      className="flex w-full items-center justify-center rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3.5 py-2.5 text-center text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
+                    >
+                      Izračunaj donosnost
+                    </Link>
+                  </div>
+                )
+              })()
+            : null}
         </div>
       )
     }
