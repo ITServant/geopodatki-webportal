@@ -19,7 +19,7 @@ const LAYER_META: readonly {
   {
     id: 2,
     code: "02",
-    label: "Pravila in vodi",
+    label: "Raba in infrastruktura",
     caption: "SS · 4 komunalni vodi",
   },
   {
