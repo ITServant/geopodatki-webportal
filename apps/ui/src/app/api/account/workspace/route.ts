@@ -1,7 +1,6 @@
 import { ENTITLEMENT_MATRIX } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
-import { z } from "zod"
 
 import { getSessionSSR } from "@/lib/auth"
 
@@ -9,30 +8,22 @@ interface DrizzleSessionClient {
   query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
 }
 
-const WorkspaceSyncSchema = z.object({
-  email: z.string().email().max(254).optional(),
-  teamSeats: z.array(z.string().email().max(254)).max(5).optional(),
-})
-
 export async function GET(req: NextRequest) {
-  let userEmail: string | null = null
-  let userId: string | null = null
-  let username: string | null = null
-
+  let session: Awaited<ReturnType<typeof getSessionSSR>>
   try {
-    const session = await getSessionSSR(req.headers)
-    if (session?.user) {
-      userEmail = session.user.email ?? null
-      userId = session.user.id ?? null
-      username = session.user.name ?? null
-    }
+    session = await getSessionSSR(req.headers)
   } catch {
-    // Session unavailable
+    session = null
   }
 
-  if (!userEmail) {
-    userEmail = req.cookies.get("gp_account_email")?.value ?? null
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Prijava je obvezna." }, { status: 401 })
   }
+
+  const userId = session.user.id
+  const userEmail = session.user.email ?? null
+  const verifiedEmail =
+    userEmail && (session.user.emailVerified ?? false) ? userEmail : null
 
   const orders: {
     orderId: string
@@ -45,7 +36,7 @@ export async function GET(req: NextRequest) {
   }[] = []
 
   const conn = process.env.DATABASE_URL_APP?.trim()
-  if (conn && (userId || userEmail)) {
+  if (conn) {
     try {
       const db = getAppDb(conn) as unknown as {
         $client?: DrizzleSessionClient
@@ -56,11 +47,11 @@ export async function GET(req: NextRequest) {
         const res = await client.query(
           `SELECT order_id, parcel_eid, payment_method, payment_state, created_at
            FROM ops.order_ext
-           WHERE ($1::text IS NOT NULL AND user_id = $1)
+           WHERE user_id = $1
               OR ($2::text IS NOT NULL AND lower(acquisition->>'buyerEmail') = lower($2))
            ORDER BY created_at DESC
            LIMIT 25`,
-          [userId, userEmail]
+          [userId, verifiedEmail]
         )
         for (const row of res.rows as {
           order_id: string
@@ -84,14 +75,12 @@ export async function GET(req: NextRequest) {
   }
 
   return NextResponse.json({
-    signedIn: Boolean(userEmail),
-    user: userEmail
-      ? {
-          id: userId,
-          email: userEmail,
-          name: username,
-        }
-      : null,
+    signedIn: true,
+    user: {
+      id: userId,
+      email: userEmail,
+      name: session.user.name ?? null,
+    },
     plan: {
       code: "free",
       nameSl: "Brezplačni",
@@ -103,42 +92,17 @@ export async function GET(req: NextRequest) {
   })
 }
 
-export async function POST(req: NextRequest) {
-  let raw: unknown
-  try {
-    raw = await req.json()
-  } catch {
-    return NextResponse.json(
-      { error: "Neveljavna oblika JSON zahtevka." },
-      { status: 400 }
-    )
-  }
-
-  const parsed = WorkspaceSyncSchema.safeParse(raw)
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: "Vnesite veljaven e-poštni naslov." },
-      { status: 400 }
-    )
-  }
-
-  const response = NextResponse.json({
-    ok: true,
-    email: parsed.data.email ?? null,
-    teamSeats: parsed.data.teamSeats ?? [],
+export function DELETE() {
+  const response = NextResponse.json({ ok: true })
+  response.cookies.set("gp_account_email", "", {
+    httpOnly: true,
+    secure:
+      process.env.NODE_ENV === "production" &&
+      process.env.DISABLE_HTTPS_REDIRECT !== "true",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
   })
-
-  if (parsed.data.email) {
-    response.cookies.set("gp_account_email", parsed.data.email.toLowerCase(), {
-      httpOnly: true,
-      secure:
-        process.env.NODE_ENV === "production" &&
-        process.env.DISABLE_HTTPS_REDIRECT !== "true",
-      sameSite: "lax",
-      path: "/",
-      maxAge: 30 * 24 * 60 * 60,
-    })
-  }
 
   return response
 }

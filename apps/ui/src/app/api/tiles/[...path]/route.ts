@@ -5,11 +5,14 @@ import type { NextRequest } from "next/server"
 
 const DEFAULT_TILES_BASE = "http://192.168.200.200:9000/geopodatki-tiles"
 
-function resolveTilesBase(): string {
+function resolveTilesBase(): string | null {
   const internal = process.env.TILES_INTERNAL_URL?.trim()
   if (internal) return internal.replace(/\/$/, "")
   const pub = process.env.NEXT_PUBLIC_TILES_BASE_URL?.trim()
   if (pub) return pub.replace(/\/$/, "")
+  if (process.env.NODE_ENV === "production") {
+    return null
+  }
 
   return DEFAULT_TILES_BASE
 }
@@ -89,9 +92,19 @@ async function proxyTileRequest(
     return new Response("Neveljavna pot do ploščic.", { status: 400 })
   }
 
-  const targetUrl = `${resolveTilesBase()}/${relPath}`
-  const headers = new Headers()
   const range = req.headers.get("range")
+  const baseUrl = resolveTilesBase()
+  if (!baseUrl) {
+    const localRes = serveLocalTileFallback(relPath, range, method)
+    if (localRes) return localRes
+
+    return new Response("Strežnik vektorskih ploščic ni konfiguriran.", {
+      status: 503,
+    })
+  }
+
+  const targetUrl = `${baseUrl}/${relPath}`
+  const headers = new Headers()
   if (range) {
     headers.set("range", range)
   }

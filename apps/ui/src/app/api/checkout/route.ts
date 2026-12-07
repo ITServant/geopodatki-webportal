@@ -10,6 +10,7 @@ import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
+import { getSessionSSR } from "@/lib/auth"
 import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
 
 const checkoutRateLimiter = new BoundedRateLimiter(20, 60_000)
@@ -23,7 +24,6 @@ const CheckoutRequestSchema = z.object({
   companyName: z.string().max(180).optional(),
   taxNumber: z.string().max(32).optional(),
   companyId: z.string().uuid().optional().nullable(),
-  userId: z.string().max(128).optional().nullable(),
   parcelEid: z.string().max(64).optional().nullable(),
   acquisition: z
     .object({
@@ -89,10 +89,17 @@ export async function POST(req: NextRequest) {
     companyName,
     taxNumber,
     companyId,
-    userId,
     parcelEid,
     acquisition,
   } = parsed.data
+
+  let sessionUserId: string | null
+  try {
+    const session = await getSessionSSR(req.headers)
+    sessionUserId = session?.user?.id ?? null
+  } catch {
+    sessionUserId = null
+  }
   const catalogItem = PAID_SKUS.find((item) => item.sku === sku)
   if (!catalogItem) {
     return NextResponse.json(
@@ -111,7 +118,29 @@ export async function POST(req: NextRequest) {
     )
   }
 
+  const isProd = process.env.NODE_ENV === "production"
   const conn = process.env.DATABASE_URL_APP?.trim()
+  if (isProd && !conn) {
+    return NextResponse.json(
+      {
+        error:
+          "Baza naročil trenutno ni nastavljena. Pišite nam na podpora@geopodatki.si.",
+        code: "DB_UNAVAILABLE",
+      },
+      { status: 503 }
+    )
+  }
+  const stripeSecret = process.env.STRIPE_SECRET_KEY?.trim()
+  if (isProd && paymentMethod === "card" && !stripeSecret) {
+    return NextResponse.json(
+      {
+        error:
+          "Kartično plačilo Stripe trenutno ni konfigurirano. Uporabite nakazilo na TRR ali pišite na podpora@geopodatki.si.",
+        code: "STRIPE_ERROR",
+      },
+      { status: 503 }
+    )
+  }
   const orderId = randomUUID()
   let priceVersionId: string | null = null
   const isAnnual =
@@ -160,10 +189,17 @@ export async function POST(req: NextRequest) {
       const row = pvRes.rows[0] as
         | undefined
         | { id: string; amount_eur: number; tax_regime: "non_vat" | "vat" }
-      if (row) {
-        priceVersionId = row.id
-        taxRegime = row.tax_regime
+      if (!row) {
+        return NextResponse.json(
+          {
+            error: "Cenik za izbrani artikel trenutno ni aktiven.",
+            code: "VALIDATION_ERROR",
+          },
+          { status: 409 }
+        )
       }
+      priceVersionId = row.id
+      taxRegime = row.tax_regime
 
       const paymentState =
         paymentMethod === "bank_transfer" ? "awaiting_bank_transfer" : "pending"
@@ -174,7 +210,7 @@ export async function POST(req: NextRequest) {
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)`,
         [
           orderId,
-          userId ?? null,
+          sessionUserId,
           parcelEid ?? null,
           taxRegime,
           paymentMethod,
@@ -218,7 +254,6 @@ export async function POST(req: NextRequest) {
     })
   }
 
-  const stripeSecret = process.env.STRIPE_SECRET_KEY?.trim()
   if (stripeSecret) {
     try {
       const appUrl =

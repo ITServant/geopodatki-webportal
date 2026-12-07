@@ -1,6 +1,7 @@
-import { randomBytes } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 
 import { hashApiKey } from "@itservant/mod-ops"
+import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
@@ -16,10 +17,14 @@ export interface AccountApiKeySummary {
   revoked: boolean
 }
 
+interface DrizzleSessionClient {
+  query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
+}
+
 const apiKeyLimiter = new BoundedRateLimiter(20, 60_000)
 
-// Ephemeral process-local store used when DATABASE_URL_APP is not configured
-const fallbackKeysByUser = new Map<string, AccountApiKeySummary[]>()
+// Non-production fallback used only when DATABASE_URL_APP is unset
+const devFallbackKeysByUser = new Map<string, AccountApiKeySummary[]>()
 
 const CreateKeySchema = z.object({
   label: z.string().min(1).max(80),
@@ -29,27 +34,93 @@ const RevokeKeySchema = z.object({
   id: z.string().min(1).max(80),
 })
 
-async function resolveActorKey(req: NextRequest): Promise<string> {
+async function requireSessionUserId(req: NextRequest): Promise<string | null> {
   try {
     const session = await getSessionSSR(req.headers)
-    if (session?.user?.email) {
-      return session.user.email.toLowerCase()
+    if (session?.user?.id) {
+      return session.user.id
     }
   } catch {
-    // Fallback to client cookie/session key in offline preview
+    return null
   }
 
-  return req.cookies.get("gp_account_email")?.value?.toLowerCase() ?? "guest"
+  return null
+}
+
+function getDbClient(): DrizzleSessionClient | null {
+  const conn = process.env.DATABASE_URL_APP?.trim()
+  if (!conn) return null
+  const db = getAppDb(conn) as unknown as {
+    $client?: DrizzleSessionClient
+    session?: { client?: DrizzleSessionClient }
+  }
+
+  return db.$client ?? db.session?.client ?? null
 }
 
 export async function GET(req: NextRequest) {
-  const actor = await resolveActorKey(req)
-  const keys = fallbackKeysByUser.get(actor) ?? []
+  const userId = await requireSessionUserId(req)
+  if (!userId) {
+    return NextResponse.json({ error: "Prijava je obvezna." }, { status: 401 })
+  }
 
-  return NextResponse.json({ keys })
+  const client = getDbClient()
+  if (!client) {
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { error: "Baza API ključev ni na voljo." },
+        { status: 503 }
+      )
+    }
+
+    return NextResponse.json({
+      keys: devFallbackKeysByUser.get(userId) ?? [],
+    })
+  }
+
+  try {
+    const res = await client.query(
+      `SELECT id::text AS id, name AS label, key_prefix AS prefix,
+              created_at::text AS created_at, request_count, revoked_at
+       FROM ops.api_key
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [userId]
+    )
+    const keys: AccountApiKeySummary[] = (
+      res.rows as {
+        id: string
+        label: string
+        prefix: string
+        created_at: string
+        request_count: number
+        revoked_at: string | null
+      }[]
+    ).map((r) => ({
+      id: r.id,
+      label: r.label,
+      prefix: r.prefix,
+      createdAt: r.created_at,
+      requestCount: Number(r.request_count ?? 0),
+      revoked: r.revoked_at !== null,
+    }))
+
+    return NextResponse.json({ keys })
+  } catch {
+    return NextResponse.json(
+      { error: "Branje API ključev ni uspelo." },
+      { status: 503 }
+    )
+  }
 }
 
 export async function POST(req: NextRequest) {
+  const userId = await requireSessionUserId(req)
+  if (!userId) {
+    return NextResponse.json({ error: "Prijava je obvezna." }, { status: 401 })
+  }
+
   const clientIp = getTrustedClientIp(req.headers)
   if (!apiKeyLimiter.check(clientIp).allowed) {
     return NextResponse.json(
@@ -76,15 +147,13 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const actor = await resolveActorKey(req)
   const rawSecret = `gp_live_${randomBytes(18).toString("hex")}`
   const prefix = rawSecret.slice(0, 14)
-  // Hash with SHA-256 so raw secrets never need to be stored server-side
-  const _keySha256 = hashApiKey(rawSecret)
-
+  const keyHash = hashApiKey(rawSecret)
+  const keyId = randomUUID()
   const nowDate = new Date()
   const created: AccountApiKeySummary = {
-    id: `key_${randomBytes(6).toString("hex")}`,
+    id: keyId,
     label: parsed.data.label.trim(),
     prefix,
     createdAt: nowDate.toISOString(),
@@ -92,17 +161,42 @@ export async function POST(req: NextRequest) {
     revoked: false,
   }
 
-  const existing = fallbackKeysByUser.get(actor) ?? []
-  fallbackKeysByUser.set(actor, [created, ...existing])
+  const client = getDbClient()
+  if (!client) {
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { error: "Baza API ključev ni na voljo." },
+        { status: 503 }
+      )
+    }
+    const existing = devFallbackKeysByUser.get(userId) ?? []
+    devFallbackKeysByUser.set(userId, [created, ...existing])
 
-  return NextResponse.json({
-    key: created,
-    rawKey: rawSecret,
-    sha256Preview: `${_keySha256.slice(0, 12)}...`,
-  })
+    return NextResponse.json({ key: created, rawKey: rawSecret })
+  }
+
+  try {
+    await client.query(
+      `INSERT INTO ops.api_key (id, user_id, name, key_prefix, key_hash)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [keyId, userId, created.label, prefix, keyHash]
+    )
+
+    return NextResponse.json({ key: created, rawKey: rawSecret })
+  } catch {
+    return NextResponse.json(
+      { error: "Shranjevanje API ključa ni uspelo." },
+      { status: 503 }
+    )
+  }
 }
 
 export async function DELETE(req: NextRequest) {
+  const userId = await requireSessionUserId(req)
+  if (!userId) {
+    return NextResponse.json({ error: "Prijava je obvezna." }, { status: 401 })
+  }
+
   let body: unknown
   try {
     body = await req.json()
@@ -121,12 +215,38 @@ export async function DELETE(req: NextRequest) {
     )
   }
 
-  const actor = await resolveActorKey(req)
-  const existing = fallbackKeysByUser.get(actor) ?? []
-  fallbackKeysByUser.set(
-    actor,
-    existing.map((k) => (k.id === parsed.data.id ? { ...k, revoked: true } : k))
-  )
+  const client = getDbClient()
+  if (!client) {
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { error: "Baza API ključev ni na voljo." },
+        { status: 503 }
+      )
+    }
+    const existing = devFallbackKeysByUser.get(userId) ?? []
+    devFallbackKeysByUser.set(
+      userId,
+      existing.map((k) =>
+        k.id === parsed.data.id ? { ...k, revoked: true } : k
+      )
+    )
 
-  return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true })
+  }
+
+  try {
+    await client.query(
+      `UPDATE ops.api_key
+       SET revoked_at = now()
+       WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+      [parsed.data.id, userId]
+    )
+
+    return NextResponse.json({ ok: true })
+  } catch {
+    return NextResponse.json(
+      { error: "Preklic API ključa ni uspel." },
+      { status: 503 }
+    )
+  }
 }

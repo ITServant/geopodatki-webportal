@@ -2,8 +2,17 @@ import { PRIMER_PRIKAZA_PARCELS } from "@itservant/mod-cadastre"
 import { NextResponse, type NextRequest } from "next/server"
 
 import { getGeoPool } from "@/lib/geo-db"
+import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
+
+const criteriaLimiter = new BoundedRateLimiter(60, 60_000)
 
 export async function GET(req: NextRequest) {
+  if (!criteriaLimiter.check(getTrustedClientIp(req.headers)).allowed) {
+    return NextResponse.json(
+      { results: [], error: "Preveč iskalnih zahtevkov. Počakajte minuto." },
+      { status: 429 }
+    )
+  }
   const sp = req.nextUrl.searchParams
   const nrpCode = sp.get("nrp")?.trim() ?? ""
   const boundaryStatus = sp.get("meja")?.trim() ?? ""

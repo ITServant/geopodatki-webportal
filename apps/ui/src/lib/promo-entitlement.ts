@@ -200,3 +200,27 @@ export function verifyEntitlementCookieValue(
     return { valid: false }
   }
 }
+
+export function trackParcelInEntitlementCookie(
+  rawCookie: string | null | undefined,
+  parcelKey: string
+): { valid: boolean; updatedCookieValue?: string } {
+  const verified = verifyEntitlementCookieValue(rawCookie, parcelKey)
+  if (!verified.valid || !verified.code) {
+    return { valid: false }
+  }
+  const unlocked = verified.unlockedParcels ?? []
+  if (unlocked.includes(parcelKey)) {
+    return { valid: true }
+  }
+
+  return {
+    valid: true,
+    updatedCookieValue: createEntitlementCookieValue(
+      verified.code,
+      "all",
+      [...unlocked, parcelKey],
+      3
+    ),
+  }
+}

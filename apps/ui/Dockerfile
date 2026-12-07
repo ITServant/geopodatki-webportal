@@ -100,6 +100,7 @@ COPY --from=builder --chown=nextjs:nextjs /app/apps/${APP}/.next/standalone ./
 COPY --from=builder --chown=nextjs:nextjs /app/apps/${APP}/.next/static ./apps/${APP}/.next/static
 COPY --from=builder --chown=nextjs:nextjs /app/apps/${APP}/public ./apps/${APP}/public
 COPY --from=builder --chown=nextjs:nextjs /app/apps/${APP}/content ./apps/${APP}/content
+COPY --from=builder --chown=nextjs:nextjs /app/apps/${APP}/data ./apps/${APP}/data
 
 USER nextjs
 WORKDIR /app/apps/${APP}

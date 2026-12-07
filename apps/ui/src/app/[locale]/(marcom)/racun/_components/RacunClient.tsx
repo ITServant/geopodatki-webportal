@@ -204,43 +204,57 @@ export function RacunClient({
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!loginEmail.trim()) return
+    if (!loginEmail.trim() || !loginPassword.trim()) {
+      setAuthMessage(
+        "Vnesite e-poštni naslov in geslo ali se prijavite s ključem Passkey."
+      )
+
+      return
+    }
     setAuthBusy(true)
     setAuthMessage(null)
 
     try {
-      if (loginPassword.trim()) {
-        try {
-          await (
-            authClient as unknown as {
-              signInWithStrapi: (p: {
-                email: string
-                password: string
-              }) => Promise<unknown>
-            }
-          ).signInWithStrapi({
-            email: loginEmail.trim(),
-            password: loginPassword,
-          })
-        } catch {
-          // Fall back to workspace email session when Strapi credentials are not active
+      const signInFn = (
+        authClient as unknown as {
+          signInWithStrapi?: (p: {
+            email: string
+            password: string
+          }) => Promise<{ error?: { message?: string } }>
+        }
+      ).signInWithStrapi
+      if (typeof signInFn === "function") {
+        const res = await signInFn({
+          email: loginEmail.trim(),
+          password: loginPassword,
+        })
+        if (res?.error) {
+          setAuthMessage(
+            res.error.message ??
+              "Prijava ni uspela. Preverite e-poštni naslov in geslo."
+          )
+
+          return
         }
       }
 
-      const res = await fetch("/api/account/workspace", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: loginEmail.trim() }),
-      })
-      if (!res.ok) {
-        setAuthMessage("Prijava ni uspela. Preverite e-poštni naslov.")
+      const sessionRes = await getSessionCSR()
+      if (!sessionRes.data?.user) {
+        setAuthMessage(
+          "Prijava ni uspela. Preverite podatke ali uporabite ključ Passkey."
+        )
 
         return
       }
+
       setSignedIn(true)
-      setUserEmail(loginEmail.trim().toLowerCase())
+      setUserEmail(sessionRes.data.user.email ?? loginEmail.trim())
       setAuthMessage("Prijava uspešna. Delovni prostor je sinhroniziran.")
       await loadWorkspace()
+    } catch {
+      setAuthMessage(
+        "Prijava ni uspela. Preverite podatke ali uporabite ključ Passkey."
+      )
     } finally {
       setAuthBusy(false)
     }
@@ -250,10 +264,17 @@ export function RacunClient({
     try {
       await authClient.signOut()
     } catch {
-      // Ignore Strapi signout error
+      // Ignore Better Auth signout error
+    }
+    try {
+      await fetch("/api/account/workspace", { method: "DELETE" })
+    } catch {
+      // Ignore cookie clear error
     }
     setSignedIn(false)
     setUserEmail(null)
+    setOrders([])
+    setApiKeys([])
     setAuthMessage("Uspešno ste se odjavili.")
   }
 
@@ -460,11 +481,12 @@ export function RacunClient({
                   htmlFor="racun-password"
                   className="mb-1 block text-xs font-medium text-[var(--gp-ink-muted)]"
                 >
-                  Geslo (neobvezno za hiter dostop z e-pošto)
+                  Geslo
                 </label>
                 <input
                   id="racun-password"
                   type="password"
+                  required
                   value={loginPassword}
                   onChange={(e) => {
                     setLoginPassword(e.target.value)

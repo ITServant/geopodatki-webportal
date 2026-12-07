@@ -1,11 +1,19 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 
 function getSigningSecret(): string {
-  return (
+  const secret =
     process.env.PROMO_SIGNING_SECRET?.trim() ||
-    process.env.BETTER_AUTH_SECRET?.trim() ||
-    "dev-geopodatki-pdf-token-secret"
-  )
+    process.env.BETTER_AUTH_SECRET?.trim()
+  if (secret && secret.length >= 32) {
+    return secret
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "PROMO_SIGNING_SECRET or BETTER_AUTH_SECRET (>= 32 chars) is required in production."
+    )
+  }
+
+  return "dev-geopodatki-pdf-token-secret"
 }
 
 export function signSummaryPdfToken(

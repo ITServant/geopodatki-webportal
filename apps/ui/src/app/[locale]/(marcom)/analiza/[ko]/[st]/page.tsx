@@ -1,7 +1,7 @@
 import { formatBoundaryStatusLabelSl } from "@itservant/mod-cadastre"
 import { CheckCircle2, FileDown, Lock } from "lucide-react"
 import type { Metadata } from "next"
-import { cookies } from "next/headers"
+import { cookies, headers } from "next/headers"
 import { notFound, permanentRedirect } from "next/navigation"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
@@ -10,8 +10,9 @@ import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import {
   buildAnalizaFromSummary,
-  verifyPaidParcelEntitlement,
+  checkAnalizaEntitlement,
 } from "@/lib/analiza-export-gate"
+import { getSessionSSR } from "@/lib/auth"
 import { formatAreaM2, formatDateSI, formatDecimalSI } from "@/lib/format-si"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { Link } from "@/lib/navigation"
@@ -19,6 +20,7 @@ import { loadActivePricingSegment } from "@/lib/pricing-loader"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 
 import { AnalizaUnlockClient } from "./_components/AnalizaUnlockClient"
+import { PromoTrackClient } from "./_components/PromoTrackClient"
 import { ResetBetaButton } from "./_components/ResetBetaButton"
 
 export const dynamic = "force-dynamic"
@@ -113,15 +115,23 @@ export default async function AnalizaPage({
   const cookieStore = await cookies()
   const entitlementCookie = cookieStore.get(BETA_ENTITLEMENT_COOKIE)?.value
   const parcelKey = `${String(summary.koId)}:${summary.parcelNumber}`
+  let sessionUserId: string | null
+  try {
+    const session = await getSessionSSR(await headers())
+    sessionUserId = session?.user?.id ?? null
+  } catch {
+    sessionUserId = null
+  }
 
-  const [analysis, consumerSegment, unlocked] = await Promise.all([
+  const [analysis, consumerSegment, entitlement] = await Promise.all([
     buildAnalizaFromSummary(summary),
     loadActivePricingSegment("consumer"),
-    verifyPaidParcelEntitlement({
+    checkAnalizaEntitlement({
       orderId,
       parcelEid: summary.eid,
       parcelKey,
       entitlementCookie,
+      sessionUserId,
       allowedSkus: [
         "pdf_report",
         "dxf_only",
@@ -129,9 +139,11 @@ export default async function AnalizaPage({
         "b2b_pro_monthly",
         "b2b_pro_plus_monthly",
         "b2b_studio_monthly",
+        "b2b_pro_prepaid_6m",
       ],
     }),
   ])
+  const unlocked = entitlement.unlocked
 
   const priceBySku = new Map(
     consumerSegment.map((item) => [item.sku, item.amountEur])
@@ -222,6 +234,9 @@ export default async function AnalizaPage({
 
         {unlocked ? (
           <div className="space-y-6">
+            {entitlement.updatedPromoCookie ? (
+              <PromoTrackClient parcelKey={parcelKey} />
+            ) : null}
             <section className="rounded-2xl border border-[var(--gp-accent)] bg-[var(--gp-surface)] p-5">
               <h2 className="text-base font-bold text-[var(--gp-ink)]">
                 Prenosi poročila in CAD/GIS datotek

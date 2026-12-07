@@ -4,11 +4,12 @@ import {
   PartialHazardAdapter,
   type ElaborateV1,
 } from "@itservant/mod-cadastre"
+import { B2B_QUOTA_TIERS, type B2bQuotaSku } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 
 import { getGeoPool } from "./geo-db"
 import { getFreeParcelSummary } from "./geo-summary"
-import { verifyEntitlementCookieValue } from "./promo-entitlement"
+import { trackParcelInEntitlementCookie } from "./promo-entitlement"
 
 export type GeoParcelFound = Extract<
   NonNullable<Awaited<ReturnType<typeof getFreeParcelSummary>>>,
@@ -22,23 +23,41 @@ interface DrizzleSessionClient {
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-export async function verifyPaidParcelEntitlement(input: {
+export async function checkAnalizaEntitlement(input: {
   orderId: string | null
   parcelEid: string
   parcelKey?: string
   allowedSkus: readonly string[]
   entitlementCookie?: string | null
   sessionUserId?: string | null
-}): Promise<boolean> {
-  if (
-    verifyEntitlementCookieValue(input.entitlementCookie, input.parcelKey).valid
-  ) {
-    return true
+}): Promise<{ unlocked: boolean; updatedPromoCookie?: string }> {
+  if (input.parcelKey) {
+    const promo = trackParcelInEntitlementCookie(
+      input.entitlementCookie,
+      input.parcelKey
+    )
+    if (promo.valid) {
+      return {
+        unlocked: true,
+        updatedPromoCookie: promo.updatedCookieValue,
+      }
+    }
+  } else {
+    const promo = trackParcelInEntitlementCookie(
+      input.entitlementCookie,
+      input.parcelEid
+    )
+    if (promo.valid) {
+      return {
+        unlocked: true,
+        updatedPromoCookie: promo.updatedCookieValue,
+      }
+    }
   }
 
   const conn = process.env.DATABASE_URL_APP?.trim()
   if (!conn) {
-    return false
+    return { unlocked: false }
   }
 
   const db = getAppDb(conn) as unknown as {
@@ -46,7 +65,7 @@ export async function verifyPaidParcelEntitlement(input: {
     session?: { client?: DrizzleSessionClient }
   }
   const client = db.$client ?? db.session?.client
-  if (!client) return false
+  if (!client) return { unlocked: false }
 
   if (input.orderId && UUID_RE.test(input.orderId)) {
     try {
@@ -69,7 +88,7 @@ export async function verifyPaidParcelEntitlement(input: {
       )
 
       if (res.rows.length > 0) {
-        return true
+        return { unlocked: true }
       }
     } catch {
       // Fall through to subscription check
@@ -79,25 +98,65 @@ export async function verifyPaidParcelEntitlement(input: {
   if (input.sessionUserId) {
     try {
       const subRes = await client.query(
-        `SELECT o.order_id
+        `SELECT o.order_id, o.company_id, pv.sku
          FROM ops.order_ext o
          JOIN pricing.price_version pv ON pv.id = o.price_version_id
          WHERE o.user_id = $1
            AND o.payment_state = 'paid'
            AND pv.sku IN ('b2b_pro_monthly', 'b2b_pro_plus_monthly', 'b2b_studio_monthly', 'b2b_pro_prepaid_6m')
+           AND o.created_at >= now() - interval '366 days'
          ORDER BY o.created_at DESC
          LIMIT 1`,
         [input.sessionUserId]
       )
-      if (subRes.rows.length > 0) {
-        return true
+      const sub = subRes.rows[0] as
+        | undefined
+        | { order_id: string; company_id: string | null; sku: string }
+      if (sub) {
+        const monthlyLimit =
+          sub.sku === "b2b_pro_prepaid_6m"
+            ? 60
+            : (B2B_QUOTA_TIERS[sub.sku as B2bQuotaSku]?.monthlyReports ?? 0)
+        if (monthlyLimit > 0 && sub.company_id) {
+          const now = new Date()
+          const ym = now.toISOString().slice(0, 7)
+          const usageRes = await client.query(
+            `SELECT reports_used
+             FROM ops.b2b_usage_monthly
+             WHERE company_id = $1 AND period_ym = $2
+             LIMIT 1`,
+            [sub.company_id, ym]
+          )
+          const used = Number(
+            (usageRes.rows[0] as undefined | { reports_used?: number })
+              ?.reports_used ?? 0
+          )
+          if (used < monthlyLimit) {
+            return { unlocked: true }
+          }
+        } else if (monthlyLimit > 0) {
+          return { unlocked: true }
+        }
       }
     } catch {
-      return false
+      return { unlocked: false }
     }
   }
 
-  return false
+  return { unlocked: false }
+}
+
+export async function verifyPaidParcelEntitlement(input: {
+  orderId: string | null
+  parcelEid: string
+  parcelKey?: string
+  allowedSkus: readonly string[]
+  entitlementCookie?: string | null
+  sessionUserId?: string | null
+}): Promise<boolean> {
+  const res = await checkAnalizaEntitlement(input)
+
+  return res.unlocked
 }
 
 type CutoffStatus = "proposed" | "enacted" | "superseded"

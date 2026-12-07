@@ -1,3 +1,4 @@
+import { safeJsonLd } from "@/lib/safe-json-ld"
 import type { Data } from "@/types/strapi-compat"
 
 export function StrapiStructuredData({
@@ -12,9 +13,11 @@ export function StrapiStructuredData({
     // - if no id is specified, a new script tag will be added with the new content, which schema validators are not able to parse.
     // `script` tag is properly re-rendered and replaced with the new content
     return (
-      <script id="articleStructuredData" type="application/ld+json">
-        {JSON.stringify(structuredData)}
-      </script>
+      <script
+        id="articleStructuredData"
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(structuredData) }}
+      />
     )
   }
 

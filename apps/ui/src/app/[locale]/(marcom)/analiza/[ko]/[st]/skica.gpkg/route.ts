@@ -4,8 +4,9 @@ import { NextResponse, type NextRequest } from "next/server"
 import { buildAnalizaGpkg } from "@/lib/analiza-cad-export"
 import {
   buildAnalizaFromSummary,
-  verifyPaidParcelEntitlement,
+  checkAnalizaEntitlement,
 } from "@/lib/analiza-export-gate"
+import { getSessionSSR } from "@/lib/auth"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 
@@ -34,22 +35,32 @@ export async function GET(
     return NextResponse.json({ error: "Parcela ni najdena." }, { status: 404 })
   }
 
+  let sessionUserId: string | null
+  try {
+    const session = await getSessionSSR(req.headers)
+    sessionUserId = session?.user?.id ?? null
+  } catch {
+    sessionUserId = null
+  }
+
   const orderId = req.nextUrl.searchParams.get("orderId")
-  const paid = await verifyPaidParcelEntitlement({
+  const entitlement = await checkAnalizaEntitlement({
     orderId,
     parcelEid: summary.eid,
     parcelKey: `${String(summary.koId)}:${summary.parcelNumber}`,
     entitlementCookie: req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value,
+    sessionUserId,
     allowedSkus: [
       "dxf_only",
       "bundle_pdf_dxf",
       "b2b_pro_monthly",
       "b2b_pro_plus_monthly",
       "b2b_studio_monthly",
+      "b2b_pro_prepaid_6m",
     ],
   })
 
-  if (!paid) {
+  if (!entitlement.unlocked) {
     return NextResponse.json(
       {
         error: "Plačilo je potrebno za prenos GeoPackage (.gpkg).",
@@ -65,7 +76,7 @@ export async function GET(
   const gpkgBuffer = await buildAnalizaGpkg(summary, elaborate)
   const safeFileParcel = summary.parcelNumber.replaceAll(/[^a-zA-Z0-9_-]/g, "_")
 
-  return new NextResponse(new Uint8Array(gpkgBuffer), {
+  const response = new NextResponse(new Uint8Array(gpkgBuffer), {
     status: 200,
     headers: {
       "Content-Type": "application/geopackage+sqlite3",
@@ -74,4 +85,21 @@ export async function GET(
       "Cache-Control": "private, no-store",
     },
   })
+  if (entitlement.updatedPromoCookie) {
+    response.cookies.set(
+      BETA_ENTITLEMENT_COOKIE,
+      entitlement.updatedPromoCookie,
+      {
+        httpOnly: true,
+        secure:
+          process.env.NODE_ENV === "production" &&
+          process.env.DISABLE_HTTPS_REDIRECT !== "true",
+        sameSite: "lax",
+        path: "/",
+        maxAge: 7 * 24 * 60 * 60,
+      }
+    )
+  }
+
+  return response
 }
