@@ -270,6 +270,15 @@ export function CenikTabbedView({
                 ))}
               </div>
             </section>
+            <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-5 text-sm text-[var(--gp-ink-muted)]">
+              <p className="font-semibold text-[var(--gp-ink)]">
+                Načina plačila za podjetja in agencije
+              </p>
+              <p className="mt-1">
+                Podpiramo takojšnje kartično plačilo (Stripe) ter nakazilo na
+                poslovni TRR (Revolut Business SEPA) z 15-dnevnim rokom plačila.
+              </p>
+            </section>
           </div>
         )}
 

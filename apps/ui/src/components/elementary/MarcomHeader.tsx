@@ -40,10 +40,15 @@ export function MarcomHeader() {
   return (
     <header className="sticky top-0 z-40 h-14 w-full border-b border-[var(--gp-line)] bg-[var(--gp-nav-bg)] backdrop-blur-md">
       <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
-        {/* Left: Logo */}
-        <Link href="/" className="inline-flex shrink-0 items-center">
-          <Logo wordmarkPx={24} />
-        </Link>
+        {/* Left: Logo + Javna beta */}
+        <div className="flex shrink-0 items-center gap-2">
+          <Link href="/" className="inline-flex shrink-0 items-center">
+            <Logo wordmarkPx={24} />
+          </Link>
+          <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--gp-ink-muted)]">
+            Javna beta
+          </span>
+        </div>
 
         {/* Center: Primary links (visible on sm+; included in mobile menu below) */}
         <nav

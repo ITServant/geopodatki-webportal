@@ -24,8 +24,16 @@ interface WorkspaceParcel {
   selectedForMerge: boolean
 }
 
+interface SavedMergedGroup {
+  ko: string
+  parcels: string[]
+  areaM2: number
+  savedAt: string
+}
+
 const STORAGE_PARCELS_KEY = "gp_workspace_parcels_v1"
 const STORAGE_HIDE_KEY = "gp_workspace_hide_rejected_v1"
+const STORAGE_MERGED_GROUPS_KEY = "gp_workspace_merged_groups_v1"
 
 export function MojeParceleClient() {
   const [items, setItems] = useState<WorkspaceParcel[]>(() =>
@@ -45,6 +53,7 @@ export function MojeParceleClient() {
     }))
   )
   const [hideRejectedOnMap, setHideRejectedOnMap] = useState(true)
+  const [savedGroups, setSavedGroups] = useState<SavedMergedGroup[]>([])
   const [hydrated, setHydrated] = useState(false)
 
   useEffect(() => {
@@ -60,6 +69,13 @@ export function MojeParceleClient() {
         const savedHide = localStorage.getItem(STORAGE_HIDE_KEY)
         if (savedHide !== null) {
           setHideRejectedOnMap(savedHide === "true")
+        }
+        const rawGroups = localStorage.getItem(STORAGE_MERGED_GROUPS_KEY)
+        if (rawGroups) {
+          const parsedGroups = JSON.parse(rawGroups) as SavedMergedGroup[]
+          if (Array.isArray(parsedGroups)) {
+            setSavedGroups(parsedGroups)
+          }
         }
       } catch {
         // ignore storage errors
@@ -258,6 +274,58 @@ export function MojeParceleClient() {
             ))}
         </section>
 
+        {savedGroups.length > 0 ? (
+          <section className="space-y-3">
+            <h2 className="text-base font-bold">
+              Shranjene gradbene parcele (združene skupine)
+            </h2>
+            {savedGroups.map((group) => {
+              const primarySlug = encodeURIComponent(
+                (group.parcels[0] ?? "").replaceAll("/", "-")
+              )
+              const slugList = encodeURIComponent(
+                group.parcels.map((s) => s.replaceAll("/", "-")).join(",")
+              )
+
+              return (
+                <div
+                  key={`${group.ko}:${group.parcels.join(",")}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--gp-accent)] bg-[var(--gp-surface)] p-5"
+                >
+                  <div>
+                    <p className="font-semibold text-[var(--gp-ink)]">
+                      k.o. {group.ko} · Parcele: {group.parcels.join(" + ")}
+                    </p>
+                    <p className="gp-num mt-1 text-sm text-[var(--gp-ink-muted)]">
+                      Skupna površina: {formatAreaM2(group.areaM2)}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-xs font-semibold">
+                    <Link
+                      href={`/povzetek/${group.ko}/${primarySlug}?parcels=${slugList}`}
+                      className="rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3.5 py-2 hover:border-[var(--gp-accent)]"
+                    >
+                      Povzetek
+                    </Link>
+                    <Link
+                      href={`/analiza/${group.ko}/${primarySlug}?parcels=${slugList}`}
+                      className="rounded-full bg-[var(--gp-accent-strong)] px-3.5 py-2 text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
+                    >
+                      Analiza in DXF
+                    </Link>
+                    <Link
+                      href={`/?ko=${group.ko}&st=${primarySlug}&parcels=${slugList}`}
+                      className="rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3.5 py-2 hover:border-[var(--gp-accent)]"
+                    >
+                      Odprite na zemljevidu
+                    </Link>
+                  </div>
+                </div>
+              )
+            })}
+          </section>
+        ) : null}
+
         {merged.length >= 2 ? (
           <section className="rounded-2xl border border-[var(--gp-accent)] bg-[var(--gp-surface)] p-5">
             <h2 className="text-base font-bold">
@@ -266,6 +334,26 @@ export function MojeParceleClient() {
             <p className="gp-num mt-1 text-sm text-[var(--gp-ink-muted)]">
               Skupna uradna površina: {formatAreaM2(mergedTotalArea)}
             </p>
+            <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
+              <Link
+                href={`/povzetek/${String(merged[0]!.koId)}/${encodeURIComponent(merged[0]!.parcelNumber.replaceAll("/", "-"))}?parcels=${encodeURIComponent(merged.map((m) => m.parcelNumber.replaceAll("/", "-")).join(","))}`}
+                className="rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3.5 py-2 hover:border-[var(--gp-accent)]"
+              >
+                Skupni povzetek
+              </Link>
+              <Link
+                href={`/analiza/${String(merged[0]!.koId)}/${encodeURIComponent(merged[0]!.parcelNumber.replaceAll("/", "-"))}?parcels=${encodeURIComponent(merged.map((m) => m.parcelNumber.replaceAll("/", "-")).join(","))}`}
+                className="rounded-full bg-[var(--gp-accent-strong)] px-3.5 py-2 text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
+              >
+                Skupna analiza in DXF
+              </Link>
+              <Link
+                href={`/?ko=${String(merged[0]!.koId)}&st=${encodeURIComponent(merged[0]!.parcelNumber.replaceAll("/", "-"))}&parcels=${encodeURIComponent(merged.map((m) => m.parcelNumber.replaceAll("/", "-")).join(","))}`}
+                className="rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3.5 py-2 hover:border-[var(--gp-accent)]"
+              >
+                Odprite na zemljevidu
+              </Link>
+            </div>
           </section>
         ) : null}
 

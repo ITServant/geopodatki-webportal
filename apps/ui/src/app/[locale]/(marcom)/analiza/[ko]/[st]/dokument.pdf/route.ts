@@ -3,9 +3,10 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import {
   buildAnalizaFromSummary,
-  getFreeParcelSummary,
   verifyPaidParcelEntitlement,
 } from "@/lib/analiza-export-gate"
+import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
+import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 
 export async function GET(
   req: NextRequest,
@@ -14,9 +15,10 @@ export async function GET(
   const { ko, st } = await context.params
   const koId = Number(ko)
   const parcelNumber = decodeURIComponent(st)
+  const parcelsParam = req.nextUrl.searchParams.get("parcels")
   const summary =
     Number.isSafeInteger(koId) && koId > 0
-      ? await getFreeParcelSummary(koId, parcelNumber)
+      ? await getMergedFreeParcelSummary(koId, parcelNumber, parcelsParam)
       : null
 
   if (!summary || summary.kind !== "found") {
@@ -27,6 +29,7 @@ export async function GET(
   const paid = await verifyPaidParcelEntitlement({
     orderId,
     parcelEid: summary.eid,
+    entitlementCookie: req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value,
     allowedSkus: [
       "pdf_report",
       "bundle_pdf_dxf",

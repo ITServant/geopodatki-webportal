@@ -7,6 +7,7 @@ import {
 import { getAppDb } from "@repo/db"
 
 import { getFreeParcelSummary } from "./geo-summary"
+import { verifyEntitlementCookieValue } from "./promo-entitlement"
 
 export type GeoParcelFound = Extract<
   NonNullable<Awaited<ReturnType<typeof getFreeParcelSummary>>>,
@@ -24,7 +25,12 @@ export async function verifyPaidParcelEntitlement(input: {
   orderId: string | null
   parcelEid: string
   allowedSkus: readonly string[]
+  entitlementCookie?: string | null
 }): Promise<boolean> {
+  if (verifyEntitlementCookieValue(input.entitlementCookie).valid) {
+    return true
+  }
+
   const conn = process.env.DATABASE_URL_APP?.trim()
   if (!conn || !input.orderId || !UUID_RE.test(input.orderId)) {
     return false
@@ -66,14 +72,26 @@ export async function buildAnalizaFromSummary(
     urszrAdapter.lookupByParcel(summary.eid),
   ])
 
-  const utilityKinds = new Set([
-    "road",
-    "water",
-    "wastewater",
-    "electricity",
-    "gas",
-    "telecom",
-  ])
+  const mapUtilityKind = (
+    raw: string
+  ):
+    | "road"
+    | "water"
+    | "wastewater"
+    | "electricity"
+    | "gas"
+    | "telecom"
+    | null => {
+    const l = raw.toLowerCase()
+    if (l.includes("cest") || l === "road") return "road"
+    if (l.includes("vod") || l === "water") return "water"
+    if (l.includes("kanal") || l === "wastewater") return "wastewater"
+    if (l.includes("elektr") || l === "electricity") return "electricity"
+    if (l.includes("plin") || l === "gas") return "gas"
+    if (l.includes("telekom") || l === "telecom") return "telecom"
+
+    return null
+  }
 
   return buildElaborateV1({
     snapshotId: "gurs-kn-2026-12",
@@ -87,12 +105,12 @@ export async function buildAnalizaFromSummary(
     centroidD96TM: [summary.centroidD96X, summary.centroidD96Y],
     boundaryStatus: summary.boundaryStatus,
     geometry: {
-      maxInscribedRectWM: null,
-      maxInscribedRectHM: null,
-      maxInscribedRectAreaM2: null,
-      rectFillPct: null,
-      elongation: null,
-      orientationDeg: null,
+      maxInscribedRectWM: summary.inscribedRect?.widthM ?? null,
+      maxInscribedRectHM: summary.inscribedRect?.heightM ?? null,
+      maxInscribedRectAreaM2: summary.inscribedRect?.areaM2 ?? null,
+      rectFillPct: summary.inscribedRect?.rectFillPct ?? null,
+      elongation: summary.inscribedRect?.elongation ?? null,
+      orientationDeg: summary.inscribedRect?.orientationDeg ?? null,
       existingFz: summary.existingFz,
       obstojecFzPct:
         summary.existingFz !== null ? summary.existingFz * 100 : null,
@@ -103,26 +121,34 @@ export async function buildAnalizaFromSummary(
       aspect: summary.aspect,
     },
     utilities: summary.utilities
-      .filter((u) => utilityKinds.has(u.kind))
-      .map((u) => ({
-        parcelEid: summary.eid,
-        kind: u.kind as
-          | "road"
-          | "water"
-          | "wastewater"
-          | "electricity"
-          | "gas"
-          | "telecom",
-        nearestDistanceM: u.nearestDistanceM,
-        isUnderground: u.kind !== "road",
-        operator: u.operator,
-        opuscenost: false as const,
-      })),
+      .map((u) => {
+        const mappedKind = mapUtilityKind(u.kind)
+        if (!mappedKind) return null
+
+        return {
+          parcelEid: summary.eid,
+          kind: mappedKind,
+          nearestDistanceM: u.nearestDistanceM,
+          isUnderground: mappedKind !== "road",
+          operator: u.operator,
+          opuscenost: false as const,
+        }
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null),
     nrpCode: summary.nrpSplit[0]?.code ?? null,
     nrpLabel: summary.nrpSplit[0]?.label ?? null,
     eupCode: null,
     opnRules: [],
-    buildings: [],
+    buildings: (summary.buildings ?? []).map((b) => ({
+      stavbaEid: `${summary.eid}:${b.stStavbe}`,
+      stStavbe: b.stStavbe,
+      registeredInKn: true,
+      yearBuilt: b.yearBuilt,
+      floors: b.floors,
+      partsCount: b.partsCount ?? 1,
+      footprintAreaM2: b.areaM2 ?? 0,
+      cadastreFootprintAreaM2: b.areaM2 ?? 0,
+    })),
     arsoHazards: arso,
     urszrHazards: urszr,
     evrdHeritage: [],

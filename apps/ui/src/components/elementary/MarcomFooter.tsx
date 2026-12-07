@@ -14,12 +14,18 @@ export function MarcomFooter() {
       <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-start">
         <div className="space-y-1">
           <p className="font-medium text-[var(--gp-ink)]">
-            Developed by ITServant | Engineered. Deployed. Served.
+            Javna beta različica · Podatki GURS KN, RPE in MNVP PIS (CC BY 4.0)
+            · Operater:{" "}
+            <a
+              href="https://www.bizi.si/ECO-VIVO-D-O-O/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline-offset-4 hover:text-[var(--gp-accent)] hover:underline"
+            >
+              ECO VIVO d.o.o.
+            </a>
           </p>
-          <p>
-            Vir prostorskih podatkov: GURS (Kataster nepremičnin, DOF025) in
-            MNVP (PIS) · Licenca CC BY 4.0.
-          </p>
+          <p>Developed by ITServant | Engineered. Deployed. Served.</p>
         </div>
 
         <nav
