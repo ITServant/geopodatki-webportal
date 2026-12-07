@@ -10,9 +10,12 @@ import {
 import { getTrustedClientIp } from "@/lib/rate-limit"
 
 const WINDOW_MS = 60_000
-const ANON_LIMIT = 60
+const ANON_LIMIT = 120
 const B2B_LIMIT = 600
 const MAX_BUCKETS = 5000
+const SUGGEST_TIMEOUT_MS = 2500
+const PUBLIC_PHOTON_URL = "https://photon.komoot.io/api"
+const SLOVENIA_BBOX = "13.35,45.42,16.61,46.88"
 const rateBucket = new Map<string, number[]>()
 
 export function resetSuggestRateLimiter(): void {
@@ -100,6 +103,106 @@ function parseFiniteFloat(raw: string | null): number | null {
   return Number.isFinite(num) ? num : null
 }
 
+async function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  fallback: T
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms)
+      }),
+    ])
+  } catch {
+    return fallback
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+interface PublicPhotonFeature {
+  properties?: {
+    name?: string
+    street?: string
+    housenumber?: string
+    postcode?: string
+    city?: string
+    town?: string
+    village?: string
+    district?: string
+    countrycode?: string
+    type?: string
+  }
+  geometry?: {
+    coordinates?: [number, number]
+  }
+}
+
+function mapPublicPhotonFeature(
+  feature: PublicPhotonFeature
+): AddressSuggestion | null {
+  const p = feature.properties
+  const coords = feature.geometry?.coordinates
+  if (!p || !coords || coords.length < 2) return null
+  if (p.countrycode && p.countrycode.toUpperCase() !== "SI") return null
+  const locality = p.city ?? p.town ?? p.village ?? p.district
+  const streetPart =
+    p.street && p.housenumber
+      ? `${p.street} ${p.housenumber}`
+      : (p.name ?? p.street)
+  const label = [streetPart, p.postcode, locality].filter(Boolean).join(", ")
+  if (!label) return null
+  const hasHouse = Boolean(p.housenumber?.trim())
+  const isStreet = Boolean(p.street?.trim()) || p.type === "street"
+
+  return {
+    source: "photon",
+    kind: hasHouse ? "house" : isStreet ? "street" : "settlement",
+    street: p.street,
+    housenumber: p.housenumber,
+    eid: null,
+    koId: null,
+    koName: null,
+    parcelNumber: null,
+    addressLabel: label,
+    centroid: [coords[0], coords[1]],
+  }
+}
+
+async function fetchPublicPhoton(
+  q: string,
+  limit: number,
+  biasLat: number | null,
+  biasLon: number | null
+): Promise<AddressSuggestion[]> {
+  try {
+    const clampedLimit = Math.min(Math.max(limit, 1), 8)
+    const url = new URL(PUBLIC_PHOTON_URL)
+    url.searchParams.set("q", q)
+    url.searchParams.set("bbox", SLOVENIA_BBOX)
+    url.searchParams.set("limit", String(clampedLimit))
+    if (biasLat !== null && biasLon !== null) {
+      url.searchParams.set("lat", String(biasLat))
+      url.searchParams.set("lon", String(biasLon))
+    }
+    const res = await fetch(url.href, {
+      signal: AbortSignal.timeout(SUGGEST_TIMEOUT_MS),
+      headers: { Accept: "application/json" },
+    })
+    if (!res.ok) return []
+    const payload = (await res.json()) as { features?: PublicPhotonFeature[] }
+
+    return (payload.features ?? [])
+      .map(mapPublicPhotonFeature)
+      .filter((item): item is AddressSuggestion => item !== null)
+  } catch {
+    return []
+  }
+}
+
 export async function GET(req: NextRequest) {
   const apiKey = req.headers.get("x-api-key")
   const isB2b = isValidB2bApiKey(apiKey)
@@ -120,7 +223,7 @@ export async function GET(req: NextRequest) {
 
   const q = req.nextUrl.searchParams.get("q")?.trim() ?? ""
   if (q.length < 2) {
-    return NextResponse.json({ suggestions: [] })
+    return NextResponse.json({ suggestions: [], items: [] })
   }
 
   const limitParam = Number(req.nextUrl.searchParams.get("limit") ?? "8")
@@ -131,39 +234,44 @@ export async function GET(req: NextRequest) {
   const biasLon = parseFiniteFloat(req.nextUrl.searchParams.get("lon"))
   const maxDistKm = parseFiniteFloat(req.nextUrl.searchParams.get("maxDistKm"))
 
-  const gursResults = await searchAddressSuggestions(q, maxItems)
+  const gursResults = await withTimeout(
+    searchAddressSuggestions(q, maxItems),
+    SUGGEST_TIMEOUT_MS,
+    []
+  )
   let suggestions: AddressSuggestion[] = [...gursResults]
 
   const photonUrl = process.env.PHOTON_INTERNAL_URL?.trim()
+  let photonItems: AddressSuggestion[] = []
+
   if (gursResults.length < 5 && photonUrl) {
     try {
-      const photon = new PhotonFallbackClient({ baseUrl: photonUrl })
-      const hits = await photon.search(
-        q,
-        Math.max(1, maxItems - gursResults.length),
-        biasLat !== null && biasLon !== null
-          ? { lat: biasLat, lon: biasLon }
-          : undefined
+      const photon = new PhotonFallbackClient({
+        baseUrl: photonUrl,
+        timeoutMs: SUGGEST_TIMEOUT_MS,
+      })
+      const hits = await withTimeout(
+        photon.search(
+          q,
+          Math.max(1, maxItems - gursResults.length),
+          biasLat !== null && biasLon !== null
+            ? { lat: biasLat, lon: biasLon }
+            : undefined
+        ),
+        SUGGEST_TIMEOUT_MS,
+        []
       )
-      const seen = new Set(suggestions.map((s) => s.addressLabel.toLowerCase()))
-      const photonItems: AddressSuggestion[] = []
       for (const hit of hits) {
         const label = [hit.name, hit.postcode, hit.city]
           .filter(Boolean)
           .join(", ")
-        if (!label || seen.has(label.toLowerCase())) continue
-        seen.add(label.toLowerCase())
+        if (!label) continue
         const hasHouse = Boolean(hit.housenumber?.trim())
         const isStreet =
           Boolean(hit.street?.trim()) || hit.placeType === "street"
-        const kind: AddressSuggestion["kind"] = hasHouse
-          ? "house"
-          : isStreet
-            ? "street"
-            : "settlement"
         photonItems.push({
           source: "photon",
-          kind,
+          kind: hasHouse ? "house" : isStreet ? "street" : "settlement",
           street: hit.street,
           housenumber: hit.housenumber,
           eid: null,
@@ -174,12 +282,32 @@ export async function GET(req: NextRequest) {
           centroid: [hit.lon, hit.lat],
         })
       }
-      const houseHits = photonItems.filter((item) => item.kind === "house")
-      const otherPhoton = photonItems.filter((item) => item.kind !== "house")
-      suggestions = [...houseHits, ...suggestions, ...otherPhoton]
     } catch {
-      // Keep GURS / offline suggestions if Photon is temporarily unreachable
+      // Fall back to public Photon below
     }
+  }
+
+  if (gursResults.length < 5 && photonItems.length === 0) {
+    photonItems = await fetchPublicPhoton(
+      q,
+      Math.max(1, maxItems - gursResults.length),
+      biasLat,
+      biasLon
+    )
+  }
+
+  if (photonItems.length > 0) {
+    const seen = new Set(suggestions.map((s) => s.addressLabel.toLowerCase()))
+    const dedupedPhoton = photonItems.filter((item) => {
+      const key = item.addressLabel.toLowerCase()
+      if (seen.has(key)) return false
+      seen.add(key)
+
+      return true
+    })
+    const houseHits = dedupedPhoton.filter((item) => item.kind === "house")
+    const otherPhoton = dedupedPhoton.filter((item) => item.kind !== "house")
+    suggestions = [...houseHits, ...suggestions, ...otherPhoton]
   }
 
   if (
@@ -200,5 +328,5 @@ export async function GET(req: NextRequest) {
 
   suggestions = suggestions.slice(0, maxItems)
 
-  return NextResponse.json({ suggestions })
+  return NextResponse.json({ suggestions, items: suggestions })
 }

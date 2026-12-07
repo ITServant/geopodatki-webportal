@@ -18,9 +18,9 @@ describe("Sprint S2 /api/search/suggest & /povzetek PDF", () => {
     delete process.env.DATABASE_URL_GEO
   })
 
-  it("enforces 60 req/min anonymous rate limit and 600 req/min for B2B API keys", async () => {
-    for (let i = 0; i < 60; i++) {
-      const req = new NextRequest("http://localhost/api/search/suggest?q=Vič", {
+  it("enforces 120 req/min anonymous rate limit and 600 req/min for B2B API keys", async () => {
+    for (let i = 0; i < 120; i++) {
+      const req = new NextRequest("http://localhost/api/search/suggest?q=V", {
         headers: { "x-forwarded-for": "198.51.100.10" },
       })
       const res = await suggestGet(req)
@@ -28,7 +28,7 @@ describe("Sprint S2 /api/search/suggest & /povzetek PDF", () => {
     }
 
     const blocked = await suggestGet(
-      new NextRequest("http://localhost/api/search/suggest?q=Vič", {
+      new NextRequest("http://localhost/api/search/suggest?q=V", {
         headers: { "x-forwarded-for": "198.51.100.10" },
       })
     )
