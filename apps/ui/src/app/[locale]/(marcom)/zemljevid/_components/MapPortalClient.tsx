@@ -1,6 +1,11 @@
 "use client"
 
-import { type ParcelSummaryV1, wgs84ToD96tm } from "@itservant/mod-cadastre"
+import {
+  formatBoundaryStatusLabelSl,
+  type InscribedRectResult,
+  type ParcelSummaryV1,
+  wgs84ToD96tm,
+} from "@itservant/mod-cadastre"
 import {
   AlertTriangle,
   ArrowLeft,
@@ -41,7 +46,9 @@ import {
 import { formatAreaM2 } from "@/lib/format-si"
 import type {
   BuildingSummaryItem,
+  DejanskaRabaItem,
   GeoJsonPolygonFeature,
+  LinkedParcelItem,
   ParcelLookupResult,
 } from "@/lib/gurs-wfs"
 import { Link } from "@/lib/navigation"
@@ -324,7 +331,8 @@ function updateActiveParcelGeo(
   map: MapLibreMap | null,
   parcelGeo: GeoJsonPolygonFeature | null,
   buildingGeos: GeoJsonPolygonFeature[],
-  neighborGeos: GeoJsonPolygonFeature[]
+  neighborGeos: GeoJsonPolygonFeature[],
+  linkedParcels: LinkedParcelItem[] = []
 ): void {
   if (!map) return
   const activeSrc = map.getSource("active-parcel-geo") as
@@ -332,7 +340,14 @@ function updateActiveParcelGeo(
     | undefined
   if (activeSrc) {
     const features: GeoJsonPolygonFeature[] = []
-    if (parcelGeo) {
+    if (linkedParcels.length > 0) {
+      for (const lp of linkedParcels) {
+        features.push({
+          ...lp.geometry,
+          properties: { ...lp.geometry.properties, layerKind: "parcel" },
+        })
+      }
+    } else if (parcelGeo) {
       features.push({
         ...parcelGeo,
         properties: { ...parcelGeo.properties, layerKind: "parcel" },
@@ -352,7 +367,7 @@ function updateActiveParcelGeo(
   const neighborSrc = map.getSource("live-neighbors-geo") as
     | GeoJSONSource
     | undefined
-  if (neighborSrc) {
+  if (neighborSrc && neighborGeos.length > 0) {
     neighborSrc.setData({
       type: "FeatureCollection",
       features: neighborGeos,
@@ -527,14 +542,18 @@ function computeInscribedBoxRing(
 function updateSelectedSketch(
   map: MapLibreMap | null,
   parcelGeometry: GeoJsonPolygonFeature | null,
-  centroidD96: [number, number] | null
+  centroidD96: [number, number] | null,
+  inscribedRect?: InscribedRectResult | null
 ): void {
   if (!map) return
   const src = map.getSource("selected-sketch") as GeoJSONSource | undefined
   if (!src) return
-  const inscribedRing = parcelGeometry
-    ? computeInscribedBoxRing(parcelGeometry)
-    : null
+  const inscribedRing =
+    inscribedRect?.polygon4326 && inscribedRect.polygon4326.length >= 4
+      ? inscribedRect.polygon4326
+      : parcelGeometry
+        ? computeInscribedBoxRing(parcelGeometry)
+        : null
 
   let ring: [number, number][] | null = inscribedRing
   if (!ring && centroidD96) {
@@ -611,6 +630,14 @@ export function MapPortalClient({
   const [matchedBuildings, setMatchedBuildings] = useState<
     BuildingSummaryItem[] | null
   >(null)
+  const [matchedLinkedParcels, setMatchedLinkedParcels] = useState<
+    LinkedParcelItem[]
+  >([])
+  const [matchedInscribedRect, setMatchedInscribedRect] =
+    useState<InscribedRectResult | null>(null)
+  const [matchedDejanskaRaba, setMatchedDejanskaRaba] = useState<
+    DejanskaRabaItem[]
+  >([])
   const [pendingLocation, setPendingLocation] =
     useState<PendingLocation | null>(() => {
       if (initialSample) return null
@@ -703,6 +730,9 @@ export function MapPortalClient({
         const data = (await res.json()) as ParcelLookupResult
         setMatchedParcel(data.parcel)
         setMatchedBuildings(data.buildings)
+        setMatchedLinkedParcels(data.linkedParcels ?? [])
+        setMatchedInscribedRect(data.inscribedRect ?? null)
+        setMatchedDejanskaRaba(data.dejanskaRaba ?? [])
         setPendingLocation(null)
         setHouseSearchError(null)
         if (!query.preserveLabel) {
@@ -714,13 +744,15 @@ export function MapPortalClient({
         updateSelectedSketch(
           mapRef.current,
           data.parcelGeometry,
-          data.parcel.centroidD96TM
+          data.parcel.centroidD96TM,
+          data.inscribedRect
         )
         updateActiveParcelGeo(
           mapRef.current,
           data.parcelGeometry,
           data.buildingGeometries,
-          data.neighborParcels
+          data.neighborParcels,
+          data.linkedParcels
         )
         const targetWgs = data.parcelGeometry
           ? computeParcelBboxCenter(data.parcelGeometry)
@@ -1019,11 +1051,45 @@ export function MapPortalClient({
     map.on("error", () => {
       // Keep interactive fallback canvas resilient
     })
+    let viewportTimer: ReturnType<typeof setTimeout> | null = null
+    let viewportAbort: AbortController | null = null
+
     map.on("movestart", () => {
       setIsMapMoving(true)
     })
     map.on("moveend", () => {
       setIsMapMoving(false)
+      if (viewportTimer) clearTimeout(viewportTimer)
+      if (map.getZoom() < 15.8) return
+      viewportTimer = setTimeout(() => {
+        if (viewportAbort) viewportAbort.abort()
+        viewportAbort = new AbortController()
+        const b = map.getBounds()
+        const bboxParam = `${b.getWest().toFixed(6)},${b.getSouth().toFixed(6)},${b.getEast().toFixed(6)},${b.getNorth().toFixed(6)}`
+        const signal = viewportAbort.signal
+        void (async () => {
+          try {
+            const res = await fetch(`/api/parcels/viewport?bbox=${bboxParam}`, {
+              signal,
+            })
+            if (!res.ok) return
+            const fc = (await res.json()) as null | {
+              features?: GeoJsonPolygonFeature[]
+            }
+            if (!fc?.features || fc.features.length === 0) return
+            const neighborSrc = map.getSource("live-neighbors-geo") as
+              | GeoJSONSource
+              | undefined
+            if (neighborSrc) {
+              neighborSrc.setData(
+                fc as unknown as Parameters<GeoJSONSource["setData"]>[0]
+              )
+            }
+          } catch {
+            // Aborted or offline
+          }
+        })()
+      }, 250)
     })
 
     // 60 FPS GPU hover highlight via setFeatureState (zero DB queries)
@@ -1210,13 +1276,15 @@ export function MapPortalClient({
         updateSelectedSketch(
           map,
           pending.parcelGeometry,
-          pending.parcel.centroidD96TM
+          pending.parcel.centroidD96TM,
+          pending.inscribedRect
         )
         updateActiveParcelGeo(
           map,
           pending.parcelGeometry,
           pending.buildingGeometries,
-          pending.neighborParcels
+          pending.neighborParcels,
+          pending.linkedParcels
         )
         const target = pending.parcelGeometry
           ? computeParcelBboxCenter(pending.parcelGeometry)
@@ -1253,6 +1321,8 @@ export function MapPortalClient({
 
     return () => {
       clearTimeout(initTimer)
+      if (viewportTimer) clearTimeout(viewportTimer)
+      if (viewportAbort) viewportAbort.abort()
       observer.disconnect()
       map.remove()
       mapRef.current = null
@@ -1309,9 +1379,28 @@ export function MapPortalClient({
               ) : (
                 <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              {isUrejena ? "Meja je urejena" : "Meja ni urejena"}
+              {formatBoundaryStatusLabelSl(matchedParcel.boundaryStatus)}
             </span>
           </div>
+
+          {matchedLinkedParcels.length > 1 ? (
+            <div className="rounded-xl border border-[var(--gp-accent)]/30 bg-[var(--gp-surface)] px-3 py-2 text-xs text-[var(--gp-ink)]">
+              Stavba stoji na{" "}
+              <span className="font-semibold">
+                {String(matchedLinkedParcels.length)} parcelah
+              </span>{" "}
+              ({matchedLinkedParcels.map((p) => p.parcelNumber).join(", ")}) ·
+              Skupaj{" "}
+              <span className="gp-num font-semibold">
+                {formatAreaM2(
+                  matchedLinkedParcels.reduce(
+                    (acc, p) => acc + p.areaOfficialM2,
+                    0
+                  )
+                )}
+              </span>
+            </div>
+          ) : null}
 
           {/* Plain-language homeowner answer cards */}
           <div className="grid grid-cols-2 gap-2.5 text-sm">
@@ -1380,6 +1469,20 @@ export function MapPortalClient({
               </div>
             ) : null}
           </div>
+
+          {matchedInscribedRect ? (
+            <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3.5 py-2.5 text-xs text-[var(--gp-ink-muted)]">
+              Največji včrtani pravokotnik:{" "}
+              <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                {matchedInscribedRect.widthM.toFixed(1).replace(".", ",")} m ×{" "}
+                {matchedInscribedRect.heightM.toFixed(1).replace(".", ",")} m (
+                {matchedInscribedRect.areaM2.toFixed(1).replace(".", ",")} m²)
+              </span>
+              {matchedDejanskaRaba.length > 0
+                ? ` · ${matchedDejanskaRaba[0]!.label} (${String(matchedDejanskaRaba[0]!.pct)} %)`
+                : null}
+            </div>
+          ) : null}
 
           {/* Utilities proximity */}
           <div className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5">

@@ -82,7 +82,13 @@ export {
 } from "./tiles/pmtiles-builder.js"
 export {
   buildSummaryPdf,
+  formatBoundaryStatusLabelSl,
+  type SummaryPdfBonitetaRow,
+  type SummaryPdfBuildingRow,
+  type SummaryPdfDejanskaRabaRow,
+  type SummaryPdfInscribedRect,
   type SummaryPdfInput,
+  type SummaryPdfLinkedParcel,
   type SummaryPdfNrpRow,
   type SummaryPdfUtilityRow,
 } from "./pdf/summary-pdf.js"
@@ -103,3 +109,7 @@ export {
   parcelRedirect,
   snapshotRegistry,
 } from "./db/schema.js"
+export {
+  solveRotatedMaxInscribedRect,
+  type InscribedRectResult,
+} from "./geometry/inscribed-rect.js"

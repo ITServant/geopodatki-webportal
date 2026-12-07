@@ -1,5 +1,10 @@
 import {
   PRIMER_PRIKAZA_PARCELS,
+  type InscribedRectResult,
+  type SummaryPdfBonitetaRow,
+  type SummaryPdfBuildingRow,
+  type SummaryPdfDejanskaRabaRow,
+  type SummaryPdfLinkedParcel,
   type SummaryPdfNrpRow,
   type SummaryPdfUtilityRow,
 } from "@itservant/mod-cadastre"
@@ -42,6 +47,13 @@ export type FreeParcelSummaryResult =
       nrpSplit: SummaryPdfNrpRow[]
       utilities: SummaryPdfUtilityRow[]
       cacheTag: string
+      dejanskaRaba?: SummaryPdfDejanskaRabaRow[]
+      buildings?: SummaryPdfBuildingRow[]
+      bonitete?: SummaryPdfBonitetaRow[]
+      inscribedRect?: InscribedRectResult | null
+      linkedParcels?: SummaryPdfLinkedParcel[]
+      parcelRingD96?: [number, number][]
+      buildingRingsD96?: [number, number][][]
     }
 
 export async function searchAddressSuggestions(
@@ -122,6 +134,10 @@ export async function getFreeParcelSummary(
   koId: number,
   parcelNumber: string
 ): Promise<FreeParcelSummaryResult | null> {
+  const normalizedParcel = parcelNumber.includes("/")
+    ? parcelNumber
+    : parcelNumber.replaceAll("-", "/")
+
   const pool = getGeoPool()
   if (pool) {
     try {
@@ -134,7 +150,7 @@ export async function getFreeParcelSummary(
          WHERE old_ko_id = $1 AND old_parcel_number = $2
          ORDER BY valid_from DESC
          LIMIT 1`,
-        [koId, parcelNumber]
+        [koId, normalizedParcel]
       )
       const redirectRow = redirectRes.rows[0]
       if (redirectRow) {
@@ -172,78 +188,110 @@ export async function getFreeParcelSummary(
          FROM cadastre.parcel_public_view
          WHERE ko_id = $1 AND parcel_number = $2
          LIMIT 1`,
-        [koId, parcelNumber]
+        [koId, normalizedParcel]
       )
 
       const p = parcelRes.rows[0]
-      if (!p) return null
+      if (p) {
+        const [nrpRes, utilRes, geomRes] = await Promise.all([
+          pool.query<{
+            nrp_code: string
+            nrp_label: string
+            share_pct: number
+          }>(
+            `SELECT nrp_code, nrp_label, share_pct
+             FROM cadastre.zoning_nrp
+             WHERE parcel_eid = $1
+             ORDER BY share_pct DESC`,
+            [p.eid]
+          ),
+          pool.query<{
+            kind: string
+            nearest_distance_m: number | null
+            operator: string | null
+          }>(
+            `SELECT kind, nearest_distance_m, operator
+             FROM cadastre.parcel_utility_proximity
+             WHERE parcel_eid = $1 AND opuscenost = false
+             ORDER BY nearest_distance_m ASC NULLS LAST`,
+            [p.eid]
+          ),
+          pool.query<{
+            max_inscribed_rect_w_m: number | null
+            max_inscribed_rect_h_m: number | null
+            max_inscribed_rect_area_m2: number | null
+            rect_fill_pct: number | null
+            elongation: number | null
+            orientation_deg: number | null
+          }>(
+            `SELECT max_inscribed_rect_w_m, max_inscribed_rect_h_m,
+                    max_inscribed_rect_area_m2, rect_fill_pct,
+                    elongation, orientation_deg
+             FROM cadastre.parcel_geometry
+             WHERE parcel_eid = $1
+             LIMIT 1`,
+            [p.eid]
+          ),
+        ])
 
-      const nrpRes = await pool.query<{
-        nrp_code: string
-        nrp_label: string
-        share_pct: number
-      }>(
-        `SELECT nrp_code, nrp_label, share_pct
-         FROM cadastre.zoning_nrp
-         WHERE parcel_eid = $1
-         ORDER BY share_pct DESC`,
-        [p.eid]
-      )
+        const gRow = geomRes.rows[0]
+        const inscribedRect: InscribedRectResult | null =
+          gRow &&
+          gRow.max_inscribed_rect_w_m !== null &&
+          gRow.max_inscribed_rect_h_m !== null &&
+          gRow.max_inscribed_rect_area_m2 !== null
+            ? {
+                polygon4326: [],
+                polygonD96: [],
+                widthM: gRow.max_inscribed_rect_w_m,
+                heightM: gRow.max_inscribed_rect_h_m,
+                areaM2: gRow.max_inscribed_rect_area_m2,
+                rectFillPct: gRow.rect_fill_pct ?? 0,
+                elongation: gRow.elongation ?? 1,
+                orientationDeg: gRow.orientation_deg ?? 0,
+              }
+            : null
 
-      const utilRes = await pool.query<{
-        kind: string
-        nearest_distance_m: number | null
-        operator: string | null
-      }>(
-        `SELECT kind, nearest_distance_m, operator
-         FROM cadastre.parcel_utility_proximity
-         WHERE parcel_eid = $1 AND opuscenost = false
-         ORDER BY nearest_distance_m ASC NULLS LAST`,
-        [p.eid]
-      )
+        const areaDeltaPct =
+          p.area_official_m2 > 0
+            ? ((p.area_geom_m2 - p.area_official_m2) / p.area_official_m2) * 100
+            : 0
 
-      const areaDeltaPct =
-        p.area_official_m2 > 0
-          ? ((p.area_geom_m2 - p.area_official_m2) / p.area_official_m2) * 100
-          : 0
-
-      return {
-        kind: "found",
-        eid: p.eid,
-        koId: p.ko_id,
-        koName: p.ko_name,
-        parcelNumber: p.parcel_number,
-        municipality: p.municipality,
-        areaOfficialM2: p.area_official_m2,
-        areaGeomM2: p.area_geom_m2,
-        areaDeltaPct,
-        boundaryStatus: p.boundary_status ?? "UNKNOWN",
-        centroidD96X: p.centroid_d96_x,
-        centroidD96Y: p.centroid_d96_y,
-        existingFz: p.existing_fz,
-        elevM: p.elev_m,
-        slopeDeg: p.slope_deg,
-        aspect: null,
-        nrpSplit: nrpRes.rows.map((r) => ({
-          code: r.nrp_code,
-          label: r.nrp_label,
-          pct: r.share_pct,
-        })),
-        utilities: utilRes.rows.map((u) => ({
-          kind: u.kind,
-          nearestDistanceM: u.nearest_distance_m,
-          operator: u.operator,
-        })),
-        cacheTag: `parcel:${p.eid}`,
+        return {
+          kind: "found",
+          eid: p.eid,
+          koId: p.ko_id,
+          koName: p.ko_name,
+          parcelNumber: p.parcel_number,
+          municipality: p.municipality,
+          areaOfficialM2: p.area_official_m2,
+          areaGeomM2: p.area_geom_m2,
+          areaDeltaPct,
+          boundaryStatus: p.boundary_status ?? "UNKNOWN",
+          centroidD96X: p.centroid_d96_x,
+          centroidD96Y: p.centroid_d96_y,
+          existingFz: p.existing_fz,
+          elevM: p.elev_m,
+          slopeDeg: p.slope_deg,
+          aspect: null,
+          nrpSplit: nrpRes.rows.map((r) => ({
+            code: r.nrp_code,
+            label: r.nrp_label,
+            pct: r.share_pct,
+          })),
+          utilities: utilRes.rows.map((u) => ({
+            kind: u.kind,
+            nearestDistanceM: u.nearest_distance_m,
+            operator: u.operator,
+          })),
+          inscribedRect,
+          cacheTag: `parcel:${p.eid}`,
+        }
       }
     } catch {
-      // Fallback to offline sample fixtures when Geo DB is unreachable or times out
+      // Fallback to offline sample fixtures / live WFS when Geo DB is unreachable or misses
     }
   }
-
-  const normalizedParcel = parcelNumber.includes("/")
-    ? parcelNumber
-    : parcelNumber.replaceAll("-", "/")
 
   const fixture = PRIMER_PRIKAZA_PARCELS.find(
     (item) =>
@@ -285,6 +333,14 @@ export async function getFreeParcelSummary(
   const live = await lookupParcelByKoSt(koId, normalizedParcel)
   if (!live) return null
 
+  const areaGeomM2 = live.totalAreaGeomM2 || live.parcel.areaOfficialM2
+  const areaDeltaPct =
+    live.parcel.areaOfficialM2 > 0
+      ? ((areaGeomM2 - live.parcel.areaOfficialM2) /
+          live.parcel.areaOfficialM2) *
+        100
+      : 0
+
   return {
     kind: "found",
     eid: live.parcel.eid,
@@ -293,17 +349,28 @@ export async function getFreeParcelSummary(
     parcelNumber: live.parcel.parcelNumber,
     municipality: live.parcel.municipality,
     areaOfficialM2: live.parcel.areaOfficialM2,
-    areaGeomM2: live.parcel.areaOfficialM2,
-    areaDeltaPct: 0,
+    areaGeomM2,
+    areaDeltaPct,
     boundaryStatus: live.parcel.boundaryStatus,
     centroidD96X: live.parcel.centroidD96TM[0],
     centroidD96Y: live.parcel.centroidD96TM[1],
-    existingFz: null,
+    existingFz: live.existingFzPct !== null ? live.existingFzPct / 100 : null,
     elevM: null,
     slopeDeg: null,
     aspect: null,
     nrpSplit: live.parcel.nrpSplit,
     utilities: [],
+    dejanskaRaba: live.dejanskaRaba,
+    buildings: live.buildings,
+    bonitete: live.bonitete,
+    inscribedRect: live.inscribedRect,
+    linkedParcels: live.linkedParcels.map((lp) => ({
+      parcelNumber: lp.parcelNumber,
+      areaOfficialM2: lp.areaOfficialM2,
+      ringD96: lp.ringD96,
+    })),
+    parcelRingD96: live.parcelRingD96,
+    buildingRingsD96: live.buildingRingsD96,
     cacheTag: `parcel:${live.parcel.eid}`,
   }
 }

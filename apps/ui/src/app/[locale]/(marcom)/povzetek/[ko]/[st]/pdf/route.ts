@@ -102,6 +102,13 @@ export async function GET(
     nrpSplit: summary.nrpSplit,
     utilities: summary.utilities,
     generatedDateSl: formatDateSI(new Date()),
+    dejanskaRaba: summary.dejanskaRaba,
+    buildings: summary.buildings,
+    bonitete: summary.bonitete,
+    inscribedRect: summary.inscribedRect,
+    linkedParcels: summary.linkedParcels,
+    parcelRingD96: summary.parcelRingD96,
+    buildingRingsD96: summary.buildingRingsD96,
   })
 
   const safeSlug = summary.parcelNumber.replaceAll("/", "-")

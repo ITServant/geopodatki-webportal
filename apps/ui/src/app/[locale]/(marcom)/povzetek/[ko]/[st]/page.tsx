@@ -1,3 +1,4 @@
+import { formatBoundaryStatusLabelSl } from "@itservant/mod-cadastre"
 import { CheckCircle2, AlertTriangle, Lock, FileDown } from "lucide-react"
 import type { Metadata } from "next"
 import { notFound, permanentRedirect } from "next/navigation"
@@ -23,16 +24,9 @@ interface PageProps {
 function boundaryLabel(
   status: "UREJENA" | "NEUREJENA" | "DELNO_UREJENA" | "UNKNOWN"
 ) {
-  switch (status) {
-    case "UREJENA":
-      return { text: "Urejena meja", ok: true }
-    case "DELNO_UREJENA":
-      return { text: "Delno urejena meja", ok: false }
-    case "NEUREJENA":
-      return { text: "Neurejena meja", ok: false }
-
-    default:
-      return { text: "Podatek ni na voljo", ok: false }
+  return {
+    text: formatBoundaryStatusLabelSl(status),
+    ok: status === "UREJENA",
   }
 }
 
@@ -181,35 +175,135 @@ export default async function FreeParcelSummaryPage({ params }: PageProps) {
           <h2 className="text-xl font-bold text-[var(--gp-ink)]">
             Namenska raba prostora (NRP)
           </h2>
-          <div className="flex h-3 w-full overflow-hidden rounded-full bg-[var(--gp-surface-muted)]">
-            {result.nrpSplit.map((seg, idx) => (
-              <div
-                key={seg.code}
-                style={{
-                  width: `${String(seg.pct)}%`,
-                  backgroundColor:
-                    idx === 0 ? "var(--gp-accent)" : "var(--gp-line-control)",
-                }}
-                title={`${seg.code}: ${String(seg.pct)} %`}
-              />
-            ))}
-          </div>
-          <ul className="space-y-1.5 text-sm text-[var(--gp-ink-muted)]">
-            {result.nrpSplit.map((seg) => (
-              <li key={seg.code} className="flex justify-between">
-                <span>
-                  <strong className="font-mono text-[var(--gp-ink)]">
-                    {seg.code}
-                  </strong>{" "}
-                  — {seg.label}
-                </span>
-                <span className="gp-num font-semibold text-[var(--gp-ink)]">
-                  {seg.pct} %
-                </span>
-              </li>
-            ))}
-          </ul>
+          {result.nrpSplit.length > 0 ? (
+            <>
+              <div className="flex h-3 w-full overflow-hidden rounded-full bg-[var(--gp-surface-muted)]">
+                {result.nrpSplit.map((seg, idx) => (
+                  <div
+                    key={seg.code}
+                    style={{
+                      width: `${String(seg.pct)}%`,
+                      backgroundColor:
+                        idx === 0
+                          ? "var(--gp-accent)"
+                          : "var(--gp-line-control)",
+                    }}
+                    title={`${seg.code}: ${String(seg.pct)} %`}
+                  />
+                ))}
+              </div>
+              <ul className="space-y-1.5 text-sm text-[var(--gp-ink-muted)]">
+                {result.nrpSplit.map((seg) => (
+                  <li key={seg.code} className="flex justify-between">
+                    <span>
+                      <strong className="font-mono text-[var(--gp-ink)]">
+                        {seg.code}
+                      </strong>{" "}
+                      — {seg.label}
+                    </span>
+                    <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                      {seg.pct} %
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="text-sm text-[var(--gp-ink-muted)]">
+              Podatek občinskega akta še ni digitaliziran
+            </p>
+          )}
         </section>
+
+        {result.dejanskaRaba && result.dejanskaRaba.length > 0 ? (
+          <section className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
+            <h2 className="text-xl font-bold text-[var(--gp-ink)]">
+              Dejanska raba zemljišča (GURS KN)
+            </h2>
+            <ul className="space-y-1.5 text-sm text-[var(--gp-ink-muted)]">
+              {result.dejanskaRaba.map((dr) => (
+                <li key={dr.label} className="flex justify-between gap-2">
+                  <span>{dr.label}</span>
+                  <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                    {formatDecimalSI(dr.pct, 1)} % ({formatAreaM2(dr.areaM2)})
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {result.inscribedRect ||
+        (result.buildings && result.buildings.length > 0) ? (
+          <section className="grid gap-4 sm:grid-cols-2">
+            {result.inscribedRect ? (
+              <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
+                <h2 className="text-xl font-bold text-[var(--gp-ink)]">
+                  Geometrija parcele
+                </h2>
+                <p className="text-sm text-[var(--gp-ink-muted)]">
+                  Največji včrtani pravokotnik:{" "}
+                  <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                    {formatDecimalSI(result.inscribedRect.widthM, 1)} m ×{" "}
+                    {formatDecimalSI(result.inscribedRect.heightM, 1)} m (
+                    {formatDecimalSI(result.inscribedRect.areaM2, 1)} m²)
+                  </span>
+                </p>
+                <p className="text-sm text-[var(--gp-ink-muted)]">
+                  Izkoristek:{" "}
+                  <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                    {formatDecimalSI(result.inscribedRect.rectFillPct, 1)} %
+                  </span>{" "}
+                  · Podolgovatost:{" "}
+                  <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                    {formatDecimalSI(result.inscribedRect.elongation, 2)}
+                  </span>{" "}
+                  · Orientacija:{" "}
+                  <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                    {formatDecimalSI(result.inscribedRect.orientationDeg, 1)} °
+                  </span>
+                </p>
+              </div>
+            ) : null}
+
+            {result.buildings && result.buildings.length > 0 ? (
+              <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
+                <h2 className="text-xl font-bold text-[var(--gp-ink)]">
+                  Stavbe na parceli
+                </h2>
+                <ul className="space-y-1.5 text-sm text-[var(--gp-ink-muted)]">
+                  {result.buildings.map((b) => (
+                    <li key={b.stStavbe}>
+                      <span className="font-semibold text-[var(--gp-ink)]">
+                        Stavba {b.stStavbe}
+                      </span>
+                      {b.typeLabel ? ` · ${b.typeLabel}` : ""}
+                      {b.yearBuilt ? ` · leto ${String(b.yearBuilt)}` : ""}
+                      {b.floors ? ` · ${String(b.floors)} etaž` : ""}
+                      {b.areaM2 ? ` · ${formatAreaM2(b.areaM2)}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        {result.bonitete && result.bonitete.length > 0 ? (
+          <section className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
+            <h2 className="text-xl font-bold text-[var(--gp-ink)]">
+              Boniteta zemljišča
+            </h2>
+            <p className="text-sm text-[var(--gp-ink-muted)]">
+              {result.bonitete
+                .map(
+                  (b) =>
+                    `Boniteta ${String(b.boniteta)} (${formatAreaM2(b.areaM2)})`
+                )
+                .join(" · ")}
+            </p>
+          </section>
+        ) : null}
 
         <section className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
