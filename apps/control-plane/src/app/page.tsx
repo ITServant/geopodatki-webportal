@@ -88,59 +88,66 @@ export default async function ControlPlanePage() {
   let alerts: AlertRow[] = []
 
   if (db) {
-    const dbTenants = await db.select().from(cpTenants)
-    const dbHeartbeats = await db
-      .select()
-      .from(cpHeartbeats)
-      .orderBy(desc(cpHeartbeats.receivedAt))
-      .limit(100)
-    const dbAlerts = await db
-      .select()
-      .from(cpAdvisoryAlerts)
-      .orderBy(desc(cpAdvisoryAlerts.createdAt))
-      .limit(50)
+    try {
+      const dbTenants = await db.select().from(cpTenants)
+      const dbHeartbeats = await db
+        .select()
+        .from(cpHeartbeats)
+        .orderBy(desc(cpHeartbeats.receivedAt))
+        .limit(100)
+      const dbAlerts = await db
+        .select()
+        .from(cpAdvisoryAlerts)
+        .orderBy(desc(cpAdvisoryAlerts.createdAt))
+        .limit(50)
 
-    if (dbTenants.length > 0) {
-      const latestByBrand = new Map<string, (typeof dbHeartbeats)[number]>()
+      if (dbTenants.length > 0) {
+        const latestByBrand = new Map<string, (typeof dbHeartbeats)[number]>()
 
-      for (const hb of dbHeartbeats) {
-        if (!latestByBrand.has(hb.brandId)) {
-          latestByBrand.set(hb.brandId, hb)
+        for (const hb of dbHeartbeats) {
+          if (!latestByBrand.has(hb.brandId)) {
+            latestByBrand.set(hb.brandId, hb)
+          }
         }
+
+        tenants = await Promise.all(
+          dbTenants.map(async (tenant) => {
+            const hb = latestByBrand.get(tenant.brandId)
+            const umami = await fetchUmamiStats(tenant.umamiWebsiteId, {
+              baseUrl: umamiBaseUrl,
+            })
+
+            return {
+              brandId: tenant.brandId,
+              displayName: tenant.displayName,
+              segment: tenant.segment,
+              tier: tenant.tier,
+              buildSha: hb?.buildSha ?? "pending",
+              entitlementMode: hb?.entitlementMode ?? "legacy_unmanaged",
+              healthStatus: String(hb?.healthJson?.status ?? "unknown"),
+              effectiveModules: hb?.effectiveUiModules ?? [],
+              visitors30d: umami?.visitors ?? null,
+            }
+          })
+        )
       }
 
-      tenants = await Promise.all(
-        dbTenants.map(async (tenant) => {
-          const hb = latestByBrand.get(tenant.brandId)
-          const umami = await fetchUmamiStats(tenant.umamiWebsiteId, {
-            baseUrl: umamiBaseUrl,
-          })
-
-          return {
-            brandId: tenant.brandId,
-            displayName: tenant.displayName,
-            segment: tenant.segment,
-            tier: tenant.tier,
-            buildSha: hb?.buildSha ?? "pending",
-            entitlementMode: hb?.entitlementMode ?? "legacy_unmanaged",
-            healthStatus: String(hb?.healthJson?.status ?? "unknown"),
-            effectiveModules: hb?.effectiveUiModules ?? [],
-            visitors30d: umami?.visitors ?? null,
-          }
-        })
+      alerts = dbAlerts.map((a) => ({
+        id: a.id,
+        brandId: a.brandId,
+        ruleCode: a.ruleCode,
+        severity: a.severity,
+        title: a.title,
+        rationale: a.rationale,
+        recommendedModule: a.recommendedModule,
+        status: a.status,
+      }))
+    } catch (err) {
+      console.warn(
+        "[control-plane] Control-plane DB unreachable or uninitialized; using fallback snapshot:",
+        err instanceof Error ? err.message : String(err)
       )
     }
-
-    alerts = dbAlerts.map((a) => ({
-      id: a.id,
-      brandId: a.brandId,
-      ruleCode: a.ruleCode,
-      severity: a.severity,
-      title: a.title,
-      rationale: a.rationale,
-      recommendedModule: a.recommendedModule,
-      status: a.status,
-    }))
   }
 
   return (

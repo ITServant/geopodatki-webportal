@@ -17,7 +17,7 @@ import {
 } from "pdf-lib"
 
 import { formatDecimalSI } from "./format-si"
-import { drawGeopodatkiWordmark, GP_PDF_PALETTE } from "./pdf-brand"
+import { drawGeopodatkiVectorLogo, GP_PDF_PALETTE } from "./pdf-brand-logo"
 
 let cachedRegularFont: Uint8Array | null = null
 let cachedBoldFont: Uint8Array | null = null
@@ -317,7 +317,10 @@ export async function buildUnicodeSummaryPdf(
     borderWidth: 0.8,
   })
 
-  drawGeopodatkiWordmark(page1, margin + 14, 796, 14.5, bold)
+  drawGeopodatkiVectorLogo(page1, margin + 14, 796, {
+    fontSize: 14.5,
+    boldFont: bold,
+  })
   page1.drawText("BREZPLAČNI INFORMATIVNI POVZETEK", {
     x: pageWidth - margin - 188,
     y: 798,
@@ -563,10 +566,7 @@ export async function buildUnicodeSummaryPdf(
       activeUtilities.length > 0
         ? `• Vodi ZKGJI: ${activeUtilities
             .slice(0, 5)
-            .map(
-              (u) =>
-                `${u.kind} (${u.nearestDistanceM === null ? "ni podatka" : `${formatDecimalSI(u.nearestDistanceM, 1)} m`})`
-            )
+            .map((u) => `${u.kind} (zaznano v bližini)`)
             .join(" · ")}`
         : "• Vodi ZKGJI: podatki vodov za to parcelo še niso vključeni.",
     ],

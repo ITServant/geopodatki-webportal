@@ -24,11 +24,7 @@ import {
   formatDateTimeSI,
   formatDecimalSI,
 } from "./format-si"
-import {
-  drawGeopodatkiMark,
-  drawGeopodatkiWordmark,
-  GP_PDF_PALETTE,
-} from "./pdf-brand"
+import { drawGeopodatkiVectorLogo, GP_PDF_PALETTE } from "./pdf-brand-logo"
 
 export interface PartnerBrandPdfConfig {
   mode: "standard" | "co_brand" | "white_label"
@@ -289,29 +285,41 @@ function drawCadSitePlan(
     })
   }
 
-  // North arrow (top right)
+  // Vector North arrow (top right)
   const naX = boxX + boxW - 22
-  const naY = boxY + boxH - 30
+  const naY = boxY + boxH - 32
   page.drawRectangle({
     x: naX - 11,
     y: naY - 6,
     width: 22,
-    height: 28,
+    height: 30,
     color: rgb(1, 1, 1),
-    opacity: 0.85,
+    opacity: 0.88,
   })
   page.drawLine({
     start: { x: naX, y: naY - 2 },
     end: { x: naX, y: naY + 12 },
     thickness: 1.5,
-    color: rgb(0.1, 0.12, 0.15),
+    color: GP_PDF_PALETTE.ink,
   })
-  page.drawText("S", {
+  page.drawLine({
+    start: { x: naX, y: naY + 12 },
+    end: { x: naX - 3.5, y: naY + 6.5 },
+    thickness: 1.3,
+    color: GP_PDF_PALETTE.ink,
+  })
+  page.drawLine({
+    start: { x: naX, y: naY + 12 },
+    end: { x: naX + 3.5, y: naY + 6.5 },
+    thickness: 1.3,
+    color: GP_PDF_PALETTE.ink,
+  })
+  page.drawText("N", {
     x: naX - 3,
-    y: naY + 14,
+    y: naY + 15,
     size: 8,
     font: fonts.bold,
-    color: rgb(0.1, 0.12, 0.15),
+    color: accentColor,
   })
 
   // Metric scale bar (bottom left)
@@ -501,7 +509,11 @@ export async function buildUnicodeAnalizaPdf(
   }
 
   if (brand.mode === "standard") {
-    drawGeopodatkiWordmark(cover, margin + 14, cy - 19, 17, bold, accentColor)
+    drawGeopodatkiVectorLogo(cover, margin + 14, cy - 19, {
+      fontSize: 17,
+      boldFont: bold,
+      accentColor,
+    })
     cover.drawText("PROSTORSKO IN KATASTRSKO POROČILO", {
       x: pageWidth - margin - 208,
       y: cy - 17,
@@ -683,7 +695,13 @@ export async function buildUnicodeAnalizaPdf(
     ],
   ]
 
-  const metaH = 22 + metaRows.length * 18
+  const wrappedMetaRows = metaRows.map(([k, v]) => ({
+    label: k,
+    lines: wrapText(v, regular, 8.1, maxWidth - 190).slice(0, 2),
+  }))
+  const metaH =
+    26 +
+    wrappedMetaRows.reduce((sum, row) => sum + 10 + row.lines.length * 11, 0)
   cover.drawRectangle({
     x: margin,
     y: metaY - metaH,
@@ -700,23 +718,25 @@ export async function buildUnicodeAnalizaPdf(
     font: bold,
     color: accentColor,
   })
-  let mRowY = metaY - 33
-  for (const [k, v] of metaRows) {
-    cover.drawText(k, {
+  let mRowY = metaY - 32
+  for (const row of wrappedMetaRows) {
+    cover.drawText(row.label, {
       x: margin + 12,
       y: mRowY,
-      size: 8.2,
+      size: 8.1,
       font: bold,
       color: textMuted,
     })
-    cover.drawText(sanitizePdfText(v), {
-      x: margin + 175,
-      y: mRowY,
-      size: 8.2,
-      font: regular,
-      color: textDark,
-    })
-    mRowY -= 18
+    for (const [lIdx, lineText] of row.lines.entries()) {
+      cover.drawText(lineText, {
+        x: margin + 178,
+        y: mRowY - lIdx * 11,
+        size: 8.1,
+        font: regular,
+        color: textDark,
+      })
+    }
+    mRowY -= 10 + row.lines.length * 11
   }
 
   // Framed Safe-Harbor Legal Notice Box on Cover
@@ -782,16 +802,20 @@ export async function buildUnicodeAnalizaPdf(
   }
 
   const drawHeading = (text: string) => {
-    ensureSpace(28)
-    y -= 8
-    page.drawText(sanitizePdfText(text), {
-      x: margin,
-      y,
-      size: 11,
-      font: bold,
-      color: accentColor,
-    })
-    y -= 5
+    const headingLines = wrapText(text, bold, 11, maxWidth)
+    ensureSpace(22 + headingLines.length * 14)
+    y -= 6
+    for (const hl of headingLines) {
+      page.drawText(hl, {
+        x: margin,
+        y,
+        size: 11,
+        font: bold,
+        color: accentColor,
+      })
+      y -= 14
+    }
+    y += 9
     page.drawLine({
       start: { x: margin, y },
       end: { x: pageWidth - margin, y },
@@ -1203,7 +1227,7 @@ export async function buildUnicodeAnalizaPdf(
     page = doc.addPage([pageWidth, pageHeight])
     y = pageHeight - 66
     drawHeading(card.title)
-    const atlasMapH = 440
+    const atlasMapH = 400
     page.drawRectangle({
       x: margin,
       y: y - atlasMapH,
@@ -1225,12 +1249,35 @@ export async function buildUnicodeAnalizaPdf(
       card.bbox,
       accentColor
     )
+    if (!card.img) {
+      page.drawRectangle({
+        x: margin + 10,
+        y: y - 26,
+        width: 196,
+        height: 16,
+        color: rgb(1, 1, 1),
+        opacity: 0.88,
+      })
+      page.drawText("Vektorski sloj D96/TM (EPSG:3794)", {
+        x: margin + 14,
+        y: y - 21,
+        size: 7.2,
+        font: bold,
+        color: textMuted,
+      })
+    }
     y -= atlasMapH + 14
     drawLine(`Legenda: ${card.legend}`, { size: 8.2, color: textMuted })
     y -= 6
 
-    const readoutLines = wrapText(card.readout, regular, 8.6, maxWidth - 24)
+    const readoutLines = wrapText(
+      card.readout,
+      regular,
+      8.6,
+      maxWidth - 24
+    ).slice(0, 5)
     const readoutH = 26 + readoutLines.length * 12.5
+    ensureSpace(readoutH + 12)
     page.drawRectangle({
       x: margin,
       y: y - readoutH,
@@ -1272,7 +1319,11 @@ export async function buildUnicodeAnalizaPdf(
     const p = pages[idx]!
     let headerTextX = margin
     if (brand.mode !== "white_label") {
-      drawGeopodatkiMark(p, margin, pageHeight - 31, 10, accentColor)
+      drawGeopodatkiVectorLogo(p, margin, pageHeight - 31, {
+        markOnly: true,
+        markSize: 10,
+        accentColor,
+      })
       headerTextX = margin + 14
     }
     p.drawText(

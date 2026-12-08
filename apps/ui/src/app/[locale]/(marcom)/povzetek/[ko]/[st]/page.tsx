@@ -10,11 +10,7 @@ import { setRequestLocale } from "next-intl/server"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
-import {
-  formatAreaM2,
-  formatDecimalSI,
-  formatDistanceKm,
-} from "@/lib/format-si"
+import { formatAreaM2, formatDecimalSI } from "@/lib/format-si"
 import {
   getFreeParcelSummary,
   getMergedFreeParcelSummary,
@@ -443,12 +439,10 @@ export default async function FreeParcelSummaryPage({
                     <span>
                       {u.kind} ({u.operator ?? "ni podatka"})
                     </span>
-                    <span className="gp-num font-semibold text-[var(--gp-ink)]">
-                      {u.nearestDistanceM === null
-                        ? "ni podatka"
-                        : u.nearestDistanceM === 0
-                          ? "Na parceli (0 m)"
-                          : formatDistanceKm(u.nearestDistanceM)}
+                    <span className="font-semibold text-[var(--gp-ink)]">
+                      {u.opuscenost
+                        ? "Ni zaznano v bližini"
+                        : "Zaznano v bližini"}
                     </span>
                   </li>
                 ))}

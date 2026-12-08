@@ -47,6 +47,14 @@ async function fetchPngWithTimeout(url: string): Promise<Uint8Array | null> {
   }
 }
 
+async function fetchFirstAvailablePng(
+  urls: string[]
+): Promise<Uint8Array | null> {
+  const results = await Promise.all(urls.map(fetchPngWithTimeout))
+
+  return results.find((r) => r !== null) ?? null
+}
+
 export async function fetchAtlasLayerSnapshots(
   summary: GeoParcelFound
 ): Promise<AtlasLayerSnapshots> {
@@ -69,19 +77,21 @@ export async function fetchAtlasLayerSnapshots(
   ].join(",")
   const encodedBbox = encodeURIComponent(bboxParam)
 
-  const nrpUrl =
-    `https://storitve.pis.gov.si/geoserver/mnvp/wms` +
-    `?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap` +
-    `&LAYERS=NRP_OPN&STYLES=&FORMAT=image/png&TRANSPARENT=true` +
-    `&SRS=EPSG:3794&WIDTH=900&HEIGHT=640&BBOX=${encodedBbox}`
+  const nrpUrls = [
+    `https://storitve.pis.gov.si/geoserver/mnvp/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=NRP_OPN&STYLES=&FORMAT=image/png&TRANSPARENT=true&SRS=EPSG:3794&WIDTH=900&HEIGHT=640&BBOX=${encodedBbox}`,
+    `https://geohub.gov.si/ags/rest/services/MDP/NRP_PIS/MapServer/export?bbox=${encodedBbox}&bboxSR=3794&imageSR=3794&size=900,640&format=png32&transparent=true&f=image`,
+  ]
 
-  const drsvUrl =
-    `https://geohub.gov.si/ags/rest/services/DRSV/Opozorilna_KP_new/MapServer/export` +
-    `?bbox=${encodedBbox}&bboxSR=3794&imageSR=3794&size=900,640&format=png32&transparent=true&f=image`
+  const drsvUrls = [
+    `https://geohub.gov.si/ags/rest/services/DRSV/Opozorilna_KP_new/MapServer/export?bbox=${encodedBbox}&bboxSR=3794&imageSR=3794&size=900,640&format=png32&transparent=true&f=image&layers=show:0,1,2,3,4`,
+    `https://geohub.gov.si/ags/rest/services/DRSV/Ogrozena_obmocja/MapServer/export?bbox=${encodedBbox}&bboxSR=3794&imageSR=3794&size=900,640&format=png32&transparent=true&f=image&layers=show:0,1,2`,
+  ]
 
-  const regimesUrl =
-    `https://geohub.gov.si/ags/rest/services/DRSV/Varstvo_voda/MapServer/export` +
-    `?bbox=${encodedBbox}&bboxSR=3794&imageSR=3794&size=900,640&format=png32&transparent=true&f=image`
+  const regimesUrls = [
+    `https://geohub.gov.si/ags/rest/services/MK/ISKD_EVRD/MapServer/export?bbox=${encodedBbox}&bboxSR=3794&imageSR=3794&size=900,640&format=png32&transparent=true&f=image&layers=show:3319`,
+    `https://geohub.gov.si/ags/rest/services/DRSV/Varstvo_voda/MapServer/export?bbox=${encodedBbox}&bboxSR=3794&imageSR=3794&size=900,640&format=png32&transparent=true&f=image&layers=show:0,1,2`,
+    `https://geohub.gov.si/ags/rest/services/DRSV/Zavarovana_in_varovana_obmocja_po_ZON/MapServer/export?bbox=${encodedBbox}&bboxSR=3794&imageSR=3794&size=900,640&format=png32&transparent=true&f=image`,
+  ]
 
   const zkgjiUrl =
     `https://ipi.eprostor.gov.si/wms-si-gurs-zkgji/wms` +
@@ -92,9 +102,9 @@ export async function fetchAtlasLayerSnapshots(
 
   const [nrpPngBytes, drsvPngBytes, regimesPngBytes, zkgjiPngBytes] =
     await Promise.all([
-      fetchPngWithTimeout(nrpUrl),
-      fetchPngWithTimeout(drsvUrl),
-      fetchPngWithTimeout(regimesUrl),
+      fetchFirstAvailablePng(nrpUrls),
+      fetchFirstAvailablePng(drsvUrls),
+      fetchFirstAvailablePng(regimesUrls),
       fetchPngWithTimeout(zkgjiUrl),
     ])
 

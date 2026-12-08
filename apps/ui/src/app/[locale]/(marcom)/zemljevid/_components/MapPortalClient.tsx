@@ -715,27 +715,26 @@ export function MapPortalClient({
   const [matchedTerrain, setMatchedTerrain] = useState<
     ParcelLookupResult["terrain"] | null
   >(null)
-  const [recentParcels, setRecentParcels] = useState<DrawerParcelItem[]>(() => {
-    if (typeof window === "undefined") return []
-    try {
-      const raw = window.localStorage.getItem(RECENT_PARCELS_KEY)
-      if (!raw) return []
-      const parsed = JSON.parse(raw) as DrawerParcelItem[]
+  const [recentParcels, setRecentParcels] = useState<DrawerParcelItem[]>([])
+  const [favoriteParcels, setFavoriteParcels] = useState<DrawerParcelItem[]>([])
 
-      return Array.isArray(parsed) ? parsed.slice(0, 5) : []
-    } catch {
-      return []
-    }
-  })
-  const [favoriteParcels, setFavoriteParcels] = useState<DrawerParcelItem[]>(
-    () => {
-      if (typeof window === "undefined") return []
+  useEffect(() => {
+    const hydrateFromStorage = () => {
       try {
-        const raw = window.localStorage.getItem(WORKSPACE_PARCELS_KEY)
-        if (!raw) return []
-
-        return (
-          JSON.parse(raw) as {
+        const rawRecent = window.localStorage.getItem(RECENT_PARCELS_KEY)
+        if (rawRecent) {
+          const parsed = JSON.parse(rawRecent) as DrawerParcelItem[]
+          if (Array.isArray(parsed)) {
+            setRecentParcels(parsed.slice(0, 5))
+          }
+        }
+      } catch {
+        // Ignore malformed localStorage
+      }
+      try {
+        const rawFav = window.localStorage.getItem(WORKSPACE_PARCELS_KEY)
+        if (rawFav) {
+          const parsed = JSON.parse(rawFav) as {
             eid?: string
             koId?: number
             koName?: string
@@ -744,21 +743,30 @@ export function MapPortalClient({
             areaOfficialM2?: number
             favourite?: boolean
           }[]
-        )
-          .filter((x) => x.koId && x.parcelNumber && x.favourite !== false)
-          .map((x) => ({
-            eid: x.eid ?? `${String(x.koId)}-${x.parcelNumber}`,
-            koId: Number(x.koId),
-            koName: x.koName ?? "",
-            parcelNumber: String(x.parcelNumber),
-            municipality: x.municipality ?? "",
-            areaOfficialM2: Number(x.areaOfficialM2 ?? 0),
-          }))
+          if (Array.isArray(parsed)) {
+            setFavoriteParcels(
+              parsed
+                .filter(
+                  (x) => x.koId && x.parcelNumber && x.favourite !== false
+                )
+                .map((x) => ({
+                  eid: x.eid ?? `${String(x.koId)}-${x.parcelNumber}`,
+                  koId: Number(x.koId),
+                  koName: x.koName ?? "",
+                  parcelNumber: String(x.parcelNumber),
+                  municipality: x.municipality ?? "",
+                  areaOfficialM2: Number(x.areaOfficialM2 ?? 0),
+                }))
+            )
+          }
+        }
       } catch {
-        return []
+        // Ignore malformed localStorage
       }
     }
-  )
+
+    queueMicrotask(hydrateFromStorage)
+  }, [])
   const [drawerListTab, setDrawerListTab] = useState<"recent" | "favorites">(
     "recent"
   )

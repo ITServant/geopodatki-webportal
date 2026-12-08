@@ -32,6 +32,54 @@ const CITY_MUNI_NORMALIZED_SET = new Set(
   CITY_MUNICIPALITIES_SL.map(normalizeMuniName)
 )
 
+const CITY_MUNI_CODE_BY_NAME: Record<string, string> = {
+  ljubljana: "061",
+  maribor: "070",
+  celje: "011",
+  kranj: "052",
+  koper: "050",
+  "novo mesto": "085",
+  velenje: "133",
+  "nova gorica": "084",
+  krsko: "054",
+  ptuj: "096",
+  "murska sobota": "080",
+  "slovenj gradec": "112",
+}
+
+const NUMERIC_NRP_PREFIX_MAP: [string, string[]][] = [
+  ["101", ["SS", "SSse", "SSs", "SSsv"]],
+  ["102", ["SK", "SKs", "SKj"]],
+  ["103", ["SB", "SP", "SS"]],
+  ["20", ["CU", "CD", "C"]],
+  ["30", ["IG", "IK", "IP", "I"]],
+  ["40", ["BC", "BD", "BT", "B"]],
+  ["50", ["ZS", "ZP", "ZK", "ZD", "Z"]],
+  ["60", ["PC", "PO", "PZ", "P"]],
+  ["70", ["K1", "K2", "K"]],
+  ["80", ["G"]],
+  ["90", ["VC", "VI", "V"]],
+]
+
+function expandNrpCodes(rawCodes: readonly string[]): string[] {
+  const out = new Set<string>()
+  for (const raw of rawCodes) {
+    const c = raw.trim()
+    if (!c) continue
+    out.add(c)
+    if (c.length >= 2 && /^[A-Za-z]{2}/.test(c)) {
+      out.add(c.slice(0, 2).toUpperCase())
+    }
+    for (const [prefix, mapped] of NUMERIC_NRP_PREFIX_MAP) {
+      if (c.startsWith(prefix)) {
+        for (const m of mapped) out.add(m)
+      }
+    }
+  }
+
+  return Array.from(out)
+}
+
 export function isCityMunicipalityName(
   municipality: string | null | undefined
 ): boolean {
@@ -114,7 +162,10 @@ export async function resolveDeepOpnForParcel(input: {
     )
 
     const primaryZone = zoneRes.rows[0]
-    if (!primaryZone) {
+    const fallbackMuniCode =
+      CITY_MUNI_CODE_BY_NAME[normalizeMuniName(input.municipality)] ?? null
+    const resolvedMuniCode = primaryZone?.municipality_code ?? fallbackMuniCode
+    if (!resolvedMuniCode) {
       return {
         isCityMunicipality: isCityMuni,
         hasDeepOpnCoverage: false,
@@ -128,10 +179,11 @@ export async function resolveDeepOpnForParcel(input: {
       }
     }
 
-    const nrpCodes = [
-      primaryZone.nrp_code,
-      ...(input.nrpCodes ?? []).filter((c) => c !== primaryZone.nrp_code),
-    ]
+    const nrpCodes = expandNrpCodes([
+      ...(primaryZone ? [primaryZone.nrp_code] : []),
+      ...(input.nrpCodes ?? []),
+    ])
+    const eupCodeParam = primaryZone?.eup_code ?? "__NONE__"
 
     const [articlesRes, rulesRes] = await Promise.all([
       input.geoSql.query<{
@@ -158,9 +210,9 @@ export async function resolveDeepOpnForParcel(input: {
            AND (eup_code IS NULL OR eup_code = $2)
            AND (nrp_code IS NULL OR nrp_code = ANY($3))
            AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)
-         ORDER BY eup_code NULLS LAST, article_no ASC
+         ORDER BY eup_code NULLS LAST, nrp_code NULLS LAST, article_no ASC
          LIMIT 30`,
-        [primaryZone.municipality_code, primaryZone.eup_code, nrpCodes]
+        [resolvedMuniCode, eupCodeParam, nrpCodes]
       ),
       input.geoSql.query<{
         rule_id: string
@@ -182,37 +234,53 @@ export async function resolveDeepOpnForParcel(input: {
            AND nrp_code = ANY($3)
          ORDER BY eup_code NULLS LAST, parameter ASC
          LIMIT 30`,
-        [primaryZone.municipality_code, primaryZone.eup_code, nrpCodes]
+        [resolvedMuniCode, eupCodeParam, nrpCodes]
       ),
     ])
 
-    const decreeArticles: OpnDecreeArticleItem[] = articlesRes.rows.map(
-      (a) => ({
-        id: a.id,
-        municipalityCode: a.municipality_code,
-        eupCode: a.eup_code,
-        nrpCode: a.nrp_code,
-        articleNo: a.article_no,
-        paragraphNo: a.paragraph_no,
-        topic: a.topic,
-        titleSl: a.title_sl,
-        verbatimText: a.verbatim_text,
-        parameters: a.parameters_json ?? {},
-        citationLocator: a.citation_locator,
-        uradniListRef: a.uradni_list_ref,
-        sourceUrl: a.source_url,
-        confidence: a.confidence,
-      })
-    )
+    let articleRows = articlesRes.rows
+    if (articleRows.length === 0) {
+      const generalRes = await input.geoSql.query<(typeof articleRows)[number]>(
+        `SELECT id, municipality_code, eup_code, nrp_code, article_no, paragraph_no,
+                topic, title_sl, verbatim_text, parameters_json, citation_locator,
+                uradni_list_ref, source_url, confidence
+         FROM cadastre.opn_decree_articles
+         WHERE municipality_code = $1
+           AND eup_code IS NULL
+           AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)
+         ORDER BY nrp_code NULLS LAST, article_no ASC
+         LIMIT 20`,
+        [resolvedMuniCode]
+      )
+      articleRows = generalRes.rows
+    }
+
+    const decreeArticles: OpnDecreeArticleItem[] = articleRows.map((a) => ({
+      id: a.id,
+      municipalityCode: a.municipality_code,
+      eupCode: a.eup_code,
+      nrpCode: a.nrp_code,
+      articleNo: a.article_no,
+      paragraphNo: a.paragraph_no,
+      topic: a.topic,
+      titleSl: a.title_sl,
+      verbatimText: a.verbatim_text,
+      parameters: a.parameters_json ?? {},
+      citationLocator: a.citation_locator,
+      uradniListRef: a.uradni_list_ref,
+      sourceUrl: a.source_url,
+      confidence: a.confidence,
+    }))
 
     const opnRulesFromArticles: ElaborateOpnRuleInput[] = decreeArticles.map(
       (a) => ({
         ruleId: `decree-${a.id}`,
         eupCode: a.eupCode,
-        nrpCode: a.nrpCode ?? primaryZone.nrp_code,
+        nrpCode: a.nrpCode ?? primaryZone?.nrp_code ?? "SS",
         parameter: a.topic,
         value: a.titleSl,
-        sourceAct: primaryZone.opn_act_ref,
+        sourceAct:
+          primaryZone?.opn_act_ref ?? decreeArticles[0]?.uradniListRef ?? "",
         citationText: a.verbatimText,
         citationLocator: a.citationLocator,
         confidence: a.confidence,
@@ -240,17 +308,22 @@ export async function resolveDeepOpnForParcel(input: {
     )
 
     const hasDeepOpnCoverage =
-      (isCityMuni || primaryZone.is_city_municipality) &&
+      (isCityMuni || (primaryZone?.is_city_municipality ?? false)) &&
       decreeArticles.length > 0
 
     return {
-      isCityMunicipality: isCityMuni || primaryZone.is_city_municipality,
+      isCityMunicipality:
+        isCityMuni || (primaryZone?.is_city_municipality ?? false),
       hasDeepOpnCoverage,
-      municipalityCode: primaryZone.municipality_code,
-      eupCode: primaryZone.eup_code,
-      eupName: primaryZone.eup_name,
-      opnActRef: primaryZone.opn_act_ref,
-      uradniListRef: primaryZone.uradni_list_ref,
+      municipalityCode: resolvedMuniCode,
+      eupCode: primaryZone?.eup_code ?? null,
+      eupName: primaryZone?.eup_name ?? null,
+      opnActRef:
+        primaryZone?.opn_act_ref ?? decreeArticles[0]?.uradniListRef ?? null,
+      uradniListRef:
+        primaryZone?.uradni_list_ref ??
+        decreeArticles[0]?.uradniListRef ??
+        null,
       opnRules: [...opnRulesFromArticles, ...opnRulesFromMeta],
       decreeArticles,
     }
