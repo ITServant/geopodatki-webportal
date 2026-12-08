@@ -210,6 +210,17 @@ export function CenikTabbedView({
                   )
                 })}
             </div>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs text-[var(--gp-ink-muted)]">
+              <span>Vas zanima, kako izgleda plačljivo poročilo?</span>
+              <a
+                href="/api/sample-pdf"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3.5 py-1.5 font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
+              >
+                Primer poročila (PDF)
+              </a>
+            </div>
           </section>
         ) : (
           <div

@@ -1,9 +1,13 @@
-import { NextResponse } from "next/server"
+import { NextResponse, type NextRequest } from "next/server"
 
 import { buildTrialManifestAndCli } from "@/lib/manifest-trial"
 import { authorizeControlPlaneOperator } from "@/lib/operator-auth"
+import { verifySameOrigin } from "@/lib/ops-request"
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
+  const csrfErr = verifySameOrigin(request)
+  if (csrfErr) return csrfErr
+
   const auth = await authorizeControlPlaneOperator(request.headers)
 
   if (!auth.authorized) {

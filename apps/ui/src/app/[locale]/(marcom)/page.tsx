@@ -3,6 +3,8 @@ import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 import { Suspense } from "react"
 
+import { loadActivePricingSegment } from "@/lib/pricing-loader"
+
 import { MapPortalClient } from "./zemljevid/_components/MapPortalClient"
 
 export const dynamic = "force-dynamic"
@@ -22,6 +24,11 @@ export default async function HomePage({
   setRequestLocale(locale)
 
   const dofArchiveEnabled = process.env.DOF_ARCHIVE_ENABLED === "true"
+  const consumerPricing = await loadActivePricingSegment("consumer")
+  const bundlePriceEur =
+    consumerPricing.find((p) => p.sku === "bundle_pdf_dxf")?.amountEur ?? 19.9
+  const dxfPriceEur =
+    consumerPricing.find((p) => p.sku === "dxf_only")?.amountEur ?? 9.9
 
   return (
     <Suspense
@@ -31,7 +38,12 @@ export default async function HomePage({
         </div>
       }
     >
-      <MapPortalClient dofArchiveEnabled={dofArchiveEnabled} showIntroBanner />
+      <MapPortalClient
+        dofArchiveEnabled={dofArchiveEnabled}
+        showIntroBanner
+        bundlePriceEur={bundlePriceEur}
+        dxfPriceEur={dxfPriceEur}
+      />
     </Suspense>
   )
 }

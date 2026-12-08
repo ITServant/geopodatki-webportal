@@ -1,10 +1,30 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
+
+interface ContactMessageItem {
+  id: string
+  category: string
+  status: "new" | "in_progress" | "resolved" | "archived"
+  full_name: string
+  email: string
+  phone: string | null
+  company_name: string | null
+  subject: string
+  message: string
+  ko_id: number | null
+  parcel_number: string | null
+  source_path: string | null
+  assigned_to: string | null
+  internal_notes: string | null
+  replied_at: string | null
+  created_at: string
+  updated_at: string
+}
 
 export function OpsConsolePanel() {
   const [tab, setTab] = useState<
-    "commands" | "companies" | "orders" | "opn_rules" | "sql"
+    "commands" | "companies" | "orders" | "contacts" | "opn_rules" | "sql"
   >("commands")
   const [commandName, setCommandName] = useState("company.verify")
   const [reason, setReason] = useState("")
@@ -37,6 +57,19 @@ export function OpsConsolePanel() {
 
   const [sqlQuery, setSqlQuery] = useState("SELECT key, value FROM ops.policy")
   const [sqlResult, setSqlResult] = useState<string | null>(null)
+
+  const [contacts, setContacts] = useState<ContactMessageItem[]>([])
+  const [unreadContactsCount, setUnreadContactsCount] = useState(0)
+  const [contactStatusFilter, setContactStatusFilter] = useState("all")
+  const [contactCategoryFilter, setContactCategoryFilter] = useState("all")
+  const [contactSearch, setContactSearch] = useState("")
+  const [selectedContactId, setSelectedContactId] = useState<string | null>(
+    null
+  )
+  const [contactNotesDraft, setContactNotesDraft] = useState("")
+  const [contactStatusDraft, setContactStatusDraft] =
+    useState<ContactMessageItem["status"]>("new")
+  const [savingContact, setSavingContact] = useState(false)
 
   const isDestructive = [
     "order.refund",
@@ -109,6 +142,90 @@ export function OpsConsolePanel() {
     setSqlResult(await res.text())
   }
 
+  async function loadContacts(
+    status = contactStatusFilter,
+    category = contactCategoryFilter,
+    q = contactSearch
+  ) {
+    const params = new URLSearchParams()
+    if (status) params.set("status", status)
+    if (category) params.set("category", category)
+    if (q.trim()) params.set("q", q.trim())
+
+    const res = await fetch(`/api/ops/contacts?${params.toString()}`)
+    if (res.ok) {
+      const data = (await res.json()) as {
+        contacts?: ContactMessageItem[]
+        unreadCount?: number
+      }
+      const list = data.contacts ?? []
+      setContacts(list)
+      setUnreadContactsCount(data.unreadCount ?? 0)
+      if (list.length > 0 && list.every((c) => c.id !== selectedContactId)) {
+        const first = list[0]
+        if (first) {
+          setSelectedContactId(first.id)
+          setContactNotesDraft(first.internal_notes ?? "")
+          setContactStatusDraft(first.status)
+        }
+      }
+    }
+  }
+
+  async function saveContactUpdate(markReplied = false) {
+    if (!selectedContactId) return
+    setSavingContact(true)
+    try {
+      const res = await fetch("/api/ops/contacts", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: selectedContactId,
+          status: contactStatusDraft,
+          internalNotes: contactNotesDraft,
+          markReplied,
+        }),
+      })
+      if (res.ok) {
+        await loadContacts()
+      }
+    } finally {
+      setSavingContact(false)
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    async function fetchInitialContacts() {
+      try {
+        const res = await fetch("/api/ops/contacts?status=all&category=all")
+        if (!res.ok || !active) return
+        const data = (await res.json()) as {
+          contacts?: ContactMessageItem[]
+          unreadCount?: number
+        }
+        if (active) {
+          const list = data.contacts ?? []
+          setContacts(list)
+          setUnreadContactsCount(data.unreadCount ?? 0)
+          const first = list[0]
+          if (first) {
+            setSelectedContactId(first.id)
+            setContactNotesDraft(first.internal_notes ?? "")
+            setContactStatusDraft(first.status)
+          }
+        }
+      } catch {
+        // Ignore network errors on initial load
+      }
+    }
+    void fetchInitialContacts()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
   return (
     <section className="mx-auto mt-6 max-w-6xl rounded-xl border border-white/[0.08] bg-[#131519] p-5 text-zinc-100">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
@@ -120,9 +237,16 @@ export function OpsConsolePanel() {
             ops.* / pricing.* · Single Write Path (ADR-0002)
           </p>
         </div>
-        <div className="flex gap-2 text-xs">
+        <div className="flex flex-wrap gap-2 text-xs">
           {(
-            ["commands", "companies", "orders", "opn_rules", "sql"] as const
+            [
+              "commands",
+              "companies",
+              "orders",
+              "contacts",
+              "opn_rules",
+              "sql",
+            ] as const
           ).map((t) => (
             <button
               key={t}
@@ -130,14 +254,26 @@ export function OpsConsolePanel() {
               onClick={() => {
                 setTab(t)
                 if (t === "orders") void loadOrders()
+                if (t === "contacts") void loadContacts()
               }}
-              className={`rounded-md px-3 py-1.5 font-mono ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-mono ${
                 tab === t
                   ? "bg-orange-500 text-zinc-950"
                   : "bg-zinc-800 text-zinc-300"
               }`}
             >
-              {t === "opn_rules" ? "OPN Pravila" : t}
+              <span>
+                {t === "opn_rules"
+                  ? "OPN Pravila"
+                  : t === "contacts"
+                    ? "Sporočila"
+                    : t}
+              </span>
+              {t === "contacts" && unreadContactsCount > 0 ? (
+                <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {unreadContactsCount}
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
@@ -277,6 +413,191 @@ export function OpsConsolePanel() {
           ) : (
             <p className="text-zinc-400">Loading orders...</p>
           )}
+        </div>
+      ) : null}
+
+      {tab === "contacts" ? (
+        <div className="mt-4 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={contactStatusFilter}
+              onChange={(e) => {
+                const v = e.target.value
+                setContactStatusFilter(v)
+                void loadContacts(v, contactCategoryFilter, contactSearch)
+              }}
+              className="rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono"
+            >
+              <option value="all">Vsi statusi</option>
+              <option value="new">Novo</option>
+              <option value="in_progress">V obdelavi</option>
+              <option value="resolved">Rešeno</option>
+              <option value="archived">Arhivirano</option>
+            </select>
+            <select
+              value={contactCategoryFilter}
+              onChange={(e) => {
+                const v = e.target.value
+                setContactCategoryFilter(v)
+                void loadContacts(contactStatusFilter, v, contactSearch)
+              }}
+              className="rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono"
+            >
+              <option value="all">Vse kategorije</option>
+              <option value="splosno">Splošno</option>
+              <option value="narocilo">Naročilo</option>
+              <option value="b2b_ponudba">B2B ponudba</option>
+              <option value="podatki_opn">Podatki / OPN</option>
+              <option value="pravno_gdpr">Pravno / GDPR</option>
+              <option value="tehnicno">Tehnično</option>
+            </select>
+            <input
+              type="search"
+              value={contactSearch}
+              onChange={(e) => setContactSearch(e.target.value)}
+              placeholder="Išči po imenu, e-pošti, zadevi..."
+              className="flex-1 rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5"
+            />
+            <button
+              type="button"
+              onClick={() => void loadContacts()}
+              className="rounded bg-zinc-700 px-3 py-1.5 font-mono"
+            >
+              Osveži
+            </button>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="max-h-96 space-y-1.5 overflow-y-auto pr-1">
+              {contacts.length === 0 ? (
+                <p className="rounded bg-zinc-900 p-4 text-zinc-400">
+                  Ni sporočil za izbrani filter.
+                </p>
+              ) : (
+                contacts.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedContactId(c.id)
+                      setContactStatusDraft(c.status)
+                      setContactNotesDraft(c.internal_notes ?? "")
+                    }}
+                    className={`w-full rounded border p-3 text-left transition ${
+                      selectedContactId === c.id
+                        ? "border-orange-500 bg-zinc-900"
+                        : "border-white/[0.06] bg-zinc-900/60 hover:bg-zinc-900"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-zinc-100">
+                        {c.full_name}
+                      </span>
+                      <span className="rounded bg-zinc-800 px-2 py-0.5 font-mono text-[10px] uppercase">
+                        {c.status}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate font-medium text-zinc-300">
+                      {c.subject}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[11px] text-zinc-400">
+                      {c.email} · {c.category}
+                    </p>
+                  </button>
+                ))
+              )}
+            </div>
+
+            {(() => {
+              const active = contacts.find((c) => c.id === selectedContactId)
+              if (!active) {
+                return (
+                  <div className="rounded border border-white/[0.06] bg-zinc-900/40 p-4 text-zinc-400">
+                    Izberite sporočilo na levi za podrobnosti.
+                  </div>
+                )
+              }
+
+              return (
+                <div className="space-y-3 rounded border border-white/[0.08] bg-zinc-900 p-4">
+                  <div className="flex items-start justify-between gap-2 border-b border-white/[0.08] pb-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-zinc-100">
+                        {active.subject}
+                      </h3>
+                      <p className="font-mono text-[11px] text-zinc-400">
+                        {active.full_name} &lt;{active.email}&gt;
+                        {active.phone ? ` · ${active.phone}` : ""}
+                        {active.company_name ? ` · ${active.company_name}` : ""}
+                      </p>
+                      {active.ko_id && active.parcel_number ? (
+                        <p className="mt-0.5 font-mono text-[11px] text-orange-400">
+                          Parcela: k.o. {active.ko_id} / {active.parcel_number}
+                        </p>
+                      ) : null}
+                    </div>
+                    <a
+                      href={`mailto:${active.email}?subject=${encodeURIComponent(`Re: ${active.subject}`)}`}
+                      className="shrink-0 rounded bg-zinc-800 px-2.5 py-1 font-mono text-[11px] text-zinc-200 hover:bg-zinc-700"
+                    >
+                      Odgovori
+                    </a>
+                  </div>
+
+                  <p className="rounded bg-zinc-950 p-3 text-xs leading-relaxed whitespace-pre-wrap text-zinc-200">
+                    {active.message}
+                  </p>
+
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <label className="block font-mono text-[11px] text-zinc-400">
+                        Status
+                      </label>
+                      <select
+                        value={contactStatusDraft}
+                        onChange={(e) =>
+                          setContactStatusDraft(
+                            e.target.value as ContactMessageItem["status"]
+                          )
+                        }
+                        className="mt-1 w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono"
+                      >
+                        <option value="new">new</option>
+                        <option value="in_progress">in_progress</option>
+                        <option value="resolved">resolved</option>
+                        <option value="archived">archived</option>
+                      </select>
+                    </div>
+                    <div className="flex items-end">
+                      <button
+                        type="button"
+                        disabled={savingContact}
+                        onClick={() => void saveContactUpdate(true)}
+                        className="w-full rounded bg-orange-500 px-3 py-1.5 font-mono font-semibold text-zinc-950 disabled:opacity-60"
+                      >
+                        {savingContact
+                          ? "Shranjevanje..."
+                          : "Shrani in označi odgovor"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-mono text-[11px] text-zinc-400">
+                      Interne opombe operaterja
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={contactNotesDraft}
+                      onChange={(e) => setContactNotesDraft(e.target.value)}
+                      placeholder="Interni zapis obdelave..."
+                      className="mt-1 w-full rounded border border-zinc-700 bg-zinc-950 p-2 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+              )
+            })()}
+          </div>
         </div>
       ) : null}
 

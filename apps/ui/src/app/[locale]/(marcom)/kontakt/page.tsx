@@ -1,0 +1,50 @@
+import type { Metadata } from "next"
+import type { Locale } from "next-intl"
+import { setRequestLocale } from "next-intl/server"
+
+import { MarcomFooter } from "@/components/elementary/MarcomFooter"
+import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+
+import { KontaktFormClient } from "./_components/KontaktFormClient"
+
+export const metadata: Metadata = {
+  title: "Kontakt in podpora | geopodatki.si",
+  description:
+    "Stopite v stik z ekipo geopodatki.si (ECO VIVO d.o.o.) za vprašanja glede naročil, poslovnih paketov, podatkov parcel ali varstva osebnih podatkov.",
+}
+
+export default async function KontaktPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ locale: Locale }>
+  searchParams: Promise<{ kategorija?: string; ko?: string; st?: string }>
+}) {
+  const [{ locale }, query] = await Promise.all([params, searchParams])
+  setRequestLocale(locale)
+
+  return (
+    <div className="min-h-screen overflow-x-hidden bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+      <MarcomHeader />
+      <main className="mx-auto w-full max-w-[1440px] space-y-8 px-4 py-8 pt-6 sm:px-6 lg:px-8">
+        <div className="space-y-2 pt-2">
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+            Kontakt in podpora
+          </h1>
+          <p className="max-w-2xl text-sm text-[var(--gp-ink-muted)]">
+            Pošljite nam vprašanje glede naročil, poslovnih paketov, katastrskih
+            slojev ali varstva osebnih podatkov. Naša ekipa vam bo odgovorila v
+            najkrajšem možnem času.
+          </p>
+        </div>
+
+        <KontaktFormClient
+          initialCategory={query.kategorija}
+          initialKo={query.ko}
+          initialParcel={query.st}
+        />
+      </main>
+      <MarcomFooter />
+    </div>
+  )
+}

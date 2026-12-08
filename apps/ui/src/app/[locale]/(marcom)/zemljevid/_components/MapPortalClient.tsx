@@ -23,6 +23,7 @@ import {
   Route,
   Ruler,
   ShieldCheck,
+  Star,
   X,
   Zap,
 } from "lucide-react"
@@ -43,13 +44,14 @@ import {
   AddressOmnibox,
   type OmniboxSuggestion,
 } from "@/components/search/AddressOmnibox"
-import { formatAreaM2, formatDecimalSI } from "@/lib/format-si"
+import { formatAreaM2, formatDecimalSI, formatEur } from "@/lib/format-si"
 import type {
   BuildingSummaryItem,
   DejanskaRabaItem,
   GeoJsonPolygonFeature,
   LinkedParcelItem,
   ParcelLookupResult,
+  ParcelRegimesInfo,
   UtilityProximityItem,
 } from "@/lib/gurs-wfs"
 import { Link } from "@/lib/navigation"
@@ -130,7 +132,7 @@ interface PilotExampleItem {
 
 const PILOT_EXAMPLES: PilotExampleItem[] = [
   {
-    title: "Ljubljana Vič — družinska hiša",
+    title: "1723/699 · Ljubljana Vič",
     subtitle: "k.o. Vič (1723) · 494 m² · urejena meja",
     koId: 1723,
     parcelNumber: "699",
@@ -159,37 +161,8 @@ const PILOT_EXAMPLES: PilotExampleItem[] = [
     },
   },
   {
-    title: "Šentvid (Vižmarje) — zazidljiva parcela",
-    subtitle: "k.o. Vižmarje (1753) · 493 m² · urejena meja",
-    koId: 1753,
-    parcelNumber: "1048/2",
-    parcel: {
-      schemaVersion: "1.0",
-      eid: "100100000279606518",
-      koId: 1753,
-      koName: "Vižmarje",
-      municipality: "Ljubljana",
-      parcelNumber: "1048/2",
-      areaOfficialM2: 493,
-      boundaryStatus: "UREJENA",
-      centroidD96TM: [458_383.31, 107_522.93],
-      hasUnregisteredExtension: false,
-      extensionDeltaPct: 0,
-      dofEpoch: "DOF025",
-      snapshotDate: "2026-12-01",
-      nrpSplit: [
-        {
-          code: "SSse",
-          label: "Stanovanjsko zemljišče",
-          pct: 100,
-          tone: "residential",
-        },
-      ],
-    },
-  },
-  {
-    title: "Obala — Koper (Semedela)",
-    subtitle: "k.o. Semedela (2606) · 483 m² · stanovanjsko",
+    title: "2606/100-7 · Koper Semedela",
+    subtitle: "k.o. Semedela (2606) · 483 m² · urejena meja",
     koId: 2606,
     parcelNumber: "100/7",
     parcel: {
@@ -217,6 +190,18 @@ const PILOT_EXAMPLES: PilotExampleItem[] = [
     },
   },
 ]
+
+interface DrawerParcelItem {
+  eid: string
+  koId: number
+  koName: string
+  parcelNumber: string
+  municipality: string
+  areaOfficialM2: number
+}
+
+const RECENT_PARCELS_KEY = "gp_recent_parcels_v1"
+const WORKSPACE_PARCELS_KEY = "gp_workspace_parcels_v1"
 
 const MAP_MODES: { id: MapMode; label: string }[] = [
   { id: "kataster", label: "Kataster" },
@@ -608,9 +593,13 @@ function updateSelectedSketch(
 
 export function MapPortalClient({
   dofArchiveEnabled: _dofArchiveEnabled,
+  bundlePriceEur = 19.9,
+  dxfPriceEur = 9.9,
 }: {
   readonly dofArchiveEnabled: boolean
   readonly showIntroBanner?: boolean
+  readonly bundlePriceEur?: number
+  readonly dxfPriceEur?: number
 }) {
   const searchParams = useSearchParams()
   const mapContainerRef = useRef<HTMLDivElement | null>(null)
@@ -664,6 +653,61 @@ export function MapPortalClient({
   const [matchedUtilities, setMatchedUtilities] = useState<
     UtilityProximityItem[]
   >([])
+  const [matchedRegimes, setMatchedRegimes] =
+    useState<ParcelRegimesInfo | null>(null)
+  const [matchedBonitete, setMatchedBonitete] = useState<
+    ParcelLookupResult["bonitete"]
+  >([])
+  const [matchedTerrain, setMatchedTerrain] = useState<
+    ParcelLookupResult["terrain"] | null
+  >(null)
+  const [recentParcels, setRecentParcels] = useState<DrawerParcelItem[]>(() => {
+    if (typeof window === "undefined") return []
+    try {
+      const raw = window.localStorage.getItem(RECENT_PARCELS_KEY)
+      if (!raw) return []
+      const parsed = JSON.parse(raw) as DrawerParcelItem[]
+
+      return Array.isArray(parsed) ? parsed.slice(0, 5) : []
+    } catch {
+      return []
+    }
+  })
+  const [favoriteParcels, setFavoriteParcels] = useState<DrawerParcelItem[]>(
+    () => {
+      if (typeof window === "undefined") return []
+      try {
+        const raw = window.localStorage.getItem(WORKSPACE_PARCELS_KEY)
+        if (!raw) return []
+
+        return (
+          JSON.parse(raw) as {
+            eid?: string
+            koId?: number
+            koName?: string
+            parcelNumber?: string
+            municipality?: string
+            areaOfficialM2?: number
+            favourite?: boolean
+          }[]
+        )
+          .filter((x) => x.koId && x.parcelNumber && x.favourite !== false)
+          .map((x) => ({
+            eid: x.eid ?? `${String(x.koId)}-${x.parcelNumber}`,
+            koId: Number(x.koId),
+            koName: x.koName ?? "",
+            parcelNumber: String(x.parcelNumber),
+            municipality: x.municipality ?? "",
+            areaOfficialM2: Number(x.areaOfficialM2 ?? 0),
+          }))
+      } catch {
+        return []
+      }
+    }
+  )
+  const [drawerListTab, setDrawerListTab] = useState<"recent" | "favorites">(
+    "recent"
+  )
   const [matchedTotalAreaM2, setMatchedTotalAreaM2] = useState<number | null>(
     null
   )
@@ -712,6 +756,195 @@ export function MapPortalClient({
   const [houseSearchError, setHouseSearchError] = useState<string | null>(null)
   const [streetHouseChips, setStreetHouseChips] = useState<OmniboxSuggestion[]>(
     []
+  )
+
+  useEffect(() => {
+    let active = true
+    async function syncSavedParcels() {
+      try {
+        const r = await fetch("/api/account/saved-parcels")
+        if (!r.ok || !active) return
+        const payload = (await r.json()) as {
+          items?: {
+            parcelEid: string
+            koId: number
+            koName: string | null
+            parcelNumber: string
+            municipality: string | null
+            areaM2: number | null
+          }[]
+        }
+        const serverItems = (payload.items ?? []).map((it) => ({
+          eid: it.parcelEid,
+          koId: it.koId,
+          koName: it.koName ?? "",
+          parcelNumber: it.parcelNumber,
+          municipality: it.municipality ?? "",
+          areaOfficialM2: it.areaM2 ?? 0,
+        }))
+        const serverKeys = new Set(
+          serverItems.map((it) => `${String(it.koId)}:${it.parcelNumber}`)
+        )
+        const toUpload = favoriteParcels.filter(
+          (it) => !serverKeys.has(`${String(it.koId)}:${it.parcelNumber}`)
+        )
+        if (toUpload.length > 0) {
+          await fetch("/api/account/saved-parcels", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              items: toUpload.map((it) => ({
+                parcelEid: it.eid,
+                koId: it.koId,
+                koName: it.koName,
+                parcelNumber: it.parcelNumber,
+                municipality: it.municipality,
+                areaM2: it.areaOfficialM2,
+              })),
+            }),
+          })
+        }
+        if (active) {
+          setFavoriteParcels([...serverItems, ...toUpload])
+        }
+      } catch {
+        // Ignore network errors for guest/offline users
+      }
+    }
+    syncSavedParcels()
+
+    return () => {
+      active = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const recordRecentParcel = useCallback((parcel: ParcelSummaryV1) => {
+    const entry: DrawerParcelItem = {
+      eid: parcel.eid,
+      koId: parcel.koId,
+      koName: parcel.koName,
+      parcelNumber: parcel.parcelNumber,
+      municipality: parcel.municipality,
+      areaOfficialM2: parcel.areaOfficialM2,
+    }
+    setRecentParcels((prev) => {
+      const next = [
+        entry,
+        ...prev.filter(
+          (p) =>
+            !(p.koId === entry.koId && p.parcelNumber === entry.parcelNumber)
+        ),
+      ].slice(0, 5)
+      try {
+        window.localStorage.setItem(RECENT_PARCELS_KEY, JSON.stringify(next))
+      } catch {
+        // Ignore
+      }
+
+      return next
+    })
+  }, [])
+
+  const toggleFavoriteParcel = useCallback(
+    (parcel: ParcelSummaryV1) => {
+      const exists = favoriteParcels.some(
+        (p) => p.koId === parcel.koId && p.parcelNumber === parcel.parcelNumber
+      )
+      setFavoriteParcels((prev) => {
+        const next = exists
+          ? prev.filter(
+              (p) =>
+                !(
+                  p.koId === parcel.koId &&
+                  p.parcelNumber === parcel.parcelNumber
+                )
+            )
+          : [
+              {
+                eid: parcel.eid,
+                koId: parcel.koId,
+                koName: parcel.koName,
+                parcelNumber: parcel.parcelNumber,
+                municipality: parcel.municipality,
+                areaOfficialM2: parcel.areaOfficialM2,
+              },
+              ...prev,
+            ]
+        try {
+          const existingRaw = window.localStorage.getItem(WORKSPACE_PARCELS_KEY)
+          const existingList = existingRaw
+            ? (JSON.parse(existingRaw) as Record<string, unknown>[])
+            : []
+          const filtered = existingList.filter(
+            (x) =>
+              !(
+                Number(x.koId) === parcel.koId &&
+                String(x.parcelNumber) === parcel.parcelNumber
+              )
+          )
+          const updatedStorage = exists
+            ? filtered
+            : [
+                {
+                  eid: parcel.eid,
+                  koId: parcel.koId,
+                  koName: parcel.koName,
+                  parcelNumber: parcel.parcelNumber,
+                  municipality: parcel.municipality,
+                  areaOfficialM2: parcel.areaOfficialM2,
+                  favourite: true,
+                  rejected: false,
+                  askingPriceEur: "",
+                  listingUrl: "",
+                  selectedForCompare: false,
+                  selectedForMerge: false,
+                },
+                ...filtered,
+              ]
+          window.localStorage.setItem(
+            WORKSPACE_PARCELS_KEY,
+            JSON.stringify(updatedStorage)
+          )
+        } catch {
+          // Ignore
+        }
+
+        return next
+      })
+
+      const syncRemote = async () => {
+        try {
+          if (exists) {
+            await fetch("/api/account/saved-parcels", {
+              method: "DELETE",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                koId: parcel.koId,
+                parcelNumber: parcel.parcelNumber,
+              }),
+            })
+          } else {
+            await fetch("/api/account/saved-parcels", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                parcelEid: parcel.eid,
+                koId: parcel.koId,
+                koName: parcel.koName,
+                parcelNumber: parcel.parcelNumber,
+                municipality: parcel.municipality,
+                areaM2: parcel.areaOfficialM2,
+              }),
+            })
+          }
+        } catch {
+          // Ignore for guest/offline users
+        }
+      }
+      syncRemote()
+    },
+    [favoriteParcels]
   )
   const [searchInputQuery, setSearchInputQuery] = useState(initialQuery)
   const houseInputRef = useRef<HTMLInputElement | null>(null)
@@ -812,8 +1045,12 @@ export function MapPortalClient({
         setMatchedInscribedRect(data.inscribedRect ?? null)
         setMatchedDejanskaRaba(data.dejanskaRaba ?? [])
         setMatchedUtilities(data.utilities ?? [])
+        setMatchedRegimes(data.regimes ?? null)
+        setMatchedBonitete(data.bonitete ?? [])
+        setMatchedTerrain(data.terrain ?? null)
         setMatchedTotalAreaM2(data.totalAreaOfficialM2 ?? null)
         setMatchedExistingFzPct(data.existingFzPct ?? null)
+        recordRecentParcel(data.parcel)
         setShowCombinedParcels(false)
         setPendingLocation(null)
         setHouseSearchError(null)
@@ -2100,22 +2337,57 @@ export function MapPortalClient({
               </p>
             </div>
 
-            <span
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
-              style={{
-                backgroundColor: isUrejena
-                  ? "var(--gp-status-ok)"
-                  : "var(--gp-status-warn)",
-                color: "var(--gp-status-contrast)",
-              }}
-            >
-              {isUrejena ? (
-                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              {formatBoundaryStatusLabelSl(matchedParcel.boundaryStatus)}
-            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {(() => {
+                const isSaved = favoriteParcels.some(
+                  (p) =>
+                    p.koId === matchedParcel.koId &&
+                    p.parcelNumber === matchedParcel.parcelNumber
+                )
+
+                return (
+                  <button
+                    type="button"
+                    aria-label={
+                      isSaved
+                        ? "Odstrani iz shranjenih parcel"
+                        : "Shrani parcelo"
+                    }
+                    aria-pressed={isSaved}
+                    onClick={() => toggleFavoriteParcel(matchedParcel)}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                      isSaved
+                        ? "border-[var(--gp-accent)] bg-[var(--gp-accent)]/10 text-[var(--gp-accent)]"
+                        : "border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)] hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
+                    }`}
+                  >
+                    <Star
+                      className={`h-3.5 w-3.5 ${isSaved ? "fill-current" : ""}`}
+                      aria-hidden="true"
+                    />
+                    <span className="hidden sm:inline">
+                      {isSaved ? "Shranjeno" : "Shrani parcelo"}
+                    </span>
+                  </button>
+                )
+              })()}
+              <span
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
+                style={{
+                  backgroundColor: isUrejena
+                    ? "var(--gp-status-ok)"
+                    : "var(--gp-status-warn)",
+                  color: "var(--gp-status-contrast)",
+                }}
+              >
+                {isUrejena ? (
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {formatBoundaryStatusLabelSl(matchedParcel.boundaryStatus)}
+              </span>
+            </div>
           </div>
 
           {matchedLinkedParcels.length > 1 ? (
@@ -2317,6 +2589,56 @@ export function MapPortalClient({
             )}
           </div>
 
+          {/* Free Presence Summary Badges (regimes + utilities count) */}
+          {(() => {
+            const detectedRegimeCount = matchedRegimes
+              ? [
+                  Boolean(matchedRegimes.floodHazard) &&
+                    matchedRegimes.floodHazard !== "ni_poplav",
+                  Boolean(matchedRegimes.waterProtectionVvo),
+                  matchedRegimes.evrdHeritage.length > 0,
+                  matchedRegimes.natura2000,
+                  Boolean(matchedRegimes.zgsForestZone),
+                  Boolean(matchedRegimes.mkgpAgriClass),
+                  Boolean(matchedRegimes.roadCorridor),
+                ].filter(Boolean).length
+              : 0
+
+            return (
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 font-medium text-[var(--gp-ink)]">
+                  Zaznani varstveni režimi:{" "}
+                  <span className="gp-num font-semibold">
+                    {String(detectedRegimeCount)}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 font-medium text-[var(--gp-ink)]">
+                  Komunalni vodi v bližini:{" "}
+                  <span className="gp-num font-semibold">
+                    {String(matchedUtilities.length)}
+                  </span>
+                </span>
+                {matchedTerrain?.elevM !== null &&
+                matchedTerrain?.elevM !== undefined ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 font-medium text-[var(--gp-ink)]">
+                    Nadmorska višina:{" "}
+                    <span className="gp-num font-semibold">
+                      {formatDecimalSI(matchedTerrain.elevM, 0)} m
+                    </span>
+                  </span>
+                ) : null}
+                {matchedBonitete.length > 0 ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 font-medium text-[var(--gp-ink)]">
+                    Boniteta:{" "}
+                    <span className="gp-num font-semibold">
+                      {String(matchedBonitete[0]?.boniteta ?? "")}
+                    </span>
+                  </span>
+                ) : null}
+              </div>
+            )
+          })()}
+
           {/* Collapsible Expert Details */}
           <details className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-3.5 py-2.5 text-xs">
             <summary className="cursor-pointer font-semibold text-[var(--gp-ink)]">
@@ -2374,15 +2696,26 @@ export function MapPortalClient({
               Potrebujete poglobljeno poročilo ali CAD načrt?
             </p>
             <p className="text-xs text-[var(--gp-ink-muted)]">
-              Poročilo in CAD od 9,90 € (celoten paket 19,90 €). Preverjanje
-              pogojev gradnje, legalizacije in občinskih pravil OPN.
+              Poročilo in CAD od {formatEur(dxfPriceEur)} (celoten paket{" "}
+              {formatEur(bundlePriceEur)}). Vključuje citate OPN, mnenjedajalce,
+              preverjanje legalizacije GZ-1C ter izvoz DXF in GPKG.
             </p>
-            <Link
-              href={analizaHref}
-              className="inline-flex text-xs font-semibold text-[var(--gp-accent)] underline-offset-4 hover:underline"
-            >
-              Naročite poročilo in CAD
-            </Link>
+            <div className="flex flex-wrap items-center gap-4 pt-0.5">
+              <Link
+                href={analizaHref}
+                className="inline-flex text-xs font-semibold text-[var(--gp-accent)] underline-offset-4 hover:underline"
+              >
+                Naročite poročilo in CAD
+              </Link>
+              <a
+                href="/api/sample-pdf"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex text-xs font-medium text-[var(--gp-ink-muted)] underline-offset-4 hover:text-[var(--gp-ink)] hover:underline"
+              >
+                Primer poročila (PDF)
+              </a>
+            </div>
           </div>
         </div>
       )
@@ -2595,6 +2928,90 @@ export function MapPortalClient({
               )
             })}
           </div>
+        </div>
+
+        {/* Compact Dual-Tab Switcher: Nazadnje ogledano / Priljubljene */}
+        <div className="space-y-2 border-t border-[var(--gp-line)] pt-3">
+          <div
+            role="tablist"
+            aria-label="Hitri dostop do parcel"
+            className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-1 text-xs"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerListTab === "recent"}
+              onClick={() => setDrawerListTab("recent")}
+              className={`rounded-lg px-2.5 py-1.5 font-semibold transition ${
+                drawerListTab === "recent"
+                  ? "bg-[var(--gp-surface)] text-[var(--gp-ink)] shadow-sm"
+                  : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+              }`}
+            >
+              Nazadnje ogledano ({String(recentParcels.length)})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerListTab === "favorites"}
+              onClick={() => setDrawerListTab("favorites")}
+              className={`rounded-lg px-2.5 py-1.5 font-semibold transition ${
+                drawerListTab === "favorites"
+                  ? "bg-[var(--gp-surface)] text-[var(--gp-ink)] shadow-sm"
+                  : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+              }`}
+            >
+              Priljubljene ({String(favoriteParcels.length)})
+            </button>
+          </div>
+
+          {(() => {
+            const list =
+              drawerListTab === "recent" ? recentParcels : favoriteParcels
+            if (list.length === 0) {
+              return (
+                <p className="rounded-xl border border-dashed border-[var(--gp-line)] px-3 py-2.5 text-xs text-[var(--gp-ink-muted)]">
+                  {drawerListTab === "recent"
+                    ? "Tukaj se prikaže zadnjih 5 ogledanih parcel."
+                    : "Shranite parcelo s klikom na zvezdico v pregledu parcele."}
+                </p>
+              )
+            }
+
+            return (
+              <div className="grid gap-1.5">
+                {list.slice(0, 5).map((item) => (
+                  <button
+                    key={`${String(item.koId)}-${item.parcelNumber}`}
+                    type="button"
+                    onClick={() => {
+                      void lookupAndHighlightParcel({
+                        ko: item.koId,
+                        st: item.parcelNumber,
+                      })
+                    }}
+                    className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-2 text-left text-xs transition hover:border-[var(--gp-accent)]"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-[var(--gp-ink)]">
+                        {item.koId}/{item.parcelNumber} ·{" "}
+                        {item.municipality || item.koName}
+                      </p>
+                      <p className="gp-num truncate text-[11px] text-[var(--gp-ink-muted)]">
+                        {item.koName} ·{" "}
+                        {item.areaOfficialM2 > 0
+                          ? formatAreaM2(item.areaOfficialM2)
+                          : "Parcela"}
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-semibold text-[var(--gp-accent)]">
+                      Odpri
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )
+          })()}
         </div>
 
         {/* Honest Free-Tier Trust Strip */}

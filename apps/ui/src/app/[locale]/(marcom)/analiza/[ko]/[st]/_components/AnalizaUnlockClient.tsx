@@ -371,6 +371,19 @@ export function AnalizaUnlockClient({
           <p className="text-xs text-[var(--gp-ink-muted)]">
             {NON_VAT_PRICE_LABEL} Operater: ECO VIVO d.o.o.
           </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <a
+              href="/api/sample-pdf"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[var(--gp-accent)] underline-offset-4 hover:underline"
+            >
+              Primer poročila (PDF)
+            </a>
+            <span className="text-[var(--gp-ink-muted)]">
+              Parcela 1723/699 · Ljubljana Vič
+            </span>
+          </div>
           <button
             type="submit"
             disabled={checkoutBusy}

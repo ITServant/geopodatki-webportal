@@ -28,6 +28,7 @@ const GUIDE_LINKS = [
   { href: "/vodnik", label: "Vsi vodniki" },
   { href: "/api-docs", label: "API dokumentacija" },
   { href: "/pravno", label: "Pravno središče" },
+  { href: "/kontakt", label: "Kontakt in podpora" },
 ] as const
 
 const LEGAL_BOTTOM_LINKS = [
@@ -74,7 +75,14 @@ export function MarcomFooter() {
                 className="font-medium text-[var(--gp-ink)] underline-offset-4 hover:text-[var(--gp-accent)] hover:underline"
               >
                 podpora@geopodatki.si
-              </a>
+              </a>{" "}
+              ·{" "}
+              <Link
+                href="/kontakt"
+                className="font-medium text-[var(--gp-accent)] underline-offset-4 hover:underline"
+              >
+                Kontakt
+              </Link>
             </p>
           </div>
 

@@ -114,9 +114,9 @@ export function CommandCenterClient({
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0C0E] px-6 py-10 text-zinc-100">
+    <div className="min-h-screen bg-[var(--gp-bg)] px-6 py-10 text-[var(--gp-ink)]">
       <div className="mx-auto max-w-7xl space-y-8">
-        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-6">
+        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--gp-border)] pb-6">
           <div>
             <p className="text-xs text-zinc-400">Private operations hub</p>
             <h1 className="mt-1 text-2xl font-medium tracking-tight text-zinc-100">

@@ -57,11 +57,11 @@ export function MarcomHeader() {
     <header className="sticky top-0 z-40 h-14 w-full border-b border-[var(--gp-line)] bg-[var(--gp-nav-bg)] backdrop-blur-md">
       <div className="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
         {/* Left: Logo + Javna beta */}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 shrink-0 items-center gap-2">
           <Link href="/" className="inline-flex shrink-0 items-center">
-            <Logo wordmarkPx={24} />
+            <Logo wordmarkPx={22} />
           </Link>
-          <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--gp-ink-muted)]">
+          <span className="hidden rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--gp-ink-muted)] sm:inline-block">
             Javna beta
           </span>
         </div>
@@ -83,10 +83,10 @@ export function MarcomHeader() {
         </nav>
 
         {/* Right: Napredna orodja dropdown + Moj račun / Prijava + ThemeToggle */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <Link
             href="/racun"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 text-xs font-medium text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:bg-[var(--gp-surface-muted)] sm:px-3 sm:text-sm"
+            className="inline-flex h-9 items-center gap-1 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2 text-xs font-medium text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:bg-[var(--gp-surface-muted)] sm:gap-1.5 sm:px-3 sm:text-sm"
           >
             <User
               className="h-3.5 w-3.5 text-[var(--gp-accent)]"
@@ -101,7 +101,7 @@ export function MarcomHeader() {
               onClick={() => {
                 setToolsOpen((prev) => !prev)
               }}
-              className="inline-flex h-9 items-center gap-1 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 text-xs font-medium text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface-muted)] sm:px-3 sm:text-sm"
+              className="inline-flex h-9 items-center gap-1 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2 text-xs font-medium text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface-muted)] sm:px-3 sm:text-sm"
             >
               <Wrench
                 className="h-3.5 w-3.5 text-[var(--gp-accent)]"

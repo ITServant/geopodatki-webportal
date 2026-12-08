@@ -457,6 +457,66 @@ export default async function FreeParcelSummaryPage({
           </div>
         </section>
 
+        {result.regimes ? (
+          <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xl font-bold text-[var(--gp-ink)]">
+                Zaznani varstveni režimi in omejitve
+              </h2>
+              <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5 text-xs font-semibold text-[var(--gp-ink-muted)]">
+                Informativni pregled prisotnosti
+              </span>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2 text-xs">
+              {[
+                {
+                  label: "Poplavna nevarnost",
+                  active:
+                    Boolean(result.regimes.floodHazard) &&
+                    result.regimes.floodHazard !== "ni_poplav",
+                },
+                {
+                  label: "Vodovarstveno območje (VVO)",
+                  active: Boolean(result.regimes.waterProtectionVvo),
+                },
+                {
+                  label: "Kulturna dediščina (eVRD)",
+                  active: Array.isArray(result.regimes.evrdHeritage)
+                    ? result.regimes.evrdHeritage.length > 0
+                    : Boolean(result.regimes.evrdHeritage),
+                },
+                {
+                  label: "Natura 2000",
+                  active: Boolean(result.regimes.natura2000),
+                },
+                {
+                  label: "Gozdno zemljišče",
+                  active: Boolean(result.regimes.zgsForestZone),
+                },
+                {
+                  label: "Kmetijsko varstvo",
+                  active: Boolean(result.regimes.mkgpAgriClass),
+                },
+              ].map((item) => (
+                <span
+                  key={item.label}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium ${
+                    item.active
+                      ? "border-[var(--gp-status-warn)]/40 bg-[var(--gp-status-warn)]/10 text-[var(--gp-ink)]"
+                      : "border-[var(--gp-line)] bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)]"
+                  }`}
+                >
+                  {item.label}: {item.active ? "Zaznano" : "Ni zaznano"}
+                </span>
+              ))}
+            </div>
+            <p className="mt-3 text-xs text-[var(--gp-ink-muted)]">
+              Natančni zakonski citati, deleži prekrivanja in seznam
+              mnenjedajalcev so vključeni v celotni analizi in PDF poročilu.
+            </p>
+          </section>
+        ) : null}
+
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-6">
           <div className="space-y-1">
             <p className="inline-flex items-center gap-2 text-base font-bold text-[var(--gp-ink)]">

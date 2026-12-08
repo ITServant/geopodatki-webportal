@@ -248,3 +248,201 @@ export const opsRevenueYtd = ops
     paidOrders: integer("paid_orders"),
   })
   .existing()
+
+export const opsContactMessage = ops.table("contact_message", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  category: text("category")
+    .$type<
+      | "splosno"
+      | "narocilo"
+      | "b2b_ponudba"
+      | "podatki_opn"
+      | "pravno_gdpr"
+      | "tehnicno"
+    >()
+    .notNull()
+    .default("splosno"),
+  status: text("status")
+    .$type<"new" | "in_progress" | "resolved" | "archived">()
+    .notNull()
+    .default("new"),
+  fullName: text("full_name").notNull(),
+  email: text("email").notNull(),
+  phone: text("phone"),
+  companyName: text("company_name"),
+  subject: text("subject").notNull(),
+  message: text("message").notNull(),
+  koId: integer("ko_id"),
+  parcelNumber: text("parcel_number"),
+  sourcePath: text("source_path"),
+  userId: text("user_id"),
+  crmContactId: uuid("crm_contact_id"),
+  ipHash: text("ip_hash"),
+  assignedTo: text("assigned_to"),
+  internalNotes: text("internal_notes"),
+  repliedAt: timestamp("replied_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const opsSavedParcel = ops.table("saved_parcel", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: text("user_id").notNull(),
+  companyId: uuid("company_id").references(() => opsCompany.id, {
+    onDelete: "set null",
+  }),
+  parcelEid: text("parcel_eid").notNull(),
+  koId: integer("ko_id").notNull(),
+  koName: text("ko_name"),
+  parcelNumber: text("parcel_number").notNull(),
+  municipality: text("municipality"),
+  areaM2: numeric("area_m2", { precision: 12, scale: 2 }),
+  label: text("label"),
+  notes: text("notes"),
+  mergedGroupId: text("merged_group_id"),
+  watchAlerts: boolean("watch_alerts").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const opsPartnerBrand = ops.table("partner_brand", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: text("user_id").notNull().unique(),
+  companyId: uuid("company_id").references(() => opsCompany.id, {
+    onDelete: "set null",
+  }),
+  mode: text("mode")
+    .$type<"co_brand" | "white_label">()
+    .notNull()
+    .default("co_brand"),
+  displayName: text("display_name").notNull(),
+  subtitle: text("subtitle"),
+  footerContact: text("footer_contact"),
+  accentHex: char("accent_hex", { length: 7 }).notNull().default("#B4532A"),
+  logoS3Key: text("logo_s3_key"),
+  logoMime: text("logo_mime").$type<
+    "image/png" | "image/jpeg" | "image/webp" | null
+  >(),
+  logoBytes: integer("logo_bytes"),
+  logoWidthPx: integer("logo_width_px"),
+  logoHeightPx: integer("logo_height_px"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const opsAccountingOutbox = ops.table("accounting_outbox", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  orderId: uuid("order_id")
+    .notNull()
+    .references(() => opsOrderExt.orderId, { onDelete: "restrict" }),
+  idempotencyKey: text("idempotency_key").notNull().unique(),
+  invoiceNumber: text("invoice_number"),
+  paymentMethod: text("payment_method")
+    .$type<"card" | "bank_transfer">()
+    .notNull(),
+  taxRegime: text("tax_regime")
+    .$type<"non_vat" | "vat">()
+    .notNull()
+    .default("non_vat"),
+  amountEur: numeric("amount_eur", { precision: 10, scale: 2 }).notNull(),
+  syncTier: text("sync_tier")
+    .$type<"tier_a_direct" | "tier_b_aggregate_posting">()
+    .notNull()
+    .default("tier_a_direct"),
+  eorCode: text("eor_code"),
+  zoisCode: text("zois_code"),
+  revolutTxId: text("revolut_tx_id"),
+  status: text("status")
+    .$type<
+      | "pending"
+      | "processing"
+      | "synced"
+      | "awaiting_eor"
+      | "failed"
+      | "dead_letter"
+    >()
+    .notNull()
+    .default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  lastError: text("last_error"),
+  minimaxExternalId: text("minimax_external_id"),
+  payload: jsonb("payload")
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  syncedAt: timestamp("synced_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const opsStripeWebhookEvent = ops.table("stripe_webhook_event", {
+  eventId: text("event_id").primaryKey(),
+  eventType: text("event_type").notNull(),
+  orderId: uuid("order_id").references(() => opsOrderExt.orderId, {
+    onDelete: "set null",
+  }),
+  receivedAt: timestamp("received_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const opsB2bUsageParcelLog = ops.table(
+  "b2b_usage_parcel_log",
+  {
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => opsCompany.id, { onDelete: "cascade" }),
+    periodYm: char("period_ym", { length: 7 }).notNull(),
+    parcelEid: text("parcel_eid").notNull(),
+    userId: text("user_id"),
+    firstUnlockedAt: timestamp("first_unlocked_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.periodYm, t.parcelEid] })]
+)
+
+export const opsPromoCode = ops.table("promo_code", {
+  code: text("code").primaryKey(),
+  discountPct: integer("discount_pct").notNull().default(100),
+  maxUses: integer("max_uses"),
+  usedCount: integer("used_count").notNull().default(0),
+  maxUnlocks: integer("max_unlocks").notNull().default(3),
+  active: boolean("active").notNull().default(true),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const opsApiKey = ops.table("api_key", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: text("user_id").notNull(),
+  name: text("name").notNull(),
+  keyPrefix: text("key_prefix").notNull(),
+  keyHash: text("key_hash").notNull().unique(),
+  requestCount: integer("request_count").notNull().default(0),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
