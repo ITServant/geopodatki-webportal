@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
+import { fetchDecreePlainText } from "../../../../scripts/ingest-opn-12-decrees.mjs"
 import { OPN_12_MESTNE_OBCINE } from "../../../../scripts/lib/opn-12-catalog.mjs"
 import { splitDecreeIntoArticles } from "../../../../scripts/lib/opn-decree-parser.mjs"
 import { resolveDeepOpnForParcel } from "../opn/deep-opn-resolver.js"
@@ -127,6 +128,77 @@ describe("Sprint S35 12-city OPN ingestion & Deep OPN resolver", () => {
       expect(res.municipalityCode).toBe(city.code)
       expect(res.decreeArticles.length).toBeGreaterThanOrEqual(3)
       expect(res.decreeArticles[0]?.confidence).toBe("verbatim")
+    }
+  })
+
+  it("fetches and parses non-empty verbatim articles for all 12 mestne obcine from fixture responses", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) => {
+        const url = String(input)
+        if (url.includes("pisrs.si/api/rezultat/zbirka/id/")) {
+          return Response.json(
+            {
+              data: {
+                datoteke: [{ npbVerzija: { id: 99001 } }],
+                virPovezaveOblike: null,
+              },
+            },
+            {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }
+          )
+        }
+        if (
+          url.includes(
+            "pisrs.si/api/rezultat/neuradno-precisceno-besedilo/99001/details"
+          )
+        ) {
+          return Response.json(
+            {
+              data: {
+                besedilo: [
+                  { id: 1, vsebina: "<p>42. člen (Faktor zazidanosti)</p>" },
+                  {
+                    id: 2,
+                    vsebina:
+                      "<p>(1) Na območju SSse v enoti BE-112 je FZ največ 0,40.</p>",
+                  },
+                ],
+              },
+            },
+            {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }
+          )
+        }
+
+        return new Response(
+          `<html><body><p>42. člen (Faktor zazidanosti)</p><p>(1) Na območju SSse v enoti BE-112 je FZ največ 0,40.</p></body></html>`,
+          {
+            status: 200,
+            headers: { "content-type": "text/html; charset=utf-8" },
+          }
+        )
+      })
+
+    try {
+      for (const city of OPN_12_MESTNE_OBCINE) {
+        const targetUrl =
+          city.sourceUrl.toLowerCase().endsWith(".pdf") ||
+          city.sourceUrl.includes("/mma/upb1/")
+            ? "https://example.invalid/mock-decree.html"
+            : city.sourceUrl
+        const plain = await fetchDecreePlainText(targetUrl)
+        const parsed = splitDecreeIntoArticles(plain)
+        expect(parsed.length).toBeGreaterThanOrEqual(1)
+        expect(parsed[0]?.articleNo).toBe("42. člen")
+        expect(parsed[0]?.parameters).toEqual({ max_fz: 0.4 })
+      }
+    } finally {
+      fetchMock.mockRestore()
     }
   })
 })

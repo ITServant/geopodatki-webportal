@@ -22,7 +22,8 @@ export const OPN_12_MESTNE_OBCINE = [
     bbox3794: [540000, 148000, 560000, 166000],
     opnActRef: "OPN Mestne občine Maribor",
     uradniListRef: "Medobčinski uradni vestnik, št. 4/25",
-    sourceUrl: "https://prostor.maribor.si/prostorski-akti/javne-objave/objava/1237/279",
+    sourceUrl:
+      "https://prostor.maribor.si/prostorski-akti/javne-objave/datoteke/1237/b0f7577c9d91d28feace.pdf/OPN-objavljen-v-MUV.pdf",
     pisrsUrl: "https://pisrs.si/pregledPredpisa?id=MP_ODLO59848",
   },
   {
@@ -32,7 +33,7 @@ export const OPN_12_MESTNE_OBCINE = [
     bbox3794: [513000, 116000, 528000, 129000],
     opnActRef: "OPN Mestne občine Celje",
     uradniListRef: "Uradni list RS, št. 1859/26",
-    sourceUrl: "https://pisrs.si/pregledPredpisa?id=MP_ODLO61170",
+    sourceUrl: "https://pisrs.si/api/uradni-list/objava/u20261859.pdf",
     pisrsUrl: "https://pisrs.si/pregledPredpisa?id=MP_ODLO61170",
   },
   {
@@ -62,7 +63,7 @@ export const OPN_12_MESTNE_OBCINE = [
     bbox3794: [504000, 65000, 524000, 82000],
     opnActRef: "OPN Mestne občine Novo mesto (UPB1)",
     uradniListRef: "Uradni list RS, št. 101/09; Dolenjski uradni list, št. 24/22",
-    sourceUrl: "https://pisrs.si/pregledPredpisa?id=MP_ODLO51480",
+    sourceUrl: "https://novomesto.si/mma/upb1/2022120909110031/",
     pisrsUrl: "https://pisrs.si/pregledPredpisa?id=MP_ODLO51480",
   },
   {
@@ -72,7 +73,7 @@ export const OPN_12_MESTNE_OBCINE = [
     bbox3794: [501000, 129000, 517000, 143000],
     opnActRef: "OPN Mestne občine Velenje",
     uradniListRef: "Uradni vestnik MO Velenje, št. 2/2020 (TP 20/2023)",
-    sourceUrl: "https://www.velenje.si/za-obcane/urejanje-prostora/obcinski-prostorski-nacrt/",
+    sourceUrl: "https://www.velenje.si/app/uploads/2023/03/Vestnik-2-objava.pdf",
     pisrsUrl: "https://www.velenje.si/za-obcane/urejanje-prostora/obcinski-prostorski-nacrt/",
   },
   {
@@ -82,7 +83,7 @@ export const OPN_12_MESTNE_OBCINE = [
     bbox3794: [388000, 82000, 412000, 102000],
     opnActRef: "OPN Mestne občine Nova Gorica (UPB)",
     uradniListRef: "Uradni list RS, št. 95/12; UPB št. 13/18 (do SD OPN 07)",
-    sourceUrl: "https://pisrs.si/pregledPredpisa?id=MP_ODLO42209",
+    sourceUrl: "https://pisrs.si/api/rezultat/zbirka/id/MP_ODLO42209",
     pisrsUrl: "https://pisrs.si/pregledPredpisa?id=MP_ODLO42209",
   },
   {
@@ -92,7 +93,7 @@ export const OPN_12_MESTNE_OBCINE = [
     bbox3794: [529000, 81000, 549000, 101000],
     opnActRef: "OPN Občine Krško",
     uradniListRef: "Uradni list RS, št. 61/15 (SD OPN2 št. 61/19)",
-    sourceUrl: "https://www.krsko.si/act/27902",
+    sourceUrl: "https://pisrs.si/api/rezultat/zbirka/id/MP_ODLO39151",
     pisrsUrl: "https://pisrs.si/pregledPredpisa?id=MP_ODLO39151",
   },
   {
@@ -112,7 +113,7 @@ export const OPN_12_MESTNE_OBCINE = [
     bbox3794: [582000, 161000, 597000, 176000],
     opnActRef: "OPN Mestne občine Murska Sobota",
     uradniListRef: "Uradni list RS, št. 63/14 (SD OPN 1 št. 67/16)",
-    sourceUrl: "https://pisrs.si/pregledPredpisa?id=MP_ODLO43806",
+    sourceUrl: "https://pisrs.si/api/rezultat/zbirka/id/MP_ODLO43806",
     pisrsUrl: "https://pisrs.si/pregledPredpisa?id=MP_ODLO43806",
   },
   {
@@ -122,7 +123,7 @@ export const OPN_12_MESTNE_OBCINE = [
     bbox3794: [498000, 144000, 516000, 160000],
     opnActRef: "OPN Mestne občine Slovenj Gradec",
     uradniListRef: "Uradni list RS, št. 65/17 (dopolnitve št. 65/20)",
-    sourceUrl: "https://pisrs.si/pregledPredpisa?id=MP_ODLO41807",
+    sourceUrl: "https://pisrs.si/api/rezultat/zbirka/id/MP_ODLO41807",
     pisrsUrl: "https://pisrs.si/pregledPredpisa?id=MP_ODLO41807",
   },
 ]

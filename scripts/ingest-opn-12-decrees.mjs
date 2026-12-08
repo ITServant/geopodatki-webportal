@@ -5,8 +5,6 @@ import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { promisify } from "node:util"
 
-import pg from "pg"
-
 import { OPN_12_MESTNE_OBCINE } from "./lib/opn-12-catalog.mjs"
 import { splitDecreeIntoArticles } from "./lib/opn-decree-parser.mjs"
 
@@ -44,11 +42,88 @@ function stripHtmlToText(html) {
     .trim()
 }
 
+function extractPisrsId(sourceUrl) {
+  const queryMatch = /pisrs\.si\/pregledPredpisa\?id=([A-Za-z0-9_]+)/i.exec(
+    sourceUrl
+  )
+  if (queryMatch?.[1]) return queryMatch[1]
+  const apiMatch = /pisrs\.si\/api\/rezultat\/zbirka\/id\/([A-Za-z0-9_]+)/i.exec(
+    sourceUrl
+  )
+
+  return apiMatch?.[1] ?? null
+}
+
+function extractPisrsBesediloText(rawBesedilo) {
+  const html = Array.isArray(rawBesedilo)
+    ? rawBesedilo
+        .map((item) =>
+          typeof item === "string" ? item : String(item?.vsebina ?? "")
+        )
+        .join("\n")
+    : typeof rawBesedilo === "string"
+      ? rawBesedilo
+      : ""
+
+  return html ? stripHtmlToText(html) : ""
+}
+
+async function fetchPisrsDecreeText(pisrsId) {
+  const metaUrl = `https://pisrs.si/api/rezultat/zbirka/id/${pisrsId}`
+  const metaRes = await fetch(metaUrl, {
+    headers: {
+      "user-agent": "geopodatki.si/1.0 (+https://geopodatki.si)",
+      accept: "application/json",
+    },
+    signal: AbortSignal.timeout(25_000),
+  })
+  if (!metaRes.ok) {
+    throw new Error(`HTTP ${String(metaRes.status)} fetching ${metaUrl}`)
+  }
+  const metaJson = await metaRes.json()
+  const data = metaJson?.data ?? metaJson
+  const npbId = data?.datoteke?.[0]?.npbVerzija?.id
+  if (npbId) {
+    const detailsUrl = `https://pisrs.si/api/rezultat/neuradno-precisceno-besedilo/${String(npbId)}/details`
+    const detailsRes = await fetch(detailsUrl, {
+      headers: {
+        "user-agent": "geopodatki.si/1.0 (+https://geopodatki.si)",
+        accept: "application/json",
+      },
+      signal: AbortSignal.timeout(25_000),
+    })
+    if (!detailsRes.ok) {
+      throw new Error(
+        `HTTP ${String(detailsRes.status)} fetching ${detailsUrl}`
+      )
+    }
+    const detailsJson = await detailsRes.json()
+    const rawBesedilo = detailsJson?.data?.besedilo ?? detailsJson?.besedilo
+    const parsedText = extractPisrsBesediloText(rawBesedilo)
+    if (parsedText) {
+      return parsedText
+    }
+  }
+
+  const externalUrl =
+    data?.virPovezaveOblike ?? data?.besedilo?.besediloZunanjiUrl
+  if (typeof externalUrl === "string" && externalUrl.startsWith("http")) {
+    return fetchDecreePlainText(externalUrl)
+  }
+
+  throw new Error(`PISRS ${pisrsId} returned no NPB text or gazette PDF URL`)
+}
+
 export async function fetchDecreePlainText(sourceUrl) {
+  const pisrsId = extractPisrsId(sourceUrl)
+  if (pisrsId) {
+    return fetchPisrsDecreeText(pisrsId)
+  }
+
   const res = await fetch(sourceUrl, {
     headers: {
       "user-agent": "geopodatki.si/1.0 (+https://geopodatki.si)",
-      accept: "application/pdf,text/html;q=0.9,*/*;q=0.8",
+      accept: "application/pdf,text/html,application/json;q=0.9,*/*;q=0.8",
     },
     signal: AbortSignal.timeout(25_000),
   })
@@ -57,6 +132,14 @@ export async function fetchDecreePlainText(sourceUrl) {
   }
 
   const ct = (res.headers.get("content-type") ?? "").toLowerCase()
+  if (ct.includes("application/json")) {
+    const json = await res.json()
+    const rawBesedilo = json?.data?.besedilo ?? json?.besedilo
+    const parsedText = extractPisrsBesediloText(rawBesedilo)
+    if (parsedText) {
+      return parsedText
+    }
+  }
   if (ct.includes("application/pdf") || sourceUrl.toLowerCase().endsWith(".pdf")) {
     const tmpPdf = path.join(
       os.tmpdir(),
@@ -138,6 +221,7 @@ async function main() {
     throw new Error("DATABASE_URL_GEO is required for OPN decree ingestion.")
   }
 
+  const { default: pg } = await import("pg")
   const pool = new pg.Pool({ connectionString: geoUrl })
   try {
     for (const city of OPN_12_MESTNE_OBCINE) {
