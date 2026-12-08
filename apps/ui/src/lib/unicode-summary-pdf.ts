@@ -16,6 +16,9 @@ import {
   rgb,
 } from "pdf-lib"
 
+import { formatDecimalSI } from "./format-si"
+import { drawGeopodatkiWordmark, GP_PDF_PALETTE } from "./pdf-brand"
+
 let cachedRegularFont: Uint8Array | null = null
 let cachedBoldFont: Uint8Array | null = null
 
@@ -49,15 +52,26 @@ async function loadFontBytes(): Promise<null | {
   return null
 }
 
+function sanitizeSummaryText(raw: string): string {
+  return raw
+    .replaceAll("&", " in ")
+    .replaceAll(/\belaborat[a-zčšž]*/gi, "poročilo")
+    .replaceAll(/\bizvod[a-zčšž]*/gi, "dokument")
+    .replaceAll(/\s{2,}/g, " ")
+    .trim()
+}
+
 function wrapTextToWidth(
   text: string,
   font: PDFFont,
   size: number,
   maxWidth: number
 ): string[] {
-  if (font.widthOfTextAtSize(text, size) <= maxWidth) return [text]
+  const clean = sanitizeSummaryText(text)
+  if (!clean) return [""]
+  if (font.widthOfTextAtSize(clean, size) <= maxWidth) return [clean]
   const indent = text.startsWith("  ") ? "  " : ""
-  const words = text.trim().split(/\s+/)
+  const words = clean.trim().split(/\s+/)
   const lines: string[] = []
   let current = indent
   for (const word of words) {
@@ -110,26 +124,42 @@ function drawVectorMapBox(
   regular: PDFFont,
   bold: PDFFont
 ) {
-  const boxX = 315
-  const boxY = 560
-  const boxW = 240
-  const boxH = 180
+  const boxX = 318
+  const boxY = 452
+  const boxW = 239
+  const boxH = 192
 
   page.drawRectangle({
     x: boxX,
     y: boxY,
     width: boxW,
     height: boxH,
-    color: rgb(0.97, 0.98, 0.99),
-    borderColor: rgb(0.82, 0.85, 0.89),
-    borderWidth: 0.8,
+    color: GP_PDF_PALETTE.warmBg,
+    borderColor: GP_PDF_PALETTE.stoneBorder,
+    borderWidth: 0.9,
+  })
+  page.drawRectangle({
+    x: boxX,
+    y: boxY + boxH - 22,
+    width: boxW,
+    height: 22,
+    color: GP_PDF_PALETTE.white,
+    borderColor: GP_PDF_PALETTE.stoneBorder,
+    borderWidth: 0.6,
   })
   page.drawText("Katastrski izris (EPSG:3794)", {
     x: boxX + 10,
-    y: boxY + boxH - 14,
-    size: 8.5,
+    y: boxY + boxH - 14.5,
+    size: 8.2,
     font: bold,
-    color: rgb(0.25, 0.3, 0.38),
+    color: GP_PDF_PALETTE.ink,
+  })
+  page.drawText("N", {
+    x: boxX + boxW - 17,
+    y: boxY + boxH - 14.5,
+    size: 8.2,
+    font: bold,
+    color: GP_PDF_PALETTE.accent,
   })
 
   const allPts: [number, number][] = [
@@ -143,16 +173,16 @@ function drawVectorMapBox(
       x: boxX + 44,
       y: boxY + 42,
       width: boxW - 88,
-      height: boxH - 84,
-      borderColor: rgb(0.91, 0.35, 0.05),
-      borderWidth: 1.5,
+      height: boxH - 96,
+      borderColor: GP_PDF_PALETTE.accent,
+      borderWidth: 1.4,
     })
     page.drawText("Geometrija parcele ni bila posredovana", {
-      x: boxX + 42,
+      x: boxX + 38,
       y: boxY + 86,
       size: 7.5,
       font: regular,
-      color: rgb(0.4, 0.45, 0.52),
+      color: GP_PDF_PALETTE.muted,
     })
 
     return
@@ -173,7 +203,7 @@ function drawVectorMapBox(
   const spanX = Math.max(1, maxX - minX)
   const spanY = Math.max(1, maxY - minY)
   const availW = boxW - pad * 2
-  const availH = boxH - pad * 2 - 22
+  const availH = boxH - pad * 2 - 36
   const scale = Math.min(availW / spanX, availH / spanY)
   const offsetX = boxX + pad + (availW - spanX * scale) / 2
   const offsetY = boxY + pad + 14 + (availH - spanY * scale) / 2
@@ -185,7 +215,7 @@ function drawVectorMapBox(
 
   for (const lp of input.linkedParcels ?? []) {
     if (lp.ringD96 && lp.ringD96.length >= 3) {
-      drawPolygonOutline(page, lp.ringD96, toPdf, rgb(0.85, 0.42, 0.12), 1.1)
+      drawPolygonOutline(page, lp.ringD96, toPdf, rgb(0.84, 0.52, 0.36), 1)
     }
   }
   if (input.parcelRingD96 && input.parcelRingD96.length >= 3) {
@@ -193,13 +223,13 @@ function drawVectorMapBox(
       page,
       input.parcelRingD96,
       toPdf,
-      rgb(0.92, 0.35, 0.05),
-      1.8
+      GP_PDF_PALETTE.accent,
+      2
     )
   }
   for (const bRing of input.buildingRingsD96 ?? []) {
     if (bRing.length >= 3) {
-      drawPolygonOutline(page, bRing, toPdf, rgb(0.2, 0.25, 0.33), 1.2)
+      drawPolygonOutline(page, bRing, toPdf, GP_PDF_PALETTE.building, 1.2)
     }
   }
   if (
@@ -210,39 +240,32 @@ function drawVectorMapBox(
       page,
       input.inscribedRect.polygonD96,
       toPdf,
-      rgb(0.09, 0.64, 0.29),
-      1.4
+      GP_PDF_PALETTE.green,
+      1.3
     )
   }
 
   const targetMeters = spanX > 60 ? 20 : spanX > 25 ? 10 : 5
-  const barPt = Math.max(18, Math.min(70, targetMeters * scale))
+  const barPt = Math.max(18, Math.min(64, targetMeters * scale))
   page.drawLine({
-    start: { x: boxX + 10, y: boxY + 10 },
-    end: { x: boxX + 10 + barPt, y: boxY + 10 },
-    thickness: 1.2,
-    color: rgb(0.2, 0.25, 0.33),
+    start: { x: boxX + 10, y: boxY + 9 },
+    end: { x: boxX + 10 + barPt, y: boxY + 9 },
+    thickness: 1.3,
+    color: GP_PDF_PALETTE.ink,
   })
   page.drawText(`${String(targetMeters)} m`, {
     x: boxX + 10,
-    y: boxY + 14,
-    size: 7,
-    font: regular,
-    color: rgb(0.25, 0.3, 0.38),
-  })
-  page.drawText("N", {
-    x: boxX + boxW - 18,
-    y: boxY + boxH - 14,
-    size: 8,
+    y: boxY + 13,
+    size: 6.8,
     font: bold,
-    color: rgb(0.25, 0.3, 0.38),
+    color: GP_PDF_PALETTE.slate,
   })
-  page.drawText("Oranžna: parcela · Zelena: včrtani okvir", {
-    x: boxX + 76,
-    y: boxY + 12,
-    size: 6.5,
+  page.drawText("Terakota: meja · Siva: stavba · Zelena: okvir", {
+    x: boxX + 68,
+    y: boxY + 11,
+    size: 6.3,
     font: regular,
-    color: rgb(0.35, 0.4, 0.48),
+    color: GP_PDF_PALETTE.muted,
   })
 }
 
@@ -262,142 +285,364 @@ export async function buildUnicodeSummaryPdf(
   const regular = await doc.embedFont(fonts.regular, { subset: true })
   const bold = await doc.embedFont(fonts.bold, { subset: true })
 
-  const page1 = doc.addPage([595, 842])
+  const pageWidth = 595.28
+  const pageHeight = 841.89
+  const margin = 38
+  const contentW = pageWidth - margin * 2
+  const page1 = doc.addPage([pageWidth, pageHeight])
 
-  // Page 1 header
+  // Top terracotta accent bar
   page1.drawRectangle({
-    x: 40,
-    y: 788,
-    width: 515,
-    height: 26,
-    color: rgb(0.96, 0.97, 0.98),
+    x: 0,
+    y: pageHeight - 6,
+    width: pageWidth,
+    height: 6,
+    color: GP_PDF_PALETTE.accent,
+  })
+
+  // Warm Alabaster header band
+  page1.drawRectangle({
+    x: margin,
+    y: 734,
+    width: contentW,
+    height: 86,
+    color: GP_PDF_PALETTE.warmBg,
+    borderColor: GP_PDF_PALETTE.stoneBorder,
+    borderWidth: 0.8,
+  })
+
+  drawGeopodatkiWordmark(page1, margin + 14, 796, 14.5, bold)
+  page1.drawText("BREZPLAČNI INFORMATIVNI POVZETEK", {
+    x: pageWidth - margin - 188,
+    y: 798,
+    size: 7.5,
+    font: bold,
+    color: GP_PDF_PALETTE.accent,
   })
   page1.drawText(
-    `Povzetek parcele ${input.parcelNumber} – k.o. ${input.koName} (${String(input.koId)})`,
-    { x: 48, y: 797, size: 11.5, font: bold, color: rgb(0.06, 0.09, 0.16) }
+    sanitizeSummaryText(
+      `Parcela ${input.parcelNumber} · k. o. ${input.koName} (${String(input.koId)})`
+    ),
+    {
+      x: margin + 14,
+      y: 771,
+      size: 13.5,
+      font: bold,
+      color: GP_PDF_PALETTE.ink,
+    }
   )
   page1.drawText(
-    "informativni povzetek · geopodatki.si · brezplačni vpogled brez prijave",
-    { x: 40, y: 773, size: 8, font: regular, color: rgb(0.4, 0.45, 0.52) }
+    sanitizeSummaryText(
+      `Občina ${input.municipality} · EID: ${input.eid} · Pripravljeno: ${input.generatedDateSl}`
+    ),
+    {
+      x: margin + 14,
+      y: 749,
+      size: 8.2,
+      font: regular,
+      color: GP_PDF_PALETTE.slate,
+    }
   )
 
+  // 3 KPI Cards
   const statusLabel = formatBoundaryStatusLabelSl(input.boundaryStatus)
-  const leftLines = [
-    `Katastrska občina: ${input.koName} (${String(input.koId)})`,
-    `Parcelna številka: ${input.parcelNumber}`,
-    `Občina: ${input.municipality}`,
-    `EID: ${input.eid}`,
-    `Uradna površina: ${String(input.areaOfficialM2)} m²`,
-    `Geometrijska površina: ${String(input.areaGeomM2)} m²`,
-    `Odstopanje: ${input.areaDeltaPct.toFixed(2).replace(".", ",")} %`,
-    `Urejenost meje: ${statusLabel}`,
-    `Obstoječi FZ: ${input.existingFz === null ? "ni podatka" : `${(input.existingFz * 100).toFixed(1).replace(".", ",")} %`}`,
-  ].flatMap((l) => wrapTextToWidth(l, regular, 9, 260))
+  const primaryNrp =
+    input.nrpSplit.length > 0
+      ? input.nrpSplit
+          .slice(0, 2)
+          .map((n) => `${n.code} (${formatDecimalSI(n.pct, 0)} %)`)
+          .join(", ")
+      : "V preverjanju"
+  const kpiCards = [
+    {
+      label: "Uradna površina (GURS)",
+      value: `${formatDecimalSI(input.areaOfficialM2, 0)} m²`,
+      sub: `Grafična: ${formatDecimalSI(input.areaGeomM2, 0)} m² (${formatDecimalSI(input.areaDeltaPct, 1)} %)`,
+    },
+    {
+      label: "Urejenost meje",
+      value: statusLabel,
+      sub:
+        input.existingFz === null
+          ? "Obstoječi FZ: ni podatka"
+          : `Obstoječi FZ: ${formatDecimalSI(input.existingFz * 100, 1)} %`,
+    },
+    {
+      label: "Namenska raba (NRP)",
+      value: primaryNrp,
+      sub:
+        input.elevM === null
+          ? "Relief: ni podatka"
+          : `Nadm. višina ${formatDecimalSI(input.elevM, 0)} m · naklon ${input.slopeDeg === null ? "—" : `${formatDecimalSI(input.slopeDeg, 1)}°`}`,
+    },
+  ]
 
-  let y1 = 746
-  for (const line of leftLines.slice(0, 12)) {
-    page1.drawText(line, {
-      x: 42,
-      y: y1,
-      size: 9,
-      font: regular,
-      color: rgb(0.08, 0.11, 0.17),
+  const cardGap = 10
+  const cardW = (contentW - cardGap * 2) / 3
+  const cardY = 660
+  const cardH = 60
+
+  for (const [idx, card] of kpiCards.entries()) {
+    const cx = margin + idx * (cardW + cardGap)
+    page1.drawRectangle({
+      x: cx,
+      y: cardY,
+      width: cardW,
+      height: cardH,
+      color: GP_PDF_PALETTE.white,
+      borderColor: GP_PDF_PALETTE.stoneBorder,
+      borderWidth: 0.8,
     })
-    y1 -= 14.5
+    page1.drawRectangle({
+      x: cx,
+      y: cardY + cardH - 3,
+      width: cardW,
+      height: 3,
+      color: GP_PDF_PALETTE.accent,
+    })
+    page1.drawText(card.label, {
+      x: cx + 10,
+      y: cardY + cardH - 16,
+      size: 7.4,
+      font: bold,
+      color: GP_PDF_PALETTE.muted,
+    })
+    const valLines = wrapTextToWidth(card.value, bold, 9.8, cardW - 20)
+    page1.drawText(valLines[0] ?? "", {
+      x: cx + 10,
+      y: cardY + cardH - 33,
+      size: 9.8,
+      font: bold,
+      color: GP_PDF_PALETTE.ink,
+    })
+    const subLines = wrapTextToWidth(card.sub, regular, 7.2, cardW - 20)
+    page1.drawText(subLines[0] ?? "", {
+      x: cx + 10,
+      y: cardY + 10,
+      size: 7.2,
+      font: regular,
+      color: GP_PDF_PALETTE.slate,
+    })
+  }
+
+  // Left Summary Column beside Vector Map Box
+  const leftLines: { text: string; isBold?: boolean }[] = [
+    { text: "Osnovni katastrski podatki", isBold: true },
+    { text: `Katastrska občina: ${input.koName} (${String(input.koId)})` },
+    { text: `Parcelna številka: ${input.parcelNumber}` },
+    { text: `Občina: ${input.municipality}` },
+    { text: `EID: ${input.eid}` },
+    { text: `Urejenost meje: ${statusLabel}` },
+  ]
+  if (input.inscribedRect) {
+    const r = input.inscribedRect
+    leftLines.push({
+      text: `Včrtani okvir: ${formatDecimalSI(r.widthM, 1)} m × ${formatDecimalSI(r.heightM, 1)} m (${formatDecimalSI(r.areaM2, 1)} m²)`,
+    })
+  }
+  if (input.linkedParcels && input.linkedParcels.length > 1) {
+    leftLines.push({
+      text: `Združene parcele (${String(input.linkedParcels.length)}): ${input.linkedParcels.map((p) => p.parcelNumber).join(", ")}`,
+    })
+  }
+  leftLines.push({ text: "Namenska raba prostora (NRP)", isBold: true })
+  if (input.nrpSplit.length > 0) {
+    for (const n of input.nrpSplit.slice(0, 4)) {
+      leftLines.push({
+        text: `• ${n.code} (${n.label}): ${formatDecimalSI(n.pct, 1)} %`,
+      })
+    }
+  } else {
+    leftLines.push({
+      text: "• Podatek občinskega akta še ni digitaliziran.",
+    })
+  }
+
+  let leftY = 634
+  const renderedLeftLines = leftLines.flatMap((item) => {
+    const font = item.isBold ? bold : regular
+    const size = item.isBold ? 9 : 8.2
+    const color = GP_PDF_PALETTE[item.isBold ? "accent" : "ink"]
+
+    return wrapTextToWidth(item.text, font, size, 268).map((line, idx) => ({
+      line,
+      font,
+      size,
+      color,
+      extraGapBefore: idx === 0 && item.isBold ? 4 : 0,
+      step: 11.8 + (item.isBold ? 1.2 : 0),
+    }))
+  })
+  for (const row of renderedLeftLines) {
+    if (row.extraGapBefore && leftY < 630) leftY -= row.extraGapBefore
+    if (leftY < 454) break
+    page1.drawText(row.line, {
+      x: margin,
+      y: leftY,
+      size: row.size,
+      font: row.font,
+      color: row.color,
+    })
+    leftY -= row.step
   }
 
   drawVectorMapBox(page1, input, regular, bold)
 
+  // Divider above full-width details
   page1.drawLine({
-    start: { x: 40, y: 544 },
-    end: { x: 555, y: 544 },
+    start: { x: margin, y: 438 },
+    end: { x: pageWidth - margin, y: 438 },
     thickness: 0.7,
-    color: rgb(0.85, 0.88, 0.91),
+    color: GP_PDF_PALETTE.stoneBorder,
   })
 
   const activeUtilities = input.utilities.filter((u) => !u.opuscenost)
   const slug = input.parcelNumber.replaceAll("/", "-")
-  const bodyLines: string[] = []
-  if (input.linkedParcels && input.linkedParcels.length > 1) {
-    bodyLines.push(
-      `Združene / povezane parcele (${String(input.linkedParcels.length)}): ${input.linkedParcels.map((p) => `${p.parcelNumber} (${String(p.areaOfficialM2)} m²)`).join(", ")}`
-    )
-  }
-  if (input.inscribedRect) {
-    const r = input.inscribedRect
-    bodyLines.push(
-      `Geometrija parcele: največji včrtani pravokotnik ${r.widthM.toFixed(1).replace(".", ",")} m × ${r.heightM.toFixed(1).replace(".", ",")} m (${r.areaM2.toFixed(1).replace(".", ",")} m² · izkoristek ${r.rectFillPct.toFixed(1).replace(".", ",")} % · orientacija ${r.orientationDeg.toFixed(1).replace(".", ",")}°)`
-    )
-  }
-  bodyLines.push("Namenska raba prostora (NRP):")
-  if (input.nrpSplit.length > 0) {
-    for (const n of input.nrpSplit) {
-      bodyLines.push(
-        `  · ${n.code} (${n.label}): ${String(n.pct).replace(".", ",")} %`
-      )
-    }
-  } else {
-    bodyLines.push("  · Podatek občinskega akta še ni digitaliziran")
-  }
+  const detailBlocks: { heading: string; lines: string[] }[] = []
+
   if (input.dejanskaRaba && input.dejanskaRaba.length > 0) {
-    bodyLines.push("Dejanska raba zemljišča (GURS KN):")
-    for (const dr of input.dejanskaRaba) {
-      bodyLines.push(
-        `  · ${dr.label}: ${String(dr.pct).replace(".", ",")} % (${String(dr.areaM2)} m²)`
-      )
-    }
+    detailBlocks.push({
+      heading: "Dejanska raba zemljišča (GURS KN)",
+      lines: input.dejanskaRaba
+        .slice(0, 4)
+        .map(
+          (dr) =>
+            `• ${dr.label}: ${formatDecimalSI(dr.pct, 1)} % (${formatDecimalSI(dr.areaM2, 0)} m²)`
+        ),
+    })
   }
+
   if (input.buildings && input.buildings.length > 0) {
-    bodyLines.push("Stavbe na parceli:")
-    for (const b of input.buildings.slice(0, 5)) {
-      const info = [
-        b.typeLabel ?? "Stavba",
-        b.yearBuilt ? `zgrajena ${String(b.yearBuilt)}` : null,
-        b.floors ? `${String(b.floors)} etaž` : null,
-        b.areaM2 ? `tloris ${String(b.areaM2)} m²` : null,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-      bodyLines.push(`  · Št. ${b.stStavbe}: ${info}`)
-    }
+    detailBlocks.push({
+      heading: "Evidentirane stavbe na parceli",
+      lines: input.buildings.slice(0, 4).map((b) => {
+        const info = [
+          b.typeLabel ?? "Stavba",
+          b.yearBuilt ? `zgrajena ${String(b.yearBuilt)}` : null,
+          b.floors ? `${String(b.floors)} etaž` : null,
+          b.areaM2 ? `tloris ${formatDecimalSI(b.areaM2, 0)} m²` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+
+        return `• Št. ${b.stStavbe}: ${info}`
+      }),
+    })
   }
+
   if (input.bonitete && input.bonitete.length > 0) {
-    bodyLines.push(
-      `Boniteta zemljišča: ${input.bonitete.map((b) => `${String(b.boniteta)} (${String(b.areaM2)} m²)`).join(", ")}`
-    )
-  }
-  bodyLines.push(
-    `Teren in relief: višina ${input.elevM === null ? "ni podatka" : `${String(input.elevM)} m`} · naklon ${input.slopeDeg === null ? "ni podatka" : `${String(input.slopeDeg).replace(".", ",")}°`} · ekspozicija ${input.aspect ?? "ni podatka"}`,
-    activeUtilities.length > 0
-      ? `Komunalna infrastruktura (ZKGJI): ${activeUtilities
-          .slice(0, 5)
+    detailBlocks.push({
+      heading: "Boniteta zemljišča",
+      lines: [
+        input.bonitete
           .map(
-            (u) =>
-              `${u.kind} (${u.nearestDistanceM === null ? "ni podatka" : `${String(u.nearestDistanceM)} m`})`
+            (b) =>
+              `Boniteta ${String(b.boniteta)} (${formatDecimalSI(b.areaM2, 0)} m²)`
           )
-          .join(" · ")}`
-      : "Komunalna infrastruktura (ZKGJI): podatki vodov za to parcelo še niso vključeni",
-    `Celotna analiza (GZ-1C, OPN, DXF): https://geopodatki.si/analiza/${String(input.koId)}/${slug}`
+          .join(" · "),
+      ],
+    })
+  }
+
+  detailBlocks.push({
+    heading: "Komunalna infrastruktura (ZKGJI) in relief",
+    lines: [
+      `• Teren: višina ${input.elevM === null ? "ni podatka" : `${formatDecimalSI(input.elevM, 0)} m`} · naklon ${input.slopeDeg === null ? "ni podatka" : `${formatDecimalSI(input.slopeDeg, 1)}°`} · ekspozicija ${input.aspect ?? "ni podatka"}`,
+      activeUtilities.length > 0
+        ? `• Vodi ZKGJI: ${activeUtilities
+            .slice(0, 5)
+            .map(
+              (u) =>
+                `${u.kind} (${u.nearestDistanceM === null ? "ni podatka" : `${formatDecimalSI(u.nearestDistanceM, 1)} m`})`
+            )
+            .join(" · ")}`
+        : "• Vodi ZKGJI: podatki vodov za to parcelo še niso vključeni.",
+    ],
+  })
+
+  let bodyY = 420
+  const renderedDetails = detailBlocks.flatMap((block) => [
+    {
+      text: sanitizeSummaryText(block.heading),
+      isHeading: true,
+      gapAfter: 13,
+    },
+    ...block.lines.flatMap((rawLine) =>
+      wrapTextToWidth(rawLine, regular, 8.3, contentW - 8).map((line) => ({
+        text: line,
+        isHeading: false,
+        gapAfter: 11.8,
+      }))
+    ),
+    { text: "", isHeading: false, gapAfter: 5 },
+  ])
+  for (const row of renderedDetails) {
+    if (bodyY < (row.isHeading ? 138 : 126)) break
+    if (row.text) {
+      page1.drawText(row.text, {
+        x: row.isHeading ? margin : margin + 4,
+        y: bodyY,
+        size: row.isHeading ? 9.2 : 8.3,
+        font: row.isHeading ? bold : regular,
+        color: GP_PDF_PALETTE[row.isHeading ? "accent" : "ink"],
+      })
+    }
+    bodyY -= row.gapAfter
+  }
+
+  // Bottom upgrade callout box to /analiza/[ko]/[slug]
+  const ctaY = 52
+  const ctaH = 62
+  page1.drawRectangle({
+    x: margin,
+    y: ctaY,
+    width: contentW,
+    height: ctaH,
+    color: GP_PDF_PALETTE.accentSoft,
+    borderColor: GP_PDF_PALETTE.accent,
+    borderWidth: 1,
+  })
+  page1.drawText(
+    "Potrebujete polno prostorsko poročilo, GZ-1C presojo, DRSV in CAD izvoz (DXF)?",
+    {
+      x: margin + 12,
+      y: ctaY + ctaH - 17,
+      size: 9,
+      font: bold,
+      color: GP_PDF_PALETTE.accent,
+    }
+  )
+  page1.drawText(
+    `Odprite celotno analizo za parcelo ${input.parcelNumber}: https://geopodatki.si/analiza/${String(input.koId)}/${slug}`,
+    {
+      x: margin + 12,
+      y: ctaY + ctaH - 32,
+      size: 8.2,
+      font: bold,
+      color: GP_PDF_PALETTE.ink,
+    }
+  )
+  page1.drawText(
+    "Vključuje DOF025 ortofoto, vektorsko skico D96/TM, člene OPN ter seznam mnenjedajalcev. Cena je končna. Nismo zavezanci za DDV.",
+    {
+      x: margin + 12,
+      y: ctaY + 12,
+      size: 7.5,
+      font: regular,
+      color: GP_PDF_PALETTE.slate,
+    }
   )
 
-  let bodyY = 528
-  for (const line of bodyLines.flatMap((l) =>
-    wrapTextToWidth(l, regular, 9, 512)
-  )) {
-    if (bodyY < 54) break
-    page1.drawText(line, {
-      x: 42,
-      y: bodyY,
-      size: 9,
-      font: regular,
-      color: rgb(0.08, 0.11, 0.17),
-    })
-    bodyY -= 13
-  }
-
+  // Footer
   page1.drawText(
     `Datum priprave: ${input.generatedDateSl} · Vir: GURS KN, RPE, MNVP PIS (CC BY 4.0) · Ta dokument je informativni povzetek.`,
-    { x: 40, y: 30, size: 7.5, font: regular, color: rgb(0.45, 0.48, 0.54) }
+    {
+      x: margin,
+      y: 26,
+      size: 7.4,
+      font: regular,
+      color: GP_PDF_PALETTE.muted,
+    }
   )
 
   doc.catalog.set(

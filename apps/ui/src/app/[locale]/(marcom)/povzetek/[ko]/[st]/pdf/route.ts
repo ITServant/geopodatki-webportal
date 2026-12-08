@@ -2,7 +2,6 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import { formatDateSI } from "@/lib/format-si"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
-import { verifySummaryPdfToken } from "@/lib/pdf-token"
 import { getTrustedClientIp } from "@/lib/rate-limit"
 import { buildUnicodeSummaryPdf } from "@/lib/unicode-summary-pdf"
 
@@ -79,34 +78,6 @@ export async function GET(
   } catch {
     parcelNumber = st
   }
-  const token = req.nextUrl.searchParams.get("t")
-  const referer = req.headers.get("referer") ?? ""
-  const isSameOrigin =
-    referer.includes("geopodatki.si") ||
-    referer.includes("localhost") ||
-    referer.includes("127.0.0.1")
-  const tokenValid = verifySummaryPdfToken(
-    token,
-    koId,
-    parcelNumber.replaceAll("-", "/")
-  )
-  const tokenValidRaw = verifySummaryPdfToken(token, koId, parcelNumber)
-
-  if (
-    process.env.NODE_ENV === "production" &&
-    !tokenValid &&
-    !tokenValidRaw &&
-    !isSameOrigin
-  ) {
-    return NextResponse.json(
-      {
-        error:
-          "Prenos PDF povzetka zahteva veljaven žeton s spletne strani /povzetek.",
-      },
-      { status: 403 }
-    )
-  }
-
   const parcelsParam = req.nextUrl.searchParams.get("parcels")
   const summary = await getMergedFreeParcelSummary(
     koId,

@@ -23,6 +23,11 @@ import {
   formatDateTimeSI,
   formatDecimalSI,
 } from "./format-si"
+import {
+  drawGeopodatkiMark,
+  drawGeopodatkiWordmark,
+  GP_PDF_PALETTE,
+} from "./pdf-brand"
 
 export interface PartnerBrandPdfConfig {
   mode: "standard" | "co_brand" | "white_label"
@@ -124,10 +129,9 @@ function sanitizePdfText(raw: string): string {
 }
 
 function parseHexRgb(hex: string | null | undefined): ReturnType<typeof rgb> {
-  const defaultColor = rgb(0.06, 0.45, 0.32)
-  if (!hex) return defaultColor
+  if (!hex) return GP_PDF_PALETTE.accent
   const cleaned = hex.trim().replace(/^#/, "")
-  if (!/^[0-9a-fA-F]{6}$/.test(cleaned)) return defaultColor
+  if (!/^[0-9a-fA-F]{6}$/.test(cleaned)) return GP_PDF_PALETTE.accent
   const r = Number.parseInt(cleaned.slice(0, 2), 16) / 255
   const g = Number.parseInt(cleaned.slice(2, 4), 16) / 255
   const b = Number.parseInt(cleaned.slice(4, 6), 16) / 255
@@ -256,17 +260,17 @@ function drawCadSitePlan(
 
   // Parcel boundaries
   for (const r of parcelRings) {
-    strokeRing(r, dofImage ? rgb(0.98, 0.82, 0.2) : accentColor, 2)
+    strokeRing(r, dofImage ? rgb(0.98, 0.82, 0.2) : accentColor, 2.1)
   }
 
   // Existing buildings
   for (const b of buildingRings) {
-    strokeRing(b, rgb(0.9, 0.25, 0.18), 1.4)
+    strokeRing(b, GP_PDF_PALETTE.building, 1.4)
   }
 
   // Max inscribed rectangle
   if (rectRing) {
-    strokeRing(rectRing, rgb(0.95, 0.55, 0.08), 1.5)
+    strokeRing(rectRing, GP_PDF_PALETTE.green, 1.5)
   }
 
   // Parcel number label near centroid
@@ -431,10 +435,10 @@ export async function buildUnicodeAnalizaPdf(
   const drsvHazards = options?.drsvHazards ?? []
   const opnArticles = options?.opnDecreeArticles ?? []
   const accentColor = parseHexRgb(brand.accentHex)
-  const textDark = rgb(0.11, 0.14, 0.17)
-  const textMuted = rgb(0.4, 0.44, 0.48)
-  const borderGray = rgb(0.84, 0.87, 0.86)
-  const warmBg = rgb(0.97, 0.96, 0.94)
+  const textDark = GP_PDF_PALETTE.ink
+  const textMuted = GP_PDF_PALETTE.slate
+  const borderGray = GP_PDF_PALETTE.stoneBorder
+  const warmBg = GP_PDF_PALETTE.warmBg
 
   const doc = await PDFDocument.create()
   doc.registerFontkit(fontkit)
@@ -460,60 +464,79 @@ export async function buildUnicodeAnalizaPdf(
 
   cover.drawRectangle({
     x: 0,
-    y: pageHeight - 10,
+    y: pageHeight - 8,
     width: pageWidth,
-    height: 10,
+    height: 8,
     color: accentColor,
+  })
+
+  // Cover top brand band
+  cover.drawRectangle({
+    x: margin,
+    y: cy - 42,
+    width: maxWidth,
+    height: 54,
+    color: warmBg,
+    borderColor: borderGray,
+    borderWidth: 0.8,
   })
 
   if (
     partnerLogo &&
     (brand.mode === "co_brand" || brand.mode === "white_label")
   ) {
-    const logoH = 38
+    const logoH = 34
     const logoW = Math.min(
-      160,
+      148,
       (partnerLogo.width / partnerLogo.height) * logoH
     )
     cover.drawImage(partnerLogo, {
-      x: margin,
-      y: cy - logoH + 10,
+      x: margin + 12,
+      y: cy - 32,
       width: logoW,
       height: logoH,
     })
   }
 
-  const brandTitle =
-    brand.mode === "white_label"
-      ? sanitizePdfText(brand.displayName || "Partner")
-      : brand.mode === "co_brand"
-        ? `${sanitizePdfText(brand.displayName || "Partner")} · geopodatki.si`
-        : "geopodatki.si"
-
-  const titleX =
-    partnerLogo && brand.mode !== "standard" ? margin + 172 : margin
-  cover.drawText(brandTitle, {
-    x: titleX,
-    y: cy - 6,
-    size: 16,
-    font: bold,
-    color: accentColor,
-  })
-  if (brand.subtitle && brand.mode !== "standard") {
-    cover.drawText(sanitizePdfText(brand.subtitle), {
-      x: titleX,
-      y: cy - 22,
-      size: 9.5,
-      font: regular,
-      color: textMuted,
+  if (brand.mode === "standard") {
+    drawGeopodatkiWordmark(cover, margin + 14, cy - 19, 17, bold, accentColor)
+    cover.drawText("PROSTORSKO IN KATASTRSKO POROČILO", {
+      x: pageWidth - margin - 208,
+      y: cy - 17,
+      size: 7.8,
+      font: bold,
+      color: accentColor,
     })
+  } else {
+    const titleX = margin + (partnerLogo ? 170 : 14)
+    const brandTitle =
+      brand.mode === "white_label"
+        ? sanitizePdfText(brand.displayName || "Partner")
+        : `${sanitizePdfText(brand.displayName || "Partner")} · geopodatki.si`
+
+    cover.drawText(brandTitle, {
+      x: titleX,
+      y: cy - 15,
+      size: 14,
+      font: bold,
+      color: accentColor,
+    })
+    if (brand.subtitle) {
+      cover.drawText(sanitizePdfText(brand.subtitle), {
+        x: titleX,
+        y: cy - 30,
+        size: 8.8,
+        font: regular,
+        color: textMuted,
+      })
+    }
   }
 
   cy -= 78
-  cover.drawText("PROSTORSKO IN KATASTRSKO POROČILO", {
+  cover.drawText("KATASTRSKA IN PROSTORSKA ANALIZA PARCELE", {
     x: margin,
     y: cy,
-    size: 10,
+    size: 9.2,
     font: bold,
     color: accentColor,
   })
@@ -530,7 +553,7 @@ export async function buildUnicodeAnalizaPdf(
       color: textDark,
     }
   )
-  cy -= 22
+  cy -= 21
   cover.drawText(
     sanitizePdfText(
       `Občina ${elaborate.parcel.municipality} · EID: ${elaborate.parcel.eid}`
@@ -538,100 +561,194 @@ export async function buildUnicodeAnalizaPdf(
     {
       x: margin,
       y: cy,
-      size: 11,
+      size: 10.5,
       font: regular,
       color: textMuted,
     }
   )
-  cy -= 18
-  cover.drawText(`Datum izdelave: ${dateTimeSl}`, {
-    x: margin,
-    y: cy,
-    size: 9.5,
-    font: regular,
-    color: textMuted,
-  })
+  cy -= 17
+  cover.drawText(
+    `Datum izdelave: ${dateTimeSl} · Koordinatni sistem: D96/TM (EPSG:3794)`,
+    {
+      x: margin,
+      y: cy,
+      size: 9,
+      font: regular,
+      color: textMuted,
+    }
+  )
 
-  // 4 KPI tiles on Cover
-  cy -= 48
-  const kpiGap = 10
-  const kpiW = (maxWidth - kpiGap * 3) / 4
-  const kpiH = 68
+  // 2x2 KPI Cards on Cover
+  cy -= 28
+  const kpiGap = 12
+  const kpiW = (maxWidth - kpiGap) / 2
+  const kpiH = 62
   const kpis = [
     {
-      label: "Površina",
+      label: "URADNA POVRŠINA (GURS KN)",
       value: formatAreaM2(elaborate.parcel.areaOfficialM2),
+      sub: `Grafična: ${formatAreaM2(elaborate.parcel.areaGeomM2)} · odstopanje ${formatDecimalSI(elaborate.parcel.areaDeltaPct, 1)} %`,
     },
     {
-      label: "Namenska raba",
+      label: "NAMENSKA RABA PROSTORA (NRP)",
       value: elaborate.zoning.nrpCode ?? "ni podatka",
+      sub: elaborate.zoning.nrpLabel
+        ? sanitizePdfText(elaborate.zoning.nrpLabel)
+        : "Občinski akt ni v digitalni bazi",
     },
     {
-      label: "Meja",
+      label: "UREJENOST PARCELNE MEJE",
       value: formatBoundaryStatusLabelSl(elaborate.parcel.boundaryStatus),
+      sub: `Obstoječi FZ: ${elaborate.geometry.obstojecFzPct !== null ? `${formatDecimalSI(elaborate.geometry.obstojecFzPct, 1)} %` : "ni podatka"}`,
     },
     {
-      label: "GZ-1C / Status",
+      label: "PRESOJA LEGALIZACIJE (GZ-1C)",
       value:
         LEGAL_STATUS_SL[elaborate.legalizationReadiness.existenceTest2005] ??
         elaborate.legalizationReadiness.evidenceClass,
+      sub: `Dokazni razred: ${elaborate.legalizationReadiness.evidenceClass}`,
     },
   ]
 
   for (const [i, kpi] of kpis.entries()) {
     const tile = kpi!
-    const tx = margin + i * (kpiW + kpiGap)
+    const col = i % 2
+    const row = Math.floor(i / 2)
+    const tx = margin + col * (kpiW + kpiGap)
+    const ty = cy - row * (kpiH + 10)
     cover.drawRectangle({
       x: tx,
-      y: cy - kpiH,
+      y: ty - kpiH,
       width: kpiW,
       height: kpiH,
-      color: warmBg,
+      color: GP_PDF_PALETTE.white,
       borderColor: borderGray,
       borderWidth: 0.8,
     })
+    cover.drawRectangle({
+      x: tx,
+      y: ty - 3,
+      width: kpiW,
+      height: 3,
+      color: accentColor,
+    })
     cover.drawText(tile.label, {
-      x: tx + 10,
-      y: cy - 18,
-      size: 8,
+      x: tx + 12,
+      y: ty - 17,
+      size: 7.4,
+      font: bold,
+      color: GP_PDF_PALETTE.muted,
+    })
+    const valLines = wrapText(tile.value, bold, 11, kpiW - 24)
+    cover.drawText(valLines[0] ?? "", {
+      x: tx + 12,
+      y: ty - 35,
+      size: 11,
+      font: bold,
+      color: textDark,
+    })
+    const subLines = wrapText(tile.sub, regular, 7.8, kpiW - 24)
+    cover.drawText(subLines[0] ?? "", {
+      x: tx + 12,
+      y: ty - 51,
+      size: 7.8,
+      font: regular,
+      color: textMuted,
+    })
+  }
+
+  // Structured Metadata Table on Cover
+  const metaY = cy - (kpiH * 2 + 26)
+  const metaRows: [string, string][] = [
+    [
+      "Katastrska občina / parcela",
+      `k. o. ${elaborate.parcel.koName} (${String(elaborate.parcel.koId)}) · parc. št. ${elaborate.parcel.parcelNumber}`,
+    ],
+    [
+      "Občina in EID",
+      `${elaborate.parcel.municipality} · ${elaborate.parcel.eid}`,
+    ],
+    [
+      "Včrtani pravokotnik",
+      elaborate.geometry.maxInscribedRectWM !== null &&
+      elaborate.geometry.maxInscribedRectHM !== null
+        ? `${formatDecimalSI(elaborate.geometry.maxInscribedRectWM, 1)} m × ${formatDecimalSI(elaborate.geometry.maxInscribedRectHM, 1)} m (${formatDecimalSI(elaborate.geometry.maxInscribedRectAreaM2 ?? 0, 1)} m²)`
+        : "ni podatka",
+    ],
+    [
+      "Teren (GERK) in priključki",
+      `Višina ${elaborate.terrain.elevM !== null ? `${formatDecimalSI(elaborate.terrain.elevM, 0)} m` : "—"} · naklon ${elaborate.terrain.slopeDeg !== null ? `${formatDecimalSI(elaborate.terrain.slopeDeg, 1)}°` : "—"} · ZKGJI: ${String(elaborate.utilities.length)}`,
+    ],
+  ]
+
+  const metaH = 22 + metaRows.length * 18
+  cover.drawRectangle({
+    x: margin,
+    y: metaY - metaH,
+    width: maxWidth,
+    height: metaH,
+    color: warmBg,
+    borderColor: borderGray,
+    borderWidth: 0.8,
+  })
+  cover.drawText("TEHNIČNA IZKAZNICA PARCELE", {
+    x: margin + 12,
+    y: metaY - 15,
+    size: 7.8,
+    font: bold,
+    color: accentColor,
+  })
+  let mRowY = metaY - 33
+  for (const [k, v] of metaRows) {
+    cover.drawText(k, {
+      x: margin + 12,
+      y: mRowY,
+      size: 8.2,
       font: bold,
       color: textMuted,
     })
-    const valLines = wrapText(tile.value, bold, 9.5, kpiW - 20)
-    let vy = cy - 36
-    for (const vl of valLines.slice(0, 2)) {
-      cover.drawText(vl, {
-        x: tx + 10,
-        y: vy,
-        size: 9.5,
-        font: bold,
-        color: textDark,
-      })
-      vy -= 12
-    }
+    cover.drawText(sanitizePdfText(v), {
+      x: margin + 175,
+      y: mRowY,
+      size: 8.2,
+      font: regular,
+      color: textDark,
+    })
+    mRowY -= 18
   }
 
-  // Cover footer + legal disclaimer
-  cover.drawLine({
-    start: { x: margin, y: 112 },
-    end: { x: pageWidth - margin, y: 112 },
-    thickness: 0.7,
-    color: borderGray,
-  })
+  // Framed Safe-Harbor Legal Notice Box on Cover
   const disclaimerLines = wrapText(
     elaborate.legalizationReadiness.safeHarborNoticeSl,
     regular,
-    8,
-    maxWidth
+    7.8,
+    maxWidth - 24
   )
-  let dy = 96
+  const noticeH = 24 + Math.min(4, disclaimerLines.length) * 11
+  cover.drawRectangle({
+    x: margin,
+    y: 52,
+    width: maxWidth,
+    height: noticeH,
+    color: GP_PDF_PALETTE.accentSoft,
+    borderColor: accentColor,
+    borderWidth: 0.8,
+  })
+  cover.drawText("PRAVNO OBVESTILO IN OMEJITEV ODGOVORNOSTI", {
+    x: margin + 12,
+    y: 52 + noticeH - 14,
+    size: 7.4,
+    font: bold,
+    color: accentColor,
+  })
+  let dy = 52 + noticeH - 27
   for (const dl of disclaimerLines.slice(0, 4)) {
     cover.drawText(dl, {
-      x: margin,
+      x: margin + 12,
       y: dy,
-      size: 8,
+      size: 7.8,
       font: regular,
-      color: textMuted,
+      color: textDark,
     })
     dy -= 11
   }
@@ -641,7 +758,7 @@ export async function buildUnicodeAnalizaPdf(
     ),
     {
       x: margin,
-      y: 36,
+      y: 30,
       size: 7.5,
       font: regular,
       color: textMuted,
@@ -813,7 +930,7 @@ export async function buildUnicodeAnalizaPdf(
   )
   y -= mapH + 12
   drawLine(
-    "Legenda: rumena/zelena črta = meja parcele (GURS KN), rdeča = obstoječe stavbe, oranžna = največji vrisani pravokotnik.",
+    "Legenda: terakota/rumena črta = meja parcele (GURS KN), temno siva = obstoječe stavbe, zelena = največji vrisani pravokotnik.",
     { size: 8, color: textMuted }
   )
 
@@ -971,12 +1088,17 @@ export async function buildUnicodeAnalizaPdf(
 
   for (let idx = 1; idx < totalPages; idx += 1) {
     const p = pages[idx]!
+    let headerTextX = margin
+    if (brand.mode !== "white_label") {
+      drawGeopodatkiMark(p, margin, pageHeight - 31, 10, accentColor)
+      headerTextX = margin + 14
+    }
     p.drawText(
       sanitizePdfText(
         `${runningBrand} · k. o. ${elaborate.parcel.koName} / parcela ${elaborate.parcel.parcelNumber}`
       ),
       {
-        x: margin,
+        x: headerTextX,
         y: pageHeight - 28,
         size: 7.5,
         font: bold,
