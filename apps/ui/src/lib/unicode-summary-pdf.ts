@@ -269,8 +269,14 @@ function drawVectorMapBox(
   })
 }
 
+export interface UnicodeSummaryPdfExtras {
+  drsvSummaryText?: string
+  opnEupSummaryText?: string
+}
+
 export async function buildUnicodeSummaryPdf(
-  input: SummaryPdfInput
+  input: SummaryPdfInput,
+  extras?: UnicodeSummaryPdfExtras
 ): Promise<Uint8Array> {
   const fonts = await loadFontBytes()
   if (!fonts) {
@@ -545,8 +551,14 @@ export async function buildUnicodeSummaryPdf(
   }
 
   detailBlocks.push({
-    heading: "Komunalna infrastruktura (ZKGJI) in relief",
+    heading: "DRSV nevarnosti, OPN / EUP in komunalna infrastruktura",
     lines: [
+      ...(extras?.opnEupSummaryText
+        ? [`• Občinski prostorski akt (OPN / EUP): ${extras.opnEupSummaryText}`]
+        : []),
+      ...(extras?.drsvSummaryText
+        ? [`• Naravne nevarnosti (DRSV / GeoZS): ${extras.drsvSummaryText}`]
+        : []),
       `• Teren: višina ${input.elevM === null ? "ni podatka" : `${formatDecimalSI(input.elevM, 0)} m`} · naklon ${input.slopeDeg === null ? "ni podatka" : `${formatDecimalSI(input.slopeDeg, 1)}°`} · ekspozicija ${input.aspect ?? "ni podatka"}`,
       activeUtilities.length > 0
         ? `• Vodi ZKGJI: ${activeUtilities

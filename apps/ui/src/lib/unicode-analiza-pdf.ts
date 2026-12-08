@@ -13,6 +13,7 @@ import fontkit from "@pdf-lib/fontkit"
 import { PDFDocument, type PDFFont, type PDFPage, rgb } from "pdf-lib"
 
 import type { GeoParcelFound } from "./analiza-export-gate"
+import type { AtlasLayerSnapshots } from "./atlas-snapshots"
 import {
   computeParcelSnapshotBbox,
   type ParcelBboxD96,
@@ -45,6 +46,7 @@ export interface UnicodeAnalizaPdfOptions {
   brand?: PartnerBrandPdfConfig
   dofPngBytes?: Uint8Array | null
   dofBbox?: ParcelBboxD96 | null
+  atlasSnapshots?: AtlasLayerSnapshots | null
   drsvHazards?: DrsvHazardItem[]
   opnDecreeArticles?: OpnDecreeArticleItem[]
   opnEupCode?: string | null
@@ -934,7 +936,10 @@ export async function buildUnicodeAnalizaPdf(
     { size: 8, color: textMuted }
   )
 
-  // Detailed Chapters
+  // Detailed Chapters (Page 4+)
+  page = doc.addPage([pageWidth, pageHeight])
+  y = pageHeight - 66
+
   if (elaborate.linkedParcels && elaborate.linkedParcels.length > 1) {
     drawHeading("Združene parcele v sklopu")
     for (const lp of elaborate.linkedParcels) {
@@ -1057,6 +1062,20 @@ export async function buildUnicodeAnalizaPdf(
     }
   }
 
+  drawHeading("Preverjanje legalizacije po GZ-1C")
+  drawLine(
+    `• Test obstoja objekta pred 1. 1. 2005: ${LEGAL_STATUS_SL[elaborate.legalizationReadiness.existenceTest2005] ?? elaborate.legalizationReadiness.existenceTest2005}`,
+    { indent: 6, isBold: true }
+  )
+  drawLine(
+    `• Domneva izdanega dovoljenja (pred 1. 1. 2006): ${LEGAL_STATUS_SL[elaborate.legalizationReadiness.permitPresumption2006] ?? elaborate.legalizationReadiness.permitPresumption2006}`,
+    { indent: 6 }
+  )
+  drawLine(
+    `• Dokazni razred in rok za vlogo: ${elaborate.legalizationReadiness.evidenceClass} (okvirni rok: ${elaborate.legalizationReadiness.filingHorizon})`,
+    { indent: 6 }
+  )
+
   // Deterministic Open Questions Checklist
   drawHeading("Odprta vprašanja za občino in projektanta")
   const questions = buildDeterministicOpenQuestions(
@@ -1075,6 +1094,169 @@ export async function buildUnicodeAnalizaPdf(
         size: 8.3,
         color: textMuted,
       })
+    }
+  }
+
+  // =========================================================================
+  // GEOREFERENCED VISUAL MAP ATLAS (5 Thematic Map Pages)
+  // =========================================================================
+  const atlasBbox = options?.atlasSnapshots?.bbox ?? options?.dofBbox ?? null
+  const [nrpImg, drsvImg, regimesImg, zkgjiImg] = await Promise.all([
+    tryEmbedImage(doc, options?.atlasSnapshots?.nrpPngBytes, "image/png"),
+    tryEmbedImage(doc, options?.atlasSnapshots?.drsvPngBytes, "image/png"),
+    tryEmbedImage(doc, options?.atlasSnapshots?.regimesPngBytes, "image/png"),
+    tryEmbedImage(doc, options?.atlasSnapshots?.zkgjiPngBytes, "image/png"),
+  ])
+
+  const nrpReadout =
+    summary.nrpSplit.length > 0
+      ? summary.nrpSplit
+          .map((n) => `${n.code} (${n.label}): ${formatDecimalSI(n.pct, 1)} %`)
+          .join(" · ")
+      : "Podatek občinskega akta še ni digitaliziran."
+
+  const drsvReadout =
+    drsvHazards.length > 0
+      ? drsvHazards
+          .slice(0, 4)
+          .map(
+            (h) =>
+              `${h.labelSl} (${h.intersectSharePct !== null ? `${formatDecimalSI(h.intersectSharePct, 1)} %` : `stopnja ${String(h.severityRank)}`})`
+          )
+          .join(" · ")
+      : "Na parceli ni zaznanih aktivnih prekrivanj s sloji DRSV, ARSO ali GeoZS."
+
+  const regimesReadout = [
+    summary.regimes?.waterProtectionVvo
+      ? `VVO: ${summary.regimes.waterProtectionVvo}`
+      : null,
+    summary.regimes?.natura2000 ? "Natura 2000: zaznano" : null,
+    summary.regimes?.zgsForestZone
+      ? `Gozd: ${summary.regimes.zgsForestZone}`
+      : null,
+    summary.regimes?.evrdHeritage?.length
+      ? `eVRD: ${summary.regimes.evrdHeritage.join(", ")}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+
+  const zkgjiReadout =
+    elaborate.utilities.length > 0
+      ? elaborate.utilities
+          .slice(0, 5)
+          .map(
+            (u) =>
+              `${UTILITY_LABEL_SL[u.kind] ?? u.kind}: ${u.nearestDistanceM !== null ? `${formatDecimalSI(u.nearestDistanceM, 1)} m` : "v bližini"}`
+          )
+          .join(" · ")
+      : "V evidenci ZKGJI na parceli ni zaznanih priključkov."
+
+  const atlasCards = [
+    {
+      title: "Karta 1: Situacija — Ortofoto DOF025 in katastrski načrt (GURS)",
+      img: dofImage,
+      bbox: options?.dofBbox ?? atlasBbox,
+      legend:
+        "Ortofoto DOF025 (GURS) · meja parcele (GURS KN) · tlorisi stavb · največji vrisani pravokotnik.",
+      readout: `Parcela ${elaborate.parcel.parcelNumber}, k. o. ${elaborate.parcel.koName} (${String(elaborate.parcel.koId)}) · uradna površina ${formatAreaM2(elaborate.parcel.areaOfficialM2)} · urejenost meje: ${formatBoundaryStatusLabelSl(elaborate.parcel.boundaryStatus)}.`,
+    },
+    {
+      title: "Karta 2: Namenska raba prostora (MNVP NRP_OPN in EUP)",
+      img: nrpImg,
+      bbox: atlasBbox,
+      legend:
+        "Sloj namenske rabe prostora MNVP PIS (EPSG:3794) · meja obravnavane parcele.",
+      readout: `${options?.opnEupCode ? `EUP ${options.opnEupCode}${options.opnEupName ? ` (${options.opnEupName})` : ""} · ` : ""}${nrpReadout}`,
+    },
+    {
+      title:
+        "Karta 3: Poplavna nevarnost, vodovarstvena območja in plazovitost (DRSV / ARSO / GeoZS)",
+      img: drsvImg,
+      bbox: atlasBbox,
+      legend:
+        "DRSV opozorilna karta poplav · razredi nevarnosti · meja obravnavane parcele (EPSG:3794).",
+      readout: drsvReadout,
+    },
+    {
+      title:
+        "Karta 4: Varovani režimi in kulturna dediščina (GURS OMEJITVE in ZVKD eVRD)",
+      img: regimesImg,
+      bbox: atlasBbox,
+      legend:
+        "Vodovarstvena in zavarovana območja · kulturna dediščina · meja parcele (EPSG:3794).",
+      readout:
+        regimesReadout ||
+        "Na parceli v evidencah varovanih režimov in eVRD ni zaznanih omejitev.",
+    },
+    {
+      title: "Karta 5: Gospodarska javna infrastruktura (GURS ZKGJI)",
+      img: zkgjiImg,
+      bbox: atlasBbox,
+      legend:
+        "Zbirni kataster gospodarske javne infrastrukture (vodovod, kanalizacija, elektrika) · meja parcele.",
+      readout: zkgjiReadout,
+    },
+  ]
+
+  for (const card of atlasCards) {
+    page = doc.addPage([pageWidth, pageHeight])
+    y = pageHeight - 66
+    drawHeading(card.title)
+    const atlasMapH = 440
+    page.drawRectangle({
+      x: margin,
+      y: y - atlasMapH,
+      width: maxWidth,
+      height: atlasMapH,
+      borderColor: borderGray,
+      borderWidth: 0.9,
+      color: warmBg,
+    })
+    drawCadSitePlan(
+      page,
+      summary,
+      { regular, bold },
+      margin,
+      y - atlasMapH,
+      maxWidth,
+      atlasMapH,
+      card.img,
+      card.bbox,
+      accentColor
+    )
+    y -= atlasMapH + 14
+    drawLine(`Legenda: ${card.legend}`, { size: 8.2, color: textMuted })
+    y -= 6
+
+    const readoutLines = wrapText(card.readout, regular, 8.6, maxWidth - 24)
+    const readoutH = 26 + readoutLines.length * 12.5
+    page.drawRectangle({
+      x: margin,
+      y: y - readoutH,
+      width: maxWidth,
+      height: readoutH,
+      color: GP_PDF_PALETTE.accentSoft,
+      borderColor: accentColor,
+      borderWidth: 0.8,
+    })
+    page.drawText("NA PARCELI", {
+      x: margin + 12,
+      y: y - 15,
+      size: 7.8,
+      font: bold,
+      color: accentColor,
+    })
+    let roY = y - 29
+    for (const rl of readoutLines) {
+      page.drawText(rl, {
+        x: margin + 12,
+        y: roY,
+        size: 8.6,
+        font: regular,
+        color: textDark,
+      })
+      roY -= 12.5
     }
   }
 

@@ -1,0 +1,142 @@
+import {
+  resolveDeepOpnForParcel,
+  resolveDrsvAndMkHazards,
+  type DrsvHazardItem,
+  type OpnDecreeArticleItem,
+} from "@itservant/mod-cadastre"
+
+import type { GeoParcelFound } from "./analiza-export-gate"
+import { getGeoPool } from "./geo-db"
+
+type OpnParamScalar = string | number | null
+
+export interface ParcelSpatialExtras {
+  drsvHazards: DrsvHazardItem[]
+  opnArticles: OpnDecreeArticleItem[]
+  opnEupCode: string | null
+  opnEupName: string | null
+  opnActRef: string | null
+  uradniListRef: string | null
+  isCityMunicipality: boolean
+  hasDeepOpnCoverage: boolean
+  opnParameters: null | {
+    fzMax?: OpnParamScalar
+    fiMax?: OpnParamScalar
+    heightMax?: string | null
+    setbackMinM?: OpnParamScalar
+  }
+}
+
+function readScalarParam(value: unknown): OpnParamScalar {
+  return typeof value === "number" || typeof value === "string" ? value : null
+}
+
+function extractOpnParameters(
+  articles: OpnDecreeArticleItem[]
+): ParcelSpatialExtras["opnParameters"] {
+  let fzMax: OpnParamScalar = null
+  let fiMax: OpnParamScalar = null
+  let heightMax: string | null = null
+  let setbackMinM: OpnParamScalar = null
+
+  for (const art of articles) {
+    const p = art.parameters as Record<string, unknown> | undefined
+    if (!p) continue
+    if (fzMax === null && p.fzMax !== undefined && p.fzMax !== null) {
+      fzMax = readScalarParam(p.fzMax)
+    }
+    if (fiMax === null && p.fiMax !== undefined && p.fiMax !== null) {
+      fiMax = readScalarParam(p.fiMax)
+    }
+    if (heightMax === null && typeof p.heightMax === "string") {
+      heightMax = p.heightMax
+    }
+    if (
+      setbackMinM === null &&
+      p.setbackMinM !== undefined &&
+      p.setbackMinM !== null
+    ) {
+      setbackMinM = readScalarParam(p.setbackMinM)
+    }
+  }
+
+  if (
+    fzMax === null &&
+    fiMax === null &&
+    heightMax === null &&
+    setbackMinM === null
+  ) {
+    return null
+  }
+
+  return { fzMax, fiMax, heightMax, setbackMinM }
+}
+
+export async function loadParcelSpatialExtras(
+  summary: GeoParcelFound
+): Promise<ParcelSpatialExtras> {
+  const geoPool = getGeoPool()
+  const centroidD96TM: [number, number] = [
+    summary.centroidD96X,
+    summary.centroidD96Y,
+  ]
+  const nrpCodes = summary.nrpSplit.map((n) => n.code).filter(Boolean)
+
+  const geoSql = geoPool
+    ? {
+        query: <T = Record<string, unknown>>(
+          text: string,
+          params?: unknown[]
+        ) => geoPool.query(text, params) as unknown as Promise<{ rows: T[] }>,
+      }
+    : null
+
+  const [drsvResult, opnResult] = await Promise.all([
+    (async () => {
+      if (
+        !geoSql ||
+        !summary.parcelRingD96 ||
+        summary.parcelRingD96.length < 3
+      ) {
+        return null
+      }
+      try {
+        return await resolveDrsvAndMkHazards({
+          geoSql,
+          parcelEid: summary.eid,
+          parcelAreaM2: summary.areaOfficialM2,
+          parcelRingD96: summary.parcelRingD96,
+          centroidD96TM,
+        })
+      } catch {
+        return null
+      }
+    })(),
+    (async () => {
+      try {
+        return await resolveDeepOpnForParcel({
+          geoSql,
+          municipality: summary.municipality,
+          centroidD96TM,
+          nrpCodes,
+        })
+      } catch {
+        return null
+      }
+    })(),
+  ])
+
+  const opnArticles = opnResult?.decreeArticles ?? []
+
+  return {
+    drsvHazards: drsvResult?.items ?? [],
+    opnArticles,
+    opnEupCode: opnResult?.eupCode ?? null,
+    opnEupName: opnResult?.eupName ?? null,
+    opnActRef: opnResult?.opnActRef ?? null,
+    uradniListRef: opnResult?.uradniListRef ?? null,
+    isCityMunicipality: opnResult?.isCityMunicipality ?? false,
+    hasDeepOpnCoverage: opnResult?.hasDeepOpnCoverage ?? false,
+    opnParameters: extractOpnParameters(opnArticles),
+  }
+}

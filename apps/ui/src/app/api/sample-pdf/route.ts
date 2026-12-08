@@ -4,6 +4,8 @@ import {
   buildAnalizaFromSummary,
   type GeoParcelFound,
 } from "@/lib/analiza-export-gate"
+import { fetchAtlasLayerSnapshots } from "@/lib/atlas-snapshots"
+import { fetchDofParcelSnapshot } from "@/lib/dof-parcel-snapshot"
 import { buildUnicodeAnalizaPdf } from "@/lib/unicode-analiza-pdf"
 
 const SAMPLE_SUMMARY: GeoParcelFound = {
@@ -111,9 +113,32 @@ const SAMPLE_SUMMARY: GeoParcelFound = {
   },
 }
 
+async function safeFetchDof() {
+  try {
+    return await fetchDofParcelSnapshot(SAMPLE_SUMMARY)
+  } catch {
+    return null
+  }
+}
+
+async function safeFetchAtlas() {
+  try {
+    return await fetchAtlasLayerSnapshots(SAMPLE_SUMMARY)
+  } catch {
+    return null
+  }
+}
+
 export async function GET() {
-  const elaborate = await buildAnalizaFromSummary(SAMPLE_SUMMARY)
+  const [elaborate, dofSnapshot, atlasSnapshots] = await Promise.all([
+    buildAnalizaFromSummary(SAMPLE_SUMMARY),
+    safeFetchDof(),
+    safeFetchAtlas(),
+  ])
   const { pdfBytes } = await buildUnicodeAnalizaPdf(SAMPLE_SUMMARY, elaborate, {
+    dofPngBytes: dofSnapshot?.pngBytes ?? null,
+    dofBbox: dofSnapshot?.bbox ?? null,
+    atlasSnapshots,
     opnEupCode: "VI-423",
     opnEupName: "Vič – stanovanjsko območje",
     opnParameters: {

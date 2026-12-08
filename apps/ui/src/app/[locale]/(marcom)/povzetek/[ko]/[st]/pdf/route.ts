@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import { formatDateSI } from "@/lib/format-si"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
+import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import { getTrustedClientIp } from "@/lib/rate-limit"
 import { buildUnicodeSummaryPdf } from "@/lib/unicode-summary-pdf"
 
@@ -99,31 +100,46 @@ export async function GET(
     )
   }
 
-  const pdfBytes = await buildUnicodeSummaryPdf({
-    eid: summary.eid,
-    koId: summary.koId,
-    koName: summary.koName,
-    parcelNumber: summary.parcelNumber,
-    municipality: summary.municipality,
-    areaOfficialM2: summary.areaOfficialM2,
-    areaGeomM2: summary.areaGeomM2,
-    areaDeltaPct: summary.areaDeltaPct,
-    boundaryStatus: summary.boundaryStatus,
-    existingFz: summary.existingFz,
-    elevM: summary.elevM,
-    slopeDeg: summary.slopeDeg,
-    aspect: summary.aspect,
-    nrpSplit: summary.nrpSplit,
-    utilities: summary.utilities,
-    generatedDateSl: formatDateSI(new Date()),
-    dejanskaRaba: summary.dejanskaRaba,
-    buildings: summary.buildings,
-    bonitete: summary.bonitete,
-    inscribedRect: summary.inscribedRect,
-    linkedParcels: summary.linkedParcels,
-    parcelRingD96: summary.parcelRingD96,
-    buildingRingsD96: summary.buildingRingsD96,
-  })
+  const spatialExtras = await loadParcelSpatialExtras(summary)
+  const drsvSummaryText =
+    spatialExtras.drsvHazards.length > 0
+      ? spatialExtras.drsvHazards
+          .slice(0, 2)
+          .map((h) => h.labelSl)
+          .join(", ")
+      : "brez zaznanih aktivnih prekrivanj"
+  const opnEupSummaryText = spatialExtras.opnEupCode
+    ? `EUP ${spatialExtras.opnEupCode}${spatialExtras.opnEupName ? ` (${spatialExtras.opnEupName})` : ""}`
+    : "v preverjanju"
+
+  const pdfBytes = await buildUnicodeSummaryPdf(
+    {
+      eid: summary.eid,
+      koId: summary.koId,
+      koName: summary.koName,
+      parcelNumber: summary.parcelNumber,
+      municipality: summary.municipality,
+      areaOfficialM2: summary.areaOfficialM2,
+      areaGeomM2: summary.areaGeomM2,
+      areaDeltaPct: summary.areaDeltaPct,
+      boundaryStatus: summary.boundaryStatus,
+      existingFz: summary.existingFz,
+      elevM: summary.elevM,
+      slopeDeg: summary.slopeDeg,
+      aspect: summary.aspect,
+      nrpSplit: summary.nrpSplit,
+      utilities: summary.utilities,
+      generatedDateSl: formatDateSI(new Date()),
+      dejanskaRaba: summary.dejanskaRaba,
+      buildings: summary.buildings,
+      bonitete: summary.bonitete,
+      inscribedRect: summary.inscribedRect,
+      linkedParcels: summary.linkedParcels,
+      parcelRingD96: summary.parcelRingD96,
+      buildingRingsD96: summary.buildingRingsD96,
+    },
+    { drsvSummaryText, opnEupSummaryText }
+  )
 
   const safeSlug = parcelNumber.replaceAll("/", "-")
 

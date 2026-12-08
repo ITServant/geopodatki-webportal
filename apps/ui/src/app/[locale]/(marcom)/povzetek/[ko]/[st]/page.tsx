@@ -20,6 +20,7 @@ import {
   getMergedFreeParcelSummary,
 } from "@/lib/geo-summary"
 import { Link } from "@/lib/navigation"
+import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import { signSummaryPdfToken } from "@/lib/pdf-token"
 import { safeJsonLd } from "@/lib/safe-json-ld"
 
@@ -111,6 +112,7 @@ export default async function FreeParcelSummaryPage({
 
   const badge = boundaryLabel(result.boundaryStatus)
   const areaDeltaHighlight = Math.abs(result.areaDeltaPct) > 1
+  const spatialExtras = await loadParcelSpatialExtras(result)
 
   const [geoLon, geoLat] = d96tmToWgs84(
     result.centroidD96X,
@@ -516,6 +518,96 @@ export default async function FreeParcelSummaryPage({
             </p>
           </section>
         ) : null}
+
+        <section className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold text-[var(--gp-ink)]">
+                Naravne nevarnosti (DRSV / ARSO / GeoZS)
+              </h2>
+              <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5 text-xs font-semibold text-[var(--gp-ink-muted)]">
+                {spatialExtras.drsvHazards.length > 0
+                  ? `${String(spatialExtras.drsvHazards.length)} slojev`
+                  : "Brez zaznanih slojev"}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              {[
+                {
+                  label: "Poplavna nevarnost DRSV",
+                  active:
+                    spatialExtras.drsvHazards.some(
+                      (h) => h.domain === "flood" && h.severityRank >= 1
+                    ) ||
+                    (Boolean(result.regimes?.floodHazard) &&
+                      result.regimes?.floodHazard !== "ni_poplav"),
+                },
+                {
+                  label: "Vodovarstvena območja (VVO)",
+                  active:
+                    spatialExtras.drsvHazards.some(
+                      (h) => h.domain === "water_protection"
+                    ) || Boolean(result.regimes?.waterProtectionVvo),
+                },
+                {
+                  label: "Plazovitost GeoZS",
+                  active: spatialExtras.drsvHazards.some(
+                    (h) => h.domain === "landslide" && h.severityRank >= 1
+                  ),
+                },
+              ].map((item) => (
+                <span
+                  key={item.label}
+                  className={`inline-flex items-center rounded-full border px-3 py-1 font-medium ${
+                    item.active
+                      ? "border-[var(--gp-status-warn)]/40 bg-[var(--gp-status-warn)]/10 text-[var(--gp-ink)]"
+                      : "border-[var(--gp-line)] bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)]"
+                  }`}
+                >
+                  {item.label}: {item.active ? "Zaznano" : "Ni zaznano"}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
+            <h2 className="text-lg font-bold text-[var(--gp-ink)]">
+              Občinski prostorski akt (OPN / EUP)
+            </h2>
+            <p className="text-sm text-[var(--gp-ink-muted)]">
+              Enota urejanja prostora (EUP):{" "}
+              <span className="font-semibold text-[var(--gp-ink)]">
+                {spatialExtras.opnEupCode
+                  ? `${spatialExtras.opnEupCode}${spatialExtras.opnEupName ? ` (${spatialExtras.opnEupName})` : ""}`
+                  : "V preverjanju"}
+              </span>
+            </p>
+            <p className="text-sm text-[var(--gp-ink-muted)]">
+              Namenska raba (NRP):{" "}
+              <span className="font-semibold text-[var(--gp-ink)]">
+                {result.nrpSplit[0]
+                  ? `${result.nrpSplit[0].code} (${result.nrpSplit[0].label})`
+                  : "Podatek ni digitaliziran"}
+              </span>
+            </p>
+            {spatialExtras.opnActRef ? (
+              <p className="text-xs text-[var(--gp-ink-muted)]">
+                Akt: {spatialExtras.opnActRef}
+              </p>
+            ) : null}
+            <p className="pt-1 text-xs text-[var(--gp-ink-muted)]">
+              Dobedni citati členov odloka OPN (FZ, FI, etažnost, odmiki) so na
+              voljo v{" "}
+              <Link
+                href={`/analiza/${String(result.koId)}/${primarySlug}${parcelsQuery}`}
+                className="font-semibold text-[var(--gp-accent)] hover:underline"
+              >
+                celotni analizi parcele
+              </Link>
+              .
+            </p>
+          </div>
+        </section>
 
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-6">
           <div className="space-y-1">

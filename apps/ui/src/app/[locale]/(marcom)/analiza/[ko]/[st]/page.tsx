@@ -19,6 +19,7 @@ import { getSessionSSR } from "@/lib/auth"
 import { formatAreaM2, formatDateSI, formatDecimalSI } from "@/lib/format-si"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { Link } from "@/lib/navigation"
+import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import { loadActivePricingSegment } from "@/lib/pricing-loader"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 
@@ -126,33 +127,35 @@ export default async function AnalizaPage({
     sessionUserId = null
   }
 
-  const [analysis, consumerSegment, entitlement] = await Promise.all([
-    buildAnalizaFromSummary(summary),
-    loadActivePricingSegment("consumer"),
-    checkAnalizaEntitlement({
-      orderId,
-      parcelEid: summary.eid,
-      parcelKey,
-      entitlementCookie,
-      sessionUserId,
-      allowedSkus: [
-        "pdf_report",
-        "dxf_only",
-        "bundle_pdf_dxf",
-        "bundle_deep_opn",
-        "b2b_pro_monthly",
-        "b2b_pro_plus_monthly",
-        "b2b_studio_monthly",
-        "b2b_pro_annual",
-        "b2b_pro_plus_annual",
-        "b2b_studio_annual",
-        "b2b_pro_prepaid_6m",
-        "topup_pro_single",
-        "topup_pro_plus_single",
-        "topup_studio_single",
-      ],
-    }),
-  ])
+  const [analysis, consumerSegment, entitlement, spatialExtras] =
+    await Promise.all([
+      buildAnalizaFromSummary(summary),
+      loadActivePricingSegment("consumer"),
+      checkAnalizaEntitlement({
+        orderId,
+        parcelEid: summary.eid,
+        parcelKey,
+        entitlementCookie,
+        sessionUserId,
+        allowedSkus: [
+          "pdf_report",
+          "dxf_only",
+          "bundle_pdf_dxf",
+          "bundle_deep_opn",
+          "b2b_pro_monthly",
+          "b2b_pro_plus_monthly",
+          "b2b_studio_monthly",
+          "b2b_pro_annual",
+          "b2b_pro_plus_annual",
+          "b2b_studio_annual",
+          "b2b_pro_prepaid_6m",
+          "topup_pro_single",
+          "topup_pro_plus_single",
+          "topup_studio_single",
+        ],
+      }),
+      loadParcelSpatialExtras(summary),
+    ])
   const unlocked = entitlement.unlocked
 
   const priceBySku = new Map(
@@ -160,9 +163,10 @@ export default async function AnalizaPage({
   )
 
   const hasDeepOpnCoverage =
-    isCityMunicipalityName(summary.municipality) &&
-    Boolean(analysis.zoning.eupCode) &&
-    analysis.zoning.opnRules.length > 0
+    spatialExtras.hasDeepOpnCoverage ||
+    (isCityMunicipalityName(summary.municipality) &&
+      Boolean(analysis.zoning.eupCode) &&
+      analysis.zoning.opnRules.length > 0)
 
   const unlockOptions = [
     {
@@ -566,6 +570,120 @@ export default async function AnalizaPage({
                     </li>
                   ))}
                 </ul>
+              </div>
+            </section>
+
+            <section className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+                <h2 className="text-base font-bold">
+                  Naravne nevarnosti in DRSV / GeoZS
+                </h2>
+                {spatialExtras.drsvHazards.length === 0 ? (
+                  <p className="text-xs text-[var(--gp-ink-muted)]">
+                    Na obravnavani parceli ni zaznanih aktivnih prekrivanj s
+                    sloji DRSV, ARSO ali GeoZS.
+                  </p>
+                ) : (
+                  <ul className="space-y-2 text-xs">
+                    {spatialExtras.drsvHazards.map((h) => (
+                      <li
+                        key={`${h.serviceLayerKey}-${h.sourceObjectId}`}
+                        className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-[var(--gp-ink)]">
+                            {h.labelSl}
+                          </span>
+                          <span className="gp-num font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                            {h.intersectAreaM2 !== null
+                              ? `${formatDecimalSI(h.intersectAreaM2, 1)} m² (${formatDecimalSI(h.intersectSharePct ?? 0, 1)} %)`
+                              : h.nearestDistanceM !== null
+                                ? `oddaljenost ${formatDecimalSI(h.nearestDistanceM, 1)} m`
+                                : `stopnja ${String(h.severityRank)}`}
+                          </span>
+                        </div>
+                        {h.detailSl ? (
+                          <p className="mt-1 text-[var(--gp-ink-muted)]">
+                            {h.detailSl}
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-bold">
+                    Občinski prostorski akt (OPN / EUP)
+                  </h2>
+                  {spatialExtras.opnEupCode ? (
+                    <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--gp-ink)]">
+                      EUP {spatialExtras.opnEupCode}
+                    </span>
+                  ) : null}
+                </div>
+                {spatialExtras.opnParameters ? (
+                  <div className="grid grid-cols-2 gap-2 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5 text-xs">
+                    <span>
+                      FZ maks.:{" "}
+                      <strong>
+                        {spatialExtras.opnParameters.fzMax ?? "—"}
+                      </strong>
+                    </span>
+                    <span>
+                      FI maks.:{" "}
+                      <strong>
+                        {spatialExtras.opnParameters.fiMax ?? "—"}
+                      </strong>
+                    </span>
+                    <span>
+                      Višina/etažnost:{" "}
+                      <strong>
+                        {spatialExtras.opnParameters.heightMax ?? "—"}
+                      </strong>
+                    </span>
+                    <span>
+                      Min. odmik:{" "}
+                      <strong>
+                        {spatialExtras.opnParameters.setbackMinM !== null &&
+                        spatialExtras.opnParameters.setbackMinM !== undefined
+                          ? `${String(spatialExtras.opnParameters.setbackMinM)} m`
+                          : "—"}
+                      </strong>
+                    </span>
+                  </div>
+                ) : null}
+                {spatialExtras.opnArticles.length === 0 ? (
+                  <p className="text-xs text-[var(--gp-ink-muted)]">
+                    Določila odloka OPN za to enoto urejanja prostora še niso
+                    vnesena v digitalni register.
+                  </p>
+                ) : (
+                  <ul className="space-y-2 text-xs">
+                    {spatialExtras.opnArticles.slice(0, 6).map((art) => (
+                      <li
+                        key={art.id}
+                        className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5"
+                      >
+                        <p className="font-semibold text-[var(--gp-ink)]">
+                          {art.articleNo}
+                          {art.paragraphNo
+                            ? `, ${art.paragraphNo}. odst.`
+                            : ""}{" "}
+                          — {art.titleSl}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                          {art.citationLocator} · {art.uradniListRef}
+                        </p>
+                        <p className="mt-1 text-[var(--gp-ink-muted)]">
+                          {art.verbatimText}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </section>
 

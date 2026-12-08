@@ -1,23 +1,17 @@
 import { createHash } from "node:crypto"
 
-import {
-  resolveDeepOpnForParcel,
-  resolveDrsvAndMkHazards,
-  type DrsvHazardItem,
-  type OpnDecreeArticleItem,
-} from "@itservant/mod-cadastre"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 
 import {
   buildAnalizaFromSummary,
   checkAnalizaEntitlement,
-  type GeoParcelFound,
 } from "@/lib/analiza-export-gate"
+import { fetchAtlasLayerSnapshots } from "@/lib/atlas-snapshots"
 import { getSessionSSR } from "@/lib/auth"
 import { fetchDofParcelSnapshot } from "@/lib/dof-parcel-snapshot"
-import { getGeoPool } from "@/lib/geo-db"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
+import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 import { getObjectBuffer, putObjectBuffer } from "@/lib/s3-storage"
 import {
@@ -106,69 +100,6 @@ async function loadPartnerBrand(
   }
 }
 
-async function loadSpatialExtras(summary: GeoParcelFound): Promise<{
-  drsvHazards: DrsvHazardItem[]
-  opnArticles: OpnDecreeArticleItem[]
-  opnEupCode: string | null
-  opnEupName: string | null
-}> {
-  const geoPool = getGeoPool()
-  if (!geoPool) {
-    return {
-      drsvHazards: [],
-      opnArticles: [],
-      opnEupCode: null,
-      opnEupName: null,
-    }
-  }
-
-  const geoSql = {
-    query: <T = Record<string, unknown>>(text: string, params?: unknown[]) =>
-      geoPool.query(text, params) as unknown as Promise<{ rows: T[] }>,
-  }
-
-  const centroidD96TM: [number, number] = [
-    summary.centroidD96X,
-    summary.centroidD96Y,
-  ]
-
-  const [drsvResult, opnResult] = await Promise.all([
-    (async () => {
-      if (!summary.parcelRingD96 || summary.parcelRingD96.length < 3)
-        return null
-      try {
-        return await resolveDrsvAndMkHazards({
-          geoSql,
-          parcelEid: summary.eid,
-          parcelAreaM2: summary.areaOfficialM2,
-          parcelRingD96: summary.parcelRingD96,
-          centroidD96TM,
-        })
-      } catch {
-        return null
-      }
-    })(),
-    (async () => {
-      try {
-        return await resolveDeepOpnForParcel({
-          geoSql,
-          municipality: summary.municipality,
-          centroidD96TM,
-        })
-      } catch {
-        return null
-      }
-    })(),
-  ])
-
-  return {
-    drsvHazards: drsvResult?.items ?? [],
-    opnArticles: opnResult?.decreeArticles ?? [],
-    opnEupCode: opnResult?.eupCode ?? null,
-    opnEupName: opnResult?.eupName ?? null,
-  }
-}
-
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ ko: string; st: string }> }
@@ -230,12 +161,13 @@ export async function GET(
     )
   }
 
-  const [elaborate, partnerInfo, dofSnapshot, spatialExtras] =
+  const [elaborate, partnerInfo, dofSnapshot, atlasSnapshots, spatialExtras] =
     await Promise.all([
       buildAnalizaFromSummary(summary),
       loadPartnerBrand(sessionUserId),
       fetchDofParcelSnapshot(summary),
-      loadSpatialExtras(summary),
+      fetchAtlasLayerSnapshots(summary),
+      loadParcelSpatialExtras(summary),
     ])
 
   const contentSeed = createHash("sha256")
@@ -271,10 +203,12 @@ export async function GET(
       brand: partnerInfo.brand,
       dofPngBytes: dofSnapshot?.pngBytes ?? null,
       dofBbox: dofSnapshot?.bbox ?? null,
+      atlasSnapshots,
       drsvHazards: spatialExtras.drsvHazards,
       opnDecreeArticles: spatialExtras.opnArticles,
       opnEupCode: spatialExtras.opnEupCode,
       opnEupName: spatialExtras.opnEupName,
+      opnParameters: spatialExtras.opnParameters,
     })
     pdfBytes = built.pdfBytes
     try {

@@ -210,6 +210,37 @@ const MAP_MODES: { id: MapMode; label: string }[] = [
   { id: "omejitve", label: "Omejitve" },
 ]
 
+type DrsvOverlayId = "flood" | "vvo" | "landslide"
+
+const DRSV_OVERLAYS: {
+  id: DrsvOverlayId
+  label: string
+  tileUrl: string
+  swatch: string
+}[] = [
+  {
+    id: "flood",
+    label: "Poplavna nevarnost DRSV",
+    tileUrl:
+      "https://geohub.gov.si/ags/rest/services/DRSV/Opozorilna_KP_new/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=png32&transparent=true&f=image&layers=show:0,1,2,3,4",
+    swatch: "#2563EB",
+  },
+  {
+    id: "vvo",
+    label: "Vodovarstvena območja VVO",
+    tileUrl:
+      "https://geohub.gov.si/ags/rest/services/DRSV/Varstvo_voda/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=png32&transparent=true&f=image&layers=show:0,1,2",
+    swatch: "#0EA5E9",
+  },
+  {
+    id: "landslide",
+    label: "Plazovitost GeoZS",
+    tileUrl:
+      "https://geohub.gov.si/ags/rest/services/DRSV/Terensko_preverjeni_zemeljski_in_hribinski_plazovi__GeoZS/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&size=512,512&imageSR=3857&format=png32&transparent=true&f=image&layers=show:0",
+    swatch: "#D97706",
+  },
+]
+
 let pmtilesRegistered = false
 
 function ensurePmtilesProtocol(): void {
@@ -631,7 +662,30 @@ export function MapPortalClient({
 
   const [isMapMoving, setIsMapMoving] = useState(false)
   const [mapMode, setMapMode] = useState<MapMode>("kataster")
+  const [activeDrsvOverlays, setActiveDrsvOverlays] = useState<
+    Record<DrsvOverlayId, boolean>
+  >({
+    flood: false,
+    vvo: false,
+    landslide: false,
+  })
   const [mergeMode, setMergeMode] = useState(false)
+
+  const toggleDrsvOverlay = (id: DrsvOverlayId) => {
+    setActiveDrsvOverlays((prev) => {
+      if (id === "flood") return { ...prev, flood: !prev.flood }
+      if (id === "vvo") return { ...prev, vvo: !prev.vvo }
+
+      return { ...prev, landslide: !prev.landslide }
+    })
+  }
+
+  const isDrsvActive = (id: DrsvOverlayId): boolean => {
+    if (id === "flood") return activeDrsvOverlays.flood
+    if (id === "vvo") return activeDrsvOverlays.vvo
+
+    return activeDrsvOverlays.landslide
+  }
   const [mergedParcels, setMergedParcels] = useState<MergedParcelItem[]>([])
   const [hoveredParcel, setHoveredParcel] = useState<HoveredParcelInfo | null>(
     null
@@ -1416,6 +1470,50 @@ export function MapPortalClient({
       controller.abort()
     }
   }, [mapMode])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+
+    const syncDrsvLayers = () => {
+      if (!map.isStyleLoaded()) return
+      for (const overlay of DRSV_OVERLAYS) {
+        const srcId = `drsv-${overlay.id}-src`
+        const lyrId = `drsv-${overlay.id}-lyr`
+        const isActive = activeDrsvOverlays[overlay.id]
+
+        if (!map.getSource(srcId) && isActive) {
+          map.addSource(srcId, {
+            type: "raster",
+            tiles: [overlay.tileUrl],
+            tileSize: 512,
+          })
+        }
+        if (!map.getLayer(lyrId) && map.getSource(srcId)) {
+          map.addLayer({
+            id: lyrId,
+            type: "raster",
+            source: srcId,
+            paint: { "raster-opacity": 0.65 },
+          })
+        }
+        if (map.getLayer(lyrId)) {
+          map.setLayoutProperty(
+            lyrId,
+            "visibility",
+            isActive ? "visible" : "none"
+          )
+        }
+      }
+    }
+
+    syncDrsvLayers()
+    map.on("styledata", syncDrsvLayers)
+
+    return () => {
+      map.off("styledata", syncDrsvLayers)
+    }
+  }, [activeDrsvOverlays])
 
   useEffect(() => {
     const container = mapContainerRef.current
@@ -2705,7 +2803,7 @@ export function MapPortalClient({
                 href={analizaHref}
                 className="inline-flex text-xs font-semibold text-[var(--gp-accent)] underline-offset-4 hover:underline"
               >
-                Naročite poročilo in CAD
+                Odprite poročilo in CAD
               </Link>
               <a
                 href="/api/sample-pdf"
@@ -3234,7 +3332,60 @@ export function MapPortalClient({
               <Combine className="h-3.5 w-3.5" aria-hidden="true" />
               Združi parcele
             </button>
+
+            <div className="gp-map-overlay pointer-events-auto flex flex-wrap items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm">
+              {DRSV_OVERLAYS.map((ov) => {
+                const active = isDrsvActive(ov.id)
+
+                return (
+                  <button
+                    key={ov.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      toggleDrsvOverlay(ov.id)
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition ${
+                      active
+                        ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
+                        : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                    }`}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: ov.swatch }}
+                      aria-hidden="true"
+                    />
+                    {ov.label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
+
+          {activeDrsvOverlays.flood ||
+          activeDrsvOverlays.vvo ||
+          activeDrsvOverlays.landslide ? (
+            <div className="gp-map-overlay pointer-events-auto absolute bottom-16 left-4 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs shadow-sm">
+              <span className="font-semibold text-[var(--gp-ink)]">
+                DRSV / ARSO / GeoZS:
+              </span>
+              {DRSV_OVERLAYS.filter((ov) => {
+                if (ov.id === "flood") return activeDrsvOverlays.flood
+                if (ov.id === "vvo") return activeDrsvOverlays.vvo
+
+                return activeDrsvOverlays.landslide
+              }).map((ov) => (
+                <span key={ov.id} className="inline-flex items-center gap-1.5">
+                  <span
+                    className="h-2.5 w-2.5 rounded-sm"
+                    style={{ backgroundColor: ov.swatch }}
+                  />
+                  {ov.label}
+                </span>
+              ))}
+            </div>
+          ) : null}
 
           {/* Mode Legend (Namenska raba / Omejitve) */}
           {mapMode === "namenska" || mapMode === "omejitve" ? (

@@ -217,7 +217,7 @@ describe("buildUnicodeAnalizaPdf (S33 PDF Dossier v2)", () => {
     expect(Buffer.from(pdfBytes.slice(0, 5)).toString("ascii")).toBe("%PDF-")
 
     const parsedDoc = await PDFDocument.load(pdfBytes)
-    expect(parsedDoc.getPageCount()).toBeGreaterThanOrEqual(3)
+    expect(parsedDoc.getPageCount()).toBeGreaterThanOrEqual(9)
 
     const extracted = extractPdfStreamsText(pdfBytes)
     expect(extracted.toLowerCase()).not.toContain("elaborat")
@@ -243,6 +243,6 @@ describe("buildUnicodeAnalizaPdf (S33 PDF Dossier v2)", () => {
 
     expect(Buffer.from(pdfBytes.slice(0, 5)).toString("ascii")).toBe("%PDF-")
     const parsedDoc = await PDFDocument.load(pdfBytes)
-    expect(parsedDoc.getPageCount()).toBeGreaterThanOrEqual(3)
+    expect(parsedDoc.getPageCount()).toBeGreaterThanOrEqual(9)
   })
 })
