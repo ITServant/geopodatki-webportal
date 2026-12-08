@@ -2,7 +2,7 @@
 title: "Politika piškotkov in lokalne shrambe"
 slug: "piskotki"
 description: "Pregled nujnih piškotkov, lokalne shrambe brskalnika za orodje Moje parcele ter anonimizirane analitike Umami na geopodatki.si."
-updatedAt: "2026-12-07"
+updatedAt: "2026-12-08"
 category: "pravno"
 ---
 
@@ -12,13 +12,14 @@ Portal **geopodatki.si** uporablja minimalen nabor piškotkov in lokalne shrambe
 
 ## 1. Nujni piškotki za delovanje
 
-- **`NEXT_LOCALE`:** Ohranja izbrani jezik uporabniškega vmesnika.
-- **`gp_beta_entitlement`:** Podpisan HttpOnly piškotek, ki si zapomni uspešno aktivirano promocijsko kodo za testni dostop do plačljivih izvozov.
+- **Jezikovna nastavitev** (`NEXT_LOCALE`): Ohranja izbrani jezik uporabniškega vmesnika.
+- **Seja uporabnika** (`better-auth.session_token`): Podpisan HttpOnly piškotek za varno prijavo v račun in upravljanje ključev API.
+- **Promocijski dostop** (`gp_beta_entitlement`): Podpisan HttpOnly piškotek, ki si zapomni uspešno aktivirano promocijsko kodo za testni dostop do plačljivih prenosov.
 - **Soglasje za piškotke:** Shranjuje vašo izbiro glede dovoljenih kategorij piškotkov.
 
-## 2. Lokalna shramba brskalnika (`localStorage`)
+## 2. Lokalna shramba brskalnika (localStorage)
 
-Za funkcionalnosti **Moje parcele** in shranjevanje združenih gradbenih parcel (`gp_workspace_parcels_v1`, `gp_workspace_merged_groups_v1`) se podatki shranjujejo izključno lokalno v vašem brskalniku in se brez vaše izrecne akcije ne pošiljajo na zunanje strežnike.
+Za funkcionalnosti **Moje parcele**, zgodovino zadnjih ogledov ter priljubljene parcele se uporabljajo lokalni ključi `gp_recent_parcels_v1`, `gp_favorite_parcels_v1`, `gp_workspace_parcels_v1` in `gp_workspace_merged_groups_v1`. Pri neprijavljenih obiskovalcih ostanejo podatki izključno v vašem brskalniku; prijavljenim uporabnikom se priljubljene in zadnje parcele sinhronizirajo z uporabniškim računom.
 
 ## 3. Brezoglasna statistika obiska (Umami)
 

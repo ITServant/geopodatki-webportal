@@ -8,10 +8,12 @@
     "dev": "tsc -w",
     "lint": "eslint -c ../../eslint.config.mjs './src/**/*.{ts,js,mjs}'",
     "start": "node dist/index.js",
+    "test": "vitest run src/",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@itservant/core": "workspace:*",
+    "@itservant/mod-accounting-minimax": "workspace:*",
     "@itservant/mod-accounting-vasco": "workspace:*",
     "@itservant/mod-cadastre": "workspace:*",
     "@itservant/mod-commerce": "workspace:*",
@@ -29,7 +31,8 @@
     "@repo/typescript-config": "workspace:*",
     "@types/node": "catalog:",
     "@types/nodemailer": "^8.0.2",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "engines": {
     "node": "^24.0.0"

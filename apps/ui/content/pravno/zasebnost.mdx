@@ -1,8 +1,8 @@
 ---
 title: "Varstvo osebnih podatkov (GDPR in ZVOP-2)"
 slug: "zasebnost"
-description: "Politika zasebnosti platforme geopodatki.si v skladu z uredbo GDPR in zakonom ZVOP-2, pojasnilo glede ne-obdelave EMŠO in lastnikov parcel ter pravice posameznikov."
-updatedAt: "2026-12-07"
+description: "Politika zasebnosti platforme geopodatki.si v skladu z uredbo GDPR in zakonom ZVOP-2, pojasnilo glede ne-obdelave EMŠO, shranjenih parcel, kontaktnega obrazca in izbrisa računa."
+updatedAt: "2026-12-08"
 category: "pravno"
 ---
 
@@ -17,9 +17,12 @@ Družba **ECO VIVO d.o.o.** kot upravljavec portala **geopodatki.si** spoštuje 
 
 ## 2. Katere podatke obdelujemo
 
+- **Uporabniški račun in varnost:** E-poštni naslov, seja Better Auth in biometrični ali strojni ključi Passkey, kadar se prijavite v `/racun`.
 - **Podatki ob naročilu in plačilu:** Ime ali naziv podjetja, e-poštni naslov za dostavo poročila ter podatki o transakciji prek ponudnikov Stripe ali Revolut Business SEPA.
+- **Kontaktni obrazec (`/kontakt`):** Ime, e-pošta, tema in vsebina sporočila za reševanje vaše poizvedbe.
+- **Shranjene parcele in partnerska podoba:** Seznam priljubljenih in zadnjih parcel (`ops.saved_parcel`) ter nastavitve partnerske blagovne podobe in logotipa (`ops.partner_brand` v shrambi RustFS) za prijavljene uporabnike.
 - **Tehnični dnevniki in analitika:** Osnovni varnostni dnevniki strežnika ter anonimizirana statistika obiskov brez sledilnih piškotkov za oglaševanje.
 
-## 3. Vaše pravice po GDPR
+## 3. Pravica do izbrisa računa (GDPR) in zakonska hramba
 
-Kadar obdelujemo vaše kontaktne ali naročniške podatke, imate pravico do dostopa, popravka, izbrisa, omejitve obdelave in prenosljivosti podatkov. Zahtevo lahko pošljete na [podpora@geopodatki.si](mailto:podpora@geopodatki.si).
+Prijavljeni uporabniki lahko na strani `/racun` kadarkoli sprožijo **enoklikni trajni izbris računa**, ki nemudoma prekliče aktivne naročnine Stripe, razveljavi ključe API, izbriše shranjene parcele in partnerske logotipe ter anonimizira osebne podatke. Finančne evidence naročil in računov se hranijo anonimizirano v skladu z zakonsko obveznostjo po **ZDDV-1** in **ZDavP-2** (10 let). Dodatna vprašanja lahko pošljete na [podpora@geopodatki.si](mailto:podpora@geopodatki.si).

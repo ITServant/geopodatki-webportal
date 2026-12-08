@@ -10,6 +10,7 @@ const nextConfig = {
   reactStrictMode: true,
   transpilePackages: [
     "@itservant/core",
+    "@itservant/mod-accounting-minimax",
     "@itservant/mod-telemetry",
     "@repo/design-system",
     "@repo/db",

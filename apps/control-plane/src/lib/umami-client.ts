@@ -6,6 +6,17 @@ export interface UmamiWebsiteStats {
   bounceRate: number
 }
 
+export interface UmamiMetricItem {
+  x: string
+  y: number
+}
+
+export interface UmamiAnalyticsReport extends UmamiWebsiteStats {
+  available: boolean
+  topPages: UmamiMetricItem[]
+  referrers: UmamiMetricItem[]
+}
+
 export async function fetchUmamiStats(
   websiteId: string | null | undefined,
   options?: {
@@ -21,6 +32,7 @@ export async function fetchUmamiStats(
 
   const baseUrl = (
     options?.baseUrl ??
+    process.env.UMAMI_INTERNAL_URL ??
     process.env.UMAMI_BASE_URL ??
     "https://analytics.sluga.me"
   ).replace(/\/$/, "")
@@ -79,5 +91,103 @@ export async function fetchUmamiStats(
     }
   } catch {
     return null
+  }
+}
+
+async function fetchUmamiMetrics(
+  baseUrl: string,
+  websiteId: string,
+  apiToken: string,
+  type: "url" | "referrer",
+  startAt: number,
+  endAt: number,
+  fetchFn: typeof fetch
+): Promise<UmamiMetricItem[]> {
+  try {
+    const url = `${baseUrl}/api/websites/${encodeURIComponent(websiteId)}/metrics?startAt=${startAt}&endAt=${endAt}&type=${type}`
+    const res = await fetchFn(url, {
+      headers: {
+        authorization: `Bearer ${apiToken}`,
+        accept: "application/json",
+      },
+      signal: AbortSignal.timeout(4000),
+    })
+    if (!res.ok) return []
+    const rows = (await res.json()) as { x?: string; y?: number }[]
+    if (!Array.isArray(rows)) return []
+
+    return rows
+      .filter((r) => typeof r.x === "string" && typeof r.y === "number")
+      .slice(0, 10)
+      .map((r) => ({ x: r.x!, y: r.y! }))
+  } catch {
+    return []
+  }
+}
+
+export async function fetchUmamiAnalyticsReport(
+  websiteId: string | null | undefined,
+  options?: {
+    range?: "7d" | "30d"
+    baseUrl?: string
+    apiToken?: string
+    fetchFn?: typeof fetch
+  }
+): Promise<UmamiAnalyticsReport> {
+  const windowDays = options?.range === "7d" ? 7 : 30
+  const fallback: UmamiAnalyticsReport = {
+    available: false,
+    websiteId: websiteId ?? "",
+    windowDays,
+    visitors: 0,
+    pageviews: 0,
+    bounceRate: 0,
+    topPages: [],
+    referrers: [],
+  }
+  if (!websiteId) return fallback
+
+  const baseUrl = (
+    options?.baseUrl ??
+    process.env.UMAMI_INTERNAL_URL ??
+    process.env.UMAMI_BASE_URL ??
+    "https://analytics.sluga.me"
+  ).replace(/\/$/, "")
+  const apiToken = options?.apiToken ?? process.env.UMAMI_API_TOKEN
+  if (!apiToken) return fallback
+
+  const fetchFn = options?.fetchFn ?? fetch
+  const endAt = Date.now()
+  const startAt = endAt - windowDays * 24 * 60 * 60 * 1000
+
+  const [stats, topPages, referrers] = await Promise.all([
+    fetchUmamiStats(websiteId, { windowDays, baseUrl, apiToken, fetchFn }),
+    fetchUmamiMetrics(
+      baseUrl,
+      websiteId,
+      apiToken,
+      "url",
+      startAt,
+      endAt,
+      fetchFn
+    ),
+    fetchUmamiMetrics(
+      baseUrl,
+      websiteId,
+      apiToken,
+      "referrer",
+      startAt,
+      endAt,
+      fetchFn
+    ),
+  ])
+
+  if (!stats) return fallback
+
+  return {
+    available: true,
+    ...stats,
+    topPages,
+    referrers,
   }
 }

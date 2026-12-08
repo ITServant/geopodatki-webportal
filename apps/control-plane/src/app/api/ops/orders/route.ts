@@ -29,10 +29,24 @@ export async function GET(req: NextRequest) {
 
   const [ordersRes, ytdRes, policyRes] = await Promise.all([
     sql.query(
-      `SELECT order_id, tax_regime, payment_method, payment_state, price_version_id, created_at
-       FROM ops.order_ext
-       ORDER BY created_at DESC
-       LIMIT 30`
+      `SELECT o.order_id,
+              o.tax_regime,
+              o.payment_method,
+              o.payment_state,
+              o.subscription_status,
+              o.revolut_tx_id,
+              o.created_at,
+              o.acquisition->>'buyerEmail' AS buyer_email,
+              COALESCE(p.sku, o.price_version_id::text) AS sku,
+              COALESCE(pv.unit_amount_cents, 0) AS unit_amount_cents,
+              ao.status AS minimax_status,
+              ao.invoice_number AS minimax_invoice_number
+       FROM ops.order_ext o
+       LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+       LEFT JOIN pricing.product p ON p.id = pv.product_id
+       LEFT JOIN ops.accounting_outbox ao ON ao.order_id = o.order_id
+       ORDER BY o.created_at DESC
+       LIMIT 40`
     ),
     sql.query<{ ytd_eur: string | number }>(
       `SELECT COALESCE(ytd_eur, 0) AS ytd_eur

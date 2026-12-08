@@ -7,7 +7,8 @@ const REGISTRY_LINKS = [
   { href: "/pravno/viri#mnvp-pis", label: "MNVP PIS (NRP_OPN)" },
   { href: "/pravno/viri#gurs-zkgji", label: "GURS ZKGJI (komunalni vodi)" },
   { href: "/pravno/viri#mkgp-gerk", label: "MKGP GERK (relief in naklon)" },
-  { href: "/pravno/viri#mk-evrd", label: "MK / ZVKD eVRD in ARSO" },
+  { href: "/pravno/viri#drsv-geozs", label: "DRSV / ARSO in GeoZS" },
+  { href: "/pravno/viri#mk-evrd", label: "MK / ZVKD eVRD in OPN" },
 ] as const
 
 const TOOL_LINKS = [

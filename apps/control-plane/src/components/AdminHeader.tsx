@@ -1,5 +1,6 @@
 "use client"
 
+import { PwaInstallAction } from "@itservant/mod-admin-ui/shell"
 import Link from "next/link"
 import { useSyncExternalStore } from "react"
 
@@ -91,6 +92,14 @@ export function AdminHeader() {
         </div>
 
         <div className="flex items-center gap-2">
+          <PwaInstallAction
+            variant="compact"
+            labels={{
+              compactLabel: "Namesti aplikacijo",
+              compactTitle: "Namestite geopodatki Admin kot PWA",
+              installButtonLabel: "Namesti aplikacijo",
+            }}
+          />
           <a
             href="https://geopodatki.si"
             className="hidden rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--gp-ink-muted)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)] sm:inline-flex"

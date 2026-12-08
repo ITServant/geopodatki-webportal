@@ -107,6 +107,9 @@ importers:
       '@itservant/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@itservant/mod-accounting-minimax':
+        specifier: workspace:*
+        version: link:../../packages/mod-accounting-minimax
       '@itservant/mod-admin-ui':
         specifier: workspace:*
         version: link:../../packages/mod-admin-ui
@@ -654,6 +657,9 @@ importers:
       '@itservant/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@itservant/mod-accounting-minimax':
+        specifier: workspace:*
+        version: link:../../packages/mod-accounting-minimax
       '@itservant/mod-accounting-vasco':
         specifier: workspace:*
         version: link:../../packages/mod-accounting-vasco
@@ -703,6 +709,9 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.9(@opentelemetry/api@1.9.1)(@types/node@24.13.2)(happy-dom@20.14.5)(vite@6.4.3(@types/node@24.13.2)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.4)(yaml@2.9.1))
 
   packages/core:
     dependencies:

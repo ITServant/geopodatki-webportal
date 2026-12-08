@@ -44,6 +44,13 @@ const GUIDES_LIST = [
     description:
       "Kaj morate preveriti v katastru nepremičnin, prostorskih aktih OPN in mnenjih mnenjedajalcev pred začetkom postopka legalizacije.",
   },
+  {
+    slug: "poplavna-nevarnost-plazovitost-vvo-in-obcinski-opn",
+    title:
+      "Poplavna nevarnost, plazovitost (GeoZS), vodovarstvena območja in občinski OPN: kaj preveriti pred nakupom parcele",
+    description:
+      "Praktičen vodnik za razumevanje slojev DRSV (Q10/Q100/Q500, VVO, priobalna zemljišča ZV-1), terensko preverjenih plazov GeoZS ter določil občinskih prostorskih načrtov (OPN).",
+  },
 ] as const
 
 const GUIDES = new Map(GUIDES_LIST.map((g) => [g.slug, g]))

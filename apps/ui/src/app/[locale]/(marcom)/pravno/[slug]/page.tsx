@@ -42,7 +42,7 @@ const LEGAL_DOCS = [
     slug: "viri",
     title: "Javni registri, viri podatkov in licence",
     description:
-      "Celoten seznam javnih prostorskih registrov (GURS KN, RPE, MNVP PIS, ZKGJI, MKGP GERK, MK/ZVKD eVRD, ARSO) pod licenco CC BY 4.0.",
+      "Celoten seznam javnih prostorskih registrov (GURS KN, RPE, MNVP PIS, ZKGJI, MKGP GERK, DRSV, GeoZS, MK/ZVKD eVRD, ARSO) pod licenco CC BY 4.0.",
   },
 ] as const
 
@@ -197,7 +197,7 @@ export default async function PravnoDocPage({
               <p className="mb-3 font-mono text-xs font-semibold text-[var(--gp-ink-muted)] uppercase">
                 Pravni in GDPR dokumenti
               </p>
-              <ul className="space-y-1.5 text-sm">
+              <ul className="list-none space-y-1.5 pl-0 text-sm">
                 {LEGAL_DOCS.map((item) => {
                   const active = item.slug === slug
 

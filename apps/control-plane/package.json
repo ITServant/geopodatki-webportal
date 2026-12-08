@@ -15,6 +15,7 @@
   "dependencies": {
     "@better-auth/passkey": "^1.6.19",
     "@itservant/core": "workspace:*",
+    "@itservant/mod-accounting-minimax": "workspace:*",
     "@itservant/mod-admin-ui": "workspace:*",
     "@itservant/mod-ops": "workspace:*",
     "@itservant/mod-telemetry": "workspace:*",

@@ -31,6 +31,19 @@ import {
 import { closeAllAppDbs, getAppDb } from "@repo/db"
 import { createLogging } from "@repo/logging"
 
+import { runBillingDunningTick } from "./billing-dunning.js"
+import {
+  runIncrementalGursDeltaSync,
+  startGursSyncScheduler,
+} from "./gurs-sync-scheduler.js"
+import { processMinimaxAccountingOutbox } from "./minimax-outbox-worker.js"
+import {
+  startOutboxScheduler,
+  startTelemetryScheduler,
+  type TransactionalOutboxSqlClient,
+} from "./outbox-worker.js"
+import { reconcileRevolutSepaTransactions } from "./revolut-sepa-reconciler.js"
+
 const execFileAsync = promisify(execFile)
 
 const { logger } = createLogging({
@@ -61,6 +74,9 @@ export function createWorkerRunner(
       "gurs.incremental_sync",
       "gurs.monthly_reconcile",
       "email.send",
+      "revolut.reconcile_sepa",
+      "billing.dunning_tick",
+      "minimax.sync_outbox",
     ],
     idleIntervalMs: 5000,
     busyIntervalMs: 250,
@@ -264,18 +280,29 @@ export function createWorkerRunner(
     }
   )
 
+  runner.registerHandler(
+    "revolut.reconcile_sepa",
+    async (_payload: Record<string, unknown>, _ctx: JobHandlerContext) => {
+      await reconcileRevolutSepaTransactions({ sql, logger })
+    }
+  )
+
+  runner.registerHandler(
+    "billing.dunning_tick",
+    async (_payload: Record<string, unknown>, _ctx: JobHandlerContext) => {
+      await runBillingDunningTick({ sql, logger })
+    }
+  )
+
+  runner.registerHandler(
+    "minimax.sync_outbox",
+    async (_payload: Record<string, unknown>, _ctx: JobHandlerContext) => {
+      await processMinimaxAccountingOutbox({ sql, logger })
+    }
+  )
+
   return runner
 }
-
-import {
-  runIncrementalGursDeltaSync,
-  startGursSyncScheduler,
-} from "./gurs-sync-scheduler.js"
-import {
-  startOutboxScheduler,
-  startTelemetryScheduler,
-  type TransactionalOutboxSqlClient,
-} from "./outbox-worker.js"
 
 interface PgPoolLike {
   query: <T = Record<string, unknown>>(
@@ -409,11 +436,53 @@ export async function bootstrapWorker(
 
   runner.start()
 
+  const revolutTimer = setInterval(
+    async () => {
+      try {
+        await reconcileRevolutSepaTransactions({ sql, logger })
+      } catch (err) {
+        logger.error("Revolut SEPA reconciliation cycle failed", {
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    },
+    15 * 60 * 1000
+  )
+
+  const dunningTimer = setInterval(
+    async () => {
+      try {
+        await runBillingDunningTick({ sql, logger })
+      } catch (err) {
+        logger.error("Billing dunning cycle failed", {
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    },
+    60 * 60 * 1000
+  )
+
+  const minimaxTimer = setInterval(
+    async () => {
+      try {
+        await processMinimaxAccountingOutbox({ sql, logger })
+      } catch (err) {
+        logger.error("Minimax accounting outbox cycle failed", {
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    },
+    5 * 60 * 1000
+  )
+
   let shuttingDown = false
   const shutdown = async (signal: string) => {
     if (shuttingDown) return
     shuttingDown = true
     logger.info(`Received ${signal}, draining in-flight jobs...`)
+    clearInterval(revolutTimer)
+    clearInterval(dunningTimer)
+    clearInterval(minimaxTimer)
     stopOutboxScheduler()
     stopTelemetryScheduler()
     stopGursSyncScheduler()
