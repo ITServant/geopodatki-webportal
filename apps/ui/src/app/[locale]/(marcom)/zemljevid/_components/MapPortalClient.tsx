@@ -230,7 +230,7 @@ const DRSV_OVERLAYS: {
     label: "Vodovarstvena območja VVO",
     tileUrl:
       "/api/layers/overlay?layer=drsv_vvo&bbox={bbox-epsg-3857}&width=512&height=512",
-    swatch: "#0EA5E9",
+    swatch: "#0D9488",
   },
   {
     id: "landslide",
@@ -1110,6 +1110,8 @@ export function MapPortalClient({
         | { ko: number; st: string; preserveLabel?: string }
         | { lon: number; lat: number; preserveLabel?: string }
     ): Promise<ParcelLookupResult | null> => {
+      const startedAt = Date.now()
+      setIsResolvingParcel(true)
       const seq = ++lookupSeqRef.current
       if (lookupAbortRef.current) {
         lookupAbortRef.current.abort()
@@ -1183,6 +1185,14 @@ export function MapPortalClient({
         return data
       } catch {
         return null
+      } finally {
+        const elapsed = Date.now() - startedAt
+        if (elapsed < 350) {
+          await new Promise((r) => setTimeout(r, 350 - elapsed))
+        }
+        if (seq === lookupSeqRef.current) {
+          setIsResolvingParcel(false)
+        }
       }
     },
     [flyToCoordinates]
@@ -1414,6 +1424,9 @@ export function MapPortalClient({
   )
 
   const resetToWelcome = useCallback(() => {
+    lookupSeqRef.current += 1
+    lookupAbortRef.current?.abort()
+    setIsResolvingParcel(false)
     setMatchedParcel(null)
     setMatchedBuildings(null)
     setMatchedLinkedParcels([])
@@ -1436,6 +1449,17 @@ export function MapPortalClient({
     setSheetState("closed")
     mapRef.current?.fitBounds(SLOVENIA_BOUNDS, { padding: 28 })
   }, [syncSelectedFeatureStates])
+
+  useEffect(() => {
+    const onReset = () => {
+      resetToWelcome()
+    }
+    window.addEventListener("gp:reset-map", onReset)
+
+    return () => {
+      window.removeEventListener("gp:reset-map", onReset)
+    }
+  }, [resetToWelcome])
 
   useEffect(() => {
     const streetBase = pendingLocation?.streetBase?.trim()
@@ -2451,14 +2475,23 @@ export function MapPortalClient({
 
       return (
         <div className="space-y-4">
-          <button
-            type="button"
-            onClick={resetToWelcome}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--gp-ink-muted)] transition hover:text-[var(--gp-accent)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            Nazaj na iskalnik
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={resetToWelcome}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--gp-ink-muted)] transition hover:text-[var(--gp-accent)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Nazaj na iskalnik
+            </button>
+            <button
+              type="button"
+              onClick={resetToWelcome}
+              className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--gp-ink-muted)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
+            >
+              Novo iskanje
+            </button>
+          </div>
 
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
@@ -2938,14 +2971,23 @@ export function MapPortalClient({
 
       return (
         <div className="space-y-4">
-          <button
-            type="button"
-            onClick={resetToWelcome}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--gp-ink-muted)] transition hover:text-[var(--gp-accent)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            Nazaj na iskalnik
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={resetToWelcome}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--gp-ink-muted)] transition hover:text-[var(--gp-accent)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Nazaj na iskalnik
+            </button>
+            <button
+              type="button"
+              onClick={resetToWelcome}
+              className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--gp-ink-muted)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
+            >
+              Novo iskanje
+            </button>
+          </div>
 
           <div className="space-y-1">
             <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--gp-accent)]">
@@ -3422,7 +3464,7 @@ export function MapPortalClient({
               />
               {isPreparingPdf
                 ? "Pripravljam dokument ..."
-                : "Pridobivam podatke o zemljišču ..."}
+                : "Pridobivam podatke o parceli ..."}
             </div>
           ) : null}
 

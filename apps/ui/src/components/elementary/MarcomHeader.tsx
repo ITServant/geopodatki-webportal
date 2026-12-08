@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import { Logo } from "@/components/brand/Logo"
 import { ThemeToggle } from "@/components/theme/ThemeToggle"
 import { getSessionCSR } from "@/lib/auth-client"
-import { Link } from "@/lib/navigation"
+import { Link, usePathname } from "@/lib/navigation"
 
 const NAV_LINKS = [
   { href: "/", label: "Zemljevid" },
@@ -22,9 +22,21 @@ const ADVANCED_TOOLS = [
 ] as const
 
 export function MarcomHeader() {
+  const pathname = usePathname()
   const [toolsOpen, setToolsOpen] = useState(false)
   const [isSignedIn, setIsSignedIn] = useState(false)
   const menuRef = useRef<HTMLDivElement | null>(null)
+
+  const handleMapResetClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (
+      typeof window === "undefined" ||
+      (pathname !== "/" && !pathname.startsWith("/zemljevid"))
+    ) {
+      return
+    }
+    e.preventDefault()
+    window.dispatchEvent(new CustomEvent("gp:reset-map"))
+  }
 
   useEffect(() => {
     async function checkSession() {
@@ -58,7 +70,11 @@ export function MarcomHeader() {
       <div className="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
         {/* Left: Logo + Javna beta */}
         <div className="flex min-w-0 shrink-0 items-center gap-2">
-          <Link href="/" className="inline-flex shrink-0 items-center">
+          <Link
+            href="/"
+            onClick={handleMapResetClick}
+            className="inline-flex shrink-0 items-center"
+          >
             <Logo wordmarkPx={22} />
           </Link>
           <span className="hidden rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--gp-ink-muted)] sm:inline-block">
@@ -75,6 +91,7 @@ export function MarcomHeader() {
             <Link
               key={item.href}
               href={item.href}
+              onClick={item.href === "/" ? handleMapResetClick : undefined}
               className="whitespace-nowrap transition hover:text-[var(--gp-ink)]"
             >
               {item.label}

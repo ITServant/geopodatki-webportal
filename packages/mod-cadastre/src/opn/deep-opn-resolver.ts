@@ -169,7 +169,14 @@ export async function resolveDeepOpnForParcel(input: {
       `SELECT municipality_code, municipality_name, is_city_municipality,
               eup_code, eup_name, nrp_code, opn_act_ref, uradni_list_ref, source_url
        FROM cadastre.opn_eup_zones
-       WHERE ST_Intersects(geom, ST_SetSRID(ST_Point($1, $2), 3794))
+       WHERE ST_Intersects(
+         geom,
+         CASE
+           WHEN $1 < 1000 AND $2 < 1000
+             THEN ST_Transform(ST_SetSRID(ST_MakePoint($1, $2), 4326), 3794)
+           ELSE ST_SetSRID(ST_Point($1, $2), 3794)
+         END
+       )
        LIMIT 3`,
       [input.centroidD96TM[0], input.centroidD96TM[1]]
     )

@@ -6,16 +6,16 @@ const LAYER_CONFIG: Record<
 > = {
   drsv_flood: {
     servicePath: "DRSV/Opozorilna_KP_new/MapServer",
-    layers: "show:0,1,2,3,4",
+    layers: "show:4016,4017,4018,4019,4028,4029",
   },
   drsv_vvo: {
     servicePath: "DRSV/Varstvo_voda/MapServer",
-    layers: "show:0,1,2",
+    layers: "show:5360,5361,5362",
   },
   geozs_landslide: {
     servicePath:
       "DRSV/Terensko_preverjeni_zemeljski_in_hribinski_plazovi__GeoZS/MapServer",
-    layers: "show:0",
+    layers: "show:4403",
   },
 }
 
