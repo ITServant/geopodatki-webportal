@@ -104,22 +104,38 @@ export function detectNrpAndEupTags(text) {
   }
 }
 
+function stripHtmlToPlainLines(raw) {
+  const str = String(raw ?? "")
+  if (!/<[a-z][\s\S]*>/i.test(str)) {
+    return str.replaceAll("\r\n", "\n")
+  }
+
+  return str
+    .replaceAll("\r\n", "\n")
+    .replaceAll(/<\/?(?:p|div|h[1-6]|li|tr|br)\b[^>]*>/gi, "\n")
+    .replaceAll(/<[^>]+>/g, " ")
+    .replaceAll("&nbsp;", " ")
+    .replaceAll("&amp;", "in")
+    .replaceAll(/[ \t]{2,}/g, " ")
+}
+
 /**
  * Deterministically splits a consolidated Slovenian OPN decree into
  * article + paragraph chunks while preserving 100 % intact verbatim_text.
  */
 export function splitDecreeIntoArticles(rawText) {
-  const normalized = String(rawText ?? "").replaceAll("\r\n", "\n")
-  const articleHeaderRe = /(?:^|\n)\s*(\d+[a-z]?)\.\s*člen([^\n]*)/gi
+  const normalized = stripHtmlToPlainLines(rawText)
+  const articleHeaderRe =
+    /(?:^|\n)\s*(?:(\d+[a-z]?)\.\s*člen|člen\s+(\d+[a-z]?))([^\n]*)/gi
   const matches = [...normalized.matchAll(articleHeaderRe)]
   const results = []
 
   for (let i = 0; i < matches.length; i += 1) {
     const m = matches[i]
     const next = matches[i + 1]
-    const articleNum = m[1]
+    const articleNum = m[1] || m[2]
     const articleNo = `${articleNum}. člen`
-    const headerSuffix = (m[2] ?? "").replace(/^\s*[-–—:()]*\s*/, "").trim()
+    const headerSuffix = (m[3] ?? "").replace(/^\s*[-–—:()]*\s*/, "").trim()
     const bodyStart = m.index + m[0].length
     const bodyEnd = next ? next.index : normalized.length
     const articleBody = normalized.slice(bodyStart, bodyEnd).trim()

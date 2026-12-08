@@ -222,21 +222,21 @@ const DRSV_OVERLAYS: {
     id: "flood",
     label: "Poplavna nevarnost DRSV",
     tileUrl:
-      "https://geohub.gov.si/ags/rest/services/DRSV/Opozorilna_KP_new/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=png32&transparent=true&f=image&layers=show:0,1,2,3,4",
+      "/api/layers/overlay?layer=drsv_flood&bbox={bbox-epsg-3857}&width=512&height=512",
     swatch: "#2563EB",
   },
   {
     id: "vvo",
     label: "Vodovarstvena območja VVO",
     tileUrl:
-      "https://geohub.gov.si/ags/rest/services/DRSV/Varstvo_voda/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=png32&transparent=true&f=image&layers=show:0,1,2",
+      "/api/layers/overlay?layer=drsv_vvo&bbox={bbox-epsg-3857}&width=512&height=512",
     swatch: "#0EA5E9",
   },
   {
     id: "landslide",
     label: "Plazovitost GeoZS",
     tileUrl:
-      "https://geohub.gov.si/ags/rest/services/DRSV/Terensko_preverjeni_zemeljski_in_hribinski_plazovi__GeoZS/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&size=512,512&imageSR=3857&format=png32&transparent=true&f=image&layers=show:0",
+      "/api/layers/overlay?layer=geozs_landslide&bbox={bbox-epsg-3857}&width=512&height=512",
     swatch: "#D97706",
   },
 ]
@@ -661,7 +661,36 @@ export function MapPortalClient({
       : null
 
   const [isMapMoving, setIsMapMoving] = useState(false)
+  const [isPreparingPdf, setIsPreparingPdf] = useState(false)
   const [mapMode, setMapMode] = useState<MapMode>("kataster")
+
+  const downloadPdfWithProgress = async (url: string, filename: string) => {
+    if (isPreparingPdf) return
+    setIsPreparingPdf(true)
+    try {
+      const res = await fetch(url)
+      if (!res.ok) {
+        window.open(url, "_blank", "noopener,noreferrer")
+
+        return
+      }
+      const blob = await res.blob()
+      const objectUrl = URL.createObjectURL(blob)
+      const anchor = document.createElement("a")
+      anchor.href = objectUrl
+      anchor.download = filename
+      document.body.append(anchor)
+      anchor.click()
+      anchor.remove()
+      setTimeout(() => {
+        URL.revokeObjectURL(objectUrl)
+      }, 4000)
+    } catch {
+      window.open(url, "_blank", "noopener,noreferrer")
+    } finally {
+      setIsPreparingPdf(false)
+    }
+  }
   const [activeDrsvOverlays, setActiveDrsvOverlays] = useState<
     Record<DrsvOverlayId, boolean>
   >({
@@ -2661,10 +2690,8 @@ export function MapPortalClient({
                         aria-hidden="true"
                       />
                     )}
-                    {u.kind}
-                    {u.nearestDistanceM !== null
-                      ? ` (${String(u.nearestDistanceM)} m)`
-                      : ""}
+                    {u.kind} (
+                    {u.opuscenost ? "Ni zaznano" : "Zaznano v bližini"})
                   </span>
                 ))}
               </div>
@@ -2781,15 +2808,21 @@ export function MapPortalClient({
             >
               Poglejte celoten povzetek (brezplačno)
             </Link>
-            <a
-              href={pdfHref}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => {
+                void downloadPdfWithProgress(
+                  pdfHref,
+                  `povzetek-${String(matchedParcel.koId)}-${urlParcelSlug}.pdf`
+                )
+              }}
               className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-center text-sm font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-bg)]"
             >
               <FileText className="h-4 w-4" aria-hidden="true" />
-              Prenesite PDF (brezplačno, brez prijave)
-            </a>
+              {isPreparingPdf
+                ? "Pripravljam dokument ..."
+                : "Prenesite PDF (brezplačno, brez prijave)"}
+            </button>
           </div>
 
           {/* Pressure-free Paid Upgrade Card */}
@@ -2813,14 +2846,20 @@ export function MapPortalClient({
               >
                 Odprite poročilo in CAD
               </Link>
-              <a
-                href="/api/sample-pdf"
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() => {
+                  void downloadPdfWithProgress(
+                    "/api/sample-pdf",
+                    "primer-porocila-geopodatki.pdf"
+                  )
+                }}
                 className="inline-flex text-xs font-medium text-[var(--gp-ink-muted)] underline-offset-4 hover:text-[var(--gp-ink)] hover:underline"
               >
-                Primer poročila (PDF)
-              </a>
+                {isPreparingPdf
+                  ? "Pripravljam dokument ..."
+                  : "Primer poročila (PDF)"}
+              </button>
             </div>
           </div>
         </div>
@@ -3370,6 +3409,22 @@ export function MapPortalClient({
               })}
             </div>
           </div>
+
+          {isResolvingParcel || isPreparingPdf ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="gp-map-overlay pointer-events-none absolute top-16 right-4 z-30 inline-flex items-center gap-2 rounded-full border border-[var(--gp-accent)]/40 bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-ink)] shadow-md backdrop-blur-md"
+            >
+              <span
+                className="h-2 w-2 animate-pulse rounded-full bg-[var(--gp-accent)]"
+                aria-hidden="true"
+              />
+              {isPreparingPdf
+                ? "Pripravljam dokument ..."
+                : "Pridobivam podatke o zemljišču ..."}
+            </div>
+          ) : null}
 
           {activeDrsvOverlays.flood ||
           activeDrsvOverlays.vvo ||

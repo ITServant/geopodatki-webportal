@@ -4,15 +4,15 @@
   color-scheme: light;
 
   /* Surface & Paper */
-  --gp-bg: #fafaf9;
+  --gp-bg: #faf8f5;
   --gp-surface: #ffffff;
-  --gp-surface-muted: #f1f5f9;
+  --gp-surface-muted: #f3efe8;
 
   /* Ink & Borders */
-  --gp-ink: #0f172a;
-  --gp-ink-muted: #475569;
-  --gp-line: #e2e8f0;
-  --gp-border: #e2e8f0;
+  --gp-ink: #14171a;
+  --gp-ink-muted: #4b5563;
+  --gp-line: #e2ddd5;
+  --gp-border: #e2ddd5;
   --gp-line-control: #64748b;
 
   /* Brand Accent */
@@ -34,30 +34,30 @@
   color-scheme: dark;
 
   /* Surface & Paper */
-  --gp-bg: #0b111a;
-  --gp-surface: #131c2b;
-  --gp-surface-muted: #1e293b;
+  --gp-bg: #0f1419;
+  --gp-surface: #161d24;
+  --gp-surface-muted: #1f2832;
 
   /* Ink & Borders */
-  --gp-ink: #f8fafc;
-  --gp-ink-muted: #94a3b8;
-  --gp-line: #1e293b;
-  --gp-border: #1e293b;
-  --gp-line-control: #64748b;
+  --gp-ink: #f3f4f6;
+  --gp-ink-muted: #9ca3af;
+  --gp-line: #28323e;
+  --gp-border: #28323e;
+  --gp-line-control: #4b5563;
 
   /* Brand Accent */
-  --gp-accent: #f97316;
-  --gp-accent-strong: #ea580c;
-  --gp-accent-contrast: #0b111a;
+  --gp-accent: #d96b3e;
+  --gp-accent-strong: #b4532a;
+  --gp-accent-contrast: #ffffff;
 
   /* Status */
-  --gp-status-ok: #0f766e;
-  --gp-status-warn: #b45309;
-  --gp-status-danger: #b91c1c;
+  --gp-status-ok: #14b8a6;
+  --gp-status-warn: #f59e0b;
+  --gp-status-danger: #ef4444;
   --gp-status-contrast: #ffffff;
 
   /* Navigation */
-  --gp-nav-bg: rgb(19 28 43 / 0.9);
+  --gp-nav-bg: rgb(15 20 25 / 0.92);
 }
 
 @theme inline {

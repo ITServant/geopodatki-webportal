@@ -21,25 +21,14 @@ export const dynamic = "force-dynamic"
 
 const FALLBACK_TENANTS: TenantRow[] = [
   {
-    brandId: "brand-alpha",
-    displayName: "Brand Alpha",
-    segment: "smb",
-    tier: "foundation",
-    buildSha: "staging",
-    entitlementMode: "legacy_unmanaged",
-    healthStatus: "healthy",
-    effectiveModules: ["consent", "forms", "geo", "rental", "reservations"],
-    visitors30d: null,
-  },
-  {
-    brandId: "brand-beta",
-    displayName: "Brand Beta",
-    segment: "smb",
-    tier: "foundation",
-    buildSha: "staging",
-    entitlementMode: "legacy_unmanaged",
-    healthStatus: "healthy",
-    effectiveModules: ["consent", "forms", "geo", "rental", "reservations"],
+    brandId: "geopodatki",
+    displayName: "geopodatki.si",
+    segment: "B2C in B2B",
+    tier: "produkcija",
+    buildSha: "aktivno",
+    entitlementMode: "paketno",
+    healthStatus: "deluje",
+    effectiveModules: ["kataster", "opn", "drsv", "pdf", "dxf"],
     visitors30d: null,
   },
 ]

@@ -441,7 +441,6 @@ export const auth = betterAuth({
       enabled: true,
       maxAge: 30 * 24 * 60 * 60, // 30 days
       strategy: "jwe",
-      refreshCache: true,
     },
   },
   account: {

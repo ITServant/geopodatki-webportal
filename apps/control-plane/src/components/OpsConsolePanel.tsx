@@ -375,59 +375,61 @@ export function OpsConsolePanel() {
   ).length
 
   return (
-    <section className="mx-auto mt-6 max-w-6xl space-y-5 rounded-xl border border-white/[0.08] bg-[#131519] p-5 pb-20 text-zinc-100 md:pb-5">
+    <section className="mt-6 space-y-5 rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-5 pb-20 text-[var(--gp-ink)] md:pb-6">
       {/* 2x2 mobile / 4x1 desktop KPI ploščice */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-lg border border-white/[0.08] bg-zinc-900/70 p-3.5">
+        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface-muted)] p-3.5">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-zinc-400">
+            <span className="text-[11px] font-semibold text-[var(--gp-ink-muted)]">
               Naročila
             </span>
             {pendingSepaCount > 0 ? (
-              <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
+              <span className="rounded-full bg-[var(--gp-status-warn)]/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--gp-status-warn)]">
                 {pendingSepaCount} SEPA
               </span>
             ) : null}
           </div>
-          <p className="mt-1 font-mono text-xl font-semibold text-zinc-100">
+          <p className="gp-num mt-1 font-mono text-xl font-bold text-[var(--gp-ink)]">
             {ordersData ? ordersData.orders.length : "—"}
           </p>
         </div>
 
-        <div className="rounded-lg border border-white/[0.08] bg-zinc-900/70 p-3.5">
-          <span className="text-[11px] font-medium text-zinc-400">
+        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface-muted)] p-3.5">
+          <span className="text-[11px] font-semibold text-[var(--gp-ink-muted)]">
             Naročnine
           </span>
-          <p className="mt-1 font-mono text-xl font-semibold text-emerald-300">
+          <p className="gp-num mt-1 font-mono text-xl font-bold text-[var(--gp-status-ok)]">
             {ordersData ? activeSubsCount : "—"}
           </p>
         </div>
 
-        <div className="rounded-lg border border-white/[0.08] bg-zinc-900/70 p-3.5">
-          <span className="text-[11px] font-medium text-zinc-400">Vračila</span>
-          <p className="mt-1 font-mono text-xl font-semibold text-zinc-100">
+        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface-muted)] p-3.5">
+          <span className="text-[11px] font-semibold text-[var(--gp-ink-muted)]">
+            Vračila
+          </span>
+          <p className="gp-num mt-1 font-mono text-xl font-bold text-[var(--gp-ink)]">
             {ordersData ? refundsCount : "—"}
           </p>
         </div>
 
-        <div className="rounded-lg border border-white/[0.08] bg-zinc-900/70 p-3.5">
-          <span className="text-[11px] font-medium text-zinc-400">
+        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface-muted)] p-3.5">
+          <span className="text-[11px] font-semibold text-[var(--gp-ink-muted)]">
             Prihodki (YTD)
           </span>
-          <p className="mt-1 font-mono text-xl font-semibold text-orange-300">
+          <p className="gp-num mt-1 font-mono text-xl font-bold text-[var(--gp-accent)]">
             {ordersData
               ? `${ordersData.ytdEur.toFixed(2).replace(".", ",")} €`
               : "—"}
           </p>
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--gp-border)] pb-3">
         <div>
-          <h2 className="text-sm font-semibold tracking-wide text-zinc-100 uppercase">
-            geopodatki.si · mod-ops Operator Console
+          <h2 className="text-sm font-bold tracking-tight text-[var(--gp-ink)]">
+            Upravljanje naročil, sporočil in analitike
           </h2>
-          <p className="font-mono text-xs text-zinc-400">
-            ops.* / pricing.* · Single Write Path (ADR-0002)
+          <p className="font-mono text-xs text-[var(--gp-ink-muted)]">
+            geopodatki.si · enotna operativna plošča
           </p>
         </div>
         <div className="flex flex-wrap gap-2 text-xs">
@@ -437,9 +439,9 @@ export function OpsConsolePanel() {
               "contacts",
               "analytics",
               "accounting",
-              "commands",
-              "companies",
               "opn_rules",
+              "companies",
+              "commands",
               "sql",
             ] as const
           ).map((t) => (
@@ -453,10 +455,10 @@ export function OpsConsolePanel() {
                 if (t === "analytics") void loadAnalytics()
                 if (t === "accounting") void loadAccounting()
               }}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-mono ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition ${
                 tab === t
-                  ? "bg-orange-500 text-zinc-950"
-                  : "bg-zinc-800 text-zinc-300"
+                  ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
+                  : "border border-[var(--gp-border)] bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
               }`}
             >
               <span>
@@ -470,10 +472,14 @@ export function OpsConsolePanel() {
                         ? "Analitika (Umami)"
                         : t === "accounting"
                           ? "Računovodstvo (Minimax)"
-                          : t}
+                          : t === "companies"
+                            ? "Podjetja"
+                            : t === "commands"
+                              ? "Napredno: Ukazi"
+                              : "Napredno: SQL"}
               </span>
               {t === "contacts" && unreadContactsCount > 0 ? (
-                <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                <span className="rounded-full bg-[var(--gp-status-danger)] px-1.5 py-0.5 text-[10px] font-bold text-white">
                   {unreadContactsCount}
                 </span>
               ) : null}

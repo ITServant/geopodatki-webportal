@@ -23,7 +23,7 @@ export interface GeopodatkiVectorLogoOptions {
 
 /**
  * Draws the exact `ge◎podatki` datum-ring vector mark from Logo.tsx:
- * 270° primary arc (#14171A), 90° NE bearing arc (#B4532A), 4 subtle ticks,
+ * outer ring (#14171A), 90° NE bearing quadrant (#B4532A), 4 cardinal ticks,
  * and center datum dot (#B4532A) in a 24x24 viewBox scaled to `size` pt.
  */
 export function drawGeopodatkiMark(
@@ -35,32 +35,31 @@ export function drawGeopodatkiMark(
 ): void {
   const s = size / 24
   const topY = y + size
-  const strokeWidth = (size <= 16 ? 3.2 : 2.8) * s
+  const strokeWidth = Math.max(0.9, (size <= 16 ? 3 : 2.6) * s)
+  const cx = x + 12 * s
+  const cy = y + 12 * s
 
-  // 270° primary arc (3 o'clock clockwise to 12 o'clock)
-  page.drawSvgPath("M 20.42 13.18 A 8.5 8.5 0 1 1 10.82 3.58", {
-    x,
-    y: topY,
-    scale: s,
+  // Full crisp outer datum circle (#14171A)
+  page.drawCircle({
+    x: cx,
+    y: cy,
+    size: 8.5 * s,
     borderColor: GP_PDF_PALETTE.ink,
     borderWidth: strokeWidth,
-    borderLineCap: LineCapStyle.Butt,
   })
-  // 90° NE data/bearing quadrant arc (12 o'clock to 3 o'clock)
+  // 90° NE data/bearing quadrant arc (12 o'clock to 3 o'clock) in terracotta
   page.drawSvgPath("M 13.18 3.58 A 8.5 8.5 0 0 1 20.42 10.82", {
     x,
     y: topY,
     scale: s,
     borderColor: accentColor,
-    borderWidth: strokeWidth,
+    borderWidth: strokeWidth * 1.08,
     borderLineCap: LineCapStyle.Butt,
   })
   // 4 cardinal datum ticks
-  const cx = x + 12 * s
-  const cy = y + 12 * s
-  const rInner = 6.2 * s
-  const rOuter = 9.4 * s
-  const tickWidth = Math.max(0.45, 0.9 * s)
+  const rInner = 5.8 * s
+  const rOuter = 9.8 * s
+  const tickWidth = Math.max(0.5, s)
   const ticks: [number, number, number, number][] = [
     [cx, cy + rInner, cx, cy + rOuter],
     [cx, cy - rInner, cx, cy - rOuter],
@@ -79,7 +78,7 @@ export function drawGeopodatkiMark(
   page.drawCircle({
     x: cx,
     y: cy,
-    size: (size <= 16 ? 2.8 : 2.5) * s,
+    size: (size <= 16 ? 2.8 : 2.6) * s,
     color: accentColor,
   })
 }
@@ -105,8 +104,8 @@ export function drawGeopodatkiVectorLogo(
   const fontSize = options.fontSize ?? 15
   const boldFont = options.boldFont
   const geWidth = boldFont.widthOfTextAtSize("ge", fontSize)
-  const markSize = fontSize * 0.74
-  const gap = fontSize * 0.04
+  const markSize = fontSize * 0.78
+  const gap = fontSize * 0.05
 
   page.drawText("ge", {
     x,
@@ -117,7 +116,7 @@ export function drawGeopodatkiVectorLogo(
   })
 
   const markX = x + geWidth + gap
-  const markY = y - fontSize * 0.03
+  const markY = y - fontSize * 0.04
   drawGeopodatkiMark(page, markX, markY, markSize, accentColor)
 
   const podatkiX = markX + markSize + gap

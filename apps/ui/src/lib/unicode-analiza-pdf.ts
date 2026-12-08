@@ -776,7 +776,7 @@ export async function buildUnicodeAnalizaPdf(
   }
   cover.drawText(
     sanitizePdfText(
-      `Viri podatkov: ${elaborate.attribution.sources.join(", ")} (${elaborate.attribution.license})${brand.footerContact ? ` · Kontakt: ${brand.footerContact}` : ""}`
+      `Viri podatkov: GURS KN, GURS DOF025, GURS RPE, MNVP PIS, DRSV, GeoZS in ZVKD (${elaborate.attribution.license})${brand.footerContact ? ` · Kontakt: ${brand.footerContact}` : ""}`
     ),
     {
       x: margin,
@@ -1086,7 +1086,17 @@ export async function buildUnicodeAnalizaPdf(
     }
   }
 
-  drawHeading("Preverjanje legalizacije po GZ-1C")
+  drawHeading("Preverjanje legalizacije po GZ-1 in GZ-1C")
+  const before1968Status =
+    elaborate.legalizationReadiness.existenceBefore1968 === "PASS_LIKELY"
+      ? "izpolnjeno (zakonska domneva gradbenega in uporabnega dovoljenja glede na leto izgradnje v GURS KN)"
+      : (LEGAL_STATUS_SL[
+          elaborate.legalizationReadiness.existenceBefore1968 ?? "UNCERTAIN"
+        ] ?? "ni podatka")
+  drawLine(
+    `• Objekt daljšega obstoja pred 31. 12. 1967 (GZ-1, 150. člen): ${before1968Status}`,
+    { indent: 6, isBold: true }
+  )
   drawLine(
     `• Test obstoja objekta pred 1. 1. 2005: ${LEGAL_STATUS_SL[elaborate.legalizationReadiness.existenceTest2005] ?? elaborate.legalizationReadiness.existenceTest2005}`,
     { indent: 6, isBold: true }
@@ -1178,35 +1188,48 @@ export async function buildUnicodeAnalizaPdf(
 
   const atlasCards = [
     {
+      id: "dof",
       title: "Karta 1: Situacija — Ortofoto DOF025 in katastrski načrt (GURS)",
       img: dofImage,
       bbox: options?.dofBbox ?? atlasBbox,
+      overlayBadge: `Parcela ${elaborate.parcel.parcelNumber} · k. o. ${elaborate.parcel.koName}`,
       legend:
         "Ortofoto DOF025 (GURS) · meja parcele (GURS KN) · tlorisi stavb · največji vrisani pravokotnik.",
       readout: `Parcela ${elaborate.parcel.parcelNumber}, k. o. ${elaborate.parcel.koName} (${String(elaborate.parcel.koId)}) · uradna površina ${formatAreaM2(elaborate.parcel.areaOfficialM2)} · urejenost meje: ${formatBoundaryStatusLabelSl(elaborate.parcel.boundaryStatus)}.`,
     },
     {
+      id: "nrp",
       title: "Karta 2: Namenska raba prostora (MNVP NRP_OPN in EUP)",
       img: nrpImg,
       bbox: atlasBbox,
+      overlayBadge: `${options?.opnEupCode ? `EUP ${options.opnEupCode}` : "EUP v preverjanju"} · ${summary.nrpSplit[0]?.code ?? "NRP"}`,
       legend:
         "Sloj namenske rabe prostora MNVP PIS (EPSG:3794) · meja obravnavane parcele.",
       readout: `${options?.opnEupCode ? `EUP ${options.opnEupCode}${options.opnEupName ? ` (${options.opnEupName})` : ""} · ` : ""}${nrpReadout}`,
     },
     {
+      id: "drsv",
       title:
-        "Karta 3: Poplavna nevarnost, vodovarstvena območja in plazovitost (DRSV / ARSO / GeoZS)",
+        "Karta 3: Poplavna nevarnost, vodovarstvena območja in plazovitost (DRSV / GeoZS)",
       img: drsvImg,
       bbox: atlasBbox,
+      overlayBadge:
+        drsvHazards.length > 0
+          ? `DRSV / GeoZS: ${String(drsvHazards.length)} slojev`
+          : "DRSV / GeoZS: brez aktivnih prekrivanj",
       legend:
         "DRSV opozorilna karta poplav · razredi nevarnosti · meja obravnavane parcele (EPSG:3794).",
       readout: drsvReadout,
     },
     {
+      id: "regimes",
       title:
         "Karta 4: Varovani režimi in kulturna dediščina (GURS OMEJITVE in ZVKD eVRD)",
       img: regimesImg,
       bbox: atlasBbox,
+      overlayBadge: regimesReadout
+        ? "Zaznani varstveni režimi"
+        : "Brez zaznanih varstvenih režimov",
       legend:
         "Vodovarstvena in zavarovana območja · kulturna dediščina · meja parcele (EPSG:3794).",
       readout:
@@ -1214,9 +1237,11 @@ export async function buildUnicodeAnalizaPdf(
         "Na parceli v evidencah varovanih režimov in eVRD ni zaznanih omejitev.",
     },
     {
+      id: "zkgji",
       title: "Karta 5: Gospodarska javna infrastruktura (GURS ZKGJI)",
       img: zkgjiImg,
       bbox: atlasBbox,
+      overlayBadge: `ZKGJI priključki: ${String(elaborate.utilities.length)}`,
       legend:
         "Zbirni kataster gospodarske javne infrastrukture (vodovod, kanalizacija, elektrika) · meja parcele.",
       readout: zkgjiReadout,
@@ -1249,23 +1274,53 @@ export async function buildUnicodeAnalizaPdf(
       card.bbox,
       accentColor
     )
-    if (!card.img) {
-      page.drawRectangle({
-        x: margin + 10,
-        y: y - 26,
-        width: 196,
-        height: 16,
-        color: rgb(1, 1, 1),
-        opacity: 0.88,
-      })
-      page.drawText("Vektorski sloj D96/TM (EPSG:3794)", {
-        x: margin + 14,
-        y: y - 21,
-        size: 7.2,
-        font: bold,
-        color: textMuted,
-      })
+    if (card.id === "zkgji" && elaborate.utilities.length > 0) {
+      const cx = margin + maxWidth / 2
+      const cyMap = y - atlasMapH / 2
+      const utilSlice = elaborate.utilities.slice(0, 4)
+      for (const [uIdx, u] of utilSlice.entries()) {
+        const angle = (uIdx * Math.PI) / 2 + Math.PI / 4
+        const tx = cx + Math.cos(angle) * 115
+        const ty = cyMap + Math.sin(angle) * 75
+        page.drawLine({
+          start: { x: cx, y: cyMap },
+          end: { x: tx, y: ty },
+          thickness: 1.2,
+          color: rgb(0.15, 0.45, 0.75),
+        })
+        page.drawCircle({
+          x: tx,
+          y: ty,
+          size: 4,
+          color: rgb(0.15, 0.45, 0.75),
+        })
+        const uLabel = `${UTILITY_LABEL_SL[u.kind] ?? u.kind}${u.nearestDistanceM !== null ? ` (${formatDecimalSI(u.nearestDistanceM, 1)} m)` : ""}`
+        page.drawText(sanitizePdfText(uLabel), {
+          x: Math.max(margin + 12, Math.min(margin + maxWidth - 135, tx - 30)),
+          y: ty + 8,
+          size: 7.2,
+          font: bold,
+          color: textDark,
+        })
+      }
     }
+    page.drawRectangle({
+      x: margin + 10,
+      y: y - 26,
+      width: 248,
+      height: 17,
+      color: rgb(1, 1, 1),
+      borderColor: borderGray,
+      borderWidth: 0.6,
+      opacity: 0.92,
+    })
+    page.drawText(sanitizePdfText(card.overlayBadge), {
+      x: margin + 15,
+      y: y - 20.5,
+      size: 7.3,
+      font: bold,
+      color: card.img ? accentColor : textMuted,
+    })
     y -= atlasMapH + 14
     drawLine(`Legenda: ${card.legend}`, { size: 8.2, color: textMuted })
     y -= 6

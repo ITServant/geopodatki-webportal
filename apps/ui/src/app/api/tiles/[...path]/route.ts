@@ -62,7 +62,7 @@ function serveLocalTileFallback(
             "content-length": String(len),
             "content-range": `bytes ${String(start)}-${String(end)}/${String(total)}`,
             "accept-ranges": "bytes",
-            "cache-control": "public, max-age=3600",
+            "cache-control": "public, max-age=86400",
           },
         })
       }
@@ -77,7 +77,7 @@ function serveLocalTileFallback(
       "content-type": "application/vnd.pmtiles",
       "content-length": String(total),
       "accept-ranges": "bytes",
-      "cache-control": "public, max-age=3600",
+      "cache-control": "public, max-age=86400",
     },
   })
 }
@@ -140,7 +140,7 @@ async function proxyTileRequest(
       outHeaders.set("accept-ranges", "bytes")
     }
     if (!outHeaders.has("cache-control")) {
-      outHeaders.set("cache-control", "public, max-age=3600")
+      outHeaders.set("cache-control", "public, max-age=86400")
     }
 
     return new Response(method === "HEAD" ? null : upstream.body, {

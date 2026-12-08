@@ -84,8 +84,21 @@ export function isCityMunicipalityName(
   municipality: string | null | undefined
 ): boolean {
   if (!municipality) return false
+  const norm = normalizeMuniName(municipality)
+  if (CITY_MUNI_NORMALIZED_SET.has(norm)) return true
 
-  return CITY_MUNI_NORMALIZED_SET.has(normalizeMuniName(municipality))
+  return Object.keys(CITY_MUNI_CODE_BY_NAME).some((k) => norm.includes(k))
+}
+
+function resolveCityMuniCode(municipality: string): string | null {
+  const norm = normalizeMuniName(municipality)
+  const exact = CITY_MUNI_CODE_BY_NAME[norm]
+  if (exact) return exact
+  for (const [key, code] of Object.entries(CITY_MUNI_CODE_BY_NAME)) {
+    if (norm.includes(key)) return code
+  }
+
+  return null
 }
 
 export type OpnConfidence = "verbatim" | "derived" | "curated" | "unverified"
@@ -162,8 +175,7 @@ export async function resolveDeepOpnForParcel(input: {
     )
 
     const primaryZone = zoneRes.rows[0]
-    const fallbackMuniCode =
-      CITY_MUNI_CODE_BY_NAME[normalizeMuniName(input.municipality)] ?? null
+    const fallbackMuniCode = resolveCityMuniCode(input.municipality)
     const resolvedMuniCode = primaryZone?.municipality_code ?? fallbackMuniCode
     if (!resolvedMuniCode) {
       return {

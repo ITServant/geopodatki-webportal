@@ -51,7 +51,7 @@ export const viewport: Viewport = {
 }
 
 const THEME_INIT_SCRIPT =
-  '(function(){try{var t=localStorage.getItem("gp-theme");if(t==="dark"||t==="light"){document.documentElement.dataset.theme=t;}else{document.documentElement.dataset.theme="light";}}catch(e){document.documentElement.dataset.theme="light";}})();'
+  '(function(){try{var t=localStorage.getItem("gp-theme");if(t==="dark"||t==="light"){document.documentElement.dataset.theme=t;}else{document.documentElement.dataset.theme="dark";}}catch(e){document.documentElement.dataset.theme="dark";}})();'
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

@@ -214,6 +214,9 @@ export function buildElaborateV1(input: ElaborateV1Input): ElaborateV1 {
     hasBuildings && input.buildings.every((b) => b.partsCount > 0)
   const anyYearUnknown =
     hasBuildings && input.buildings.some((b) => b.yearBuilt === null)
+  const anyAfter1967 =
+    hasBuildings &&
+    input.buildings.some((b) => b.yearBuilt !== null && b.yearBuilt > 1967)
   const anyAfter2005 =
     hasBuildings &&
     input.buildings.some((b) => b.yearBuilt !== null && b.yearBuilt > 2005)
@@ -223,6 +226,14 @@ export function buildElaborateV1(input: ElaborateV1Input): ElaborateV1 {
   const extensionSuspected = evaluatedBuildings.some(
     (b) => b.extensionSuspected
   )
+
+  const existenceBefore1968 = !hasBuildings
+    ? "NOT_APPLICABLE"
+    : anyAfter1967
+      ? "FAIL_LIKELY"
+      : anyYearUnknown
+        ? "UNCERTAIN"
+        : "PASS_LIKELY"
 
   const existenceTest2005 = !hasBuildings
     ? "NOT_APPLICABLE"
@@ -380,6 +391,7 @@ export function buildElaborateV1(input: ElaborateV1Input): ElaborateV1 {
     linkedParcels: input.linkedParcels,
     legalizationReadiness: {
       cutoffStatus: input.cutoffStatus ?? "proposed",
+      existenceBefore1968,
       existenceTest2005,
       permitPresumption2006,
       filingHorizon: input.filingHorizon ?? "2030-12-31",

@@ -309,7 +309,21 @@ export default async function AnalizaPage({
                   {formatDateSI(analysis.legalizationReadiness.filingHorizon)}
                 </span>
               </div>
-              <div className="grid gap-3 text-sm sm:grid-cols-3">
+              <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+                  <p className="text-xs text-[var(--gp-ink-muted)]">
+                    Objekt daljšega obstoja pred 31. 12. 1967 (GZ-1, 150. člen)
+                  </p>
+                  <p className="mt-1 font-semibold text-[var(--gp-ink)]">
+                    {analysis.legalizationReadiness.existenceBefore1968 ===
+                    "PASS_LIKELY"
+                      ? "izpolnjeno (zakonska domneva gradbenega in uporabnega dovoljenja glede na leto izgradnje v GURS KN)"
+                      : (LEGAL_STATUS_SL[
+                          analysis.legalizationReadiness.existenceBefore1968 ??
+                            "UNCERTAIN"
+                        ] ?? "ni podatka")}
+                  </p>
+                </div>
                 <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
                   <p className="text-xs text-[var(--gp-ink-muted)]">
                     Test obstoja pred 1. 1. 2005

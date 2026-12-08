@@ -19,7 +19,7 @@ function getSnapshot(): Theme {
 }
 
 function getServerSnapshot(): Theme {
-  return "light"
+  return "dark"
 }
 
 function GeopodatkiDatumMark({ size = 18 }: { size?: number }) {

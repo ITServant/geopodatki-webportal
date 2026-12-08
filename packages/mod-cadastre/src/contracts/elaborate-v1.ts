@@ -148,6 +148,9 @@ const ElaborateNextStepSchema = z.object({
 
 const ElaborateLegalizationReadinessSchema = z.object({
   cutoffStatus: z.enum(["proposed", "enacted", "superseded"]),
+  existenceBefore1968: z
+    .enum(["PASS_LIKELY", "UNCERTAIN", "FAIL_LIKELY", "NOT_APPLICABLE"])
+    .optional(),
   existenceTest2005: z.enum([
     "PASS_LIKELY",
     "UNCERTAIN",

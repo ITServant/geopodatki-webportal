@@ -114,77 +114,83 @@ export function CommandCenterClient({
   }
 
   return (
-    <div className="min-h-screen bg-[var(--gp-bg)] px-6 py-10 text-[var(--gp-ink)]">
-      <div className="mx-auto max-w-7xl space-y-8">
+    <div className="py-8 text-[var(--gp-ink)]">
+      <div className="space-y-8">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--gp-border)] pb-6">
           <div>
-            <p className="text-xs text-zinc-400">Private operations hub</p>
-            <h1 className="mt-1 text-2xl font-medium tracking-tight text-zinc-100">
-              Command center
+            <p className="font-mono text-xs font-medium text-[var(--gp-accent)]">
+              Operativno središče
+            </p>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--gp-ink)]">
+              Nadzorna plošča
             </h1>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-[var(--gp-ink-muted)]">
             <button
               type="button"
               onClick={handleAddPasskey}
-              className="rounded-md border border-emerald-500/40 bg-emerald-950/30 px-3 py-1.5 font-medium text-emerald-200 hover:bg-emerald-900/40"
+              className="rounded-lg border border-[var(--gp-accent)] bg-[var(--gp-accent)] px-3 py-1.5 font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent-strong)]"
             >
               Dodaj ključ Passkey
             </button>
-            <span className="rounded-md border border-white/[0.08] bg-[#131519] px-3 py-1.5">
+            <span className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-3 py-1.5 font-mono">
               Hub: {controlPlaneUrl}
             </span>
-            <span className="rounded-md border border-white/[0.08] bg-[#131519] px-3 py-1.5">
-              Analytics: {umamiBaseUrl}
+            <span className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-3 py-1.5 font-mono">
+              Analitika: {umamiBaseUrl}
             </span>
           </div>
           {passkeyMsg ? (
-            <p className="w-full text-xs text-emerald-300">{passkeyMsg}</p>
+            <p className="w-full text-xs font-medium text-[var(--gp-status-ok)]">
+              {passkeyMsg}
+            </p>
           ) : null}
         </header>
 
-        <section aria-label="Portfolio overview" className="space-y-4">
-          <h2 className="text-sm font-medium text-zinc-200">
-            Portfolio overview
+        <section aria-label="Pregled portfelja" className="space-y-3">
+          <h2 className="text-sm font-semibold text-[var(--gp-ink)]">
+            Pregled storitev in najemnikov
           </h2>
-          <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#131519]/90 backdrop-blur">
+          <div className="overflow-x-auto rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)]">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-white/[0.08] text-zinc-400">
+              <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)]">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Brand</th>
-                  <th className="px-4 py-3 font-medium">Segment</th>
-                  <th className="px-4 py-3 font-medium">Mode</th>
-                  <th className="px-4 py-3 font-medium">Build SHA</th>
-                  <th className="px-4 py-3 font-medium">Health</th>
-                  <th className="px-4 py-3 font-medium">Visitors (30d)</th>
-                  <th className="px-4 py-3 font-medium">Active modules</th>
+                  <th className="px-4 py-3 font-semibold">Storitev</th>
+                  <th className="px-4 py-3 font-semibold">Segment</th>
+                  <th className="px-4 py-3 font-semibold">Režim</th>
+                  <th className="px-4 py-3 font-semibold">Različica</th>
+                  <th className="px-4 py-3 font-semibold">Stanje</th>
+                  <th className="px-4 py-3 font-semibold">
+                    Obiskovalci (30 dni)
+                  </th>
+                  <th className="px-4 py-3 font-semibold">Aktivni moduli</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06]">
+              <tbody className="divide-y divide-[var(--gp-border)]">
                 {tenants.map((tenant) => (
                   <tr key={tenant.brandId}>
-                    <td className="px-4 py-3 font-medium text-zinc-100">
+                    <td className="px-4 py-3 font-semibold text-[var(--gp-ink)]">
                       {tenant.displayName}
-                      <span className="ml-2 text-zinc-500">
+                      <span className="ml-2 font-mono text-[var(--gp-ink-muted)]">
                         ({tenant.brandId})
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-zinc-300">
+                    <td className="px-4 py-3 text-[var(--gp-ink-muted)]">
                       {tenant.segment}
                     </td>
-                    <td className="px-4 py-3 text-zinc-300">
+                    <td className="px-4 py-3 text-[var(--gp-ink-muted)]">
                       {tenant.entitlementMode}
                     </td>
-                    <td className="px-4 py-3 font-mono text-zinc-400">
+                    <td className="px-4 py-3 font-mono text-[var(--gp-ink-muted)]">
                       {tenant.buildSha}
                     </td>
-                    <td className="px-4 py-3 text-zinc-200">
+                    <td className="px-4 py-3 font-medium text-[var(--gp-status-ok)]">
                       {tenant.healthStatus}
                     </td>
-                    <td className="px-4 py-3 text-zinc-300">
+                    <td className="gp-num px-4 py-3 text-[var(--gp-ink)]">
                       {tenant.visitors30d ?? "—"}
                     </td>
-                    <td className="px-4 py-3 text-zinc-400">
+                    <td className="px-4 py-3 font-mono text-[var(--gp-ink-muted)]">
                       {tenant.effectiveModules.join(", ") || "—"}
                     </td>
                   </tr>
@@ -194,17 +200,19 @@ export function CommandCenterClient({
           </div>
         </section>
 
-        <section aria-label="Advisory radar" className="space-y-4">
-          <h2 className="text-sm font-medium text-zinc-200">Advisory radar</h2>
+        <section aria-label="Sistemska opozorila" className="space-y-3">
+          <h2 className="text-sm font-semibold text-[var(--gp-ink)]">
+            Sistemska opozorila in priporočila
+          </h2>
           {errorMsg ? (
-            <p className="rounded-lg border border-red-500/30 bg-red-950/30 px-4 py-2 text-xs text-red-200">
+            <p className="rounded-xl border border-[var(--gp-status-danger)]/40 bg-[var(--gp-status-danger)]/10 px-4 py-2 text-xs text-[var(--gp-status-danger)]">
               {errorMsg}
             </p>
           ) : null}
 
           {alerts.length === 0 ? (
-            <div className="rounded-xl border border-white/[0.08] bg-[#131519]/90 p-6 text-xs text-zinc-400">
-              No open advisory alerts.
+            <div className="rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-5 text-xs text-[var(--gp-ink-muted)]">
+              Trenutno ni odprtih sistemskih opozoril.
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
@@ -214,26 +222,26 @@ export function CommandCenterClient({
                 return (
                   <article
                     key={alert.id}
-                    className="rounded-xl border border-white/[0.08] bg-[#131519]/90 p-5 backdrop-blur"
+                    className="rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-5"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="text-xs text-zinc-400">
+                        <p className="font-mono text-xs text-[var(--gp-ink-muted)]">
                           {alert.brandId} · {alert.ruleCode}
                         </p>
-                        <h3 className="mt-1 text-sm font-medium text-zinc-100">
+                        <h3 className="mt-1 text-sm font-semibold text-[var(--gp-ink)]">
                           {alert.title}
                         </h3>
                       </div>
-                      <span className="rounded border border-white/[0.12] bg-[#0B0C0E] px-2 py-0.5 text-[11px] text-zinc-300">
+                      <span className="rounded-full border border-[var(--gp-border)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--gp-ink)]">
                         {alert.severity}
                       </span>
                     </div>
-                    <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+                    <p className="mt-2 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
                       {alert.rationale}
                     </p>
                     <div className="mt-4 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-zinc-500">
+                      <span className="text-[11px] text-[var(--gp-ink-muted)]">
                         Status: {alert.status}
                       </span>
                       <button
@@ -246,11 +254,11 @@ export function CommandCenterClient({
                             tenant?.effectiveModules ?? ["consent", "forms"]
                           )
                         }
-                        className="rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
+                        className="rounded-lg bg-[var(--gp-accent)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent-strong)] disabled:opacity-50"
                       >
                         {generatingBrand === alert.brandId
-                          ? "Generating..."
-                          : "Generate trial manifest"}
+                          ? "Pripravljam..."
+                          : "Generiraj testni manifest"}
                       </button>
                     </div>
                   </article>
@@ -262,25 +270,27 @@ export function CommandCenterClient({
 
         {preview ? (
           <section
-            aria-label="Generated trial manifest"
-            className="rounded-xl border border-white/[0.12] bg-[#131519] p-5"
+            aria-label="Generiran manifest"
+            className="rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-5"
           >
             <div className="flex items-center justify-between gap-4">
-              <h2 className="text-sm font-medium text-zinc-100">
-                Generated trial manifest ({preview.brandId})
+              <h2 className="text-sm font-semibold text-[var(--gp-ink)]">
+                Generiran manifest ({preview.brandId})
               </h2>
-              <span className="font-mono text-[11px] text-zinc-400">
+              <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
                 {preview.targetPath}
               </span>
             </div>
-            <p className="mt-3 text-xs text-zinc-400">
-              Offline signing command:
+            <p className="mt-3 text-xs text-[var(--gp-ink-muted)]">
+              Ukaz za podpis:
             </p>
-            <pre className="mt-1 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0B0C0E] p-3 font-mono text-[11px] text-zinc-200">
+            <pre className="mt-1 overflow-x-auto rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface-muted)] p-3 font-mono text-[11px] text-[var(--gp-ink)]">
               {preview.cliCommand}
             </pre>
-            <p className="mt-3 text-xs text-zinc-400">Manifest payload:</p>
-            <pre className="mt-1 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0B0C0E] p-3 font-mono text-[11px] text-zinc-300">
+            <p className="mt-3 text-xs text-[var(--gp-ink-muted)]">
+              Vsebina manifesta:
+            </p>
+            <pre className="mt-1 overflow-x-auto rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface-muted)] p-3 font-mono text-[11px] text-[var(--gp-ink)]">
               {preview.manifestJson}
             </pre>
           </section>
