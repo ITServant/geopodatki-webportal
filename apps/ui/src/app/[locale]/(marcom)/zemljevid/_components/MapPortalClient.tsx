@@ -1097,7 +1097,8 @@ export function MapPortalClient({
       const [lon, lat] = toWgs84(coords)
       map.flyTo({
         center: [lon, lat],
-        zoom,
+        zoom: Math.max(map.getZoom(), zoom),
+        duration: 750,
         essential: true,
       })
     },
@@ -1166,11 +1167,11 @@ export function MapPortalClient({
           data.neighborParcels,
           data.linkedParcels
         )
-        if ("ko" in query && mapRef.current) {
+        if (mapRef.current) {
           const targetWgsForFly = data.parcelGeometry
             ? computeParcelBboxCenter(data.parcelGeometry)
             : toWgs84(data.parcel.centroidD96TM)
-          flyToCoordinates(targetWgsForFly, 17.4)
+          flyToCoordinates(targetWgsForFly, 16.5)
         }
         const targetWgs = data.parcelGeometry
           ? computeParcelBboxCenter(data.parcelGeometry)
@@ -1351,6 +1352,14 @@ export function MapPortalClient({
         coords: item.centroid,
       })
       setSheetState("peek")
+      if (item.centroid) {
+        const [lon, lat] = toWgs84(item.centroid)
+        void lookupAndHighlightParcel({
+          lon,
+          lat,
+          preserveLabel: item.addressLabel,
+        })
+      }
     },
     [flyToCoordinates, lookupAndHighlightParcel, resolveKoStSuggestion]
   )

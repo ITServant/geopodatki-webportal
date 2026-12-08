@@ -4,6 +4,7 @@ import { PhotonFallbackClient } from "@itservant/mod-cadastre"
 import { NextResponse, type NextRequest } from "next/server"
 
 import {
+  normalizeSlDiacritics,
   searchAddressSuggestions,
   type AddressSuggestion,
 } from "@/lib/geo-summary"
@@ -13,9 +14,12 @@ const WINDOW_MS = 60_000
 const ANON_LIMIT = 120
 const B2B_LIMIT = 600
 const MAX_BUCKETS = 5000
-const SUGGEST_TIMEOUT_MS = 2500
+const SUGGEST_TIMEOUT_MS = 3000
 const PUBLIC_PHOTON_URL = "https://photon.komoot.io/api"
-const SLOVENIA_BBOX = "13.35,45.42,16.61,46.88"
+const PUBLIC_NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+const SLOVENIA_BBOX = "13.37,45.42,16.61,46.88"
+const SLOVENIA_CENTER_LAT = 46.15
+const SLOVENIA_CENTER_LON = 14.99
 const rateBucket = new Map<string, number[]>()
 
 export function resetSuggestRateLimiter(): void {
@@ -172,7 +176,7 @@ function mapPublicPhotonFeature(
   }
 }
 
-async function fetchPublicPhoton(
+async function fetchPublicPhotonOnce(
   q: string,
   limit: number,
   biasLat: number | null,
@@ -182,12 +186,11 @@ async function fetchPublicPhoton(
     const clampedLimit = Math.min(Math.max(limit, 1), 8)
     const url = new URL(PUBLIC_PHOTON_URL)
     url.searchParams.set("q", q)
-    url.searchParams.set("bbox", SLOVENIA_BBOX)
+    url.searchParams.set("lang", "default")
     url.searchParams.set("limit", String(clampedLimit))
-    if (biasLat !== null && biasLon !== null) {
-      url.searchParams.set("lat", String(biasLat))
-      url.searchParams.set("lon", String(biasLon))
-    }
+    url.searchParams.set("lat", String(biasLat ?? SLOVENIA_CENTER_LAT))
+    url.searchParams.set("lon", String(biasLon ?? SLOVENIA_CENTER_LON))
+    url.searchParams.set("bbox", SLOVENIA_BBOX)
     const res = await fetch(url.href, {
       signal: AbortSignal.timeout(SUGGEST_TIMEOUT_MS),
       headers: { Accept: "application/json" },
@@ -201,6 +204,151 @@ async function fetchPublicPhoton(
   } catch {
     return []
   }
+}
+
+async function fetchPublicPhoton(
+  q: string,
+  limit: number,
+  biasLat: number | null,
+  biasLon: number | null
+): Promise<AddressSuggestion[]> {
+  const direct = await fetchPublicPhotonOnce(q, limit, biasLat, biasLon)
+  if (direct.length > 0) return direct
+
+  const ascii = normalizeSlDiacritics(q)
+  if (ascii && ascii !== q) {
+    return fetchPublicPhotonOnce(ascii, limit, biasLat, biasLon)
+  }
+
+  return []
+}
+
+interface NominatimItem {
+  lat?: string
+  lon?: string
+  name?: string
+  display_name?: string
+  category?: string
+  type?: string
+  addresstype?: string
+  address?: {
+    road?: string
+    pedestrian?: string
+    footway?: string
+    house_number?: string
+    postcode?: string
+    city?: string
+    town?: string
+    village?: string
+    municipality?: string
+    suburb?: string
+    quarter?: string
+    country_code?: string
+  }
+}
+
+function mapNominatimItem(item: NominatimItem): AddressSuggestion | null {
+  const lat = Number(item.lat)
+  const lon = Number(item.lon)
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
+  const addr = item.address ?? {}
+  if (addr.country_code && addr.country_code.toLowerCase() !== "si") {
+    return null
+  }
+
+  const street = addr.road ?? addr.pedestrian ?? addr.footway ?? item.name
+  const housenumber = addr.house_number
+  const locality = addr.city ?? addr.town ?? addr.village ?? addr.municipality
+  const streetPart =
+    street && housenumber ? `${street} ${housenumber}` : (street ?? item.name)
+  const label = [streetPart, addr.postcode, locality].filter(Boolean).join(", ")
+  const fallbackLabel =
+    label || item.display_name?.split(",").slice(0, 3).join(",").trim()
+  if (!fallbackLabel) return null
+
+  const hasHouse = Boolean(housenumber?.trim())
+  const isStreet =
+    Boolean(street?.trim()) ||
+    item.category === "highway" ||
+    item.addresstype === "road" ||
+    item.addresstype === "residential"
+
+  return {
+    source: "photon",
+    kind: hasHouse ? "house" : isStreet ? "street" : "settlement",
+    street: street ?? null,
+    housenumber: housenumber ?? null,
+    eid: null,
+    koId: null,
+    koName: null,
+    parcelNumber: null,
+    addressLabel: fallbackLabel,
+    centroid: [lon, lat],
+  }
+}
+
+async function fetchNominatimOnce(
+  q: string,
+  limit: number,
+  timeoutMs: number
+): Promise<AddressSuggestion[]> {
+  if (timeoutMs < 250) return []
+  try {
+    const clampedLimit = Math.min(Math.max(limit, 1), 8)
+    const url = new URL(PUBLIC_NOMINATIM_URL)
+    url.searchParams.set("format", "jsonv2")
+    url.searchParams.set("countrycodes", "si")
+    url.searchParams.set("addressdetails", "1")
+    url.searchParams.set("limit", String(clampedLimit))
+    url.searchParams.set("q", q)
+
+    const res = await fetch(url.href, {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        Accept: "application/json",
+        "Accept-Language": "sl,en;q=0.8",
+        "User-Agent": "geopodatki.si/1.0 (https://geopodatki.si)",
+      },
+    })
+    if (!res.ok) return []
+    const payload = (await res.json()) as NominatimItem[]
+    if (!Array.isArray(payload)) return []
+
+    return payload
+      .map(mapNominatimItem)
+      .filter((item): item is AddressSuggestion => item !== null)
+  } catch {
+    return []
+  }
+}
+
+async function fetchNominatimFallback(
+  q: string,
+  limit: number
+): Promise<AddressSuggestion[]> {
+  const deadline = Date.now() + SUGGEST_TIMEOUT_MS
+  const direct = await fetchNominatimOnce(q, limit, SUGGEST_TIMEOUT_MS)
+  if (direct.length > 0) return direct
+
+  const ascii = normalizeSlDiacritics(q)
+  if (
+    !/\d/.test(ascii) &&
+    ascii.length >= 4 &&
+    !/(ova|eva|ina|ska|ska|ulica|cesta|pot|trg)$/i.test(ascii)
+  ) {
+    for (const suffix of ["ova", "eva", "ska", "a"]) {
+      const remaining = deadline - Date.now()
+      if (remaining < 350) break
+      const hits = await fetchNominatimOnce(
+        `${ascii}${suffix}`,
+        limit,
+        remaining
+      )
+      if (hits.length > 0) return hits
+    }
+  }
+
+  return []
 }
 
 export async function GET(req: NextRequest) {
@@ -293,6 +441,13 @@ export async function GET(req: NextRequest) {
       Math.max(1, maxItems - gursResults.length),
       biasLat,
       biasLon
+    )
+  }
+
+  if (gursResults.length < 5 && photonItems.length === 0) {
+    photonItems = await fetchNominatimFallback(
+      q,
+      Math.max(1, maxItems - gursResults.length)
     )
   }
 

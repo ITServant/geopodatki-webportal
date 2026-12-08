@@ -81,12 +81,22 @@ function setSummaryCache(key: string, value: FreeParcelSummaryResult): void {
   }
 }
 
+export function normalizeSlDiacritics(input: string): string {
+  return input
+    .normalize("NFD")
+    .replaceAll(/[\u{0300}-\u{036F}]/gu, "")
+    .replaceAll("đ", "d")
+    .replaceAll("Đ", "D")
+    .trim()
+}
+
 export async function searchAddressSuggestions(
   query: string,
   limit = 8
 ): Promise<AddressSuggestion[]> {
   const clean = query.trim()
   if (!clean) return []
+  const normalized = normalizeSlDiacritics(clean).toLowerCase()
 
   const pool = getGeoPool()
   if (pool) {
@@ -96,6 +106,8 @@ export async function searchAddressSuggestions(
         ko_id: number
         ko_name: string | null
         parcel_number: string
+        street: string | null
+        house_number: string | null
         search_text: string
         centroid_x: number | null
         centroid_y: number | null
@@ -105,43 +117,96 @@ export async function searchAddressSuggestions(
            a.ko_id,
            p.ko_name,
            a.parcel_number,
+           a.street,
+           a.house_number,
            a.search_text,
            ST_X(a.centroid) AS centroid_x,
            ST_Y(a.centroid) AS centroid_y
          FROM cadastre.address_search a
          LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid
-         WHERE a.search_normalized % public.sl_unaccent($1)
-            OR a.search_normalized ILIKE '%' || public.sl_unaccent($1) || '%'
-         ORDER BY similarity(a.search_normalized, public.sl_unaccent($1)) DESC
+         WHERE a.search_normalized % $1
+            OR a.search_normalized ILIKE '%' || $1 || '%'
+            OR translate(lower(a.search_text), 'čšžćđ', 'cszcd') ILIKE '%' || $1 || '%'
+         ORDER BY similarity(a.search_normalized, $1) DESC
          LIMIT $2`,
-        [clean, limit]
+        [normalized, limit]
       )
 
-      return res.rows.map((r) => ({
-        source: "gurs" as const,
-        eid: r.eid,
-        koId: r.ko_id,
-        koName: r.ko_name,
-        parcelNumber: r.parcel_number,
-        addressLabel: r.search_text,
-        centroid:
-          r.centroid_x !== null && r.centroid_y !== null
-            ? [r.centroid_x, r.centroid_y]
-            : null,
-      }))
+      if (res.rows.length > 0) {
+        return res.rows.map((r) => ({
+          source: "gurs" as const,
+          kind: r.house_number
+            ? ("house" as const)
+            : r.street
+              ? ("street" as const)
+              : undefined,
+          street: r.street,
+          housenumber: r.house_number,
+          eid: r.eid,
+          koId: r.ko_id,
+          koName: r.ko_name,
+          parcelNumber: r.parcel_number,
+          addressLabel: r.search_text,
+          centroid:
+            r.centroid_x !== null && r.centroid_y !== null
+              ? [r.centroid_x, r.centroid_y]
+              : null,
+        }))
+      }
     } catch {
-      // Fallback to offline sample fixtures when Geo DB is unreachable or times out
+      // Fallback to gurs_rpe / offline sample fixtures when Geo DB is unreachable
+    }
+
+    try {
+      const rpeRes = await pool.query<{
+        label: string
+        street: string | null
+        centroid_x: number | null
+        centroid_y: number | null
+      }>(
+        `SELECT
+           u.ulica_ime || COALESCE(', ' || u.naselje_ime, '') AS label,
+           u.ulica_ime AS street,
+           ST_X(ST_Centroid(u.geom)) AS centroid_x,
+           ST_Y(ST_Centroid(u.geom)) AS centroid_y
+         FROM gurs_rpe.ulice u
+         WHERE translate(lower(u.ulica_ime), 'čšžćđ', 'cszcd') ILIKE '%' || $1 || '%'
+         ORDER BY
+           translate(lower(u.ulica_ime), 'čšžćđ', 'cszcd') LIKE $1 || '%' DESC,
+           length(u.ulica_ime) ASC
+         LIMIT $2`,
+        [normalized, limit]
+      )
+      if (rpeRes.rows.length > 0) {
+        return rpeRes.rows.map((r) => ({
+          source: "gurs" as const,
+          kind: "street" as const,
+          street: r.street,
+          housenumber: null,
+          eid: null,
+          koId: null,
+          koName: null,
+          parcelNumber: null,
+          addressLabel: r.label,
+          centroid:
+            r.centroid_x !== null && r.centroid_y !== null
+              ? [r.centroid_x, r.centroid_y]
+              : null,
+        }))
+      }
+    } catch {
+      // gurs_rpe.ulice table may not be present in all environments
     }
   }
 
-  const lower = clean.toLowerCase()
-
   return PRIMER_PRIKAZA_PARCELS.filter(
     (p) =>
-      p.koName.toLowerCase().includes(lower) ||
-      p.municipality.toLowerCase().includes(lower) ||
-      p.parcelNumber.toLowerCase().includes(lower) ||
-      String(p.koId).includes(lower)
+      normalizeSlDiacritics(p.koName).toLowerCase().includes(normalized) ||
+      normalizeSlDiacritics(p.municipality)
+        .toLowerCase()
+        .includes(normalized) ||
+      p.parcelNumber.toLowerCase().includes(normalized) ||
+      String(p.koId).includes(normalized)
   )
     .slice(0, limit)
     .map((p) => ({
