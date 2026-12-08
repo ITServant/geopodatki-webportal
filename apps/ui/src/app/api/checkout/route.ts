@@ -5,9 +5,11 @@ import {
   ANNUAL_BUSINESS_RATE_CARD,
   BUSINESS_RATE_CARD,
   CONSUMER_RATE_CARD,
+  enqueueEmailJob,
   NON_VAT_PRICE_LABEL,
   PREPAID_PRO_SEPA_OPTION,
   SUBSCRIBER_TOPUP_OPTIONS,
+  type MinimalPgQueryClient,
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
@@ -389,6 +391,52 @@ export async function POST(req: NextRequest) {
   }
 
   if (paymentMethod === "bank_transfer") {
+    const referenceSi00 = `SI00 ${orderId.slice(0, 8).toUpperCase()}`
+    const due = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)
+    const dueDateSl = `${String(due.getDate())}. ${String(due.getMonth() + 1)}. ${String(due.getFullYear())}`
+    const iban =
+      process.env.SEPA_RECIPIENT_IBAN?.trim() || "LT00 3250 0000 0000 0000"
+    const bic = process.env.SEPA_RECIPIENT_BIC?.trim() || "REVOLT21"
+    const recipientName =
+      process.env.SEPA_RECIPIENT_NAME?.trim() || "geopodatki.si"
+    const epcQrPayload = [
+      "BCD",
+      "002",
+      "1",
+      "SCT",
+      bic,
+      recipientName,
+      iban.replaceAll(/\s+/g, ""),
+      `EUR${amountEur.toFixed(2)}`,
+      "",
+      referenceSi00,
+      `Plačilo ${catalogItem.nameSl}`,
+    ].join("\n")
+
+    if (buyerEmail && conn) {
+      const pgClient = (
+        getAppDb(conn) as unknown as { $client?: MinimalPgQueryClient }
+      ).$client
+      await enqueueEmailJob(
+        pgClient,
+        {
+          to: buyerEmail,
+          templatePayload: {
+            template: "order_sepa_instructions",
+            orderId,
+            amountEurCents: Math.round(amountEur * 100),
+            iban,
+            bic,
+            recipientName,
+            referenceSi00,
+            dueDateSl,
+            epcQrPayload,
+          },
+        },
+        `sepa-instructions:${orderId}`
+      )
+    }
+
     return NextResponse.json({
       orderId,
       priceVersionId,
@@ -398,7 +446,7 @@ export async function POST(req: NextRequest) {
       amountEur,
       taxClause: NON_VAT_PRICE_LABEL,
       upn: {
-        reference: `SI00 ${orderId.slice(0, 8).toUpperCase()}`,
+        reference: referenceSi00,
         purpose: `Plačilo ${catalogItem.nameSl}`,
         termDays: 15,
       },

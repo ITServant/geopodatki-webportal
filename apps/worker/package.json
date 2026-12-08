@@ -18,18 +18,20 @@
     "@itservant/mod-crm": "workspace:*",
     "@itservant/mod-forms": "workspace:*",
     "@itservant/mod-geo": "workspace:*",
+    "@itservant/mod-ops": "workspace:*",
     "@itservant/mod-reservations": "workspace:*",
     "@itservant/mod-telemetry": "workspace:*",
     "@repo/db": "workspace:*",
-    "@repo/logging": "workspace:*"
+    "@repo/logging": "workspace:*",
+    "nodemailer": "9.0.1"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
     "@types/node": "catalog:",
+    "@types/nodemailer": "^8.0.2",
     "typescript": "catalog:"
   },
   "engines": {
     "node": "^24.0.0"
   }
 }
-

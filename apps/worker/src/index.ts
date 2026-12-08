@@ -24,6 +24,10 @@ import {
   runDeriveStageAndActivate,
   type GursSnapshotBatch,
 } from "@itservant/mod-cadastre"
+import {
+  sendTransactionalEmail,
+  type EmailSendJobPayload,
+} from "@itservant/mod-ops/email"
 import { closeAllAppDbs, getAppDb } from "@repo/db"
 import { createLogging } from "@repo/logging"
 
@@ -56,6 +60,7 @@ export function createWorkerRunner(
       "export-pdf",
       "gurs.incremental_sync",
       "gurs.monthly_reconcile",
+      "email.send",
     ],
     idleIntervalMs: 5000,
     busyIntervalMs: 250,
@@ -244,6 +249,18 @@ export function createWorkerRunner(
       await geoSql("SELECT cadastre_meta.activate_snapshot($1)", [snapshotId])
       await geoSql("ANALYZE cadastre.parcels; ANALYZE cadastre.buildings;")
       logger.info("Completed monthly GURS reconciliation", { snapshotId })
+    }
+  )
+
+  runner.registerHandler(
+    "email.send",
+    async (payload: EmailSendJobPayload, _ctx: JobHandlerContext) => {
+      const result = await sendTransactionalEmail(payload)
+      logger.info("Processed email.send job", {
+        to: payload.to,
+        template: payload.templatePayload.template,
+        mode: result.mode,
+      })
     }
   )
 

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 
+import { enqueueEmailJob, type MinimalPgQueryClient } from "@itservant/mod-ops"
 import { getAppDb, sql } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
@@ -264,6 +265,47 @@ export async function POST(req: NextRequest) {
 
       return { id: messageId, createdAt }
     })
+
+    const pgClient = (db as unknown as { $client?: MinimalPgQueryClient })
+      .$client
+    const notifyTo =
+      process.env.SMTP_NOTIFY_TO?.trim() || "podpora@geopodatki.si"
+    const topicLabel = parsed.data.subject?.trim() || parsed.data.category
+    const preview = parsed.data.message.slice(0, 320)
+
+    await Promise.all([
+      enqueueEmailJob(
+        pgClient,
+        {
+          to: normalizedEmail,
+          templatePayload: {
+            template: "contact_received",
+            senderName: parsed.data.fullName.trim(),
+            senderEmail: normalizedEmail,
+            topic: topicLabel,
+            messagePreview: preview,
+            isAdminAlert: false,
+          },
+        },
+        `contact-confirm:${result.id}`
+      ),
+      enqueueEmailJob(
+        pgClient,
+        {
+          to: notifyTo,
+          replyTo: normalizedEmail,
+          templatePayload: {
+            template: "contact_received",
+            senderName: parsed.data.fullName.trim(),
+            senderEmail: normalizedEmail,
+            topic: topicLabel,
+            messagePreview: preview,
+            isAdminAlert: true,
+          },
+        },
+        `contact-admin:${result.id}`
+      ),
+    ])
 
     return NextResponse.json(
       {

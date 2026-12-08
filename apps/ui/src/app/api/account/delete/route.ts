@@ -1,3 +1,4 @@
+import { enqueueEmailJob, type MinimalPgQueryClient } from "@itservant/mod-ops"
 import { getAppDb, sql } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
@@ -128,6 +129,26 @@ export async function POST(req: NextRequest) {
 
     if (logoKeyToDelete) {
       await deleteObjectKey(logoKeyToDelete)
+    }
+
+    const userEmail = session.user.email?.trim()
+    if (userEmail) {
+      const now = new Date()
+      const deletedAtSl = `${String(now.getDate())}. ${String(now.getMonth() + 1)}. ${String(now.getFullYear())}`
+      const pgClient = (db as unknown as { $client?: MinimalPgQueryClient })
+        .$client
+      await enqueueEmailJob(
+        pgClient,
+        {
+          to: userEmail,
+          templatePayload: {
+            template: "account_deleted_gdpr",
+            email: userEmail,
+            deletedAtSl,
+          },
+        },
+        `gdpr-delete:${userId}`
+      )
     }
 
     const res = NextResponse.json({

@@ -55,3 +55,14 @@ export {
   type QuotaConsumptionResult,
   type ScopedApiKeyRecord,
 } from "./quotas/b2b-quotas.js"
+export {
+  enqueueEmailJob,
+  type EmailSendJobPayload,
+  type MinimalPgQueryClient,
+} from "./email/enqueue.js"
+export {
+  renderEmailTemplate,
+  type EmailTemplateKind,
+  type EmailTemplatePayload,
+  type RenderedEmailTemplate,
+} from "./email/templates.js"

@@ -672,6 +672,9 @@ importers:
       '@itservant/mod-geo':
         specifier: workspace:*
         version: link:../../packages/mod-geo
+      '@itservant/mod-ops':
+        specifier: workspace:*
+        version: link:../../packages/mod-ops
       '@itservant/mod-reservations':
         specifier: workspace:*
         version: link:../../packages/mod-reservations
@@ -684,6 +687,9 @@ importers:
       '@repo/logging':
         specifier: workspace:*
         version: link:../../packages/logging
+      nodemailer:
+        specifier: 9.0.1
+        version: 9.0.1
     devDependencies:
       '@repo/typescript-config':
         specifier: workspace:*
@@ -691,6 +697,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.13.2
+      '@types/nodemailer':
+        specifier: ^8.0.2
+        version: 8.0.2
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -1090,6 +1099,9 @@ importers:
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(knex@3.0.1(pg@8.21.0))(kysely@0.29.5)(pg@8.21.0)
+      nodemailer:
+        specifier: 9.0.1
+        version: 9.0.1
       zod:
         specifier: 'catalog:'
         version: 4.4.3
@@ -1097,6 +1109,9 @@ importers:
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
+      '@types/nodemailer':
+        specifier: ^8.0.2
+        version: 8.0.2
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -10037,6 +10052,9 @@ packages:
 
   '@types/node@24.13.2':
     resolution: {integrity: sha512-fRa09kZTgu8o71KFcDjUFuc7F+dEbZYZmkI0mg5YBTRs0yMKjYHsq/c0urDKeDb+D5qVgXOdFcuu+DZPKOITwA==}
+
+  '@types/nodemailer@8.0.2':
+    resolution: {integrity: sha512-c7M5ox8p0nEOfbJ2E9Qcmt8/QCu/VzsiAhzBiZbvky2PhKZDHpKB3sQHBM5MEZNkCfBOaS6S9//AGPRTNB7IaA==}
 
   '@types/nodemon@1.19.6':
     resolution: {integrity: sha512-vjKuaQOLUA5EY2zkUmWG1ipXbKt9Wd+H/0SiIuHVeH4cHtt6509iRUGH9ZR0iqgUrtj3BrP9KqoTuV3ZCbQcYA==}
@@ -33975,6 +33993,10 @@ snapshots:
   '@types/node@24.13.2':
     dependencies:
       undici-types: 7.18.2
+
+  '@types/nodemailer@8.0.2':
+    dependencies:
+      '@types/node': 24.13.2
 
   '@types/nodemon@1.19.6':
     dependencies:

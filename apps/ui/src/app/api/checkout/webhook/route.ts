@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 
+import { enqueueEmailJob, type MinimalPgQueryClient } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 
@@ -164,6 +165,43 @@ export async function POST(req: NextRequest) {
         [validOrderId, customerId, subscriptionId]
       )
 
+      type MaybeOrderEmailRow =
+        | undefined
+        | { buyer_email?: string | null; amount_cents?: number | string | null }
+      let orderRow: MaybeOrderEmailRow
+      try {
+        const orderInfo = await client.query(
+          `SELECT o.acquisition->>'buyerEmail' AS buyer_email,
+                  COALESCE(pv.unit_amount_cents, 0) AS amount_cents
+           FROM ops.order_ext o
+           LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+           WHERE o.order_id = $1
+           LIMIT 1`,
+          [validOrderId]
+        )
+        orderRow = orderInfo.rows[0] as MaybeOrderEmailRow
+      } catch {
+        orderRow = undefined
+      }
+      const buyerEmail = orderRow?.buyer_email?.trim()
+      if (buyerEmail) {
+        const appUrl =
+          process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+        await enqueueEmailJob(
+          client as unknown as MinimalPgQueryClient,
+          {
+            to: buyerEmail,
+            templatePayload: {
+              template: "order_confirmed",
+              orderId: validOrderId,
+              amountEurCents: Number(orderRow?.amount_cents ?? 0),
+              pdfUrl: `${appUrl}/racun`,
+            },
+          },
+          `order-confirmed:${validOrderId}`
+        )
+      }
+
       return NextResponse.json({
         received: true,
         fulfilled: true,
@@ -238,6 +276,54 @@ export async function POST(req: NextRequest) {
          WHERE stripe_subscription_id = $1`,
         [subId, invoiceId]
       )
+
+      let failedRow:
+        | undefined
+        | {
+            order_id?: string
+            buyer_email?: string | null
+            amount_cents?: number | string | null
+          }
+      try {
+        const failedOrderInfo = await client.query(
+          `SELECT o.order_id,
+                  o.acquisition->>'buyerEmail' AS buyer_email,
+                  COALESCE(pv.unit_amount_cents, 0) AS amount_cents
+           FROM ops.order_ext o
+           LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+           WHERE o.stripe_subscription_id = $1
+           LIMIT 1`,
+          [subId]
+        )
+        failedRow = failedOrderInfo.rows[0] as
+          | undefined
+          | {
+              order_id?: string
+              buyer_email?: string | null
+              amount_cents?: number | string | null
+            }
+      } catch {
+        failedRow = undefined
+      }
+      const failedEmail = failedRow?.buyer_email?.trim()
+      if (failedEmail && failedRow?.order_id) {
+        const appUrl =
+          process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+        await enqueueEmailJob(
+          client as unknown as MinimalPgQueryClient,
+          {
+            to: failedEmail,
+            templatePayload: {
+              template: "subscription_dunning",
+              orderId: failedRow.order_id,
+              stage: 1,
+              amountEurCents: Number(failedRow.amount_cents ?? 0),
+              billingPortalUrl: `${appUrl}/racun`,
+            },
+          },
+          `dunning:${failedRow.order_id}:1:${invoiceId ?? "latest"}`
+        )
+      }
 
       return NextResponse.json({ received: true, pastDueSubscription: subId })
     }
