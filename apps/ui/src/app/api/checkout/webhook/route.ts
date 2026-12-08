@@ -9,8 +9,6 @@ interface DrizzleSessionClient {
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const processedEventIds = new Set<string>()
-const MAX_CACHED_EVENTS = 2000
 
 function verifyStripeSignature(
   rawBody: string,
@@ -48,10 +46,30 @@ function verifyStripeSignature(
   })
 }
 
+function mapStripeSubStatus(
+  raw: string | undefined
+): "active" | "past_due" | "canceled" | "incomplete" | "trialing" {
+  switch (raw) {
+    case "past_due":
+    case "unpaid":
+      return "past_due"
+    case "canceled":
+      return "canceled"
+    case "trialing":
+      return "trialing"
+    case "incomplete":
+    case "incomplete_expired":
+      return "incomplete"
+
+    default:
+      return "active"
+  }
+}
+
 /**
  * Stripe webhook fulfillment: verifies `stripe-signature` HMAC-SHA256,
- * marks `ops.order_ext.payment_state = 'paid'`, and NEVER blocks entitlement
- * on accounting/Minimax failures.
+ * deduplicates persistently via `ops.stripe_webhook_event`, and handles
+ * checkout + subscription lifecycle events.
  */
 export async function POST(req: NextRequest) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim()
@@ -77,7 +95,13 @@ export async function POST(req: NextRequest) {
     type?: string
     data?: {
       object?: {
+        id?: string
         payment_status?: string
+        status?: string
+        customer?: string | null
+        subscription?: string | null
+        cancel_at_period_end?: boolean
+        current_period_end?: number
         metadata?: { order_id?: string }
       }
     }
@@ -86,21 +110,6 @@ export async function POST(req: NextRequest) {
     payload = JSON.parse(rawBody) as typeof payload
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 })
-  }
-
-  if (payload.id && processedEventIds.has(payload.id)) {
-    return NextResponse.json({ received: true, deduplicated: true })
-  }
-
-  const sessionObj = payload.data?.object
-  const orderId = sessionObj?.metadata?.order_id
-  if (
-    payload.type !== "checkout.session.completed" ||
-    sessionObj?.payment_status !== "paid" ||
-    !orderId ||
-    !UUID_RE.test(orderId)
-  ) {
-    return NextResponse.json({ received: true, fulfilled: false })
   }
 
   const db = getAppDb(conn) as unknown as {
@@ -115,20 +124,148 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  await client.query(
-    `UPDATE ops.order_ext
-     SET payment_state = 'paid'
-     WHERE order_id = $1
-       AND payment_state <> 'paid'`,
-    [orderId]
-  )
+  const obj = payload.data?.object
+  const rawOrderId = obj?.metadata?.order_id
+  const validOrderId =
+    rawOrderId && UUID_RE.test(rawOrderId) ? rawOrderId : null
 
   if (payload.id) {
-    if (processedEventIds.size >= MAX_CACHED_EVENTS) {
-      processedEventIds.clear()
+    const dedupeRes = await client.query(
+      `INSERT INTO ops.stripe_webhook_event (event_id, event_type, order_id)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (event_id) DO NOTHING
+       RETURNING event_id`,
+      [payload.id, payload.type ?? "unknown", validOrderId]
+    )
+    if (dedupeRes.rows.length === 0) {
+      return NextResponse.json({ received: true, deduplicated: true })
     }
-    processedEventIds.add(payload.id)
   }
 
-  return NextResponse.json({ received: true, fulfilled: true, orderId })
+  switch (payload.type) {
+    case "checkout.session.completed": {
+      if (obj?.payment_status !== "paid" || !validOrderId) {
+        return NextResponse.json({ received: true, fulfilled: false })
+      }
+      const customerId = typeof obj.customer === "string" ? obj.customer : null
+      const subscriptionId =
+        typeof obj.subscription === "string" ? obj.subscription : null
+
+      await client.query(
+        `UPDATE ops.order_ext
+         SET payment_state = 'paid',
+             stripe_customer_id = COALESCE($2, stripe_customer_id),
+             stripe_subscription_id = COALESCE($3, stripe_subscription_id),
+             subscription_status = CASE
+               WHEN $3 IS NOT NULL THEN 'active'
+               ELSE subscription_status
+             END
+         WHERE order_id = $1`,
+        [validOrderId, customerId, subscriptionId]
+      )
+
+      return NextResponse.json({
+        received: true,
+        fulfilled: true,
+        orderId: validOrderId,
+      })
+    }
+
+    case "customer.subscription.updated": {
+      const subId = obj?.id
+      if (!subId) return NextResponse.json({ received: true, fulfilled: false })
+      const status = mapStripeSubStatus(obj.status)
+      const periodEndSec =
+        typeof obj.current_period_end === "number"
+          ? obj.current_period_end
+          : null
+
+      await client.query(
+        `UPDATE ops.order_ext
+         SET subscription_status = $2,
+             cancel_at_period_end = COALESCE($3, cancel_at_period_end),
+             current_period_end = COALESCE(to_timestamp($4), current_period_end)
+         WHERE stripe_subscription_id = $1`,
+        [subId, status, obj.cancel_at_period_end ?? null, periodEndSec]
+      )
+
+      return NextResponse.json({ received: true, updatedSubscription: subId })
+    }
+
+    case "customer.subscription.deleted": {
+      const subId = obj?.id
+      if (!subId) return NextResponse.json({ received: true, fulfilled: false })
+      await client.query(
+        `UPDATE ops.order_ext
+         SET subscription_status = 'canceled',
+             cancel_at_period_end = true
+         WHERE stripe_subscription_id = $1`,
+        [subId]
+      )
+
+      return NextResponse.json({ received: true, canceledSubscription: subId })
+    }
+
+    case "invoice.paid": {
+      const subId =
+        typeof obj?.subscription === "string" ? obj.subscription : null
+      if (!subId) return NextResponse.json({ received: true, fulfilled: false })
+
+      const invoiceId = typeof obj?.id === "string" ? obj.id : null
+      await client.query(
+        `UPDATE ops.order_ext
+         SET payment_state = 'paid',
+             subscription_status = 'active',
+             dunning_stage = 0,
+             stripe_invoice_id = COALESCE($2, stripe_invoice_id)
+         WHERE stripe_subscription_id = $1`,
+        [subId, invoiceId]
+      )
+
+      return NextResponse.json({ received: true, paidSubscription: subId })
+    }
+
+    case "invoice.payment_failed": {
+      const subId =
+        typeof obj?.subscription === "string" ? obj.subscription : null
+      if (!subId) return NextResponse.json({ received: true, fulfilled: false })
+
+      const invoiceId = typeof obj?.id === "string" ? obj.id : null
+      await client.query(
+        `UPDATE ops.order_ext
+         SET subscription_status = 'past_due',
+             stripe_invoice_id = COALESCE($2, stripe_invoice_id)
+         WHERE stripe_subscription_id = $1`,
+        [subId, invoiceId]
+      )
+
+      return NextResponse.json({ received: true, pastDueSubscription: subId })
+    }
+
+    case "charge.refunded":
+      if (validOrderId) {
+        await client.query(
+          `UPDATE ops.order_ext
+           SET payment_state = 'refunded'
+           WHERE order_id = $1`,
+          [validOrderId]
+        )
+      } else if (typeof obj?.customer === "string") {
+        await client.query(
+          `UPDATE ops.order_ext
+           SET payment_state = 'refunded'
+           WHERE order_id = (
+             SELECT order_id FROM ops.order_ext
+             WHERE stripe_customer_id = $1
+             ORDER BY created_at DESC LIMIT 1
+           )`,
+          [obj.customer]
+        )
+      }
+
+      return NextResponse.json({ received: true, refunded: true })
+
+    default:
+      return NextResponse.json({ received: true, fulfilled: false })
+  }
 }

@@ -176,6 +176,54 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const [subRes, activeCountRes] = await Promise.all([
+      client.query(
+        `SELECT o.order_id
+         FROM ops.order_ext o
+         JOIN pricing.price_version pv ON pv.id = o.price_version_id
+         WHERE o.user_id = $1
+           AND o.payment_state = 'paid'
+           AND COALESCE(o.subscription_status, 'active') IN ('active', 'trialing')
+           AND pv.sku IN (
+             'b2b_pro_monthly', 'b2b_pro_annual', 'b2b_pro_prepaid_6m',
+             'b2b_pro_plus_monthly', 'b2b_pro_plus_annual',
+             'b2b_studio_monthly', 'b2b_studio_annual'
+           )
+           AND o.created_at >= now() - interval '366 days'
+         LIMIT 1`,
+        [userId]
+      ),
+      client.query(
+        `SELECT COUNT(*)::int AS cnt
+         FROM ops.api_key
+         WHERE user_id = $1 AND revoked_at IS NULL`,
+        [userId]
+      ),
+    ])
+
+    if (subRes.rows.length === 0) {
+      return NextResponse.json(
+        {
+          error:
+            "Ustvarjanje API ključev je na voljo izključno naročnikom poslovnih paketov (Pro, Pro+ ali Studio).",
+        },
+        { status: 403 }
+      )
+    }
+
+    const activeCount = Number(
+      (activeCountRes.rows[0] as undefined | { cnt?: number })?.cnt ?? 0
+    )
+    if (activeCount >= 10) {
+      return NextResponse.json(
+        {
+          error:
+            "Dosegli ste največje dovoljeno število aktivnih API ključev (10).",
+        },
+        { status: 400 }
+      )
+    }
+
     await client.query(
       `INSERT INTO ops.api_key (id, user_id, name, key_prefix, key_hash)
        VALUES ($1, $2, $3, $4, $5)`,

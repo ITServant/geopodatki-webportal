@@ -1,3 +1,4 @@
+import { passkeyClient } from "@better-auth/passkey/client"
 import type { BetterAuthClientPlugin } from "better-auth/client"
 import { createAuthClient } from "better-auth/react"
 
@@ -21,7 +22,7 @@ export const authClient = createAuthClient({
     typeof window !== "undefined"
       ? window.location.origin
       : getEnvVar("APP_PUBLIC_URL"),
-  plugins: [strapiAuthClientPlugin, strapiOAuthClientPlugin],
+  plugins: [strapiAuthClientPlugin, strapiOAuthClientPlugin, passkeyClient()],
 })
 
 export const getSessionCSR = async () => {

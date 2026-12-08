@@ -1,3 +1,5 @@
+import { passkey } from "@better-auth/passkey"
+import { getAppDb } from "@repo/db"
 import { betterAuth, type BetterAuthPlugin } from "better-auth"
 import {
   APIError,
@@ -400,8 +402,32 @@ export const strapiOAuthPlugin = {
   },
 } satisfies BetterAuthPlugin
 
+const appDbUrl = getEnvVar("DATABASE_URL_APP")?.trim()
+const appPgClient = appDbUrl
+  ? (
+      getAppDb(appDbUrl) as unknown as {
+        $client?: unknown
+        session?: { client?: unknown }
+      }
+    ).$client
+  : undefined
+
+const authBaseUrl = getEnvVar("APP_PUBLIC_URL") ?? "http://localhost:3000"
+const authRpId = (() => {
+  try {
+    const parsedUrl = new URL(authBaseUrl)
+
+    return parsedUrl.hostname
+  } catch {
+    return "localhost"
+  }
+})()
+
 export const auth = betterAuth({
-  baseURL: getEnvVar("APP_PUBLIC_URL"),
+  ...(Boolean(appPgClient) && {
+    database: appPgClient as Parameters<typeof betterAuth>[0]["database"],
+  }),
+  baseURL: authBaseUrl,
   secret: getEnvVar("BETTER_AUTH_SECRET"),
   trustedOrigins: parseEnvOriginList(process.env.APP_TRUSTED_ORIGINS),
   advanced: getHostOnlyCookieConfig(
@@ -409,7 +435,7 @@ export const auth = betterAuth({
     process.env.NEXT_PUBLIC_APP_SLUG ?? "app"
   ),
 
-  // Stateless mode
+  // Cookie cache (paired with PostgreSQL adapter when DATABASE_URL_APP is set)
   session: {
     cookieCache: {
       enabled: true,
@@ -423,7 +449,16 @@ export const auth = betterAuth({
     storeAccountCookie: true,
   },
 
-  plugins: [strapiAuthPlugin, strapiSessionPlugin, strapiOAuthPlugin],
+  plugins: [
+    strapiAuthPlugin,
+    strapiSessionPlugin,
+    strapiOAuthPlugin,
+    passkey({
+      rpID: authRpId,
+      rpName: "geopodatki.si",
+      origin: authBaseUrl,
+    }) as unknown as BetterAuthPlugin,
+  ],
 })
 
 /**
