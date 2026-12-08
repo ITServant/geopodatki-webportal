@@ -647,11 +647,19 @@ function OpnRulesTabPanel() {
   >("curated")
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
   const [evidenceDist, setEvidenceDist] = useState({
-    A: 24,
-    B: 38,
-    C: 26,
-    D: 12,
+    A: 0,
+    B: 0,
+    C: 0,
+    D: 0,
   })
+  const [coverageRows, setCoverageRows] = useState<
+    {
+      municipality_code: string
+      municipality_name: string
+      eup_zones_count: number
+      articles_count: number
+    }[]
+  >([])
 
   async function publishRule() {
     const res = await fetch("/api/ops/opn-rules", {
@@ -677,9 +685,18 @@ function OpnRulesTabPanel() {
     if (res.ok) {
       const data = (await res.json()) as {
         evidenceDistributionPct?: { A: number; B: number; C: number; D: number }
+        coverageByMunicipality?: {
+          municipality_code: string
+          municipality_name: string
+          eup_zones_count: number
+          articles_count: number
+        }[]
       }
       if (data.evidenceDistributionPct) {
         setEvidenceDist(data.evidenceDistributionPct)
+      }
+      if (data.coverageByMunicipality) {
+        setCoverageRows(data.coverageByMunicipality)
       }
     }
   }
@@ -688,8 +705,9 @@ function OpnRulesTabPanel() {
     <div className="mt-4 space-y-4 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-zinc-900 p-3 font-mono">
         <span>
-          Evidence Class A–D: A: {evidenceDist.A}%, B: {evidenceDist.B}%, C:{" "}
-          {evidenceDist.C}%, D: {evidenceDist.D}%
+          Zanesljivost OPN pravil (A/B/C/D): A: {evidenceDist.A}%, B:{" "}
+          {evidenceDist.B}%, C: {evidenceDist.C}%, D: {evidenceDist.D}% · Mestne
+          občine z globinskim OPN: {coverageRows.length}
         </span>
         <button
           type="button"

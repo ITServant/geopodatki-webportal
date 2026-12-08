@@ -1,4 +1,7 @@
-import { formatBoundaryStatusLabelSl } from "@itservant/mod-cadastre"
+import {
+  formatBoundaryStatusLabelSl,
+  isCityMunicipalityName,
+} from "@itservant/mod-cadastre"
 import { CheckCircle2, FileDown, Lock } from "lucide-react"
 import type { Metadata } from "next"
 import { cookies, headers } from "next/headers"
@@ -136,10 +139,17 @@ export default async function AnalizaPage({
         "pdf_report",
         "dxf_only",
         "bundle_pdf_dxf",
+        "bundle_deep_opn",
         "b2b_pro_monthly",
         "b2b_pro_plus_monthly",
         "b2b_studio_monthly",
+        "b2b_pro_annual",
+        "b2b_pro_plus_annual",
+        "b2b_studio_annual",
         "b2b_pro_prepaid_6m",
+        "topup_pro_single",
+        "topup_pro_plus_single",
+        "topup_studio_single",
       ],
     }),
   ])
@@ -149,10 +159,15 @@ export default async function AnalizaPage({
     consumerSegment.map((item) => [item.sku, item.amountEur])
   )
 
+  const hasDeepOpnCoverage =
+    isCityMunicipalityName(summary.municipality) &&
+    Boolean(analysis.zoning.eupCode) &&
+    analysis.zoning.opnRules.length > 0
+
   const unlockOptions = [
     {
       sku: "dxf_only",
-      title: "CAD paket (DXF + GPKG)",
+      title: "CAD paket (DXF in GPKG)",
       price: priceBySku.get("dxf_only") ?? 9.9,
       desc: "AutoCAD R2018 DXF v EPSG:3794 (D96/TM) in GPKG s 100 m kontekstnim pasom.",
     },
@@ -162,12 +177,19 @@ export default async function AnalizaPage({
       price: priceBySku.get("pdf_report") ?? 14.9,
       desc: "GZ-1C analiza legalizacije, OPN pravila s citati, mnenjedajalci in varna opozorila.",
     },
-    {
-      sku: "bundle_pdf_dxf",
-      title: "Celoten paket (Poročilo + DXF + GPKG)",
-      price: priceBySku.get("bundle_pdf_dxf") ?? 19.9,
-      desc: "Prihranek 4,90 €. Velja tudi za združeno gradbeno parcelo do 5 parcel.",
-    },
+    hasDeepOpnCoverage
+      ? {
+          sku: "bundle_deep_opn",
+          title: "Celoten paket z globinskim OPN (mestna občina)",
+          price: priceBySku.get("bundle_deep_opn") ?? 39,
+          desc: "Vključuje verificirana določila odloka OPN in EUP, DRSV nevarnosti ter DXF in GPKG.",
+        }
+      : {
+          sku: "bundle_pdf_dxf",
+          title: "Celoten paket (Poročilo, DXF in GPKG)",
+          price: priceBySku.get("bundle_pdf_dxf") ?? 19.9,
+          desc: "Prihranek 4,90 €. Velja tudi za združeno gradbeno parcelo do 5 parcel.",
+        },
   ]
 
   const primarySlug = encodeURIComponent(

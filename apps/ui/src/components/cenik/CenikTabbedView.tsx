@@ -138,7 +138,7 @@ export function CenikTabbedView({
             <div
               role="radiogroup"
               aria-label="Plačljivi paketi za zasebnike"
-              className="grid grid-cols-1 gap-6 md:grid-cols-3"
+              className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4"
             >
               {consumerItems
                 .filter((item) => item.sku !== "summary_free")

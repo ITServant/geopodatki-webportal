@@ -41,28 +41,86 @@ export async function GET(req: NextRequest) {
   if (!geoSql) {
     return NextResponse.json({
       rules: [],
+      coverageByMunicipality: [],
       evidenceDistributionPct: DEFAULT_EVIDENCE_DISTRIBUTION,
     })
   }
 
   try {
-    const rulesRes = await geoSql.query(
-      `SELECT rule_id, municipality_id, eup_code, nrp_code, parameter, value,
-              source_act, citation_text, citation_locator, confidence,
-              source_doc, source_url, uradni_list_ref, valid_from, valid_to,
-              reviewed_by, reviewed_at
-       FROM cadastre_meta.opn_rule
-       ORDER BY reviewed_at DESC NULLS LAST, rule_id ASC
-       LIMIT 50`
-    )
+    const loadCoverage = async () => {
+      try {
+        return await geoSql.query<{
+          municipality_code: string
+          municipality_name: string
+          eup_zones_count: number
+          articles_count: number
+        }>(
+          `SELECT z.municipality_code,
+                  z.municipality_name,
+                  COUNT(DISTINCT z.id)::int AS eup_zones_count,
+                  COUNT(DISTINCT a.id)::int AS articles_count
+           FROM cadastre.opn_eup_zones z
+           LEFT JOIN cadastre.opn_decree_articles a
+             ON a.municipality_code = z.municipality_code
+           GROUP BY z.municipality_code, z.municipality_name
+           ORDER BY articles_count DESC, eup_zones_count DESC
+           LIMIT 20`
+        )
+      } catch {
+        return { rows: [] }
+      }
+    }
+
+    const [rulesRes, coverageRes] = await Promise.all([
+      geoSql.query<{ confidence?: string }>(
+        `SELECT rule_id, municipality_id, eup_code, nrp_code, parameter, value,
+                source_act, citation_text, citation_locator, confidence,
+                source_doc, source_url, uradni_list_ref, valid_from, valid_to,
+                reviewed_by, reviewed_at
+         FROM cadastre_meta.opn_rule
+         ORDER BY reviewed_at DESC NULLS LAST, rule_id ASC
+         LIMIT 50`
+      ),
+      loadCoverage(),
+    ])
+
+    const total = rulesRes.rows.length
+    const evidenceDistributionPct =
+      total > 0
+        ? {
+            A: Math.round(
+              (rulesRes.rows.filter((r) => r.confidence === "verbatim").length /
+                total) *
+                100
+            ),
+            B: Math.round(
+              (rulesRes.rows.filter((r) => r.confidence === "derived").length /
+                total) *
+                100
+            ),
+            C: Math.round(
+              (rulesRes.rows.filter((r) => r.confidence === "curated").length /
+                total) *
+                100
+            ),
+            D: Math.round(
+              (rulesRes.rows.filter((r) => r.confidence === "unverified")
+                .length /
+                total) *
+                100
+            ),
+          }
+        : DEFAULT_EVIDENCE_DISTRIBUTION
 
     return NextResponse.json({
       rules: rulesRes.rows,
-      evidenceDistributionPct: DEFAULT_EVIDENCE_DISTRIBUTION,
+      coverageByMunicipality: coverageRes.rows,
+      evidenceDistributionPct,
     })
   } catch {
     return NextResponse.json({
       rules: [],
+      coverageByMunicipality: [],
       evidenceDistributionPct: DEFAULT_EVIDENCE_DISTRIBUTION,
     })
   }

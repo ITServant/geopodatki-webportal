@@ -1,20 +1,43 @@
 import { randomUUID } from "node:crypto"
 
+import { isCityMunicipalityName } from "@itservant/mod-cadastre"
 import {
+  ANNUAL_BUSINESS_RATE_CARD,
   BUSINESS_RATE_CARD,
   CONSUMER_RATE_CARD,
   NON_VAT_PRICE_LABEL,
   PREPAID_PRO_SEPA_OPTION,
+  SUBSCRIBER_TOPUP_OPTIONS,
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
 import { getSessionSSR } from "@/lib/auth"
+import { getGeoPool } from "@/lib/geo-db"
 import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
 
 const checkoutRateLimiter = new BoundedRateLimiter(20, 60_000)
-const SINGLE_PARCEL_SKUS = new Set(["pdf_report", "dxf_only", "bundle_pdf_dxf"])
+const SINGLE_PARCEL_SKUS = new Set([
+  "pdf_report",
+  "dxf_only",
+  "bundle_pdf_dxf",
+  "bundle_deep_opn",
+  "topup_pro_single",
+  "topup_pro_plus_single",
+  "topup_studio_single",
+])
+
+const TOPUP_BY_SKU = SUBSCRIBER_TOPUP_OPTIONS as Record<
+  string,
+  {
+    sku: string
+    requiredTier: string
+    allowedParentSkus: readonly string[]
+    nameSl: string
+    amountEur: number
+  }
+>
 
 const CheckoutRequestSchema = z.object({
   sku: z.string().min(1),
@@ -25,6 +48,7 @@ const CheckoutRequestSchema = z.object({
   taxNumber: z.string().max(32).optional(),
   companyId: z.string().uuid().optional().nullable(),
   parcelEid: z.string().max(64).optional().nullable(),
+  municipality: z.string().max(160).optional().nullable(),
   acquisition: z
     .object({
       utmSource: z.string().max(120).optional(),
@@ -42,6 +66,17 @@ interface DrizzleSessionClient {
 const PAID_SKUS = [
   ...CONSUMER_RATE_CARD.filter((item) => item.amountEur > 0),
   ...BUSINESS_RATE_CARD,
+  ...ANNUAL_BUSINESS_RATE_CARD,
+  ...Object.values(SUBSCRIBER_TOPUP_OPTIONS).map((t) => ({
+    sku: t.sku,
+    segment: "business" as const,
+    nameSl: t.nameSl,
+    amountEur: t.amountEur,
+    taxRegime: "non_vat" as const,
+    vatRate: null,
+    billingPeriod: "one_off" as const,
+    featuresSl: [],
+  })),
   {
     sku: PREPAID_PRO_SEPA_OPTION.sku,
     segment: "business" as const,
@@ -90,6 +125,7 @@ export async function POST(req: NextRequest) {
     taxNumber,
     companyId,
     parcelEid,
+    municipality,
     acquisition,
   } = parsed.data
 
@@ -116,6 +152,120 @@ export async function POST(req: NextRequest) {
       },
       { status: 400 }
     )
+  }
+
+  const topupRule = TOPUP_BY_SKU[sku]
+  if (topupRule) {
+    if (!sessionUserId) {
+      return NextResponse.json(
+        {
+          error:
+            "Dokup paketa po znižani ceni je na voljo izključno prijavljenim naročnikom poslovnih paketov.",
+          code: "FORBIDDEN_TOPUP",
+        },
+        { status: 403 }
+      )
+    }
+    const appConn = process.env.DATABASE_URL_APP?.trim()
+    if (!appConn) {
+      return NextResponse.json(
+        {
+          error: "Baza naročil trenutno ni na voljo.",
+          code: "DB_UNAVAILABLE",
+        },
+        { status: 503 }
+      )
+    }
+    try {
+      const db = getAppDb(appConn) as unknown as {
+        $client?: DrizzleSessionClient
+        session?: { client?: DrizzleSessionClient }
+      }
+      const client = db.$client ?? db.session?.client
+      const subRes = client
+        ? await client.query(
+            `SELECT o.order_id
+             FROM ops.order_ext o
+             JOIN pricing.price_version pv ON pv.id = o.price_version_id
+             WHERE o.user_id = $1
+               AND o.payment_state = 'paid'
+               AND pv.sku = ANY($2)
+               AND o.created_at >= now() - interval '366 days'
+             LIMIT 1`,
+            [sessionUserId, [...topupRule.allowedParentSkus]]
+          )
+        : { rows: [] }
+      if (subRes.rows.length === 0) {
+        return NextResponse.json(
+          {
+            error:
+              "Za ta dokup potrebujete aktivno ustrezno poslovno naročnino.",
+            code: "FORBIDDEN_TOPUP",
+          },
+          { status: 403 }
+        )
+      }
+    } catch {
+      return NextResponse.json(
+        {
+          error: "Preverjanje aktivne naročnine ni uspelo.",
+          code: "FORBIDDEN_TOPUP",
+        },
+        { status: 403 }
+      )
+    }
+  }
+
+  let deepOpnApplied = false
+  if (sku === "bundle_deep_opn") {
+    let resolvedMuni = municipality?.trim() || ""
+    let hasCoverage = false
+    const geoPool = getGeoPool()
+    if (geoPool && parcelEid?.trim()) {
+      try {
+        const parcelRes = await geoPool.query<{
+          municipality: string
+          centroid_d96_x: number
+          centroid_d96_y: number
+        }>(
+          `SELECT municipality, centroid_d96_x, centroid_d96_y
+           FROM cadastre.parcels
+           WHERE eid = $1
+           LIMIT 1`,
+          [parcelEid.trim()]
+        )
+        const pRow = parcelRes.rows[0]
+        if (pRow) {
+          resolvedMuni = pRow.municipality
+          const covRes = await geoPool.query<{ cnt: string | number }>(
+            `SELECT COUNT(*)::int AS cnt
+             FROM cadastre.opn_eup_zones z
+             JOIN cadastre.opn_decree_articles a
+               ON a.municipality_code = z.municipality_code
+             WHERE ST_Intersects(z.geom, ST_SetSRID(ST_Point($1, $2), 3794))
+               AND z.is_city_municipality = true`,
+            [pRow.centroid_d96_x, pRow.centroid_d96_y]
+          )
+          hasCoverage = Number(covRes.rows[0]?.cnt ?? 0) > 0
+        }
+      } catch {
+        hasCoverage = false
+      }
+    } else if (resolvedMuni) {
+      hasCoverage = isCityMunicipalityName(resolvedMuni)
+    }
+
+    if (!isCityMunicipalityName(resolvedMuni) || !hasCoverage) {
+      return NextResponse.json(
+        {
+          error:
+            "Globinski OPN za izbrano parcelo ni na voljo; izberite standardni paket (19,90 €).",
+          code: "DEEP_OPN_UNAVAILABLE",
+        },
+        { status: 400 }
+      )
+    }
+    deepOpnApplied = true
   }
 
   const isProd = process.env.NODE_ENV === "production"
@@ -206,8 +356,8 @@ export async function POST(req: NextRequest) {
 
       await client.query(
         `INSERT INTO ops.order_ext (
-           order_id, user_id, parcel_eid, tax_regime, payment_method, payment_state, price_version_id, acquisition, company_id
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)`,
+           order_id, user_id, parcel_eid, tax_regime, payment_method, payment_state, price_version_id, acquisition, company_id, deep_opn_applied
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)`,
         [
           orderId,
           sessionUserId,
@@ -218,6 +368,7 @@ export async function POST(req: NextRequest) {
           priceVersionId,
           JSON.stringify(enrichedAcquisition),
           companyId ?? null,
+          deepOpnApplied,
         ]
       )
     } catch (err) {
@@ -258,12 +409,12 @@ export async function POST(req: NextRequest) {
     try {
       const appUrl =
         process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+      const isSubscription =
+        catalogItem.segment === "business" &&
+        sku !== PREPAID_PRO_SEPA_OPTION.sku &&
+        !topupRule
       const params = new URLSearchParams({
-        mode:
-          catalogItem.segment === "business" &&
-          sku !== PREPAID_PRO_SEPA_OPTION.sku
-            ? "subscription"
-            : "payment",
+        mode: isSubscription ? "subscription" : "payment",
         success_url: `${appUrl}/racun?checkout=success&order=${orderId}`,
         cancel_url: `${appUrl}/cenik?checkout=cancelled`,
         "line_items[0][quantity]": "1",
@@ -278,13 +429,12 @@ export async function POST(req: NextRequest) {
       if (buyerEmail) {
         params.set("customer_email", buyerEmail)
       }
-      if (
-        catalogItem.segment === "business" &&
-        sku !== PREPAID_PRO_SEPA_OPTION.sku
-      ) {
+      if (isSubscription) {
         params.set(
           "line_items[0][price_data][recurring][interval]",
-          isAnnual ? "year" : "month"
+          isAnnual || billingCycle === "annual" || sku.endsWith("_annual")
+            ? "year"
+            : "month"
         )
       }
 

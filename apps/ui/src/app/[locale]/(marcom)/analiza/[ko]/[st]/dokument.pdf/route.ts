@@ -49,13 +49,21 @@ export async function GET(
     parcelKey: `${String(summary.koId)}:${summary.parcelNumber}`,
     entitlementCookie: req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value,
     sessionUserId,
+    consumeQuota: true,
     allowedSkus: [
       "pdf_report",
       "bundle_pdf_dxf",
+      "bundle_deep_opn",
       "b2b_pro_monthly",
       "b2b_pro_plus_monthly",
       "b2b_studio_monthly",
+      "b2b_pro_annual",
+      "b2b_pro_plus_annual",
+      "b2b_studio_annual",
       "b2b_pro_prepaid_6m",
+      "topup_pro_single",
+      "topup_pro_plus_single",
+      "topup_studio_single",
     ],
   })
 

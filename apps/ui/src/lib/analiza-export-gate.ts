@@ -1,10 +1,17 @@
 import {
   buildElaborateV1,
   FeatureFlaggedUrszrAdapter,
+  type GeoSqlClient,
   PartialHazardAdapter,
+  resolveDeepOpnForParcel,
+  resolveDrsvAndMkHazards,
   type ElaborateV1,
 } from "@itservant/mod-cadastre"
-import { B2B_QUOTA_TIERS, type B2bQuotaSku } from "@itservant/mod-ops"
+import {
+  B2B_QUOTA_TIERS,
+  consumeMonthlyReportQuota,
+  type B2bQuotaSku,
+} from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 
 import { getGeoPool } from "./geo-db"
@@ -16,12 +23,107 @@ export type GeoParcelFound = Extract<
   { kind: "found" }
 >
 
-interface DrizzleSessionClient {
+export interface DrizzleSessionClient {
   query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
 }
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export const B2B_SUBSCRIPTION_SKUS = [
+  "b2b_pro_monthly",
+  "b2b_pro_plus_monthly",
+  "b2b_studio_monthly",
+  "b2b_pro_annual",
+  "b2b_pro_plus_annual",
+  "b2b_studio_annual",
+  "b2b_pro_prepaid_6m",
+] as const
+
+export async function recordB2bParcelUnlock(
+  client: DrizzleSessionClient,
+  input: {
+    companyId: string
+    userId?: string | null
+    parcelEid: string
+    monthlyLimit: number
+    sku?: B2bQuotaSku
+    periodYm?: string
+  }
+): Promise<{
+  allowed: boolean
+  alreadyUnlocked: boolean
+  used: number
+  limit: number
+}> {
+  const nowDate = new Date()
+  const periodYm = input.periodYm ?? nowDate.toISOString().slice(0, 7)
+
+  const logRes = await client.query(
+    `INSERT INTO ops.b2b_usage_parcel_log (company_id, period_ym, parcel_eid, user_id)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (company_id, period_ym, parcel_eid) DO NOTHING
+     RETURNING parcel_eid`,
+    [input.companyId, periodYm, input.parcelEid, input.userId ?? null]
+  )
+
+  if (logRes.rows.length === 0) {
+    const usageRes = await client.query(
+      `SELECT reports_used FROM ops.b2b_usage_monthly WHERE company_id = $1 AND period_ym = $2 LIMIT 1`,
+      [input.companyId, periodYm]
+    )
+    const used = Number(
+      (usageRes.rows[0] as undefined | { reports_used?: number })
+        ?.reports_used ?? 0
+    )
+
+    return {
+      allowed: true,
+      alreadyUnlocked: true,
+      used,
+      limit: input.monthlyLimit,
+    }
+  }
+
+  const quotaResult = await consumeMonthlyReportQuota(
+    {
+      query: async <T = Record<string, unknown>>(
+        text: string,
+        params?: unknown[]
+      ) => {
+        const res = await client.query(text, params)
+
+        return { rows: res.rows as T[] }
+      },
+    },
+    {
+      companyId: input.companyId,
+      sku: input.sku ?? "b2b_pro_monthly",
+      periodKey: periodYm,
+    }
+  )
+
+  if (!quotaResult.allowed) {
+    await client.query(
+      `DELETE FROM ops.b2b_usage_parcel_log WHERE company_id = $1 AND period_ym = $2 AND parcel_eid = $3`,
+      [input.companyId, periodYm, input.parcelEid]
+    )
+
+    return {
+      allowed: false,
+      alreadyUnlocked: false,
+      used: quotaResult.used,
+      limit: input.monthlyLimit,
+    }
+  }
+
+  return {
+    allowed: true,
+    alreadyUnlocked: false,
+    used: quotaResult.used,
+    limit: input.monthlyLimit,
+  }
+}
 
 export async function checkAnalizaEntitlement(input: {
   orderId: string | null
@@ -30,27 +132,17 @@ export async function checkAnalizaEntitlement(input: {
   allowedSkus: readonly string[]
   entitlementCookie?: string | null
   sessionUserId?: string | null
+  consumeQuota?: boolean
 }): Promise<{ unlocked: boolean; updatedPromoCookie?: string }> {
-  if (input.parcelKey) {
-    const promo = trackParcelInEntitlementCookie(
+  if (input.entitlementCookie) {
+    const cookieCheck = trackParcelInEntitlementCookie(
       input.entitlementCookie,
-      input.parcelKey
+      input.parcelKey ?? input.parcelEid
     )
-    if (promo.valid) {
+    if (cookieCheck.valid) {
       return {
         unlocked: true,
-        updatedPromoCookie: promo.updatedCookieValue,
-      }
-    }
-  } else {
-    const promo = trackParcelInEntitlementCookie(
-      input.entitlementCookie,
-      input.parcelEid
-    )
-    if (promo.valid) {
-      return {
-        unlocked: true,
-        updatedPromoCookie: promo.updatedCookieValue,
+        updatedPromoCookie: cookieCheck.updatedCookieValue,
       }
     }
   }
@@ -65,7 +157,9 @@ export async function checkAnalizaEntitlement(input: {
     session?: { client?: DrizzleSessionClient }
   }
   const client = db.$client ?? db.session?.client
-  if (!client) return { unlocked: false }
+  if (!client) {
+    return { unlocked: false }
+  }
 
   if (input.orderId && UUID_RE.test(input.orderId)) {
     try {
@@ -75,18 +169,20 @@ export async function checkAnalizaEntitlement(input: {
          JOIN pricing.price_version pv ON pv.id = o.price_version_id
          WHERE o.order_id = $1
            AND o.payment_state = 'paid'
+           AND pv.sku = ANY($3)
            AND (
              o.parcel_eid = $2
              OR (
                o.parcel_eid IS NULL
-               AND pv.sku NOT IN ('pdf_report', 'dxf_only', 'bundle_pdf_dxf')
+               AND pv.sku NOT IN (
+                 'pdf_report', 'dxf_only', 'bundle_pdf_dxf', 'bundle_deep_opn',
+                 'topup_pro_single', 'topup_pro_plus_single', 'topup_studio_single'
+               )
              )
            )
-           AND pv.sku = ANY($3::text[])
          LIMIT 1`,
         [input.orderId, input.parcelEid, [...input.allowedSkus]]
       )
-
       if (res.rows.length > 0) {
         return { unlocked: true }
       }
@@ -103,11 +199,11 @@ export async function checkAnalizaEntitlement(input: {
          JOIN pricing.price_version pv ON pv.id = o.price_version_id
          WHERE o.user_id = $1
            AND o.payment_state = 'paid'
-           AND pv.sku IN ('b2b_pro_monthly', 'b2b_pro_plus_monthly', 'b2b_studio_monthly', 'b2b_pro_prepaid_6m')
+           AND pv.sku = ANY($2)
            AND o.created_at >= now() - interval '366 days'
          ORDER BY o.created_at DESC
          LIMIT 1`,
-        [input.sessionUserId]
+        [input.sessionUserId, [...B2B_SUBSCRIPTION_SKUS]]
       )
       const sub = subRes.rows[0] as
         | undefined
@@ -118,21 +214,45 @@ export async function checkAnalizaEntitlement(input: {
             ? 60
             : (B2B_QUOTA_TIERS[sub.sku as B2bQuotaSku]?.monthlyReports ?? 0)
         if (monthlyLimit > 0 && sub.company_id) {
-          const now = new Date()
-          const ym = now.toISOString().slice(0, 7)
-          const usageRes = await client.query(
-            `SELECT reports_used
-             FROM ops.b2b_usage_monthly
-             WHERE company_id = $1 AND period_ym = $2
-             LIMIT 1`,
-            [sub.company_id, ym]
-          )
-          const used = Number(
-            (usageRes.rows[0] as undefined | { reports_used?: number })
-              ?.reports_used ?? 0
-          )
-          if (used < monthlyLimit) {
-            return { unlocked: true }
+          if (input.consumeQuota) {
+            const unlockRes = await recordB2bParcelUnlock(client, {
+              companyId: sub.company_id,
+              userId: input.sessionUserId,
+              parcelEid: input.parcelEid,
+              monthlyLimit,
+              sku:
+                sub.sku === "b2b_pro_prepaid_6m"
+                  ? "b2b_pro_monthly"
+                  : (sub.sku as B2bQuotaSku),
+            })
+            if (unlockRes.allowed) {
+              return { unlocked: true }
+            }
+          } else {
+            const nowDate = new Date()
+            const ym = nowDate.toISOString().slice(0, 7)
+            const [usageRes, existingParcelRes] = await Promise.all([
+              client.query(
+                `SELECT reports_used
+                 FROM ops.b2b_usage_monthly
+                 WHERE company_id = $1 AND period_ym = $2
+                 LIMIT 1`,
+                [sub.company_id, ym]
+              ),
+              client.query(
+                `SELECT 1 FROM ops.b2b_usage_parcel_log
+                 WHERE company_id = $1 AND period_ym = $2 AND parcel_eid = $3
+                 LIMIT 1`,
+                [sub.company_id, ym, input.parcelEid]
+              ),
+            ])
+            const used = Number(
+              (usageRes.rows[0] as undefined | { reports_used?: number })
+                ?.reports_used ?? 0
+            )
+            if (existingParcelRes.rows.length > 0 || used < monthlyLimit) {
+              return { unlocked: true }
+            }
           }
         } else if (monthlyLimit > 0) {
           return { unlocked: true }
@@ -169,74 +289,116 @@ interface LegalizationCutoffMeta {
 
 let cutoffMetaCache: LegalizationCutoffMeta | null = null
 
-async function getLegalizationCutoffMeta(): Promise<{
-  status: CutoffStatus
-  filingHorizon: string
-}> {
-  if (cutoffMetaCache && cutoffMetaCache.expiresAt > Date.now()) {
-    return {
-      status: cutoffMetaCache.status,
-      filingHorizon: cutoffMetaCache.filingHorizon,
-    }
+async function getLegalizationCutoffMeta(): Promise<LegalizationCutoffMeta> {
+  const now = Date.now()
+  if (cutoffMetaCache && cutoffMetaCache.expiresAt > now) {
+    return cutoffMetaCache
   }
-
-  const fallback = {
-    status: "proposed" as const,
-    filingHorizon: "2030-12-31",
-  }
-
   const pool = getGeoPool()
-  if (!pool) return fallback
+  if (pool) {
+    try {
+      const res = await pool.query<{
+        status: CutoffStatus
+        filing_horizon: string | null
+      }>(
+        `SELECT status, filing_horizon::text
+         FROM cadastre_meta.legalization_cutoff
+         WHERE id = 'gz1c_existence_2005'
+         LIMIT 1`
+      )
+      const row = res.rows[0]
+      if (row) {
+        cutoffMetaCache = {
+          status: row.status,
+          filingHorizon: row.filing_horizon ?? "2028-12-31",
+          expiresAt: now + 60 * 60 * 1000,
+        }
 
-  try {
-    const res = await pool.query<{
-      status: CutoffStatus
-      filing_horizon: string | Date
-    }>(
-      `SELECT status, filing_horizon::text AS filing_horizon
-       FROM cadastre_meta.legalization_cutoff
-       WHERE id = 'gz1c_existence_2005'
-       LIMIT 1`
-    )
-    const row = res.rows[0]
-    if (!row) return fallback
-    const status =
-      row.status === "enacted" || row.status === "superseded"
-        ? row.status
-        : "proposed"
-    const filingHorizon = String(row.filing_horizon ?? "2030-12-31").slice(
-      0,
-      10
-    )
-    cutoffMetaCache = {
-      status,
-      filingHorizon,
-      expiresAt: Date.now() + 5 * 60 * 1000,
+        return cutoffMetaCache
+      }
+    } catch {
+      // Fallback below
     }
+  }
 
-    return { status, filingHorizon }
-  } catch {
-    return fallback
+  return {
+    status: "enacted",
+    filingHorizon: "2028-12-31",
+    expiresAt: now + 60 * 1000,
   }
 }
 
 export async function buildAnalizaFromSummary(
   summary: GeoParcelFound
 ): Promise<ElaborateV1> {
-  const arsoAdapter = new PartialHazardAdapter()
+  const pool = getGeoPool()
+  const geoSql: GeoSqlClient | null = pool
+    ? {
+        query: async <T = Record<string, unknown>>(
+          text: string,
+          params?: unknown[]
+        ) => {
+          const r = await pool.query(text, params)
+
+          return { rows: r.rows as T[] }
+        },
+      }
+    : null
+
+  const fallbackAdapter = new PartialHazardAdapter()
   const urszrAdapter = new FeatureFlaggedUrszrAdapter({ enabled: false })
-  const [arsoRaw, urszr, cutoffMeta] = await Promise.all([
-    arsoAdapter.lookupByParcel(summary.eid),
+  const [drsvResolution, deepOpn, urszr, cutoffMeta] = await Promise.all([
+    resolveDrsvAndMkHazards({
+      geoSql,
+      parcelEid: summary.eid,
+      parcelAreaM2: summary.areaOfficialM2,
+      parcelRingD96: summary.parcelRingD96,
+      centroidD96TM: [summary.centroidD96X, summary.centroidD96Y],
+    }),
+    resolveDeepOpnForParcel({
+      geoSql,
+      municipality: summary.municipality,
+      centroidD96TM: [summary.centroidD96X, summary.centroidD96Y],
+      nrpCodes: summary.nrpSplit.map((n) => n.code),
+    }),
     urszrAdapter.lookupByParcel(summary.eid),
     getLegalizationCutoffMeta(),
   ])
 
+  const arsoRaw = await fallbackAdapter.lookupByParcel(summary.eid)
+  const floodHit = drsvResolution.items.find((i) => i.domain === "flood")
+  const landslideHit = drsvResolution.items.find(
+    (i) => i.domain === "landslide"
+  )
+  const vvoHit = drsvResolution.items.find(
+    (i) => i.domain === "water_protection"
+  )
+  const naturaHit = drsvResolution.items.find(
+    (i) => i.serviceLayerKey === "drsv_natura2000_5667"
+  )
+  const heritageHits = drsvResolution.items.filter(
+    (i) => i.domain === "heritage"
+  )
+
   const arso = {
     ...arsoRaw,
+    hazardsCompleteness:
+      drsvResolution.status === "ok"
+        ? ("complete" as const)
+        : ("unavailable" as const),
+    landslideRisk:
+      landslideHit?.detailSl ?? landslideHit?.labelSl ?? arsoRaw.landslideRisk,
     waterProtectionVvo:
-      summary.regimes?.waterProtectionVvo ?? arsoRaw.waterProtectionVvo,
-    floodHazard: summary.regimes?.floodHazard ?? arsoRaw.floodHazard,
-    natura2000: summary.regimes?.natura2000 || arsoRaw.natura2000,
+      vvoHit?.detailSl ??
+      summary.regimes?.waterProtectionVvo ??
+      arsoRaw.waterProtectionVvo,
+    floodHazard:
+      floodHit?.detailSl ??
+      floodHit?.labelSl ??
+      summary.regimes?.floodHazard ??
+      arsoRaw.floodHazard,
+    natura2000:
+      Boolean(naturaHit) || summary.regimes?.natura2000 || arsoRaw.natura2000,
   }
 
   const mapUtilityKind = (
@@ -291,6 +453,13 @@ export async function buildAnalizaFromSummary(
       ? ("K2" as const)
       : null
 
+  const evrdMerged = Array.from(
+    new Set([
+      ...(summary.regimes?.evrdHeritage ?? []),
+      ...heritageHits.map((h) => h.detailSl ?? h.labelSl),
+    ])
+  )
+
   return buildElaborateV1({
     snapshotId: "gurs-kn-2026-12",
     eid: summary.eid,
@@ -335,8 +504,8 @@ export async function buildAnalizaFromSummary(
       .filter((item): item is NonNullable<typeof item> => item !== null),
     nrpCode: summary.nrpSplit[0]?.code ?? null,
     nrpLabel: summary.nrpSplit[0]?.label ?? null,
-    eupCode: null,
-    opnRules: [],
+    eupCode: deepOpn.eupCode,
+    opnRules: deepOpn.opnRules,
     buildings: (summary.buildings ?? []).map((b) => ({
       stavbaEid: b.stavbaEid ?? `${summary.eid}:${b.stStavbe}`,
       stStavbe: b.stStavbe,
@@ -356,7 +525,7 @@ export async function buildAnalizaFromSummary(
     filingHorizon: cutoffMeta.filingHorizon,
     arsoHazards: arso,
     urszrHazards: urszr,
-    evrdHeritage: summary.regimes?.evrdHeritage ?? [],
+    evrdHeritage: evrdMerged,
     roadCorridor: summary.regimes?.roadCorridor ?? null,
     zgsForestZone: summary.regimes?.zgsForestZone ?? fallbackForest,
     mkgpAgriClass: summary.regimes?.mkgpAgriClass ?? fallbackAgri,

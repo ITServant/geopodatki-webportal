@@ -12,6 +12,8 @@ interface DeltaFeatureItem {
   properties?: {
     EID?: string | number
     EID_PARCELA?: string
+    KO_ID?: number | string
+    ST_PARCELE?: string
     DATUM_SYS?: string
   }
 }
@@ -39,12 +41,17 @@ async function processDeltaLayer(
         feat.properties?.EID_PARCELA ?? feat.properties?.EID ?? ""
       )
       if (!eid) continue
+      const koIdRaw = Number(feat.properties?.KO_ID ?? 0)
+      const koId = Number.isFinite(koIdRaw) ? koIdRaw : 0
+      const parcelNumber = String(feat.properties?.ST_PARCELE ?? "")
       await sql(
-        `INSERT INTO cadastre_meta.parcel_change_log (parcel_eid, change_type, detail)
-         VALUES ($1, $2, $3::jsonb)
+        `INSERT INTO cadastre_meta.parcel_change_log (eid, ko_id, parcel_number, change_type, diff_summary)
+         VALUES ($1, $2, $3, $4, $5::jsonb)
          ON CONFLICT DO NOTHING`,
         [
           eid,
+          koId,
+          parcelNumber,
           "gurs_delta",
           JSON.stringify({
             layer,
@@ -136,7 +143,7 @@ export function startGursSyncScheduler(
       lastMonthlyMonth = monthKey
       const snapshotId = `gurs-kn-${dateKey}`
       try {
-        await sql("SELECT cadastre.activate_snapshot($1)", [snapshotId])
+        await sql("SELECT cadastre_meta.activate_snapshot($1)", [snapshotId])
         await sql("ANALYZE cadastre.parcels; ANALYZE cadastre.buildings;")
         opts?.onMonthly?.(snapshotId)
       } catch (err) {

@@ -68,8 +68,10 @@ export async function loadActivePricingSegment(
         return {
           sku: r.sku,
           segment: r.segment,
-          nameSl: base?.nameSl ?? r.name_sl,
-          amountEur: base?.amountEur ?? r.amount_eur,
+          nameSl: r.name_sl || base?.nameSl || r.sku,
+          amountEur: Number.isFinite(r.amount_eur)
+            ? r.amount_eur
+            : (base?.amountEur ?? 0),
           annualMonthlyEur: base?.annualMonthlyEur,
           taxRegime: r.tax_regime,
           vatRate: r.vat_rate,

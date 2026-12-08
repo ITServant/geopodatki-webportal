@@ -241,7 +241,7 @@ export function createWorkerRunner(
         typeof payload?.snapshotId === "string"
           ? payload.snapshotId
           : `gurs-kn-${fallbackIso}`
-      await geoSql("SELECT cadastre.activate_snapshot($1)", [snapshotId])
+      await geoSql("SELECT cadastre_meta.activate_snapshot($1)", [snapshotId])
       await geoSql("ANALYZE cadastre.parcels; ANALYZE cadastre.buildings;")
       logger.info("Completed monthly GURS reconciliation", { snapshotId })
     }

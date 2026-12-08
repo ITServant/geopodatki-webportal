@@ -114,3 +114,22 @@ export {
   type InscribedRectResult,
 } from "./geometry/inscribed-rect.js"
 export { formatDateSI, formatDateTimeSI } from "./format/slovenian.js"
+export {
+  GEOHUB_BASE_URL,
+  GEOHUB_DRSV_LAYERS,
+  computeParcelBboxD96,
+  normalizeOcZan,
+  resolveDrsvAndMkHazards,
+  type DrsvHazardItem,
+  type DrsvHazardsResolution,
+  type GeoSqlClient,
+  type GeohubLayerSpec,
+  type HazardDomain,
+} from "./adapters/geohub-drsv-client.js"
+export {
+  CITY_MUNICIPALITIES_SL,
+  isCityMunicipalityName,
+  resolveDeepOpnForParcel,
+  type DeepOpnResolution,
+  type OpnDecreeArticleItem,
+} from "./opn/deep-opn-resolver.js"

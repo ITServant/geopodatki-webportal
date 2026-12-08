@@ -4,6 +4,9 @@ export type B2bQuotaSku =
   | "b2b_pro_monthly"
   | "b2b_pro_plus_monthly"
   | "b2b_studio_monthly"
+  | "b2b_pro_annual"
+  | "b2b_pro_plus_annual"
+  | "b2b_studio_annual"
 
 export interface B2bQuotaLimits {
   monthlyReports: number
@@ -26,6 +29,24 @@ export const B2B_QUOTA_TIERS: Record<B2bQuotaSku, B2bQuotaLimits> = {
     rolloverAllowed: false,
   },
   b2b_studio_monthly: {
+    monthlyReports: 80,
+    dailyDxfHardBlock: 100,
+    monthlyApiRequests: 20_000,
+    rolloverAllowed: false,
+  },
+  b2b_pro_annual: {
+    monthlyReports: 10,
+    dailyDxfHardBlock: 100,
+    monthlyApiRequests: 1000,
+    rolloverAllowed: false,
+  },
+  b2b_pro_plus_annual: {
+    monthlyReports: 30,
+    dailyDxfHardBlock: 100,
+    monthlyApiRequests: 5000,
+    rolloverAllowed: false,
+  },
+  b2b_studio_annual: {
     monthlyReports: 80,
     dailyDxfHardBlock: 100,
     monthlyApiRequests: 20_000,
