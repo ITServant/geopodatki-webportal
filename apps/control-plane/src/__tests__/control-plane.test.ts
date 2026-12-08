@@ -162,7 +162,7 @@ describe("@repo/control-plane", () => {
     expect(shortDevDenied.authorized).toBe(false)
     expect(shortDevDenied.status).toBe(401)
 
-    const longToken = "dev-operator-token-with-at-least-32-chars"
+    const longToken = "x".repeat(36)
     const validDevHeaders = new Headers({
       authorization: `Bearer ${longToken}`,
     })

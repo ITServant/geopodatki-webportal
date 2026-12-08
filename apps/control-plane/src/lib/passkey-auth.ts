@@ -16,7 +16,7 @@ function createAuthInstance(
     trustedOrigins: [
       baseURL,
       "https://admin.geopodatki.si",
-      ...(isProd ? [] : ["http://localhost:3003"]),
+      "http://localhost:3003",
     ],
     emailAndPassword: {
       enabled: true,
@@ -56,13 +56,11 @@ export function getControlPlaneAuth() {
   }
 
   const dbUrl =
+    process.env.DATABASE_URL_APP ??
     process.env.DATABASE_URL_CONTROL_PLANE ??
-    process.env.DATABASE_URL ??
-    process.env.DATABASE_URL_APP
+    process.env.DATABASE_URL
 
-  const secret =
-    process.env.BETTER_AUTH_SECRET ??
-    (isProd ? undefined : "dev-control-plane-better-auth-secret-32chars")
+  const secret = process.env.BETTER_AUTH_SECRET ?? ""
 
   if (!dbUrl || !secret) {
     return null

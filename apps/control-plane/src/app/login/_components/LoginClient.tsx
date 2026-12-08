@@ -19,14 +19,28 @@ export function LoginClient() {
     try {
       const res = await authClient.signIn.passkey()
       if (res?.error) {
-        setError(res.error.message ?? "Prijava s ključem Passkey ni uspela.")
+        const msg = res.error.message ?? ""
+        if (/domain|origin|rpId|credential/i.test(msg)) {
+          setError(
+            "Ključ Passkey ne ustreza tej domeni (admin.geopodatki.si vs. localhost). Prijavite se z e-pošto in dodajte ključ za to domeno."
+          )
+        } else {
+          setError(msg || "Prijava s ključem (Passkey) ni uspela.")
+        }
 
         return
       }
       router.push("/")
       router.refresh()
-    } catch {
-      setError("Prijava s ključem Passkey ni uspela.")
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : ""
+      if (/NotAllowedError|SecurityError|rpId/i.test(msg)) {
+        setError(
+          "Brskalnik je zavrnil ključ Passkey ali pa je bil registriran na drugi domeni (admin.geopodatki.si vs. localhost)."
+        )
+      } else {
+        setError("Prijava s ključem (Passkey) ni uspela.")
+      }
     } finally {
       setLoading(false)
     }
@@ -79,7 +93,7 @@ export function LoginClient() {
             disabled={loading}
             className="w-full rounded-lg bg-[var(--gp-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent-strong)] disabled:opacity-50"
           >
-            {loading ? "Preverjanje..." : "Prijava s ključem Passkey"}
+            {loading ? "Preverjanje..." : "Prijava s ključem (Passkey)"}
           </button>
 
           <div className="relative flex items-center py-1">

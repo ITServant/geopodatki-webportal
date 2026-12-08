@@ -54,8 +54,9 @@ export function AdminHeader() {
   const toggleTheme = () => {
     const next: Theme = theme === "dark" ? "light" : "dark"
     document.documentElement.dataset.theme = next
+    document.documentElement.classList.toggle("dark", next === "dark")
     try {
-      localStorage.setItem("gp-theme", next)
+      localStorage.setItem("gp-admin-theme", next)
     } catch {
       // Ignore storage errors in private browsing
     }

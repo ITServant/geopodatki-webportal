@@ -1,18 +1,27 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 :root {
   color-scheme: light;
 
+  /* Core Theme Tokens (Light) */
+  --bg: #faf8f5;
+  --surface: #ffffff;
+  --surface-elevated: #f3efe8;
+  --text: #14171a;
+  --muted: #4b5563;
+  --border: #e2ddd5;
+
   /* Surface & Paper */
-  --gp-bg: #faf8f5;
-  --gp-surface: #ffffff;
-  --gp-surface-muted: #f3efe8;
+  --gp-bg: var(--bg);
+  --gp-surface: var(--surface);
+  --gp-surface-muted: var(--surface-elevated);
 
   /* Ink & Borders */
-  --gp-ink: #14171a;
-  --gp-ink-muted: #4b5563;
-  --gp-line: #e2ddd5;
-  --gp-border: #e2ddd5;
+  --gp-ink: var(--text);
+  --gp-ink-muted: var(--muted);
+  --gp-line: var(--border);
+  --gp-border: var(--border);
   --gp-line-control: #64748b;
 
   /* Brand Accent */
@@ -30,19 +39,28 @@
   --gp-nav-bg: rgb(255 255 255 / 0.92);
 }
 
-[data-theme="dark"] {
+html[data-theme="dark"],
+html.dark {
   color-scheme: dark;
 
+  /* Core Theme Tokens (Dark) */
+  --bg: #0f1419;
+  --surface: #161d24;
+  --surface-elevated: #1e2730;
+  --text: #f3f4f6;
+  --muted: #9ca3af;
+  --border: #2a3441;
+
   /* Surface & Paper */
-  --gp-bg: #0f1419;
-  --gp-surface: #161d24;
-  --gp-surface-muted: #1f2832;
+  --gp-bg: var(--bg);
+  --gp-surface: var(--surface);
+  --gp-surface-muted: var(--surface-elevated);
 
   /* Ink & Borders */
-  --gp-ink: #f3f4f6;
-  --gp-ink-muted: #9ca3af;
-  --gp-line: #28323e;
-  --gp-border: #28323e;
+  --gp-ink: var(--text);
+  --gp-ink-muted: var(--muted);
+  --gp-line: var(--border);
+  --gp-border: var(--border);
   --gp-line-control: #4b5563;
 
   /* Brand Accent */
@@ -58,6 +76,12 @@
 
   /* Navigation */
   --gp-nav-bg: rgb(15 20 25 / 0.92);
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--text);
 }
 
 @theme inline {

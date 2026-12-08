@@ -17,6 +17,11 @@ type PasskeyAuthClient = ReturnType<typeof createAuthClient> & {
 }
 
 export const authClient = createAuthClient({
+  baseURL:
+    typeof window !== "undefined"
+      ? window.location.origin
+      : (process.env.NEXT_PUBLIC_CONTROL_PLANE_URL ??
+        "https://admin.geopodatki.si"),
   plugins: [
     passkeyClient() as unknown as NonNullable<
       Parameters<typeof createAuthClient>[0]

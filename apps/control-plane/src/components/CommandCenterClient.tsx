@@ -57,15 +57,22 @@ export function CommandCenterClient({
         name: "geopodatki-admin",
       })
       if (res?.error) {
-        setPasskeyMsg(
-          res.error.message ?? "Dodajanje ključa Passkey ni uspelo."
-        )
+        const msg = res.error.message ?? ""
+        if (/domain|origin|rpId/i.test(msg)) {
+          setPasskeyMsg(
+            "Ključ Passkey mora biti ustvarjen na isti domeni (admin.geopodatki.si ali localhost)."
+          )
+        } else {
+          setPasskeyMsg(msg || "Dodajanje ključa (Passkey) ni uspelo.")
+        }
 
         return
       }
-      setPasskeyMsg("Ključ Passkey je uspešno registriran.")
+      setPasskeyMsg("Ključ (Passkey) je uspešno registriran.")
     } catch {
-      setPasskeyMsg("Dodajanje ključa Passkey zahteva aktivno sejo.")
+      setPasskeyMsg(
+        "Dodajanje ključa (Passkey) zahteva aktivno sejo na isti domeni (admin.geopodatki.si ali localhost)."
+      )
     }
   }
 
@@ -131,7 +138,7 @@ export function CommandCenterClient({
               onClick={handleAddPasskey}
               className="rounded-lg border border-[var(--gp-accent)] bg-[var(--gp-accent)] px-3 py-1.5 font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent-strong)]"
             >
-              Dodaj ključ Passkey
+              Dodaj ključ (Passkey)
             </button>
             <span className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-3 py-1.5 font-mono">
               Hub: {controlPlaneUrl}

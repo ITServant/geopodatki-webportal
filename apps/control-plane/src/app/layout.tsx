@@ -51,14 +51,15 @@ export const viewport: Viewport = {
 }
 
 const THEME_INIT_SCRIPT =
-  '(function(){try{var t=localStorage.getItem("gp-theme");if(t==="dark"||t==="light"){document.documentElement.dataset.theme=t;}else{document.documentElement.dataset.theme="dark";}}catch(e){document.documentElement.dataset.theme="dark";}})();'
+  '(function(){try{var t=localStorage.getItem("gp-admin-theme");var theme=(t==="dark"||t==="light")?t:"dark";document.documentElement.dataset.theme=theme;document.documentElement.classList.toggle("dark",theme==="dark");}catch(e){document.documentElement.dataset.theme="dark";document.documentElement.classList.add("dark");}})();'
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="sl"
+      data-theme="dark"
       suppressHydrationWarning
-      className={`${fontPlusJakarta.variable} ${fontInter.variable} ${fontJetBrainsMono.variable}`}
+      className={`dark ${fontPlusJakarta.variable} ${fontInter.variable} ${fontJetBrainsMono.variable}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
