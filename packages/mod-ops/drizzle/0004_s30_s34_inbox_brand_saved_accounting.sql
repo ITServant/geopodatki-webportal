@@ -157,9 +157,17 @@ INSERT INTO pricing.product (sku, segment, name_sl, active) VALUES
   ('topup_studio_single', 'business', 'Dokup paketa — naročnik Studio', true)
 ON CONFLICT (sku) DO UPDATE SET name_sl = EXCLUDED.name_sl, active = EXCLUDED.active;
 
+-- Ensure price_version_check allows annual B2B amounts up to 10000.00 EUR and non_vat NULL/0 vat_rate
+ALTER TABLE pricing.price_version DROP CONSTRAINT IF EXISTS price_version_check;
+ALTER TABLE pricing.price_version
+  ADD CONSTRAINT price_version_check CHECK (
+    amount >= 0 AND amount <= 10000.00
+    AND ((tax_regime = 'non_vat' AND (vat_rate IS NULL OR vat_rate = 0)) OR (tax_regime = 'vat' AND vat_rate > 0))
+  );
+
 -- Append new immutable price versions (only if exact current amount not yet published)
 INSERT INTO pricing.price_version (sku, amount, currency, tax_regime, vat_rate, billing_period, published_by)
-SELECT v.sku, v.amount, 'EUR', 'non_vat', 0, v.billing_period, 's31-migration'
+SELECT v.sku, v.amount, 'EUR', 'non_vat', NULL::numeric, v.billing_period, 's31-migration'
 FROM (VALUES
   ('bundle_deep_opn',       39.00::numeric, 'one_off'),
   ('b2b_studio_monthly',   199.00::numeric, 'monthly'),
