@@ -69,3 +69,107 @@
 - **Phase 5:** Atomic B2B quotas (`8/25/60`, `200/day` DXF), scoped API keys, `/moje/spremembe` watchlist, `/partnerji` + zero-PII CRM lead routing, `/api-docs` + `/api/openapi.json`, and initial Slovenian MDX guides in `apps/ui/content/vodnik/` complete.
 - **Sprint S24 (Pre-Deploy Remediation):** Full GZ-1C legalization UI/UTF-8 `dokument.pdf`/EPSG:3794 `skica.dxf` & `skica.gpkg`, real `DELI_STAVB` + `STAVBE_PARCELE` + `eVRD`/`POSEBNI_REZIMI`/`OMEJITVE` + `legalization_cutoff` DB wiring, Passkey (`WebAuthn`) auth & `/api/health` on `admin.geopodatki.si`, Coolify `node:24-slim` Dockerfiles + worker entrypoint/handler fixes + `geopodatki-pre-deploy-migrate.mjs`, fail-closed promo/webhook/JSON-LD/rate-limit hardening, and non-`www` `admin.geopodatki.si` domain alignment.
 - **Sprint S25 (Layout & Polish):** Full-bleed viewport `MarcomFooter`, unified `max-w-[1440px]` containers across `MarcomHeader`, `MarcomFooter`, and all subpages, `Namenska raba` fill visibility fix (`kn-parcels-fill` & `live-neighbors-fill` hidden in `namenska` mode), and Tailwind v4 + styled Passkey `/login` card on `apps/control-plane`.
+
+---
+
+## Planned Sprints (`S43`–`S47`) — Post-Audit Remediation & Spatial Intelligence
+
+> **Blueprint:** See [`docs/ROADMAP_S43_S47.md`](./ROADMAP_S43_S47.md) and ADRs [`0008`](./adr/0008-single-parcel-report-pipeline.md)–[`0011`](./adr/0011-derived-spatial-intelligence-waves.md).  
+> **Brand & Copy Invariants:** `ECO-VIVO d.o.o.` (`Krakovska ulica 35, 1000 Ljubljana`, Matična `3955109000`, Davčna `41827295`, `non_vat`), zero phone numbers, Resend (`podpora@`, `racuni@`, `info@geopodatki.si`), zero public `"Revolut Business SEPA"` (always `"SEPA nakazilo na poslovni TRR"`), zero `"elaborat"` / `"izvod"`, formal _vikanje_, decimal commas, European dates (`31. 12. 2026`), metric units (`m`, `km`, `m²`, `ha`).
+
+### Sprint `S43` — Single Source of Truth, Wave A Derived Metrics, Adaptive Regime Engine & Entitlements
+
+- [ ] **S43.0 Canonical `ParcelReportV1` Pipeline (`ADR-0008`):**
+  - [ ] Create `packages/mod-cadastre/src/contracts/parcel-report-v1.ts` (Zod schema) and `packages/mod-cadastre/src/evaluator/build-parcel-report.ts` (`buildParcelReport(eid)`).
+  - [ ] Add `packages/mod-cadastre/drizzle/0004_s43_s47_report_pipeline_regime_and_derived.sql` with `cadastre.fn_utility_profile(p_eid text)` (strictly boundary-to-geometry `ST_Distance`, zero `LIMIT 4`).
+  - [ ] Resolve `municipality` strictly from parcel-level `KN_PARCELE_X_RPE_OBCINE` (`#33`).
+  - [ ] Unify `formatParcelNo(ko, st)` and `formatFZ` (`0,86 (85,6 %)`) across Web, PDF, and GPKG (`#43, #48`).
+  - [ ] Deduplicate `Plazljiva območja` hazard polygons by probability class and strip raw codes (`NUV1`) (`#45`).
+  - [ ] Enforce `EPSG:3794` SRS metadata on all `.gpkg` layers (`parcels`, `buildings`, `utilities`) (`#41`).
+  - [ ] Rewire `apps/ui/src/lib/unicode-analiza-pdf.ts` (cartographic frame, long OPN wrap/page-break, `#42, #44, #46`) and `apps/ui/src/lib/analiza-cad-export.ts` to consume `buildParcelReport(eid)` exclusively.
+  - [ ] **CI Gate:** Extend `packages/mod-cadastre/src/__tests__/golden-60-parcels.test.ts` asserting `web === pdf === gpkg` across all 14 canonical fields on 60 golden parcels.
+- [ ] **S43.1 Wave A Derived Spatial Intelligence (`ADR-0011`):**
+  - [ ] Implement lazy computation + `cadastre.parcel_derived_metrics` (`algo_version = 'wave_a_v1'`) for all 9 zero-new-source metrics (`fz_headroom_m2`, `max_btp_m2`, `buildable_envelope` + setback LIR, `road_frontage_m`/`is_corner_parcel`/`landlocked_risk`, `shape_compactness`, `radon_zone` 24+27 municipalities, `data_completeness_pct`, 150 m neighborhood context, multi-parcel building flag).
+- [ ] **S43.2 Adaptive Legalization Regime Engine (`ADR-0010`):**
+  - [ ] Create `cadastre_meta.legalization_regime` in `0004_*.sql` and seed `GZ-1`, `GZ-1B`, `Predlog GZ-1C` (`3. 12. 2026`).
+  - [ ] Implement per-building regime matrix evaluation + `evidence_class (A–D)` + hard `UNCERTAIN` invariant when `evidence.length === 0` (`Arhivski DOF: ni na voljo` can never yield `verjetno izpolnjen`, `#49`).
+- [ ] **S43.3 Artifact Entitlements, Per-EUP Deep OPN Gating & Stripe Locale (`ADR-0009`):**
+  - [ ] Implement `assertEntitlement(principal, artifact, parcelEid)` + `SKU_ENTITLEMENTS` returning HTTP `403` on unauthorized artifact requests (`#39`).
+  - [ ] Isolate `promo.god_mode` strictly behind `GEODET-TEST` (`#47`).
+  - [ ] Enforce per-EUP Deep OPN gate (`opn_rule.confidence === 'verbatim' && articles.length > 0`) before offering/selling `39,00 €` (`#38`).
+  - [ ] Pass `locale: 'sl'` in Stripe Checkout session creation (`apps/ui/src/app/api/checkout/route.ts`, `#36`).
+  - [ ] Add `packages/mod-ops/drizzle/0005_s43_s47_credit_packs_quotas_and_regime_audit.sql` (`ops.credit_pack_balance`, `ops.credit_pack_ledger`, B2B DXF overage columns, `cadastre.regime.*` commands).
+- **Acceptance Gate (`S43`):** `pnpm --filter @itservant/mod-cadastre test` (incl. 60-parcel `web === pdf === gpkg` parity), `pnpm --filter @itservant/mod-ops test`, `pnpm --filter ui typecheck && pnpm --filter ui test`, `assert-no-kernel-ddl.ts`.
+
+---
+
+### Sprint `S44` — Map Legend, Curiosity-Gap `/povzetek` & Drawer, Ascending `/cenik`, `Projektna zaloga` & Copy Polish
+
+- [ ] **S44.1 Dynamic Collapsible Map Layer Legend (`#1`):**
+  - [ ] Add collapsible legend in `MapPortalClient.tsx` / `map-style.ts` dynamically reflecting active mode (`Kataster`, `Letalski posnetek`, `Namenska raba`, `Omejitve`).
+- [ ] **S44.2 `/povzetek` & Left Drawer Conversion Rework (`#4, #29, #31, #32`):**
+  - [ ] Implement "Facts Free, Measurement & Synthesis Paid" split backed by `buildParcelReport(eid)`.
+  - [ ] Remove all grey `blur()` paywall overlays; replace with visible, labelled curiosity-gap value cards.
+  - [ ] Fix mobile bottom-sheet / Left Drawer z-index and control overlap at `375×812`.
+- [ ] **S44.3 Ascending `/cenik`, B2B Quotas & `Projektna zaloga` (`#3, #6, #7, #34`):**
+  - [ ] Sort B2C cards ascending (`0,00 € → 9,90 € → 14,90 € → 19,90 € → 39,00 €`) in `CenikTabbedView.tsx`.
+  - [ ] Update B2B tiers (`Pro` `49 €`: 5+60 DXF; `Pro+` `99 €`: 15 incl. Deep OPN + 200 DXF + logo; `Studio` `199 €`: 40 incl. Deep OPN + 500 DXF + white-label + 5 seats; `0,60 €/DXF` overage; `249 €` 6-month Prepaid Pro SEPA).
+  - [ ] Launch non-recurring `Projektna zaloga` (`5×` = `79,00 €`, `10×` = `139,00 €`, 12-month validity, single invoice).
+  - [ ] Print `non_vat` notice (_"Cena je končna. Nismo zavezanci za DDV."_) **once** at `/cenik` and checkout footer.
+- [ ] **S44.4 Checkout & Grammar Polish (`#2, #5, #30, #33–#35, #37, #50`):**
+  - [ ] Replace any `"Revolut Business SEPA"` copy with `"SEPA nakazilo na poslovni TRR"` (IBAN/BIC only in proforma/emails/UPN QR).
+  - [ ] Eliminate all `"elaborat"` / `"izvod"` strings, enforce formal _vikanje_, `formatDecimalSI`, `formatDateSI`, and metric units (`m`, `km`, `m²`, `ha`).
+- **Acceptance Gate (`S44`):** Playwright E2E (`375×812` & `1440×900`) verifying legend, zero blur overlays, ascending `/cenik`, `Projektna zaloga` checkout, and CI grep for `0` forbidden strings (`elaborat`, `izvod`, `Revolut` in public UI).
+
+---
+
+### Sprint `S45` — Rich `Vodnik` Overhaul, Advanced Tools Overhaul & Full `ECO-VIVO d.o.o.` Legal/GDPR Suite
+
+- [ ] **S45.1 Rich `Vodnik` Overhaul (`#8–#14`):**
+  - [ ] Expand all 6 MDX guides in `apps/ui/content/vodnik/*.mdx` to `>= 600` words with structured sections and `/zemljevid` + `/cenik` CTAs.
+  - [ ] Reorder `/vodnik` index logically, fix sticky sidebar alignment/wrapping, and verify unique SEO metadata.
+- [ ] **S45.2 Advanced Tools Overhaul (`#21–#28`):**
+  - [ ] Polish `/iskalnik`, `/izracun` (`/donosnost`), `/partnerji` (`info@geopodatki.si`), and `/api-docs` (`/api/openapi.json`) with unified `<Breadcrumbs/>`, `formatDecimalSI`, and formal _vikanje_.
+- [ ] **S45.3 Full `ECO-VIVO d.o.o.` Legal/GDPR/Cookie Suite (`#15–#20`):**
+  - [ ] Update `/pravno/impressum` (`ECO-VIVO d.o.o.`, `Krakovska ulica 35, 1000 Ljubljana`, Matična `3955109000`, Davčna `41827295`, Okrožno sodišče v Ljubljani, `non_vat`, zero phone numbers).
+  - [ ] Update `/pravno/zasebnost` (GDPR Art. 13 + Informacijski pooblaščenec RS).
+  - [ ] Update `/pravno/pogoji` (ZVPot-1 Art. 135 digital withdrawal waiver + ZIsRPS Art. 32).
+  - [ ] Update `/pravno/piskotki` (ZEKom-2 cookie durations + interactive **"Ponastavi nastavitve piškotkov"** modal re-open button in `CookieConsent.tsx`).
+  - [ ] Update `/pravno/viri` with clean clickable `CC BY 4.0` attribution links.
+- **Acceptance Gate (`S45`):** Automated word-count check (`>= 600` words on all 6 `Vodnik` guides), link checker (`200 OK` on all `/pravno/*` & CC BY 4.0 links), Playwright cookie modal re-open test, and zero phone numbers grep.
+
+---
+
+### Sprint `S46` — Internal `vm209` Search Cutover, BeaverCheck/Lighthouse, Admin Regime Editor & Sequential Production Rollout
+
+- [ ] **S46.1 Internal `vm209` Geocoder Cutover:**
+  - [ ] Route `/api/search/suggest` primary queries to `GEOCODER_INTERNAL_URL` (`192.168.200.209`) with cold fallback to Photon/Nominatim.
+  - [ ] Add permanent `apps/ui/src/lib/__tests__/search-gate.test.ts` regression test.
+- [ ] **S46.2 BeaverCheck & Lighthouse Security/Performance Fixes:**
+  - [ ] Audit `rel="noopener noreferrer"` on all external `target="_blank"` links.
+  - [ ] Load Umami `/u/script.js` with `afterInteractive` / `defer`.
+  - [ ] Enforce `Secure` + `SameSite=Lax` on `NEXT_LOCALE`.
+- [ ] **S46.3 `admin.geopodatki.si` Beautification & Legalization Regime Editor:**
+  - [ ] Build `apps/control-plane` UI & `/api/ops/regimes/**` endpoints backed by `ops.command` (`cadastre.regime.*`) for zero-deploy editing of `cadastre_meta.legalization_regime`.
+  - [ ] Verify dark/light UI consistency across `admin.geopodatki.si`.
+- [ ] **S46.4 Live Integrations & Sequential Coolify Rollout:**
+  - [ ] Verify Resend SPF, DKIM, DMARC for `racuni@geopodatki.si`, `podpora@geopodatki.si`, and `info@geopodatki.si`.
+  - [ ] Disable non-Slovenian Stripe payment methods (`MB WAY`, `Bancontact`, `Satispay`, `EPS`) in Stripe Dashboard; verify live `locale: 'sl'`, Umami, and Revolut SEPA reconciliation.
+  - [ ] Execute **sequential single-container rollout** on `worker-vm226-ros`: `worker` → verify healthy → `admin` (`control-plane`) → verify healthy → `ui`.
+- **Acceptance Gate (`S46`):** `search-gate.test.ts` green, Lighthouse/BeaverCheck security checks green, live `/api/health/ready` `200 OK` across all 3 containers, and end-to-end live checkout + email verification.
+
+---
+
+### Sprint `S47` — Wave B Open-Data Ingests & Transparent Composite Indices (`ADR-0011`)
+
+- [ ] **S47.1 ETN 3-Year Realized Transaction Medians (`CC BY 4.0`):**
+  - [ ] Ingest GURS ETN data into `cadastre.etn_market_medians` with `n >= 5` sample-size guard and `CC BY 4.0` attribution.
+- [ ] **S47.2 Valhalla / OSRM Walk & Drive Isochrones:**
+  - [ ] Compute travel times (`min`) to nearest `OŠ`, `vrtec`, motorway junction, and `ZD` into `cadastre.parcel_accessibility`.
+- [ ] **S47.3 LiDAR / DMR Slope Shares & Roof PV `kWp`:**
+  - [ ] Compute `> 15 %` and `> 25 %` slope shares (`%`) and roof PV potential (`kWp`) into `cadastre.parcel_lidar_solar`.
+- [ ] **S47.4 AKOS FTTH Fiber Coverage:**
+  - [ ] Ingest AKOS optical broadband coverage into `cadastre.parcel_telecom`.
+- [ ] **S47.5 3 Published-Formula `0–100` Composite Indices:**
+  - [ ] Implement _Gradbeni potencial_, _Komunalna opremljenost in dostopnost_, and _Okoljska varnost_ (`0–100`) with full formula & input transparency in `/vodnik` and `/analiza`.
+- **Acceptance Gate (`S47`):** Worker ingest tests green, `ParcelReportV1` `algo_version = 'wave_b_v1'` populated, and published-formula unit tests passing.
