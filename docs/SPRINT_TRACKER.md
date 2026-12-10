@@ -74,7 +74,7 @@
 
 ## Planned Sprints (`S43`–`S47`) — Post-Audit Remediation & Spatial Intelligence
 
-> **Blueprint:** See [`docs/ROADMAP_S43_S47.md`](./ROADMAP_S43_S47.md) and ADRs [`0008`](./adr/0008-single-parcel-report-pipeline.md)–[`0011`](./adr/0011-derived-spatial-intelligence-waves.md).  
+> **Blueprint:** See [`docs/ROADMAP_S43_S47.md`](./ROADMAP_S43_S47.md) and ADRs [`0008`](./adr/0008-single-parcel-report-pipeline.md)–[`0012`](./adr/0012-minimax-api-furs-fiscalization.md).  
 > **Brand & Copy Invariants:** `ECO-VIVO d.o.o.` (`Krakovska ulica 35, 1000 Ljubljana`, Matična `3955109000`, Davčna `41827295`, `non_vat`), zero phone numbers, Resend (`podpora@`, `racuni@`, `info@geopodatki.si`), zero public `"Revolut Business SEPA"` (always `"SEPA nakazilo na poslovni TRR"`), zero `"elaborat"` / `"izvod"`, formal _vikanje_, decimal commas, European dates (`31. 12. 2026`), metric units (`m`, `km`, `m²`, `ha`).
 
 ### Sprint `S43` — Single Source of Truth, Wave A Derived Metrics, Adaptive Regime Engine & Entitlements
@@ -162,7 +162,12 @@
   - [ ] Verify Resend SPF, DKIM, DMARC for `racuni@geopodatki.si`, `podpora@geopodatki.si`, and `info@geopodatki.si`.
   - [ ] Disable non-Slovenian Stripe payment methods (`MB WAY`, `Bancontact`, `Satispay`, `EPS`) in Stripe Dashboard; verify live `locale: 'sl'`, Umami, and Revolut SEPA reconciliation.
   - [ ] Execute **sequential single-container rollout** on `worker-vm226-ros`: `worker` → verify healthy → `admin` (`control-plane`) → verify healthy → `ui`.
-- **Acceptance Gate (`S46`):** `search-gate.test.ts` green, Lighthouse/BeaverCheck security checks green, live `/api/health/ready` `200 OK` across all 3 containers, and end-to-end live checkout + email verification.
+- [ ] **S46.5 Minimax API & FURS Fiscalization (`ADR-0012`):**
+  - [ ] **Owner Pre-Activation Gate:** Accountant memo sign-off (`non_vat` 94. člen ZDDV-1 & `SPLET` premise), `.p12` FURS certificate uploaded in Minimax (_Davčno potrdi spremembe_), _Interni akt_, all `MINIMAX_*` IDs populated, and `MINIMAX_ENABLED=false` until verified.
+  - [ ] Implement OAuth2 token manager (`packages/mod-accounting-minimax/src/client/minimax-auth.ts` + `minimax-client.ts` with `900`/24h circuit breaker & `20,000`/mo cap), B2C/B2B customer resolution, and `AddIssuedInvoice` + `issueAndGeneratepdf` + `copytocreditnote`.
+  - [ ] Wire `apps/ui/src/app/api/checkout/webhook/route.ts` (`checkout.session.completed` → `WEB1` fiscalized `ZOI`/`EOR`/QR; `charge.refunded` → credit note) with `stripe_payment_intent_id` / `order_id` idempotency guard, plus SEPA/UPN non-fiscalized path in `apps/worker/src/revolut-sepa-reconciler.ts` & `minimax-outbox-worker.ts`.
+  - [ ] Archive unaltered Minimax PDF in RustFS + PostgreSQL (10-year retention), deliver via Resend (`racuni@geopodatki.si`, `Reply-To: podpora@geopodatki.si`), and surface 48-hour missing-`EOR` FURS outage alert banner in `apps/control-plane/src/**` (`admin.geopodatki.si`).
+- **Acceptance Gate (`S46`):** `search-gate.test.ts` green, Lighthouse/BeaverCheck security checks green, Minimax idempotency + mock `AddIssuedInvoice`/`issueAndGeneratepdf`/`copytocreditnote` + missing-`EOR` 48h alert tests green, live `/api/health/ready` `200 OK` across all 3 containers, and end-to-end live checkout + email verification.
 
 ---
 

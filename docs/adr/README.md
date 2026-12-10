@@ -13,3 +13,4 @@
 | [0009](./0009-artifact-entitlements-and-curiosity-gap-pricing.md) | Artifact-Level Entitlements, Per-EUP Deep OPN Gating & Curiosity-Gap Pricing          | Proposed |
 | [0010](./0010-adaptive-legalization-regime-engine.md)             | Data-Driven Adaptive Legalization Regime Engine (`cadastre_meta.legalization_regime`) | Proposed |
 | [0011](./0011-derived-spatial-intelligence-waves.md)              | Derived Spatial Intelligence: Wave A (Zero-Source) & Wave B (Open-Data Ingests)       | Proposed |
+| [0012](./0012-minimax-api-furs-fiscalization.md)                  | Minimax API & FURS Fiscalization (ZDavPR) Dual-Path Invoicing Architecture            | Proposed |
