@@ -19,9 +19,14 @@ Previously, `apps/ui/src/lib/analiza-export-gate.ts` and `apps/ui/src/lib/promo-
    - Any request to `/analiza/[ko]/[st]/dokument.pdf`, `/skica.dxf`, `/skica.gpkg`, or Deep OPN sections without the matching artifact entitlement returns HTTP `403` (or `402` on unauthenticated export gate) with a structured upgrade prompt.
    - Isolate `promo.god_mode` exclusively behind explicit `GEODET-TEST` promo metadata so beta/reviewer override behavior never leaks into production SKUs or B2B quotas.
 
-2. **Per-EUP Availability Gate for `39,00 €` Deep OPN:**
+2. **Per-EUP Availability Gate & Enhanced Deliverables for `39,00 €` Deep OPN:**
    - `bundle_deep_opn` (`39,00 €`) is offered and purchasable **only** when `opn_rule.confidence === 'verbatim'` **and** `articles.length > 0` for the parcel's specific `(municipality_code, eup_code, nrp_code)`.
    - When a parcel's EUP has `0` matched verbatim articles, the UI and `/api/checkout` hide/block `bundle_deep_opn` and default to `bundle_pdf_dxf` (`19,90 €`), preventing customers from paying `39,00 €` for empty OPN decree tables.
+   - When `articles.length > 0` for the parcel's `EUP`, the `39,00 €` **Celoten paket z globinskim OPN** deliverable explicitly includes:
+     - Matched `EUP` spatial zone + all verbatim municipal OPN decree articles for that `EUP`/`NRP`,
+     - Structured `FZ`/`FI`/height/setback summary table,
+     - **Automated `EUP` Feasibility Summary** (_"Povzetek dopustnih gradenj, faktorjev in odmikov za vaš EUP"_), and
+     - **Ready-to-use Architect / Municipality Inquiry Brief** inside the PDF.
 
 3. **Sequenced Pricing Strategy, B2B Quotas & `Projektna zaloga`:**
    - **B2C Launch Rate Card** (ordered ascending on `/cenik`, `#3`):

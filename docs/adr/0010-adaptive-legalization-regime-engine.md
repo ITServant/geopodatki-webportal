@@ -16,7 +16,7 @@ Hardcoded statutory dates require code deployments whenever parliament enacts, a
    - Replace static cutoff assumptions with a structured, versioned rule table:
      - `id` (`text PRIMARY KEY`)
      - `act` (`text NOT NULL` — e.g. `'GZ-1'`, `'GZ-1B'`, `'GZ-1C'`)
-     - `article` (`text NOT NULL` — e.g. `'146. člen'`, `'150. člen'`)
+     - `article` (`text NOT NULL` — e.g. `'146.a člen (Predlog GZ-1C, 3. 12. 2026)'`, `'150. člen (GZ-1)'`, `'GZ-1B'`; note that the earlier `146. člen` was annulled by the Constitutional Court)
      - `title_sl` (`text NOT NULL`)
      - `effect` (`text NOT NULL` — statutory effect summary)
      - `applies_to` (`text NOT NULL` — building/use scope)
@@ -39,6 +39,13 @@ Hardcoded statutory dates require code deployments whenever parliament enacts, a
    - `buildParcelReport(eid)` evaluates each building on the parcel against all non-repealed regimes (`status IN ('enacted', 'proposed')`) and assigns an explicit `evidence_class` (`'A' | 'B' | 'C' | 'D'`).
    - **Hard Invariant:** Whenever available evidence count is `0` (e.g., `Arhivski DOF: ni na voljo` and no corroborating `GURS REN`/`ZKP` record), the engine **must** return status `UNCERTAIN` (`ni mogoče zanesljivo potrditi`), never `verjetno izpolnjen`.
    - Proposed regimes (`status = 'proposed'`, such as `Predlog GZ-1C` of `3. 12. 2026`) must be labelled explicitly as proposed legislation in Web and PDF outputs with formal _vikanje_ safe-harbor copy.
+
+4. **Tamper-Evident Legislation Snapshot (`rules_sha256` + `last_verified_at`):**
+   - Compute a deterministic SHA-256 digest (`rules_sha256`, displayed as an 8-character fingerprint) over all active rows in `cadastre_meta.legalization_regime` (`id`, `act`, `article`, `status`, `cutoff_date`, `filing_deadline_date`, `conditions_json`, `reviewed_at`) plus `last_verified_at`.
+   - Persist `legalRulesHash` and `legalVerifiedAt` inside every `ParcelReportV1` snapshot and render a live verification stamp in `/analiza`, `dokument.pdf`, and `/vodnik/legalizacija-gz-1c` (_"Pravni okvir preverjen: 10. 12. 2026 · Odtis pravil: `<hash>`"_).
+
+5. **Automated Weekly PISRS Watchdog (`legal.pisrs_watch`, Sprint `S46`):**
+   - Weekly BullMQ job in `apps/worker` checking `pisrs.si/api` for `GZ-1` / `GZ-1C` amendments or _Uradni list RS_ updates and surfacing an alert banner in `admin.geopodatki.si` whenever PISRS changes or `last_verified_at > 30 days`.
 
 ## Consequences
 
