@@ -10,7 +10,7 @@ Slovenian B2B customers (geodetic firms, architects, agencies, municipalities) f
 
 ## Decision
 
-1. Extend `ops.order_ext` with `payment_method ∈ {'card', 'bank_transfer'}` and `payment_state ∈ {'pending', 'awaiting_bank_transfer', 'paid', 'failed', 'refunded'}`. Bank transfer orders enter `awaiting_bank_transfer` with `bank_transfer_term_days` (`15` days seeded in `ops.policy`) and settle via `order.mark_bank_paid` in `mod-ops`.
+1. Extend `ops.order_ext` with `payment_method ∈ {'card', 'bank_transfer'}` and `payment_state ∈ {'pending', 'awaiting_bank_transfer', 'paid', 'failed', 'refunded'}`. Bank transfer orders (**`"SEPA nakazilo na račun podjetja"`**, avoiding `"TRR"` where paired with `LT06...` IBAN) enter `awaiting_bank_transfer` with `bank_transfer_term_days` (`15` days seeded in `ops.policy`), generate standard European **EPC QR (`BCD` SCT)** payment slips (alongside accountant confirmation), and settle via `order.mark_bank_paid` in `mod-ops`.
 2. Support custom offers via `ops.offer` + `ops.offer_line` (binding `price_version_id`), exposed at `/ponudba/[token]` (`noindex`, `Disallow` in `robots.ts`) and managed via `offer.create`, `offer.send`, `offer.accept`.
 
 ## Consequences

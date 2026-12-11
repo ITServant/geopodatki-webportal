@@ -12,7 +12,7 @@ Accepted.
 
 1. Model `pricing.price_version.tax_regime ∈ {'non_vat', 'vat'}` with `CHECK ((tax_regime = 'non_vat' AND vat_rate IS NULL) OR (tax_regime = 'vat' AND vat_rate > 0))` and `ops.order_ext.tax_regime`.
 2. Launch with all `price_version` rows set to `tax_regime = 'non_vat'`, `vat_rate = NULL`, and render `Cena je končna. Nismo zavezanci za DDV.` on `/cenik/*` and invoices.
-3. Monitor calendar-year paid revenue via `ops.revenue_ytd` with an `80%` alert on `vat_threshold_eur` (`60000`, _preveriti pri računovodji_).
+3. Monitor calendar-year cash-basis paid revenue via `ops.revenue_ytd` — summing `paid_at` cash receipts (including full upfront cash received for `Projektna zaloga` credit packs and 6-month prepaid plans) while strictly excluding `is_test_mode = true` orders — with early warning alerts in `admin.geopodatki.si` at `80 %` and `90 %` of the statutory `60.000 €` (`94. člen ZDDV-1`) small-business VAT threshold (`vat_threshold_eur`, _preveriti pri računovodji_).
 4. Retain ZDavPR EOR fiscalization and ZIERDED readiness regardless of VAT status.
 
 ## Consequences

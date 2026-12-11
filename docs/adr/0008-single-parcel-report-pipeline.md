@@ -29,7 +29,7 @@ Specifically, the separate paths produced conflicting values for the same parcel
      - Vector PDF (`apps/ui/src/lib/unicode-analiza-pdf.ts` & `packages/mod-cadastre/src/pdf/analiza-report-pdf.ts`)
      - GeoPackage & DXF (`apps/ui/src/lib/analiza-cad-export.ts` & `apps/worker/python/export_dxf.py`)
 
-2. **Canonical PostgreSQL Functions & Formatting Rules (`geopodatki_geo` migration `0004`):**
+2. **Canonical PostgreSQL Functions & Formatting Rules (`geopodatki_geo` migration `0004_s43_s48_report_pipeline_regime_and_derived.sql`):**
    - **`cadastre.fn_utility_profile(p_eid text)`**: Computes strictly boundary-to-geometry `ST_Distance(p.geom, u.geom)` across all utility kinds (`road`, `water`, `wastewater`, `electricity`, `gas`, `telecom`) with **zero `LIMIT 4`** truncation, returning exact distance in meters (`0,0 m` when intersecting), underground flag, operator, and `opuscenost`.
    - **Municipality resolution**: Resolve `municipality` strictly from parcel-level `KN_PARCELE_X_RPE_OBCINE` join (never inferred from `ko_name`).
    - **Single formatting helpers**:
@@ -44,7 +44,7 @@ Specifically, the separate paths produced conflicting values for the same parcel
 ## Consequences
 
 - Eliminates web/PDF/GPKG contradiction bugs by construction: a bug fix in `buildParcelReport(eid)` fixes all three outputs simultaneously.
-- Slightly increases initial `buildParcelReport` query cost if uncached, mitigated by `cadastre.parcel_report_cache` keyed by `(eid, algo_version, snapshot_id)`.
+- Slightly increases initial `buildParcelReport` query cost if uncached, mitigated by `cadastre.parcel_report_cache` keyed by `(parcel_eid, algo_version, snapshot_id, legal_rules_sha256)`, with stale entries purged/invalidated immediately on `cadastre.regime.*` re-stamp in `S46`.
 - Zero user-facing occurrences of `"elaborat"` or `"izvod"`; all copy uses formal Slovenian _vikanje_, decimal commas, European dates (`31. 12. 2026`), and metric units (`m`, `km`, `m²`, `ha`).
 
 ## Reversal Cost

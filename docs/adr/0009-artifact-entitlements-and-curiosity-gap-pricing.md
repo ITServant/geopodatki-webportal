@@ -41,17 +41,20 @@ Previously, `apps/ui/src/lib/analiza-export-gate.ts` and `apps/ui/src/lib/promo-
      - `Pro+` (`99 €/mesec`): `15` paketov (vklj. z globinskim OPN) / mesec + `200` DXF / mesec + lasten logotip
      - `Studio` (`199 €/mesec`): `40` paketov (vklj. z globinskim OPN) / mesec + `500` DXF / mesec + white-label + `5` uporabnikov
      - **DXF Overage**: `0,60 € / DXF` beyond monthly quota.
-     - **6-Month Prepaid Pro**: `249 €` via `"SEPA nakazilo na poslovni TRR"`.
-   - **Non-Recurring `Projektna zaloga` Credit Packs** (`geopodatki_app` migration `0005`):
+     - **6-Month Prepaid Pro**: `249 €` via `"SEPA nakazilo na račun podjetja"` (with standard European **EPC QR (`BCD` SCT)** payment slips, subject to accountant confirmation).
+   - **Non-Recurring `Projektna zaloga` Credit Packs** (`geopodatki_app` migration `0005_s43_s48_*.sql`):
      - `pack_5`: `5×` Celoten paket = `79,00 €` (12-mesečna veljavnost, enoten račun)
      - `pack_10`: `10×` Celoten paket = `139,00 €` (12-mesečna veljavnost, enoten račun)
+     - Reference `price_version_id` in `pricing.price_version` (no hardcoded SKU/credit-count DB constraints); 7-day bundle delta upgrade is computed dynamically (`bundle_pdf_dxf.amount_eur - order.amount_paid_eur`).
+     - Require inline ZVPot-1 Art. 135 digital-content withdrawal waiver checkbox + `Projektna zaloga` 12-month expiry disclosure at checkout in `S44.3` (or keep `pack_5`/`pack_10` behind a feature flag until `S45.3` completes).
    - **Non-VAT & Payment Branding Guardrails**:
      - `non_vat` notice (_"Cena je končna. Nismo zavezanci za DDV."_) printed **once** at the `/cenik` and checkout footer, never repeated per card.
-     - Zero public mentions of `"Revolut Business SEPA"` — always `"SEPA nakazilo na poslovni TRR"`.
+     - Zero public mentions of `"Revolut Business SEPA"` — always `"SEPA nakazilo na račun podjetja"`.
 
 4. **"Facts Free, Measurement & Synthesis Paid" Curiosity-Gap UX:**
    - Free `/povzetek` and Left Drawer show raw facts (parcel ID, official vs geometric area, boundary status, basic NRP code, elevation/slope).
    - Synthesis & measurement items (buildable envelope dimensions, FZ headroom, GZ-1C legalization matrix, utility distance profile, hazard intersection synthesis) are **never hidden behind grey blur boxes**; instead, they render as crisp, labelled preview cards explaining exactly what unlocks in the paid tiers.
+   - The `/povzetek/[ko]/[st]` server component must **strip all paid synthesis fields** (`fz_headroom_m2`, `max_btp_m2`, `buildable_envelope`, exact utility distances, legalization verdict, verbatim OPN) from the serialized RSC props payload so inspecting HTML/JSON source never leaks paid values.
 
 ## Consequences
 

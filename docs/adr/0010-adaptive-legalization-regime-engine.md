@@ -12,7 +12,7 @@ Hardcoded statutory dates require code deployments whenever parliament enacts, a
 
 ## Decision
 
-1. **New Table `cadastre_meta.legalization_regime` (`geopodatki_geo` migration `0004`):**
+1. **New Table `cadastre_meta.legalization_regime` (`geopodatki_geo` migration `0004_s43_s48_report_pipeline_regime_and_derived.sql`):**
    - Replace static cutoff assumptions with a structured, versioned rule table:
      - `id` (`text PRIMARY KEY`)
      - `act` (`text NOT NULL` — e.g. `'GZ-1'`, `'GZ-1B'`, `'GZ-1C'`)
@@ -22,7 +22,7 @@ Hardcoded statutory dates require code deployments whenever parliament enacts, a
      - `applies_to` (`text NOT NULL` — building/use scope)
      - `cutoff_date` (`date NOT NULL`)
      - `filing_deadline_date` (`date`)
-     - `effective_from` (`date NOT NULL`)
+     - `effective_from` (`date` — nullable so `status = 'proposed'` rows such as `Predlog GZ-1C` can be stored without a fake enactment date)
      - `repealed_at` (`date`)
      - `status` (`text NOT NULL CHECK (status IN ('enacted', 'proposed', 'repealed'))`)
      - `conditions_json` (`jsonb NOT NULL DEFAULT '{}'::jsonb`)
@@ -40,11 +40,16 @@ Hardcoded statutory dates require code deployments whenever parliament enacts, a
    - **Hard Invariant:** Whenever available evidence count is `0` (e.g., `Arhivski DOF: ni na voljo` and no corroborating `GURS REN`/`ZKP` record), the engine **must** return status `UNCERTAIN` (`ni mogoče zanesljivo potrditi`), never `verjetno izpolnjen`.
    - Proposed regimes (`status = 'proposed'`, such as `Predlog GZ-1C` of `3. 12. 2026`) must be labelled explicitly as proposed legislation in Web and PDF outputs with formal _vikanje_ safe-harbor copy.
 
-4. **Tamper-Evident Legislation Snapshot (`rules_sha256` + `last_verified_at`):**
-   - Compute a deterministic SHA-256 digest (`rules_sha256`, displayed as an 8-character fingerprint) over all active rows in `cadastre_meta.legalization_regime` (`id`, `act`, `article`, `status`, `cutoff_date`, `filing_deadline_date`, `conditions_json`, `reviewed_at`) plus `last_verified_at`.
+   - **Unreviewed Seeded Regimes (`reviewed_by IS NULL`):** Unreviewed seeded rows still evaluate transparently with an explicit UI/PDF badge `"Osnutek pravil — čaka na pravno potrditev"` (`UNCERTAIN` on borderline cutoffs) until `reviewed_by` is populated in Admin (`admin.geopodatki.si`).
+
+4. **Tamper-Evident Legislation Snapshot (`rules_sha256` + Append-Only History & Watch Tables):**
+   - Compute a deterministic SHA-256 digest (`rules_sha256`, displayed as an 8-character fingerprint) over **all columns** of every active row in `cadastre_meta.legalization_regime` (`id`, `act`, `article`, `title_sl`, `effect`, `applies_to`, `cutoff_date`, `filing_deadline_date`, `effective_from`, `repealed_at`, `status`, `conditions_json`, `evidence_priority_json`, `legal_basis_url`, `explanation_template_sl`, `reviewed_by`, `reviewed_at`).
+   - Add two append-only tables in `0004_s43_s48_*.sql`:
+     - `cadastre_meta.legalization_regime_history`: Full row snapshot on every `INSERT`/`UPDATE` so historical `rules_sha256` fingerprints remain 100 % reproducible.
+     - `cadastre_meta.legalization_verification_log`: Stores `(rules_sha256, verified_by, verified_at, pisrs_checked_at, pisrs_diff_summary)`.
    - Persist `legalRulesHash` and `legalVerifiedAt` inside every `ParcelReportV1` snapshot and render a live verification stamp in `/analiza`, `dokument.pdf`, and `/vodnik/legalizacija-gz-1c` (_"Pravni okvir preverjen: 10. 12. 2026 · Odtis pravil: `<hash>`"_).
 
-5. **Automated Weekly PISRS Watchdog (`legal.pisrs_watch`, Sprint `S46`):**
+5. **Automated Weekly PISRS Watchdog (`legal.pisrs_watch`, Sprint `S47`):**
    - Weekly BullMQ job in `apps/worker` checking `pisrs.si/api` for `GZ-1` / `GZ-1C` amendments or _Uradni list RS_ updates and surfacing an alert banner in `admin.geopodatki.si` whenever PISRS changes or `last_verified_at > 30 days`.
 
 ## Consequences
