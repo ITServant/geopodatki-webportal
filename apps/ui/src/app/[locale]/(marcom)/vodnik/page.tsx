@@ -10,52 +10,53 @@ import { Link } from "@/lib/navigation"
 export const metadata: Metadata = {
   title: "Vodnik po predpisih in katastru | geopodatki.si",
   description:
-    "Strokovni vodiči za preverjanje nepremičnin, ureditev meje, GZ-1C legalizacijo, branje povzetkov in vpogled v eZK.",
+    "Strokovni vodiči za preverjanje nepremičnin pred nakupom, ureditev meje, GZ-1/GZ-1B/Predlog GZ-1C legalizacijo, branje povzetkov in vpogled v eZK.",
 }
 
 const VODNIK_GUIDES = [
-  {
-    slug: "zakaj-ne-prikazujemo-lastnikov-ezk",
-    title: "Zakaj ne prikazujemo lastnikov parcel in kako jih preverite v eZK",
-    description:
-      "Pojasnilo glede varstva osebnih podatkov (GDPR in ZVOP-2), povezovanja parcel prek STAVBE_PARCELE ter navodila za uradni vpogled v Elektronsko zemljiško knjigo (eZK).",
-    updatedAt: "7. 12. 2026",
-  },
-  {
-    slug: "kako-brati-povzetek",
-    title: "Kako brati brezplačni povzetek parcele in PDF",
-    description:
-      "Razlaga uradne in geometrijske površine, odstopanja nad 1 %, faktorja zazidanosti (FZ), največjega včrtanega pravokotnika in namenske rabe.",
-    updatedAt: "7. 12. 2026",
-  },
-  {
-    slug: "legalizacija-gz-1c",
-    title: "Legalizacija objektov po Gradbenem zakonu (GZ-1C)",
-    description:
-      "Pregled rokov, razredov dokazil in potrebnih mnenjedajalcev za preverjanje možnosti legalizacije obstoječih stavb po GZ-1C.",
-    updatedAt: "7. 12. 2026",
-  },
-  {
-    slug: "urejena-meja-in-odstopanje-povrsine",
-    title: "Urejena meja in odstopanje površine parcele",
-    description:
-      "Zakaj se uradna površina v katastru razlikuje od geometrijske površine in kdaj je priporočljiva geodetska ureditev meje.",
-    updatedAt: "6. 12. 2026",
-  },
-  {
-    slug: "preverjanje-pred-legalizacijo-gz-1c",
-    title: "Preverjanje nepremičnine pred legalizacijo po GZ-1C",
-    description:
-      "Kaj morate preveriti v katastru nepremičnin, prostorskih aktih OPN in mnenjih mnenjedajalcev pred začetkom postopka legalizacije.",
-    updatedAt: "6. 12. 2026",
-  },
   {
     slug: "poplavna-nevarnost-plazovitost-vvo-in-obcinski-opn",
     title:
       "Poplavna nevarnost, plazovitost (GeoZS), vodovarstvena območja in občinski OPN: kaj preveriti pred nakupom parcele",
     description:
       "Praktičen vodnik za razumevanje slojev DRSV (Q10/Q100/Q500, VVO, priobalna zemljišča ZV-1), terensko preverjenih plazov GeoZS ter določil občinskih prostorskih načrtov (OPN).",
-    updatedAt: "8. 12. 2026",
+    updatedAt: "12. 12. 2026",
+  },
+  {
+    slug: "kako-brati-povzetek",
+    title: "Kako brati brezplačni povzetek parcele in PDF",
+    description:
+      "Razlaga uradne in geometrijske površine, odstopanja nad 1 %, faktorja zazidanosti (FZ), oranžne črtkane skice največjega včrtanega pravokotnika ter namenske in dejanske rabe.",
+    updatedAt: "12. 12. 2026",
+  },
+  {
+    slug: "urejena-meja-in-odstopanje-povrsine",
+    title: "Urejena meja in odstopanje površine parcele",
+    description:
+      "Zakaj se uradna površina v katastru razlikuje od geometrijske površine, kaj pomeni urejena meja in kdaj je priporočljiva geodetska izmera.",
+    updatedAt: "12. 12. 2026",
+  },
+  {
+    slug: "preverjanje-pred-legalizacijo-gz-1c",
+    title:
+      "Preverjanje nepremičnine pred legalizacijo: kataster, OPN in mnenjedajalci",
+    description:
+      "Praktični kontrolni seznam treh ključnih sklopov, ki jih morate preveriti v katastru nepremičnin, občinskem prostorskem načrtu (OPN) in pri mnenjedajalcih pred vložitvijo zahteve.",
+    updatedAt: "12. 12. 2026",
+  },
+  {
+    slug: "legalizacija-gz-1c",
+    title: "Pravni okvir legalizacije objektov: GZ-1, GZ-1B in Predlog GZ-1C",
+    description:
+      "Pregled veljavne zakonodaje (GZ-1 150. člen, novela GZ-1B) ter jasna ločnica do Predloga GZ-1C (146.a člen z dne 3. 12. 2026), razredov dokazil in preverjanja odtisa pravil.",
+    updatedAt: "12. 12. 2026",
+  },
+  {
+    slug: "zakaj-ne-prikazujemo-lastnikov-ezk",
+    title: "Zakaj ne prikazujemo lastnikov parcel in kako jih preverite v eZK",
+    description:
+      "Pojasnilo glede varstva osebnih podatkov (GDPR in ZVOP-2), povezovanja parcel prek uradne katastrske evidence stavb ter navodila za brezplačni vpogled v eZK.",
+    updatedAt: "12. 12. 2026",
   },
 ] as const
 
@@ -86,8 +87,9 @@ export default async function VodnikIndexPage({
             Vodnik po predpisih in katastru
           </h1>
           <p className="text-base text-[var(--gp-ink-muted)]">
-            Praktična pojasnila glede katastra nepremičnin, urejenosti meje,
-            varstva osebnih podatkov ter postopkov po Gradbenem zakonu (GZ-1C).
+            Praktična pojasnila glede preverjanja parcele pred nakupom, katastra
+            nepremičnin, urejenosti meje, varstva osebnih podatkov ter postopkov
+            po Gradbenem zakonu (GZ-1, GZ-1B in Predlog GZ-1C).
           </p>
         </div>
 
@@ -125,9 +127,15 @@ export default async function VodnikIndexPage({
 
         <section className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-6">
           <h2 className="text-lg font-bold text-[var(--gp-ink)]">
-            Povezani pravni dokumenti
+            Povezani pravni dokumenti in slovar
           </h2>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Link
+              href="/slovar"
+              className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 text-sm font-semibold hover:border-[var(--gp-accent)]"
+            >
+              Slovar prostorskih in katastrskih pojmov →
+            </Link>
             <Link
               href="/pravno/zasebnost"
               className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 text-sm font-semibold hover:border-[var(--gp-accent)]"
@@ -145,6 +153,32 @@ export default async function VodnikIndexPage({
               className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 text-sm font-semibold hover:border-[var(--gp-accent)]"
             >
               Pravno središče →
+            </Link>
+          </div>
+        </section>
+
+        <section className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 sm:flex-row sm:items-center">
+          <div className="space-y-1">
+            <h2 className="text-lg font-bold text-[var(--gp-ink)]">
+              Preverite svojo parcelo v nekaj sekundah
+            </h2>
+            <p className="text-sm text-[var(--gp-ink-muted)]">
+              Odprite interaktivni zemljevid za brezplačni katastrski povzetek
+              ali izberite celovit paket s poročilom in podlogami D96/TM.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Link
+              href="/zemljevid"
+              className="rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+            >
+              Odprite zemljevid
+            </Link>
+            <Link
+              href="/cenik"
+              className="rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-4 py-2.5 text-sm font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+            >
+              Oglejte si cenik
             </Link>
           </div>
         </section>

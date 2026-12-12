@@ -566,7 +566,7 @@ export async function buildUnicodeAnalizaPdf(
         elaborate.parcel.koName,
         elaborate.parcel.koId,
         elaborate.parcel.parcelNumber
-      ),
+      )
     ),
     {
       x: margin,

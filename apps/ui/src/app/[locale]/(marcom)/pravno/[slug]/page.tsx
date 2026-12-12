@@ -7,6 +7,7 @@ import { notFound } from "next/navigation"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
+import { CookieSettingsButton } from "@/components/elementary/CookieConsent"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { Link } from "@/lib/navigation"
@@ -18,13 +19,13 @@ const LEGAL_DOCS = [
     slug: "impressum",
     title: "Impressum in podatki o operaterju",
     description:
-      "Podatki o operaterju platforme geopodatki.si (ECO VIVO d.o.o.), status nezavezanca za DDV ter odgovornost za prostorske prikaze.",
+      "Podatki o operaterju platforme geopodatki.si (ECO-VIVO d.o.o.), matična in davčna številka, status nezavezanca za DDV ter odgovornost za prostorske prikaze.",
   },
   {
     slug: "pogoji",
     title: "Splošni pogoji uporabe platforme",
     description:
-      "Splošni pogoji uporabe portala geopodatki.si, naročanja plačljivih poročil in CAD/GIS datotek, beta promocijskih kod ter plačilnih metod Stripe in Revolut Business SEPA.",
+      "Splošni pogoji uporabe portala geopodatki.si, naročanja plačljivih poročil in CAD/GIS datotek, ZVPot-1 in ZIsRPS obvestila ter plačilnih metod Stripe in SEPA.",
   },
   {
     slug: "zasebnost",
@@ -102,7 +103,7 @@ export default async function PravnoDocPage({
         inLanguage: "sl",
         publisher: {
           "@type": "Organization",
-          name: "ECO VIVO d.o.o.",
+          name: "ECO-VIVO d.o.o.",
           url: "https://geopodatki.si",
         },
         mainEntityOfPage: `https://geopodatki.si/pravno/${slug}`,
@@ -248,6 +249,11 @@ export default async function PravnoDocPage({
             <div className="space-y-4 text-base leading-relaxed text-[var(--gp-ink-muted)]">
               {renderMdxBlocks(raw)}
             </div>
+            {slug === "piskotki" ? (
+              <div className="border-t border-[var(--gp-line)] pt-5">
+                <CookieSettingsButton />
+              </div>
+            ) : null}
           </article>
         </div>
 

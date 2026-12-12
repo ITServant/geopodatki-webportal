@@ -158,6 +158,56 @@ export function renderMdxBlocks(rawContent: string): ReactNode[] {
       )
     }
 
+    if (
+      lines.length >= 2 &&
+      lines[0]?.startsWith("|") &&
+      /^\|[\s:|-]+\|$/.test(lines[1] ?? "")
+    ) {
+      const parseRow = (row: string) =>
+        row
+          .slice(1, -1)
+          .split("|")
+          .map((cell) => cell.trim())
+      const headers = parseRow(lines[0])
+      const rows = lines.slice(2).map(parseRow)
+
+      return (
+        <div
+          key={blockKey}
+          className="overflow-x-auto rounded-xl border border-[var(--gp-line)]"
+        >
+          <table className="w-full border-collapse text-left text-sm">
+            <thead className="bg-[var(--gp-surface-muted)] text-xs font-semibold text-[var(--gp-ink)] uppercase">
+              <tr>
+                {headers.map((header, hIdx) => (
+                  <th
+                    key={`${blockKey}-th-${String(hIdx)}`}
+                    className="border-b border-[var(--gp-line)] px-4 py-3"
+                  >
+                    {renderInlineMarkdown(header)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--gp-line)] bg-[var(--gp-surface)]">
+              {rows.map((cells, rIdx) => (
+                <tr key={`${blockKey}-tr-${String(rIdx)}`}>
+                  {cells.map((cell, cIdx) => (
+                    <td
+                      key={`${blockKey}-td-${String(rIdx)}-${String(cIdx)}`}
+                      className="px-4 py-3 align-top text-[var(--gp-ink-muted)]"
+                    >
+                      {renderInlineMarkdown(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )
+    }
+
     return <p key={blockKey}>{renderInlineMarkdown(block)}</p>
   })
 }

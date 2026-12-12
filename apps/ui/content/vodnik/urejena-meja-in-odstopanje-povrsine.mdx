@@ -1,16 +1,48 @@
 ---
 title: "Urejena meja in odstopanje površine parcele"
 slug: "urejena-meja-in-odstopanje-povrsine"
-description: "Zakaj se uradna površina v katastru razlikuje od geometrijske površine in kdaj je priporočljiva geodetska ureditev meje."
-updatedAt: "2026-12-06"
+description: "Zakaj se uradna površina v katastru razlikuje od geometrijske površine, kaj pomeni urejena meja in kdaj je pred nakupom ali gradnjo priporočljiva geodetska izmera."
+updatedAt: "12. 12. 2026"
 category: "vodnik"
 ---
 
 # Urejena meja in odstopanje površine parcele
 
-V katastru nepremičnin se pogosto srečate z dvema vrednostma površine: **uradno vpisano površino** in **geometrijsko površino**, izračunano iz koordinat mejnih točk v državnem koordinatnem sistemu D96/TM (`EPSG:3794`).
+Pri pregledu skoraj vsake starejše parcele v Sloveniji boste v katastrskih podatkih opazili dve številki za površino: **uradno vpisano površino** in **geometrijsko površino**, izračunano iz koordinat mejnih točk v državnem koordinatnem sistemu `D96/TM` (`EPSG:3794`). Razumevanje te razlike in statusa urejenosti meje vam lahko prihrani mesece zapletov pri pridobivanju gradbenega dovoljenja ali sporih s sosedi.
 
-- **Odstopanje do 1 %:** Običajno nastane zaradi zaokroževanja ali grafične natančnosti starejših katastrskih načrtov.
-- **Odstopanje nad 1 % (`|odstopanje| > 1 %`):** Kaže na to, da meja parcele še ni urejena ali da obstajajo razhajanja med dejansko rabo in katastrskim načrtom.
+## 1. Zakaj pride do razlike med uradno in geometrijsko površino?
 
-Pred nakupom, parcelacijo ali oddajo projektne dokumentacije priporočamo, da prek našega [imenika partnerjev](/partnerji) kontaktirate pooblaščenega geodeta za postopek ureditve meje.
+Večina slovenskih katastrskih načrtov ima korenine v 19. stoletju (franciscejski kataster) in je bila v preteklih desetletjih digitalizirana iz grafičnih kart različnih meril. V tistih časih so bile površine izračunane grafično ali s planimetrom, zato se meja na digitalnem katastrskem načrtu ne ujema vedno na centimeter natančno z dejanskimi mejniki na terenu.
+
+- **Odstopanje do 1,0 %:** Pri parceli z uradno površino `800,00 m²` in geometrijsko površino `794,50 m²` znaša odstopanje `-0,69 %`. Takšna razlika je povsem običajna in nastane zaradi zaokroževanja ali starejše grafične natančnosti katastrskega načrta.
+- **Odstopanje nad 1,0 % (`|odstopanje| > 1,0 %`):** Če je pri enaki parceli geometrijska površina na primer `768,00 m²` (`-4,00 %`), to kaže na pomembno neskladje med vpisom v katastru in obliko poligona na načrtu. V takih primerih je meja praviloma še neurejena.
+
+## 2. Kaj v resnici pomeni status »Urejena meja«?
+
+V katastru nepremičnin ima lahko posamezni del meje ali celotna parcela status **urejene meje** ali **neurejene meje**:
+
+- **Urejena meja:** Meja je bila v uradnem geodetskem postopku ureditve meje natančno izmerjena na terenu v prisotnosti lastnika in mejašev ter vpisana v kataster s koordinatami visoke natančnosti (običajno nekaj centimetrov). Takšna meja je pravno zanesljiva podlaga za projektiranje odmikov stavb (`4,0 m` od meje), gradnjo ograj in parcelacijo.
+- **Neurejena meja:** Koordinate mejnih točk v katastru izvirajo le iz grafične digitalizacije starejših načrtov. Položaj meje lahko v naravi odstopa tudi za `1,0 m` do `3,0 m` ali več, kar je pri ozkih parcelah ali tesnih odmikih od sosednje stavbe izjemno tvegano.
+
+## 3. Kdaj je geodetska ureditev meje nujna ali močno priporočljiva?
+
+Ureditev meje ni potrebna le ob sosedskem sporu. Pooblaščenega geodeta je smiselno vključiti zlasti v naslednjih primerih:
+
+1. **Pred nakupom stavbne parcele z neurejeno mejo:** Še posebej, če je ograja, škarpa ali dovoz soseda postavljen drugače, kot kaže katastrski načrt na letalskem posnetku (`DOF025`).
+2. **Pred projektiranjem novogradnje ali prizidave:** Če želite stavbo umestiti točno na minimalni dovoljeni odmik po občinskem prostorskem načrtu (npr. `4,0 m` od meje), upravna enota ali projektant zahteva zanesljivo urejeno mejo na tistem delu parcele.
+3. **Pri parcelaciji ali izravnavi meje:** Delitev parcele ali združevanje v gradbeno parcelo po zakonu zahteva, da so meje, ki se spreminjajo ali na novo določajo, predhodno urejene.
+4. **Pri legalizaciji starejšega objekta:** Če stavba stoji zelo blizu meje ali celo sega čez katastrsko mejo na sosednje zemljišče, brez urejene meje ne boste mogli dokazati izpolnjevanja pogojev za legalizacijo.
+
+## 4. Kako si lahko pomagate z orodji na geopodatki.si?
+
+Na portalu **geopodatki.si** lahko v nekaj sekundah preverite:
+
+- Ali ima parcela uradno evidentirano urejeno mejo ali le grafični vpis;
+- Kolikšno je natančno odstotno odstopanje med uradno in geometrijsko površino;
+- Kako se katastrske meje ujemajo s trenutnim stanjem na terenu v sloju **Letalski posnetek** (`DOF025`).
+
+Če potrebujete pomoč strokovnjaka, lahko prek našega [imenika partnerjev](/partnerji) poiščete pooblaščenega geodeta, za razlago dodatnih izrazov pa obiščite [slovar pojmov](/slovar).
+
+## Naslednji korak
+
+Preverite status meje svoje parcele na [interaktivnem zemljevidu](/zemljevid). Za arhitekturno in geodetsko pripravo podlag v državnem sistemu `D96/TM` lahko v nekaj klikih naročite tudi **CAD paket (`DXF + GPKG`)** ali celovito **Poročilo o nepremičnini** na strani [Cenik](/cenik).

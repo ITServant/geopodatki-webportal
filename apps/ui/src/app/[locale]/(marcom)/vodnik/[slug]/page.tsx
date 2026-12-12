@@ -1,7 +1,11 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 
-import { ArrowLeft } from "lucide-react"
+import {
+  DEFAULT_LEGALIZATION_REGIMES,
+  computeLegalRulesSha256,
+} from "@itservant/mod-cadastre"
+import { ArrowLeft, ShieldCheck } from "lucide-react"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import type { Locale } from "next-intl"
@@ -15,41 +19,42 @@ import { safeJsonLd } from "@/lib/safe-json-ld"
 
 const GUIDES_LIST = [
   {
-    slug: "zakaj-ne-prikazujemo-lastnikov-ezk",
-    title: "Zakaj ne prikazujemo lastnikov parcel in kako jih preverite v eZK",
+    slug: "poplavna-nevarnost-plazovitost-vvo-in-obcinski-opn",
+    title:
+      "Poplavna nevarnost, plazovitost (GeoZS), vodovarstvena območja in občinski OPN: kaj preveriti pred nakupom parcele",
     description:
-      "Pojasnilo glede varstva osebnih podatkov (GDPR in ZVOP-2), povezovanja parcel prek STAVBE_PARCELE ter navodila za uradni vpogled v Elektronsko zemljiško knjigo (eZK).",
+      "Praktičen vodnik za razumevanje slojev DRSV (Q10/Q100/Q500, vodovarstvena območja, priobalna zemljišča po ZV-1), terensko preverjenih plazov GeoZS ter določil občinskih prostorskih načrtov (OPN).",
   },
   {
     slug: "kako-brati-povzetek",
     title: "Kako brati brezplačni povzetek parcele in PDF",
     description:
-      "Razlaga uradne in geometrijske površine, odstopanja nad 1 %, faktorja zazidanosti (FZ), največjega včrtanega pravokotnika in namenske rabe.",
-  },
-  {
-    slug: "legalizacija-gz-1c",
-    title: "Legalizacija objektov po Gradbenem zakonu (GZ-1C)",
-    description:
-      "Pregled rokov, razredov dokazil in potrebnih mnenjedajalcev za preverjanje možnosti legalizacije obstoječih stavb po GZ-1C.",
+      "Razlaga uradne in geometrijske površine, odstopanja nad 1 %, faktorja zazidanosti (FZ), oranžne črtkane skice največjega včrtanega pravokotnika ter namenske in dejanske rabe.",
   },
   {
     slug: "urejena-meja-in-odstopanje-povrsine",
     title: "Urejena meja in odstopanje površine parcele",
     description:
-      "Zakaj se uradna površina v katastru razlikuje od geometrijske površine in kdaj je priporočljiva geodetska ureditev meje.",
+      "Zakaj se uradna površina v katastru razlikuje od geometrijske površine, kaj pomeni urejena meja in kdaj je pred nakupom ali gradnjo priporočljiva geodetska izmera.",
   },
   {
     slug: "preverjanje-pred-legalizacijo-gz-1c",
-    title: "Preverjanje nepremičnine pred legalizacijo po GZ-1C",
+    title:
+      "Preverjanje nepremičnine pred legalizacijo: kataster, OPN in mnenjedajalci",
     description:
-      "Kaj morate preveriti v katastru nepremičnin, prostorskih aktih OPN in mnenjih mnenjedajalcev pred začetkom postopka legalizacije.",
+      "Praktični kontrolni seznam treh ključnih sklopov, ki jih morate preveriti v katastru nepremičnin, občinskem prostorskem načrtu (OPN) in pri mnenjedajalcih pred vložitvijo zahteve za legalizacijo.",
   },
   {
-    slug: "poplavna-nevarnost-plazovitost-vvo-in-obcinski-opn",
-    title:
-      "Poplavna nevarnost, plazovitost (GeoZS), vodovarstvena območja in občinski OPN: kaj preveriti pred nakupom parcele",
+    slug: "legalizacija-gz-1c",
+    title: "Pravni okvir legalizacije objektov: GZ-1, GZ-1B in Predlog GZ-1C",
     description:
-      "Praktičen vodnik za razumevanje slojev DRSV (Q10/Q100/Q500, VVO, priobalna zemljišča ZV-1), terensko preverjenih plazov GeoZS ter določil občinskih prostorskih načrtov (OPN).",
+      "Pregled veljavne zakonodaje za legalizacijo objektov (GZ-1 150. člen, novela GZ-1B) ter jasna ločnica do Predloga GZ-1C (146.a člen z dne 3. 12. 2026), razredov dokazil in preverjanja odtisa pravil.",
+  },
+  {
+    slug: "zakaj-ne-prikazujemo-lastnikov-ezk",
+    title: "Zakaj ne prikazujemo lastnikov parcel in kako jih preverite v eZK",
+    description:
+      "Pojasnilo glede varstva osebnih podatkov (GDPR in ZVOP-2), povezovanja parcel prek uradne katastrske evidence stavb ter natančna navodila za brezplačni vpogled v Elektronsko zemljiško knjigo (eZK).",
   },
 ] as const
 
@@ -73,6 +78,12 @@ export async function generateMetadata({
   return {
     title: `${guide.title} | geopodatki.si`,
     description: guide.description,
+    openGraph: {
+      title: `${guide.title} | geopodatki.si`,
+      description: guide.description,
+      url: `https://geopodatki.si/vodnik/${guide.slug}`,
+      type: "article",
+    },
   }
 }
 
@@ -97,6 +108,11 @@ export default async function VodnikGuidePage({
     notFound()
   }
 
+  const legalRulesHash =
+    slug === "legalizacija-gz-1c"
+      ? computeLegalRulesSha256(DEFAULT_LEGALIZATION_REGIMES).shortHash
+      : null
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@graph": [
@@ -107,7 +123,7 @@ export default async function VodnikGuidePage({
         inLanguage: "sl",
         author: {
           "@type": "Organization",
-          name: "ECO VIVO d.o.o.",
+          name: "ECO-VIVO d.o.o.",
           url: "https://geopodatki.si",
         },
         publisher: {
@@ -200,20 +216,20 @@ export default async function VodnikGuidePage({
         </div>
 
         <div className="grid gap-8 lg:grid-cols-[280px_1fr]">
-          <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
+          <aside className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:self-start">
             <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4">
               <p className="mb-3 font-mono text-xs font-semibold text-[var(--gp-ink-muted)] uppercase">
                 Vodniki
               </p>
-              <ul className="space-y-1.5 text-sm">
+              <ul className="list-none space-y-1.5 pl-0 text-sm">
                 {GUIDES_LIST.map((item) => {
                   const active = item.slug === slug
 
                   return (
-                    <li key={item.slug}>
+                    <li key={item.slug} className="min-w-0">
                       <Link
                         href={`/vodnik/${item.slug}`}
-                        className={`block rounded-xl px-3 py-2 transition ${
+                        className={`block rounded-xl px-3 py-2 break-words transition ${
                           active
                             ? "bg-[var(--gp-accent-strong)] font-semibold text-[var(--gp-accent-contrast)]"
                             : "text-[var(--gp-ink-muted)] hover:bg-[var(--gp-surface-muted)] hover:text-[var(--gp-ink)]"
@@ -229,21 +245,29 @@ export default async function VodnikGuidePage({
 
             <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-4 text-xs">
               <p className="font-semibold text-[var(--gp-ink)]">
-                Pravni in GDPR dokumenti
+                Pravni dokumenti in slovar
               </p>
-              <ul className="mt-2 space-y-1.5">
-                <li>
+              <ul className="mt-2 list-none space-y-1.5 pl-0">
+                <li className="min-w-0">
+                  <Link
+                    href="/slovar"
+                    className="block font-semibold break-words text-[var(--gp-accent)] hover:underline"
+                  >
+                    Slovar prostorskih pojmov →
+                  </Link>
+                </li>
+                <li className="min-w-0">
                   <Link
                     href="/pravno/zasebnost"
-                    className="font-semibold text-[var(--gp-accent)] hover:underline"
+                    className="block font-semibold break-words text-[var(--gp-accent)] hover:underline"
                   >
                     Zasebnost (GDPR in ZVOP-2) →
                   </Link>
                 </li>
-                <li>
+                <li className="min-w-0">
                   <Link
                     href="/pravno/viri"
-                    className="font-semibold text-[var(--gp-accent)] hover:underline"
+                    className="block font-semibold break-words text-[var(--gp-accent)] hover:underline"
                   >
                     Javni registri in licence →
                   </Link>
@@ -252,14 +276,26 @@ export default async function VodnikGuidePage({
             </div>
           </aside>
 
-          <article className="space-y-5 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 sm:p-8">
-            <header className="space-y-2 border-b border-[var(--gp-line)] pb-5">
+          <article className="min-w-0 space-y-5 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 sm:p-8">
+            <header className="space-y-3 border-b border-[var(--gp-line)] pb-5">
               <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
                 {guide.title}
               </h1>
               <p className="text-base text-[var(--gp-ink-muted)]">
                 {guide.description}
               </p>
+              {legalRulesHash ? (
+                <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-3 py-1.5 font-mono text-xs text-[var(--gp-ink)]">
+                  <ShieldCheck
+                    className="h-3.5 w-3.5 text-[var(--gp-accent)]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Pravni okvir preverjen: 12. 12. 2026 · Odtis pravil:{" "}
+                    <strong>{legalRulesHash}</strong>
+                  </span>
+                </div>
+              ) : null}
             </header>
             <div className="space-y-4 text-base leading-relaxed text-[var(--gp-ink-muted)]">
               {renderMdxBlocks(raw)}

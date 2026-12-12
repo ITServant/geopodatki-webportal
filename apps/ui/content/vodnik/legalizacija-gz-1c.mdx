@@ -1,21 +1,43 @@
 ---
-title: "Legalizacija objektov po Gradbenem zakonu (GZ-1C)"
+title: "Pravni okvir legalizacije objektov: GZ-1, GZ-1B in Predlog GZ-1C"
 slug: "legalizacija-gz-1c"
-description: "Pregled rokov, razredov dokazil in potrebnih mnenjedajalcev za preverjanje možnosti legalizacije obstoječih stavb po GZ-1C."
-updatedAt: "2026-12-07"
+description: "Pregled veljavne zakonodaje za legalizacijo objektov (GZ-1 150. člen, novela GZ-1B) ter jasna ločnica do Predloga GZ-1C (146.a člen z dne 3. 12. 2026), razredov dokazil in preverjanja odtisa pravil."
+updatedAt: "12. 12. 2026"
 category: "vodnik"
 ---
 
-# Legalizacija objektov po Gradbenem zakonu (GZ-1C)
+# Pravni okvir legalizacije objektov: GZ-1, GZ-1B in Predlog GZ-1C
 
-Pred vložitvijo zahteve za legalizacijo ali pridobitvijo uporabnega dovoljenja za starejši objekt je ključno preveriti, v kateri časovni razred sodi stavba in katere prostorske omejitve veljajo na parceli.
+V Sloveniji se pravila za legalizacijo starejših in neskladnih objektov pogosto napačno razlagajo, saj se v javnosti mešajo veljavne določbe Gradbenega zakona (`GZ-1` in novele `GZ-1B`) z napovedanimi ali predlaganimi spremembami (`Predlog GZ-1C`). Ker lahko napačno tolmačenje datumov in dokazil povzroči zavrnitev vloge na upravni enoti, na **geopodatki.si** strogo ločujemo veljavno pravo od predlogov zakonov.
 
-## 1. Ključna merila pri preverjanju
+## 1. Veljavni režim: GZ-1 (150. člen) in novela GZ-1B
 
-- **Leto izgradnje in posnetki DOF:** Primerjava katastrskega vpisa stavbe (`STAVBE`) z letalskimi posnetki in mejnimi roki po GZ-1C.
-- **Urejenost meje parcele:** Če meja parcele ni urejena, je priporočljivo predhodno naročiti geodetsko ureditev meje pri pooblaščenem geodetu.
-- **Mnenjedajalci in varovalni pasovi:** Preverjanje vplivov kulturne dediščine (`eVRD`), vodovarstvenih območij, poplavne ogroženosti (`ARSO`) ter bližine komunalne infrastrukture (`ZKGJI`).
+Veljavni Gradbeni zakon (`GZ-1`, Uradni list RS) v **150. členu** ureja **domnevo izdanega gradbenega in uporabnega dovoljenja** za objekte daljšega obstoja ter posebne postopke za stavbe, ki so bile zgrajene pred **1. 1. 2005** in od takrat obstajajo v bistveno enakem obsegu in namembnosti.
 
-## 2. Informativna narava pregleda
+- **Mejni datum `1. 1. 2005`:** Za pridobitev dovoljenja za objekt daljšega obstoja mora lastnik zanesljivo dokazati, da je stavba obstajala pred tem datumom in se po njem ni nedovoljeno povečevala ali spreminjala v nasprotju s pogoji.
+- **Novela `GZ-1B` (uveljavljena `1. 11. 2025`):** Dopolnjuje dokazne in postopkovne zahteve v upravnem postopku ter poudarja potrebo po preverljivih, objektivnih dokazilih o obstoju in obsegu objekta.
+- **Obvezni pogoji:** Objekt mora biti evidentiran v katastru nepremičnin, vlagatelj mora priložiti posnetek obstoječega stanja, poravnati komunalni prispevek in nadomestilo za degradacijo ter pridobiti ustrezna mnenja, kadar objekt posega v varovana območja.
 
-Preverjanje na geopodatki.si služi kot hitra orientacija pred naročilom uradne projektne dokumentacije. Za vodenje upravnega postopka se obrnite na projektanta ali geodeta v našem [imeniku partnerjev](/partnerji).
+## 2. Predlog GZ-1C (`146.a člen` z dne `3. 12. 2026`) — pomembno opozorilo
+
+V decembru 2026 je v zakonodajnem postopku **Predlog GZ-1C (`146.a člen`, predlog z dne `3. 12. 2026`)**, ki predlaga posebno ureditev za starejše objekte, zgrajene pred **1. 1. 1995**. Pri tem je nujno poznati dve ključni pravni dejstvi:
+
+1. **Predlog zakona še ni uveljavljen:** Dokler novela ni sprejeta v Državnem zboru in objavljena v Uradnem listu RS, upravne enote ne morejo izdajati odločb neposredno na podlagi predlaganega `146.a člena`.
+2. **Razveljavljeni predhodni `146. člen`:** Prejšnji `146. člen GZ-1` (ki je obravnaval domnevo za objekte pred letom 1995 oziroma 1998) je bil z odločbo Ustavnega sodišča RS razveljavljen. Zato je **geopodatki.si** predlagani `GZ-1C` v svojem motorju pravil jasno označil kot *predlagano zakonodajo* (`Osnutek pravil`), ki pri mejnih primerih nikoli ne ustvari lažnega pozitivnega rezultata.
+
+## 3. Razredi dokazil (`A` do `D`) in pravilo negotovosti
+
+Na portalu **geopodatki.si** vsako stavbo ocenjujemo glede na razpoložljivost objektivnih prostorskih dokazil v štirih razredih:
+
+- **Razred A (najvišja zanesljivost):** Ujemanje katastrskega leta izgradnje s potrjenimi arhivskimi letalskimi posnetki (`DOF`) ali zgodovinskimi katastrskimi načrti.
+- **Razred B (zmerna zanesljivost):** Podatek o letu izgradnje v katastru nepremičnin obstaja, vendar manjka neposredna potrditev z zgodovinskim letalskim posnetkom.
+- **Razred C (šibko dokazilo):** Obstaja le splošen katastrski vpis stavbe brez zanesljive časovne potrditve tlorisa pred mejnim datumom.
+- **Razred D (brez dokazil):** Arhivski letalski posnetki niso na voljo ali vpis v katastru manjka. Kadar je nabor dokazil prazen, sistem strogo vrne status **Negotovo** — nikoli ne trdi, da je pogoj verjetno izpolnjen brez dokazov.
+
+## 4. Preverljivost pravil (`rules_sha256`)
+
+Vsako plačljivo poročilo na **geopodatki.si** vsebuje kriptografski odtis aktivnih zakonskih pravil (`rules_sha256`) ter datum zadnje pravne preveritve. S tem je vedno natančno sledljivo, na podlagi katere različice zakonodaje je bila ocena izdelana. Za konkretno vodenje postopka se obrnite na projektanta iz našega [imenika partnerjev](/partnerji), praktične korake priprave pa si oglejte v vodniku [Preverjanje nepremičnine pred legalizacijo](/vodnik/preverjanje-pred-legalizacijo-gz-1c).
+
+## Preverite svojo parcelo
+
+Odprite svojo parcelo na [interaktivnem zemljevidu](/zemljevid) za brezplačen vpogled v evidentirane stavbe in omejitve. Za podrobno matriko pravnih režimov (`GZ-1`, `GZ-1B`, `Predlog GZ-1C`) z razredi dokazil naročite **Poročilo o nepremičnini** ali **Celoten paket** na strani [Cenik](/cenik).

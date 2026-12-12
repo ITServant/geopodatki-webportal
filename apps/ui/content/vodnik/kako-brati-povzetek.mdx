@@ -1,26 +1,50 @@
 ---
 title: "Kako brati brezplačni povzetek parcele in PDF"
 slug: "kako-brati-povzetek"
-description: "Razlaga uradne in geometrijske površine, odstopanja nad 1 %, faktorja zazidanosti (FZ), največjega včrtanega pravokotnika in namenske rabe."
-updatedAt: "2026-12-07"
+description: "Razlaga uradne in geometrijske površine, odstopanja nad 1 %, faktorja zazidanosti (FZ), oranžne črtkane skice največjega včrtanega pravokotnika ter namenske in dejanske rabe."
+updatedAt: "12. 12. 2026"
 category: "vodnik"
 ---
 
 # Kako brati brezplačni povzetek parcele in PDF
 
-Brezplačni povzetek na **geopodatki.si** združuje najpomembnejše javne podatke o izbrani parceli ali združeni skupini parcel na enem mestu.
+Brezplačni povzetek na **geopodatki.si** združuje najpomembnejše javne podatke o izbrani parceli ali združeni skupini parcel na enem mestu — tako v spletnem pogledu kot v 1-stranskem informativnem dokumentu PDF. Da boste iz teh številk znali hitro razbrati dejanski potencial in morebitna tveganja zemljišča, smo spodaj pripravili natančno razlago vseh ključnih rubrik.
 
-## 1. Uradna in geometrijska površina
+## 1. Identifikator parcele in katastrska občina
 
-- **Uradna površina:** Površina, vpisana v Katastru nepremičnin GURS.
-- **Geometrijska površina:** Površina, izračunana neposredno iz koordinat mejnih točk v državnem sistemu D96/TM (`EPSG:3794`). Odstopanje nad `1 %` pogosto kaže na neurejeno mejo.
+Vsaka parcela v Sloveniji je enolično določena s številko in imenom **katastrske občine (k.o.)** ter **parcelno številko** (npr. `k.o. 1736 Vič, parcela 412/3`). Pomembno je vedeti, da se meje katastrskih občin v nekaterih primerih ne ujemajo povsem z mejami današnjih političnih občin. Zato **geopodatki.si** občino vedno določa na ravni posamezne parcele na podlagi uradnega prostorskega preseka z registrom prostorskih enot, kar preprečuje napačno pripisovanje občinskega prostorskega načrta.
 
-## 2. Obstoječi faktor zazidanosti (FZ) in včrtani pravokotnik
+Če na zemljevidu uporabite funkcijo **Združi parcele**, lahko v enoten pregled povežete do pet sosednjih parcel. V tem primeru povzetek samodejno sešteje površine in izračuna skupne kazalnike za celotno načrtovano gradbeno parcelo.
 
-- **Obstoječi FZ:** Razmerje med tlorisno površino obstoječih stavb in površino parcele, izraženo v odstotkih.
-- **Največji včrtani pravokotnik:** Zelena črtkana skica na zemljevidu prikazuje največji pravokotnik, ki ga je mogoče umestiti znotraj meja parcele za orientacijsko oceno tlorisnih gabaritov.
+## 2. Uradna in geometrijska površina
 
-## 3. Namenska in dejanska raba
+V povzetku sta vedno prikazani dve vrednosti površine v kvadratnih metrih (`m²`), zapisani z decimalno vejico:
 
-- **Namenska raba (NRP):** Določa dopustno rabo po občinskem prostorskem načrtu (npr. `SS` stanovanjske površine, `K1` kmetijska zemljišča, `G` gozd).
-- **Dejanska raba:** Prikazuje stanje na terenu v katastru nepremičnin (pozidano zemljišče, dvorišče, travnik, gozd).
+- **Uradna površina:** Površina, ki je uradno vpisana v katastru nepremičnin in se uporablja v zemljiški knjigi ter pri odmeri davkov ali komunalnega prispevka.
+- **Geometrijska površina:** Površina, ki jo sistem izračuna neposredno iz koordinat mejnih točk v državnem koordinatnem sistemu D96/TM (`EPSG:3794`).
+
+Če je razlika med uradno in geometrijsko površino manjša od `1,0 %` (na primer `500,00 m²` uradno in `497,40 m²` geometrijsko, kar pomeni `-0,52 %`), gre običajno za posledico zaokroževanja ali grafične natančnosti starejših katastrskih načrtov. Kadar pa odstopanje presega `1,0 %` in meja v katastru ni označena kot urejena, je to jasen signal, da je pred nakupom ali gradnjo smiselno naročiti geodetsko ureditev meje.
+
+## 3. Obstoječi faktor zazidanosti (`FZ`) in oranžna črtkana skica
+
+V rubriki zazidanosti in geometrije najdete dva praktična orientacijska kazalnika:
+
+- **Obstoječi faktor zazidanosti (`FZ`):** Prikazuje razmerje med tlorisno površino vseh obstoječih stavb na parceli in površino parcele. Če na parceli velikosti `600,00 m²` stoji hiša s tlorisom `120,00 m²` in garaža s tlorisom `30,00 m²`, je skupna pozidana površina `150,00 m²`, kar pomeni obstoječi `FZ = 0,25` oziroma `25,0 %`.
+- **Oranžna črtkana skica (največji včrtani pravokotnik):** Na zemljevidu in v shemi povzetka je znotraj meje parcele izrisana **Oranžna črtkana skica**, ki prikazuje največji zasukani pravokotnik znotraj meja parcele (ob upoštevanju informativnega odmika `4,0 m` od meje). Ta skica ni uradni gradbeni projekt, temveč vam v nekaj sekundah pokaže, ali je ozka ali nepravilno oblikovana parcela sploh dovolj široka za umestitev stavbe dimenzij na primer `10,0 m × 8,0 m`.
+
+## 4. Namenska raba prostora (`NRP`) in dejanska raba
+
+Pogosta zmota pri branju katastrskih podatkov je zamenjava med **namensko** in **dejansko** rabo:
+
+- **Namenska raba prostora (pravni režim po OPN):** Določa, kaj je na zemljišču dovoljeno graditi po občinskem prostorskem načrtu. Oznaka `SS` ali `SK` pomeni stavbno zemljišče (stanovanjske ali podeželske površine), medtem ko `K1` (najboljša kmetijska zemljišča) ali `G` (gozd) praviloma ne dopuščata stanovanjske novogradnje. Če parcela leži na meji dveh con, povzetek prikaže natančen odstotni delež vsake rabe (npr. `78,4 %` stavbno, `21,6 %` kmetijsko).
+- **Dejanska raba (stanje v naravi):** Prikazuje, kaj se na parceli trenutno nahaja v naravi — na primer pozidano zemljišče, dvorišče, travnik, njiva ali gozd. Parcela je lahko v naravi še vedno travnik, po namenski rabi OPN pa je že uvrščena med stavbna zemljišča.
+
+## 5. Teren, boniteta in bližina komunalnih vodov
+
+Brezplačni povzetek vključuje tudi orientacijsko nadmorsko višino (v `m`), povprečni naklon terena (v `%`), bonitetne točke kmetijskih zemljišč ter informacijo, ali v neposredni bližini parcele potekajo vodi vodovoda, kanalizacije, elektrike, plina ali komunikacij iz zbirnega katastra gospodarske javne infrastrukture.
+
+Podrobnejše razlage vseh izrazov poiščite v našem [slovarju pojmov](/slovar).
+
+## Kdaj brezplačni povzetek ni več dovolj?
+
+Brezplačni povzetek odgovori na vprašanje, *kaj je na parceli danes*. Kadar pa načrtujete nakup, projektiranje, parcelacijo ali legalizacijo, potrebujete natančne mejne razdalje v metrih do vseh šestih vrst komunalnih vodov, izračun prostega `FZ` in največjega `BTP`, preveritev poplavnih in plazovitih režimov ter datoteke v državnem koordinatnem sistemu `D96/TM` za vašega arhitekta ali geodeta. Preizkusite parcelo na [interaktivnem zemljevidu](/zemljevid) in si oglejte pakete na strani [Cenik](/cenik).

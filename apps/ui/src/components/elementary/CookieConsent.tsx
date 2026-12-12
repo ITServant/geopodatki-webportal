@@ -42,6 +42,18 @@ const CATEGORIES: {
 
 type ViewState = "banner" | "details" | "hidden"
 
+export function CookieSettingsButton() {
+  return (
+    <button
+      type="button"
+      onClick={() => window.dispatchEvent(new Event("open-cookie-consent"))}
+      className="inline-flex items-center justify-center rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+    >
+      Spremeni nastavitve piškotkov
+    </button>
+  )
+}
+
 export function CookieConsent() {
   const [view, setView] = useState<ViewState>("hidden")
   const [preferences, setPreferences] = useState<ConsentState>(DEFAULT_CONSENT)

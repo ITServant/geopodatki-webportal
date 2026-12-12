@@ -131,6 +131,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...[
       "/cenik",
       "/racun",
+      "/slovar",
+      "/vodnik/poplavna-nevarnost-plazovitost-vvo-in-obcinski-opn",
       "/vodnik/kako-brati-povzetek",
       "/vodnik/legalizacija-gz-1c",
       "/pravno/impressum",

@@ -27,6 +27,7 @@ const GUIDE_LINKS = [
     label: "Zakaj ne prikazujemo lastnikov (eZK)",
   },
   { href: "/vodnik", label: "Vsi vodniki" },
+  { href: "/slovar", label: "Slovar pojmov" },
   { href: "/api-docs", label: "API dokumentacija" },
   { href: "/pravno", label: "Pravno središče" },
   { href: "/kontakt", label: "Kontakt in podpora" },
@@ -63,11 +64,11 @@ export function MarcomFooter() {
                 rel="noopener noreferrer"
                 className="font-semibold text-[var(--gp-ink)] underline-offset-4 hover:text-[var(--gp-accent)] hover:underline"
               >
-                ECO VIVO d.o.o.
+                ECO-VIVO d.o.o.
               </a>
             </p>
             <p className="text-xs leading-relaxed">
-              Kartično plačilo Stripe · Nakazilo na TRR Revolut Business SEPA
+              Kartično plačilo Stripe · SEPA nakazilo na račun podjetja
             </p>
             <p className="text-xs">
               Podpora:{" "}
@@ -149,7 +150,7 @@ export function MarcomFooter() {
         <div className="border-t border-[var(--gp-line)] pt-5">
           <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
             geopodatki.si je neodvisna prostorska in katastrska analitična
-            platforma podjetja ECO VIVO d.o.o. Prikazani podatki so informativne
+            platforma podjetja ECO-VIVO d.o.o. Prikazani podatki so informativne
             narave in ne nadomeščajo uradnega geodetskega postopka, lokacijske
             informacije ali izpisa iz zemljiške knjige.
           </p>
@@ -157,7 +158,7 @@ export function MarcomFooter() {
 
         {/* Bottom Legal Bar */}
         <div className="flex flex-col justify-between gap-4 border-t border-[var(--gp-line)] pt-5 text-xs sm:flex-row sm:items-center">
-          <p>© 2026 ECO VIVO d.o.o. Vse pravice pridržane.</p>
+          <p>© 2026 ECO-VIVO d.o.o. Vse pravice pridržane.</p>
           <nav
             aria-label="Pravni dokumenti"
             className="flex flex-wrap items-center gap-x-5 gap-y-2"

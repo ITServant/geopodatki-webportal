@@ -4,8 +4,8 @@ export const dynamic = "force-static"
 
 const LLMS_TXT = `# geopodatki.si
 
-> Geoprostorski portal za pregled slovenskih parcel, stavb, namenske rabe in legalizacije objektov (GZ-1C).
-> Operater: ECO VIVO d.o.o. (nismo zavezanci za DDV — cena je končna).
+> Geoprostorski portal za pregled slovenskih parcel, stavb, namenske rabe in legalizacije objektov (GZ-1, GZ-1B, Predlog GZ-1C).
+> Operater: ECO-VIVO d.o.o. (nismo zavezanci za DDV — cena je končna).
 > Javna beta različica · Domena: https://geopodatki.si · Nadzorna plošča: https://admin.geopodatki.si
 
 ## Osnovni podatki in viri (EPSG:3794 / D96-TM)
@@ -32,6 +32,7 @@ const LLMS_TXT = `# geopodatki.si
 - Moj račun: https://geopodatki.si/racun
 - API dokumentacija: https://geopodatki.si/api-docs
 - Vodniki: https://geopodatki.si/vodnik
+- Slovar pojmov: https://geopodatki.si/slovar
 - Pravno in viri: https://geopodatki.si/pravno
 - Celotna dokumentacija za LLM: https://geopodatki.si/llms-full.txt
 `
