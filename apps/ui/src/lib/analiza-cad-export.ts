@@ -3,7 +3,11 @@ import os from "node:os"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 
-import type { ElaborateV1 } from "@itservant/mod-cadastre"
+import {
+  buildCanonicalUtilityProfile,
+  type ElaborateV1,
+  type ParcelReportV1,
+} from "@itservant/mod-cadastre"
 
 import type { GeoParcelFound } from "./analiza-export-gate"
 
@@ -341,7 +345,8 @@ function encodeGpkgPolygonBlob(ring: [number, number][], srsId = 3794): Buffer {
 
 export async function buildAnalizaGpkg(
   summary: GeoParcelFound,
-  elaborate: ElaborateV1
+  elaborate: ElaborateV1,
+  parcelReport?: ParcelReportV1
 ): Promise<Buffer> {
   const tmpFile = path.join(
     os.tmpdir(),
@@ -427,6 +432,9 @@ export async function buildAnalizaGpkg(
           fid INTEGER PRIMARY KEY AUTOINCREMENT,
           kind TEXT NOT NULL,
           nearest_distance_m REAL,
+          shared_boundary_m REAL,
+          intersects INTEGER NOT NULL DEFAULT 0,
+          is_underground INTEGER,
           operator TEXT
         );
       `)
@@ -496,11 +504,31 @@ export async function buildAnalizaGpkg(
         )
       }
 
+      const utilitiesToExport =
+        parcelReport?.utilityDistances ??
+        buildCanonicalUtilityProfile(
+          elaborate.utilities.map((u) => ({
+            parcelEid: elaborate.parcel.eid,
+            kind: u.kind === "district_heating" ? "gas" : u.kind,
+            nearestDistanceM: u.nearestDistanceM,
+            isUnderground: u.isUnderground,
+            operator: u.operator,
+            opuscenost: false,
+          }))
+        )
+
       const insertUtil = db.prepare(
-        `INSERT INTO utilities (kind, nearest_distance_m, operator) VALUES (?, ?, ?)`
+        `INSERT INTO utilities (kind, nearest_distance_m, shared_boundary_m, intersects, is_underground, operator) VALUES (?, ?, ?, ?, ?, ?)`
       )
-      for (const u of elaborate.utilities) {
-        insertUtil.run(u.kind, u.nearestDistanceM, u.operator)
+      for (const u of utilitiesToExport) {
+        insertUtil.run(
+          u.kind,
+          u.nearestDistanceM,
+          u.sharedBoundaryM,
+          u.intersects ? 1 : 0,
+          u.isUnderground === null ? null : u.isUnderground ? 1 : 0,
+          u.operator
+        )
       }
 
       const insertContents = db.prepare(
@@ -532,13 +560,13 @@ export async function buildAnalizaGpkg(
       insertContents.run(
         "utilities",
         "attributes",
-        "ZKGJI vodi",
+        "ZKGJI vodi (EPSG:3794)",
         "Bližina komunalnih vodov",
-        null,
-        null,
-        null,
-        null,
-        null
+        bounds.minX,
+        bounds.minY,
+        bounds.maxX,
+        bounds.maxY,
+        3794
       )
 
       const insertGeomCol = db.prepare(

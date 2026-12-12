@@ -82,6 +82,19 @@ export const opsOrderExt = ops.table("order_ext", {
     .notNull()
     .default({}),
   companyId: uuid("company_id").references(() => opsCompany.id),
+  parentOrderId: uuid("parent_order_id"),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  proformaStatus: text("proforma_status").$type<
+    "not_applicable" | "awaiting_payment" | "reminded" | "paid" | "expired"
+  >(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
+  stripePaymentIntentId: text("stripe_payment_intent_id"),
+  billingCompanyId: uuid("billing_company_id").references(() => opsCompany.id),
+  billingSnapshotJson: jsonb("billing_snapshot_json").$type<
+    Record<string, unknown>
+  >(),
+  isTestMode: boolean("is_test_mode").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -95,6 +108,13 @@ export const opsB2bUsageMonthly = ops.table(
       .references(() => opsCompany.id, { onDelete: "cascade" }),
     periodYm: text("period_ym").notNull(),
     reportsUsed: integer("reports_used").notNull().default(0),
+    dxfOverAgeCount: integer("dxf_overage_count").notNull().default(0),
+    dxfOverAgeUnitEur: numeric("dxf_overage_unit_eur", {
+      precision: 6,
+      scale: 2,
+    })
+      .notNull()
+      .default("0.60"),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -385,6 +405,7 @@ export const opsAccountingOutbox = ops.table("accounting_outbox", {
     .$type<Record<string, unknown>>()
     .notNull()
     .default({}),
+  isTestMode: boolean("is_test_mode").notNull().default(false),
   syncedAt: timestamp("synced_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
@@ -443,6 +464,92 @@ export const opsApiKey = ops.table("api_key", {
   requestCount: integer("request_count").notNull().default(0),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const opsCreditPackBalance = ops.table("credit_pack_balance", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: text("user_id").notNull(),
+  companyId: uuid("company_id").references(() => opsCompany.id),
+  priceVersionId: uuid("price_version_id")
+    .notNull()
+    .references(() => pricingPriceVersion.id),
+  sku: text("sku").notNull(),
+  creditsTotal: integer("credits_total").notNull(),
+  creditsRemaining: integer("credits_remaining").notNull(),
+  orderId: uuid("order_id")
+    .unique()
+    .references(() => opsOrderExt.orderId),
+  isTestMode: boolean("is_test_mode").notNull().default(false),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const opsCreditPackLedger = ops.table("credit_pack_ledger", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  packId: uuid("pack_id")
+    .notNull()
+    .references(() => opsCreditPackBalance.id, { onDelete: "cascade" }),
+  parcelEid: text("parcel_eid").notNull(),
+  delta: integer("delta").notNull(),
+  reversedAt: timestamp("reversed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const opsFursRegistry = ops.table("furs_registry", {
+  taxId: text("tax_id").primaryKey(),
+  registrationNo: text("registration_no"),
+  name: text("name").notNull(),
+  nameNormalized: text("name_normalized").notNull(),
+  address: text("address"),
+  postalCode: text("postal_code"),
+  city: text("city"),
+  legalForm: text("legal_form"),
+  isVatPayer: boolean("is_vat_payer").notNull().default(false),
+  syncedAt: timestamp("synced_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const opsUserCompany = ops.table("user_company", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: text("user_id").notNull(),
+  companyId: uuid("company_id")
+    .notNull()
+    .references(() => opsCompany.id, { onDelete: "cascade" }),
+  isDefault: boolean("is_default").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const opsSubscription = ops.table("subscription", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: text("user_id").notNull(),
+  companyId: uuid("company_id").references(() => opsCompany.id, {
+    onDelete: "set null",
+  }),
+  billingCompanyId: uuid("billing_company_id").references(() => opsCompany.id, {
+    onDelete: "set null",
+  }),
+  stripeSubscriptionId: text("stripe_subscription_id").unique(),
+  sku: text("sku").notNull(),
+  status: text("status")
+    .$type<"active" | "past_due" | "canceled" | "incomplete" | "trialing">()
+    .notNull()
+    .default("active"),
+  currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+  cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+  isTestMode: boolean("is_test_mode").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
 })

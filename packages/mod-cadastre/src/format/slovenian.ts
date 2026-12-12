@@ -50,3 +50,43 @@ export function formatDateTimeSI(input: Date | string): string {
 
   return `${datePart} ob ${hour}:${minute}`
 }
+
+/** Format a number with Slovenian decimal comma and dot thousands separator. */
+export function formatDecimalSI(value: number, decimals = 2): string {
+  const fixed = value.toFixed(decimals)
+  const [intPartRaw = "0", decPart] = fixed.split(".")
+  const intPart = intPartRaw.replace(/\B(?=(\d{3})+(?!\d))/g, ".")
+
+  return decimals > 0 && decPart !== undefined
+    ? `${intPart},${decPart}`
+    : intPart
+}
+
+/**
+ * Canonical Slovenian parcel identifier shared across Web, PDF, and GPKG (#48):
+ * e.g. `100/1 (k.o. Vič · 1722)`
+ */
+export function formatParcelNo(
+  koName: string,
+  koId: number,
+  parcelNumber: string
+): string {
+  const cleanKo = koName.trim()
+  const cleanNo = parcelNumber.trim()
+
+  return cleanKo
+    ? `${cleanNo} (k.o. ${cleanKo} · ${String(koId)})`
+    : `${cleanNo} (k.o. ${String(koId)})`
+}
+
+/**
+ * Canonical FZ (faktor zazidanosti) formatter shared across Web, PDF, and GPKG (#43):
+ * e.g. `0,86 (85,6 %)`
+ */
+export function formatFZ(ratio: number | null | undefined): string {
+  if (ratio === null || ratio === undefined || !Number.isFinite(ratio)) {
+    return "—"
+  }
+
+  return `${formatDecimalSI(ratio, 2)} (${formatDecimalSI(ratio * 100, 1)} %)`
+}

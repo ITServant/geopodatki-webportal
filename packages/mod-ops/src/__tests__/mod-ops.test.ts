@@ -84,7 +84,7 @@ describe("mod-ops Phase 1.5 core", () => {
       status: "executed",
       deduplicated: false,
     })
-    expect(COMMAND_SET_V1).toHaveLength(12)
+    expect(COMMAND_SET_V1).toHaveLength(14)
     expect(
       queries.some((q) => q.includes("INSERT INTO ops.command_event"))
     ).toBe(true)

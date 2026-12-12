@@ -7,6 +7,37 @@ export {
   ElaborateV1Schema,
   type ElaborateV1,
 } from "./contracts/elaborate-v1.js"
+export {
+  ParcelReportBuildingLegalizationSchema,
+  ParcelReportBuildingRegimeEvalSchema,
+  ParcelReportDerivedMetricsSchema,
+  ParcelReportHazardClassSchema,
+  ParcelReportNrpBreakdownSchema,
+  ParcelReportUtilitySchema,
+  ParcelReportV1Schema,
+  type ParcelReportBuildingLegalization,
+  type ParcelReportBuildingRegimeEval,
+  type ParcelReportHazardClass,
+  type ParcelReportUtility,
+  type ParcelReportV1,
+} from "./contracts/parcel-report-v1.js"
+export {
+  PARCEL_REPORT_ALGO_VERSION,
+  buildCanonicalUtilityProfile,
+  buildParcelReport,
+  buildParcelReportFromData,
+  deduplicateAndGroupHazards,
+  normalizeHazardClassLabel,
+  type BuildParcelReportDataInput,
+  type BuildParcelReportOptions,
+  type RawHazardPolygonInput,
+} from "./evaluator/build-parcel-report.js"
+export {
+  DEFAULT_LEGALIZATION_REGIMES,
+  computeLegalRulesSha256,
+  evaluateBuildingAgainstRegimes,
+  type LegalizationRegimeRule,
+} from "./evaluator/legalization-regime-engine.js"
 export { PRIMER_PRIKAZA_PARCELS } from "./fixtures/primer-prikaza.js"
 export {
   PII_COLUMN_TRIPWIRE_RE,
@@ -102,18 +133,33 @@ export {
   cadastreStg,
   cadastreStgTables,
   cadastreTables,
+  etnMarketMedians,
   legalizationCutoff,
+  legalizationRegime,
+  legalizationRegimeHistory,
+  legalizationVerificationLog,
   opnRule,
+  parcelAccessibility,
   parcelChangeLog,
+  parcelDerivedMetrics,
+  parcelLidarSolar,
   parcelPublicView,
   parcelRedirect,
+  parcelReportCache,
+  parcelTelecom,
   snapshotRegistry,
 } from "./db/schema.js"
 export {
   solveRotatedMaxInscribedRect,
   type InscribedRectResult,
 } from "./geometry/inscribed-rect.js"
-export { formatDateSI, formatDateTimeSI } from "./format/slovenian.js"
+export {
+  formatDateSI,
+  formatDateTimeSI,
+  formatDecimalSI,
+  formatFZ,
+  formatParcelNo,
+} from "./format/slovenian.js"
 export {
   GEOHUB_BASE_URL,
   GEOHUB_DRSV_LAYERS,

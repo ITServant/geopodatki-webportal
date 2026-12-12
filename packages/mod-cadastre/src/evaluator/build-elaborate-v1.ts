@@ -359,6 +359,51 @@ export function buildElaborateV1(input: ElaborateV1Input): ElaborateV1 {
     }
   )
 
+  const evidenceItems: ElaborateV1["legalizationReadiness"]["evidence"] = [
+    {
+      kind: "dof_photo",
+      label: "Arhivski DOF (1997–2001)",
+      year: 2000,
+      strength: dofArchiveEnabled ? "strong" : "none",
+      available: dofArchiveEnabled,
+      note: dofArchiveEnabled ? "na voljo" : "ni na voljo",
+    },
+    {
+      kind: "kn_year_built",
+      label: "Leto izgradnje v Katastru nepremičnin",
+      year: yearBuilt,
+      strength: yearBuilt !== null ? "moderate" : "none",
+      available: yearBuilt !== null,
+      note: yearBuilt !== null ? `Leto ${String(yearBuilt)}` : "ni podatka",
+    },
+    {
+      kind: "kn_parts",
+      label: "Evidentirani deli stavbe v KN",
+      year: null,
+      strength: allHaveParts ? "moderate" : "weak",
+      available: allHaveParts,
+      note: allHaveParts
+        ? `Število delov: ${String(totalPartsCount)}`
+        : hasBuildings
+          ? "stavba nima evidentiranih delov"
+          : "ni podatka",
+    },
+  ]
+
+  const availableEvidenceCount = evidenceItems.filter((e) => e.available).length
+  const finalExistenceBefore1968 =
+    hasBuildings && availableEvidenceCount === 0
+      ? "UNCERTAIN"
+      : existenceBefore1968
+  const finalExistenceTest2005 =
+    hasBuildings && availableEvidenceCount === 0
+      ? "UNCERTAIN"
+      : existenceTest2005
+  const finalPermitPresumption2006 =
+    hasBuildings && availableEvidenceCount === 0
+      ? "UNCERTAIN"
+      : permitPresumption2006
+
   const now = new Date()
 
   return ElaborateV1Schema.parse({
@@ -391,41 +436,12 @@ export function buildElaborateV1(input: ElaborateV1Input): ElaborateV1 {
     linkedParcels: input.linkedParcels,
     legalizationReadiness: {
       cutoffStatus: input.cutoffStatus ?? "proposed",
-      existenceBefore1968,
-      existenceTest2005,
-      permitPresumption2006,
+      existenceBefore1968: finalExistenceBefore1968,
+      existenceTest2005: finalExistenceTest2005,
+      permitPresumption2006: finalPermitPresumption2006,
       filingHorizon: input.filingHorizon ?? "2030-12-31",
       evidenceClass,
-      evidence: [
-        {
-          kind: "dof_photo",
-          label: "Arhivski DOF (1997–2001)",
-          year: 2000,
-          strength: dofArchiveEnabled ? "strong" : "none",
-          available: dofArchiveEnabled,
-          note: dofArchiveEnabled ? "na voljo" : "ni na voljo",
-        },
-        {
-          kind: "kn_year_built",
-          label: "Leto izgradnje v Katastru nepremičnin",
-          year: yearBuilt,
-          strength: yearBuilt !== null ? "moderate" : "none",
-          available: yearBuilt !== null,
-          note: yearBuilt !== null ? `Leto ${String(yearBuilt)}` : "ni podatka",
-        },
-        {
-          kind: "kn_parts",
-          label: "Evidentirani deli stavbe v KN",
-          year: null,
-          strength: allHaveParts ? "moderate" : "weak",
-          available: allHaveParts,
-          note: allHaveParts
-            ? `Število delov: ${String(totalPartsCount)}`
-            : hasBuildings
-              ? "stavba nima evidentiranih delov"
-              : "ni podatka",
-        },
-      ],
+      evidence: evidenceItems,
       mnenjedajalci: buildMnenjedajalci(input),
       potentialBlockers,
       recommendedNextSteps,

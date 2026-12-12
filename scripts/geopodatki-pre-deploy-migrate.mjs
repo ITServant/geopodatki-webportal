@@ -201,6 +201,9 @@ async function main() {
       const appFiles = [
         path.resolve(process.cwd(), "packages/core/src/worker/schema.sql"),
         ...listSqlFiles(path.resolve(process.cwd(), "packages/mod-ops/drizzle")),
+        ...listSqlFiles(
+          path.resolve(process.cwd(), "packages/mod-accounting-minimax/drizzle")
+        ),
       ]
       await applySqlDir(appClient, "app", appFiles)
       await applyBetterAuthDdl(appClient, "app")

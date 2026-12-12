@@ -13,6 +13,8 @@ export const COMMAND_SET_V1 = [
   "company.merge",
   "company.mark_stale",
   "tax_regime.switch",
+  "cadastre.regime.upsert",
+  "cadastre.regime.set_status",
 ] as const
 
 export type ModOpsCommandName = (typeof COMMAND_SET_V1)[number]

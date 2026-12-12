@@ -5,9 +5,13 @@ import path from "node:path"
 import {
   buildAnalizaReportPdf,
   formatBoundaryStatusLabelSl,
+  formatFZ,
+  formatParcelNo,
+  normalizeHazardClassLabel,
   type DrsvHazardItem,
   type ElaborateV1,
   type OpnDecreeArticleItem,
+  type ParcelReportV1,
 } from "@itservant/mod-cadastre"
 import fontkit from "@pdf-lib/fontkit"
 import { PDFDocument, type PDFFont, type PDFPage, rgb } from "pdf-lib"
@@ -40,6 +44,7 @@ type OpnParamValue = string | number | null
 
 export interface UnicodeAnalizaPdfOptions {
   brand?: PartnerBrandPdfConfig
+  parcelReport?: ParcelReportV1
   dofPngBytes?: Uint8Array | null
   dofBbox?: ParcelBboxD96 | null
   atlasSnapshots?: AtlasLayerSnapshots | null
@@ -557,7 +562,11 @@ export async function buildUnicodeAnalizaPdf(
   cy -= 28
   cover.drawText(
     sanitizePdfText(
-      `Parcela ${elaborate.parcel.parcelNumber}, k. o. ${elaborate.parcel.koName} (${String(elaborate.parcel.koId)})`
+      formatParcelNo(
+        elaborate.parcel.koName,
+        elaborate.parcel.koId,
+        elaborate.parcel.parcelNumber
+      ),
     ),
     {
       x: margin,
@@ -613,7 +622,7 @@ export async function buildUnicodeAnalizaPdf(
     {
       label: "UREJENOST PARCELNE MEJE",
       value: formatBoundaryStatusLabelSl(elaborate.parcel.boundaryStatus),
-      sub: `Obstoječi FZ: ${elaborate.geometry.obstojecFzPct !== null ? `${formatDecimalSI(elaborate.geometry.obstojecFzPct, 1)} %` : "ni podatka"}`,
+      sub: `Obstoječi FZ: ${formatFZ(options?.parcelReport?.existingFz ?? elaborate.geometry.existingFz)}`,
     },
     {
       label: "PRESOJA LEGALIZACIJE (GZ-1C)",
@@ -861,7 +870,7 @@ export async function buildUnicodeAnalizaPdf(
     [
       "Kakšna je namenska raba in gradbeni potencial?",
       elaborate.zoning.nrpCode
-        ? `${elaborate.zoning.nrpCode} (${elaborate.zoning.nrpLabel ?? ""}). Obstoječi FZ: ${elaborate.geometry.obstojecFzPct !== null ? `${formatDecimalSI(elaborate.geometry.obstojecFzPct, 1)} %` : "ni podatka"}.${elaborate.geometry.maxInscribedRectWM !== null && elaborate.geometry.maxInscribedRectHM !== null ? ` Največji vrisani pravokotnik: ${formatDecimalSI(elaborate.geometry.maxInscribedRectWM, 1)} m × ${formatDecimalSI(elaborate.geometry.maxInscribedRectHM, 1)} m.` : ""}`
+        ? `${elaborate.zoning.nrpCode} (${elaborate.zoning.nrpLabel ?? ""}). Obstoječi FZ: ${formatFZ(options?.parcelReport?.existingFz ?? elaborate.geometry.existingFz)}.${elaborate.geometry.maxInscribedRectWM !== null && elaborate.geometry.maxInscribedRectHM !== null ? ` Največji vrisani pravokotnik: ${formatDecimalSI(elaborate.geometry.maxInscribedRectWM, 1)} m × ${formatDecimalSI(elaborate.geometry.maxInscribedRectHM, 1)} m.` : ""}`
         : "Namenska raba v evidenci ni digitalizirana.",
     ],
     [
@@ -1020,14 +1029,61 @@ export async function buildUnicodeAnalizaPdf(
     }
   }
 
-  // DRSV / MK Hazards Chapter
+  // DRSV / MK Hazards Chapter (deduplicated by domain + normalized probability class)
   drawHeading("Naravne nevarnosti in varstveni režimi (DRSV / MK)")
   if (drsvHazards.length === 0) {
     drawLine(
       "Na obravnavani parceli ni bilo zaznanih prekrivanj z aktivnimi sloji naravnih nevarnosti ali varstvenih režimov."
     )
   } else {
+    const groupedHazards = new Map<
+      string,
+      {
+        labelSl: string
+        severityRank: number
+        intersectAreaM2: number | null
+        intersectSharePct: number | null
+        nearestDistanceM: number | null
+        detailSl?: string | null
+        count: number
+      }
+    >()
     for (const h of drsvHazards) {
+      const cleanLabel = normalizeHazardClassLabel(undefined, h.labelSl)
+      const key = `${h.domain}::${cleanLabel}`
+      const prev = groupedHazards.get(key)
+      if (!prev) {
+        groupedHazards.set(key, {
+          labelSl: cleanLabel,
+          severityRank: h.severityRank,
+          intersectAreaM2: h.intersectAreaM2,
+          intersectSharePct: h.intersectSharePct,
+          nearestDistanceM: h.nearestDistanceM,
+          detailSl: h.detailSl,
+          count: 1,
+        })
+      } else {
+        prev.count += 1
+        prev.severityRank = Math.max(prev.severityRank, h.severityRank)
+        if (h.intersectAreaM2 !== null) {
+          prev.intersectAreaM2 = (prev.intersectAreaM2 ?? 0) + h.intersectAreaM2
+        }
+        if (h.intersectSharePct !== null) {
+          prev.intersectSharePct = Math.min(
+            100,
+            (prev.intersectSharePct ?? 0) + h.intersectSharePct
+          )
+        }
+        if (
+          h.nearestDistanceM !== null &&
+          (prev.nearestDistanceM === null ||
+            h.nearestDistanceM < prev.nearestDistanceM)
+        ) {
+          prev.nearestDistanceM = h.nearestDistanceM
+        }
+      }
+    }
+    for (const h of groupedHazards.values()) {
       const areaStr =
         h.intersectAreaM2 !== null
           ? `${formatDecimalSI(h.intersectAreaM2, 1)} m²`
@@ -1040,8 +1096,9 @@ export async function buildUnicodeAnalizaPdf(
         h.nearestDistanceM !== null
           ? `, oddaljenost plazu GeoZS: ${formatDecimalSI(h.nearestDistanceM, 1)} m`
           : ""
+      const countStr = h.count > 1 ? ` (${String(h.count)} poligonov)` : ""
       drawLine(
-        `• ${h.labelSl} | stopnja ${String(h.severityRank)} | presek: ${areaStr} (${pctStr})${distStr}`,
+        `• ${h.labelSl}${countStr} | stopnja ${String(h.severityRank)} | presek: ${areaStr} (${pctStr})${distStr}`,
         { indent: 6, isBold: h.severityRank >= 2 }
       )
       if (h.detailSl) {

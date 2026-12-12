@@ -5,9 +5,12 @@ import {
   doublePrecision,
   integer,
   jsonb,
+  numeric,
   pgSchema,
   type PgSchema,
+  primaryKey,
   serial,
+  smallint,
   text,
   timestamp,
   uuid,
@@ -188,6 +191,8 @@ function buildCadastrePlane<T extends string>(schema: PgSchema<T>) {
       >()
       .notNull(),
     nearestDistanceM: doublePrecision("nearest_distance_m"),
+    sharedBoundaryM: numeric("shared_boundary_m", { precision: 10, scale: 2 }),
+    intersects: boolean("intersects").notNull().default(false),
     isUnderground: boolean("is_underground"),
     operator: text("operator"),
     opuscenost: boolean("opuscenost").notNull().default(false),
@@ -208,6 +213,205 @@ function buildCadastrePlane<T extends string>(schema: PgSchema<T>) {
 
 export const cadastreTables = buildCadastrePlane(cadastre)
 export const cadastreStgTables = buildCadastrePlane(cadastreStg)
+
+export const legalizationRegime = cadastreMeta.table("legalization_regime", {
+  id: text("id").primaryKey(),
+  act: text("act").notNull(),
+  article: text("article").notNull(),
+  titleSl: text("title_sl").notNull(),
+  effect: text("effect").notNull(),
+  appliesTo: text("applies_to").notNull(),
+  cutoffDate: date("cutoff_date").notNull(),
+  filingDeadlineDate: date("filing_deadline_date"),
+  effectiveFrom: date("effective_from"),
+  repealedAt: date("repealed_at"),
+  status: text("status")
+    .$type<"enacted" | "proposed" | "repealed">()
+    .notNull(),
+  conditionsJson: jsonb("conditions_json")
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  evidencePriorityJson: jsonb("evidence_priority_json")
+    .$type<string[]>()
+    .notNull()
+    .default([]),
+  legalBasisUrl: text("legal_basis_url"),
+  explanationTemplateSl: text("explanation_template_sl").notNull(),
+  reviewedBy: text("reviewed_by"),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+})
+
+export const legalizationRegimeHistory = cadastreMeta.table(
+  "legalization_regime_history",
+  {
+    historyId: uuid("history_id").defaultRandom().primaryKey(),
+    regimeId: text("regime_id").notNull(),
+    act: text("act").notNull(),
+    article: text("article").notNull(),
+    titleSl: text("title_sl").notNull(),
+    effect: text("effect").notNull(),
+    appliesTo: text("applies_to").notNull(),
+    cutoffDate: date("cutoff_date").notNull(),
+    filingDeadlineDate: date("filing_deadline_date"),
+    effectiveFrom: date("effective_from"),
+    repealedAt: date("repealed_at"),
+    status: text("status").notNull(),
+    conditionsJson: jsonb("conditions_json")
+      .$type<Record<string, unknown>>()
+      .notNull(),
+    evidencePriorityJson: jsonb("evidence_priority_json")
+      .$type<string[]>()
+      .notNull(),
+    legalBasisUrl: text("legal_basis_url"),
+    explanationTemplateSl: text("explanation_template_sl").notNull(),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    operation: text("operation").$type<"INSERT" | "UPDATE">().notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  }
+)
+
+export const legalizationVerificationLog = cadastreMeta.table(
+  "legalization_verification_log",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    rulesSha256: text("rules_sha256").notNull(),
+    verifiedBy: text("verified_by"),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    pisrsCheckedAt: timestamp("pisrs_checked_at", { withTimezone: true }),
+    pisrsDiffSummary: text("pisrs_diff_summary"),
+  }
+)
+
+export const parcelDerivedMetrics = cadastre.table(
+  "parcel_derived_metrics",
+  {
+    parcelEid: text("parcel_eid").notNull(),
+    algoVersion: text("algo_version").notNull(),
+    snapshotId: text("snapshot_id").notNull(),
+    fzHeadroomM2: numeric("fz_headroom_m2", { precision: 12, scale: 2 }),
+    maxBtpM2: numeric("max_btp_m2", { precision: 12, scale: 2 }),
+    buildableEnvelopeWM: numeric("buildable_envelope_w_m", {
+      precision: 8,
+      scale: 2,
+    }),
+    buildableEnvelopeHM: numeric("buildable_envelope_h_m", {
+      precision: 8,
+      scale: 2,
+    }),
+    buildableEnvelopeAreaM2: numeric("buildable_envelope_area_m2", {
+      precision: 12,
+      scale: 2,
+    }),
+    setbackAppliedM: numeric("setback_applied_m", { precision: 5, scale: 2 }),
+    roadFrontageM: numeric("road_frontage_m", { precision: 10, scale: 2 }),
+    isCornerParcel: boolean("is_corner_parcel"),
+    landlockedRisk: boolean("landlocked_risk"),
+    shapeCompactness: numeric("shape_compactness", { precision: 6, scale: 4 }),
+    radonZone: text("radon_zone"),
+    dataCompletenessPct: smallint("data_completeness_pct"),
+    neighborhood150mJson: jsonb("neighborhood_150m_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    multiParcelBuilding: boolean("multi_parcel_building")
+      .notNull()
+      .default(false),
+    linkedParcelEids: jsonb("linked_parcel_eids")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    computedAt: timestamp("computed_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.parcelEid, t.algoVersion, t.snapshotId] })]
+)
+
+export const parcelReportCache = cadastre.table(
+  "parcel_report_cache",
+  {
+    parcelEid: text("parcel_eid").notNull(),
+    algoVersion: text("algo_version").notNull(),
+    snapshotId: text("snapshot_id").notNull(),
+    legalRulesSha256: text("legal_rules_sha256").notNull(),
+    reportJson: jsonb("report_json").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.parcelEid, t.algoVersion, t.snapshotId, t.legalRulesSha256],
+    }),
+  ]
+)
+
+export const etnMarketMedians = cadastre.table("etn_market_medians", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  municipalityCode: text("municipality_code").notNull(),
+  koId: integer("ko_id"),
+  propertyType: text("property_type").notNull(),
+  periodLabel: text("period_label").notNull(),
+  sampleCount: integer("sample_count").notNull().default(0),
+  medianEurM2: numeric("median_eur_m2", { precision: 10, scale: 2 }),
+  p25EurM2: numeric("p25_eur_m2", { precision: 10, scale: 2 }),
+  p75EurM2: numeric("p75_eur_m2", { precision: 10, scale: 2 }),
+  sourceLicense: text("source_license").notNull().default("CC BY 4.0"),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const parcelAccessibility = cadastre.table("parcel_accessibility", {
+  parcelEid: text("parcel_eid").primaryKey(),
+  walkSchoolMin: numeric("walk_school_min", { precision: 6, scale: 1 }),
+  walkKindergartenMin: numeric("walk_kindergarten_min", {
+    precision: 6,
+    scale: 1,
+  }),
+  driveMotorwayMin: numeric("drive_motorway_min", { precision: 6, scale: 1 }),
+  driveHealthCenterMin: numeric("drive_health_center_min", {
+    precision: 6,
+    scale: 1,
+  }),
+  routerEngine: text("router_engine").notNull().default("valhalla"),
+  computedAt: timestamp("computed_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const parcelLidarSolar = cadastre.table("parcel_lidar_solar", {
+  parcelEid: text("parcel_eid").primaryKey(),
+  slopeGt15Pct: numeric("slope_gt_15_pct", { precision: 5, scale: 2 }),
+  slopeGt25Pct: numeric("slope_gt_25_pct", { precision: 5, scale: 2 }),
+  estimatedRoofPvKwp: numeric("estimated_roof_pv_kwp", {
+    precision: 8,
+    scale: 2,
+  }),
+  solarIrradianceKwhM2Yr: numeric("solar_irradiance_kwh_m2_yr", {
+    precision: 8,
+    scale: 1,
+  }),
+  computedAt: timestamp("computed_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const parcelTelecom = cadastre.table("parcel_telecom", {
+  parcelEid: text("parcel_eid").primaryKey(),
+  ftthAvailable: boolean("ftth_available").notNull().default(false),
+  maxDownMbps: integer("max_down_mbps"),
+  providerCount: integer("provider_count").notNull().default(0),
+  akosSnapshotDate: date("akos_snapshot_date"),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
 
 /** PII-free public read projection backed by `cadastre.parcel_public_view` in PostgreSQL. */
 export const parcelPublicView = cadastre

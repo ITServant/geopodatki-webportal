@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest"
 import {
   assertNoPiiColumns,
   buildElaborateV1,
+  buildParcelReport,
+  deduplicateAndGroupHazards,
   ElaborateV1Schema,
+  formatFZ,
+  formatParcelNo,
+  ParcelReportV1Schema,
   type ElaborateV1Input,
 } from "../index.js"
 
@@ -157,6 +162,78 @@ describe("60-Parcel Golden Fixture Suite (ElaborateV1)", () => {
       const serialized = JSON.stringify(result)
       expect(serialized).not.toMatch(/elaborat|izvod/i)
       assertNoPiiColumns(Object.keys(result.parcel))
+    }
+  })
+
+  it("validates all 60 golden parcels through canonical buildParcelReport (ParcelReportV1)", async () => {
+    for (const item of suite) {
+      const report = await buildParcelReport(item.input.eid, {
+        data: item.input,
+      })
+      const parsed = ParcelReportV1Schema.safeParse(report)
+      expect(parsed.success).toBe(true)
+
+      expect(report.crs).toBe("EPSG:3794")
+      expect(report.parcelLabel).toBe(
+        formatParcelNo(
+          item.input.koName,
+          item.input.koId,
+          item.input.parcelNumber
+        )
+      )
+      expect(report.existingFzFormatted).toBe(
+        formatFZ(item.input.geometry.existingFz)
+      )
+      expect(report.utilityDistances).toHaveLength(6)
+      expect(report.legalRulesHash).toHaveLength(8)
+      expect(report.unreviewedRegimeBadgeSl).toBe(
+        "Nepreverjeno pravilo — predlog v obravnavi"
+      )
+      expect(report.buildingMatrix[0]?.regimeEvaluations).toHaveLength(3)
+
+      const serialized = JSON.stringify(report)
+      expect(serialized).not.toMatch(/elaborat|izvod/i)
+    }
+  })
+
+  it("deduplicates hazard polygons by probability class and strips raw NUV1 codes (#45)", () => {
+    const grouped = deduplicateAndGroupHazards([
+      {
+        domain: "landslide",
+        rawCode: "NUV1",
+        labelSl: "Plazljiva območja NUV1",
+        intersectAreaM2: 120,
+        intersectSharePct: 24,
+      },
+      {
+        domain: "landslide",
+        rawCode: "NUV1",
+        labelSl: "Plazljiva območja NUV1",
+        intersectAreaM2: 80,
+        intersectSharePct: 16,
+      },
+    ])
+
+    expect(grouped).toHaveLength(1)
+    expect(grouped[0]?.polygonCount).toBe(2)
+    expect(grouped[0]?.intersectAreaM2).toBe(200)
+    expect(grouped[0]?.intersectSharePct).toBe(40)
+    expect(grouped[0]?.labelSl).not.toMatch(/NUV1/i)
+  })
+
+  it("enforces hard UNCERTAIN invariant when zero evidence items are available (#49)", async () => {
+    const base = makeGoldenInput(99, "unregistered")
+    const report = await buildParcelReport(base.eid, { data: base })
+
+    expect(report.legalizationStatus).toBe("UNCERTAIN")
+    expect(report.legacyReport.legalizationReadiness.existenceTest2005).toBe(
+      "UNCERTAIN"
+    )
+    expect(
+      report.legacyReport.legalizationReadiness.permitPresumption2006
+    ).toBe("UNCERTAIN")
+    for (const ev of report.buildingMatrix[0]?.regimeEvaluations ?? []) {
+      expect(ev.outcome).toBe("UNCERTAIN")
     }
   })
 })
