@@ -13,16 +13,26 @@ export {
   type RenderNonVatInvoiceInput,
 } from "./invoice/non-vat-renderer.js"
 export {
+  assertMinimaxLiveConfig,
+  MinimaxTokenManager,
+  type MinimaxLiveConfig,
+} from "./client/minimax-auth.js"
+export {
   acquireMinimaxTokenSingleFlight,
   assertZdavprEorGate,
   buildMinimaxOrderCallPlan,
+  evaluateMinimaxRouting,
   evaluateMinimaxTier,
   GENERIC_B2C_CUSTOMER_CODE,
   MINIMAX_ADVISORY_LOCK_KEY,
+  MINIMAX_MONTHLY_CALL_CAP,
   MINIMAX_TIER_A_CALL_LIMIT_24H,
   MinimaxClient,
   runNightlySequenceReconciliation,
+  type MinimaxCreditNoteResult,
+  type MinimaxIssuePdfResult,
   type MinimaxOrderCallPlan,
+  type MinimaxRoutingDecision,
   type MinimaxSyncResult,
   type MinimaxSyncTier,
   type NightlyReconciliationResult,

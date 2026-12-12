@@ -3,8 +3,8 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import { buildAnalizaGpkg } from "@/lib/analiza-cad-export"
 import {
+  assertEntitlement,
   buildAnalizaFromSummary,
-  checkAnalizaEntitlement,
 } from "@/lib/analiza-export-gate"
 import { getSessionSSR } from "@/lib/auth"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
@@ -44,38 +44,29 @@ export async function GET(
   }
 
   const orderId = req.nextUrl.searchParams.get("orderId")
-  const entitlement = await checkAnalizaEntitlement({
-    orderId,
-    parcelEid: summary.eid,
-    parcelKey: `${String(summary.koId)}:${summary.parcelNumber}`,
-    entitlementCookie: req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value,
-    sessionUserId,
-    consumeQuota: true,
-    allowedSkus: [
-      "dxf_only",
-      "bundle_pdf_dxf",
-      "bundle_deep_opn",
-      "b2b_pro_monthly",
-      "b2b_pro_plus_monthly",
-      "b2b_studio_monthly",
-      "b2b_pro_annual",
-      "b2b_pro_plus_annual",
-      "b2b_studio_annual",
-      "b2b_pro_prepaid_6m",
-      "topup_pro_single",
-      "topup_pro_plus_single",
-      "topup_studio_single",
-    ],
-  })
+  const entitlement = await assertEntitlement(
+    {
+      orderId,
+      parcelKey: `${String(summary.koId)}:${summary.parcelNumber}`,
+      entitlementCookie: req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value,
+      sessionUserId,
+      consumeQuota: true,
+    },
+    "gpkg",
+    summary.eid
+  )
 
-  if (!entitlement.unlocked) {
+  if (!entitlement.allowed) {
     return NextResponse.json(
       {
-        error: "Plačilo je potrebno za prenos GeoPackage (.gpkg).",
+        error:
+          entitlement.upgradePromptSl ??
+          "Plačilo je potrebno za prenos GeoPackage (.gpkg).",
+        code: entitlement.reason,
         checkoutUrl: `/cenik/zasebniki?sku=dxf_only&ko=${encodeURIComponent(ko)}&st=${encodeURIComponent(st)}`,
         redirectFrom: req.nextUrl.pathname,
       },
-      { status: 402 }
+      { status: entitlement.status }
     )
   }
 

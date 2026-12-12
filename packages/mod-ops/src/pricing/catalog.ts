@@ -1,6 +1,6 @@
 export interface PriceVersionDisplay {
   sku: string
-  segment: "consumer" | "business"
+  segment: "consumer" | "business" | "credits"
   nameSl: string
   amountEur: number
   annualMonthlyEur?: number
@@ -9,6 +9,10 @@ export interface PriceVersionDisplay {
   billingPeriod: "one_off" | "monthly" | "annual"
   featuresSl: string[]
   highlighted?: boolean
+  highlightBadgeSl?: string
+  creditsTotal?: number
+  validityMonths?: number
+  priceVersionId?: string
 }
 
 export const NON_VAT_PRICE_LABEL = "Cena je končna. Nismo zavezanci za DDV."
@@ -66,6 +70,7 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
     vatRate: null,
     billingPeriod: "one_off",
     highlighted: true,
+    highlightBadgeSl: "Najpogostejša izbira · Prihranite 4,90 €",
     featuresSl: [
       "Prihranek 4,90 € glede na posamezni nakup",
       "Velja tudi za združeno gradbeno parcelo do 5 parcel",
@@ -81,9 +86,46 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
     vatRate: null,
     billingPeriod: "one_off",
     featuresSl: [
-      "Verificirana določila občinskega odloka OPN in EUP",
+      "Verificirana določila 12 mestnih občin po EUP",
       "Natančni parametri FZ, FI, odmikov in etažnosti",
-      "Celoten paket PDF Dossier, DRSV, DXF in GPKG",
+      "Celoten paket PDF, DRSV nevarnosti, DXF in GPKG",
+    ],
+  },
+]
+
+export const CREDIT_PACK_RATE_CARD: readonly PriceVersionDisplay[] = [
+  {
+    sku: "pack_5",
+    segment: "credits",
+    nameSl: "Projektna zaloga 5× Celoten paket",
+    amountEur: 79,
+    taxRegime: "non_vat",
+    vatRate: null,
+    billingPeriod: "one_off",
+    creditsTotal: 5,
+    validityMonths: 12,
+    featuresSl: [
+      "5× Celoten paket (Poročilo PDF, DXF in GPKG)",
+      "Veljavnost 12 mesecev od plačila",
+      "Enkraten nakup brez naročnine · enoten račun",
+    ],
+  },
+  {
+    sku: "pack_10",
+    segment: "credits",
+    nameSl: "Projektna zaloga 10× Celoten paket",
+    amountEur: 139,
+    taxRegime: "non_vat",
+    vatRate: null,
+    billingPeriod: "one_off",
+    highlighted: true,
+    highlightBadgeSl: "Najboljša vrednost",
+    creditsTotal: 10,
+    validityMonths: 12,
+    featuresSl: [
+      "10× Celoten paket (Poročilo PDF, DXF in GPKG)",
+      "Prihranek 60,00 € glede na posamezne nakupe",
+      "Veljavnost 12 mesecev od plačila · enoten račun",
     ],
   },
 ]
@@ -99,8 +141,8 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     vatRate: null,
     billingPeriod: "monthly",
     featuresSl: [
-      "10 celotnih paketov/mes (PDF, DXF in GPKG)",
-      "Neomejen samostojni DXF (poštena raba 100/dan)",
+      "5 celotnih paketov/mes (PDF, DXF in GPKG)",
+      "60 DXF izvozov/mes (nad kvoto 0,60 €/DXF)",
       "1 uporabnik, API 1 000 zahtev/mes",
       "Dokup paketa nad kvoto: 19,00 € / paket",
     ],
@@ -115,10 +157,12 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     vatRate: null,
     billingPeriod: "monthly",
     highlighted: true,
+    highlightBadgeSl: "Najbolj priljubljeno",
     featuresSl: [
-      "30 celotnih paketov/mes (PDF, DXF in GPKG)",
-      "So-blagovna podoba PDF (vaš logotip poleg geopodatki.si)",
-      "3 uporabniki, shranjeni projekti v oblaku, API 5 000/mes",
+      "Vse iz paketa Pro, plus:",
+      "15 celotnih paketov/mes (vključno z globinskim OPN)",
+      "200 DXF izvozov/mes (nad kvoto 0,60 €/DXF)",
+      "Lasten logotip na PDF poročilih, 3 uporabniki, API 5 000/mes",
       "Dokup paketa nad kvoto: 14,00 € / paket",
     ],
   },
@@ -132,9 +176,10 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     vatRate: null,
     billingPeriod: "monthly",
     featuresSl: [
-      "80 celotnih paketov/mes (PDF, DXF in GPKG)",
-      "Bela oznaka (white-label): popoln vaš ovitek in barva",
-      "5 uporabnikov, prioritetna podpora, API 20 000/mes",
+      "Vse iz paketa Pro+, plus:",
+      "40 celotnih paketov/mes (vključno z globinskim OPN)",
+      "500 DXF izvozov/mes (nad kvoto 0,60 €/DXF)",
+      "Bela oznaka (white-label), 5 uporabnikov, API 20 000/mes",
       "Dokup paketa nad kvoto: 9,00 € / paket",
     ],
   },
@@ -210,14 +255,19 @@ export const PREPAID_PRO_SEPA_OPTION = {
   nameSl: "6-mesečni predplačniški zakup Pro",
   amountEur: 249,
   months: 6,
-  packagesIncluded: 60,
+  packagesIncluded: 30,
   noteSl:
-    "6-mesečni predplačniški zakup Pro (249,00 € za 6 mesecev, 60 paketov) prek nakazila na TRR (Revolut Business SEPA).",
+    "6-mesečni predplačniški zakup Pro (249,00 € za 6 mesecev, 6× mesečna kvota Pro) prek SEPA nakazila na račun podjetja s 15-dnevnim rokom plačila.",
 } as const
+
+export const DXF_OVERAGE_UNIT_EUR = 0.6
 
 export const ENTITLEMENT_MATRIX = {
   free: {
     monthlyReports: 0,
+    monthlyDxfIncluded: 0,
+    dxfOverageEur: null,
+    deepOpnIncluded: false,
     overageEur: null,
     dxfFairUsePerDay: 0,
     batchMaxPerJob: 0,
@@ -229,9 +279,12 @@ export const ENTITLEMENT_MATRIX = {
     rollover: false,
   },
   pro: {
-    monthlyReports: 10,
+    monthlyReports: 5,
+    monthlyDxfIncluded: 60,
+    dxfOverageEur: 0.6,
+    deepOpnIncluded: false,
     overageEur: 19,
-    dxfFairUsePerDay: 100,
+    dxfFairUsePerDay: 60,
     batchMaxPerJob: 0,
     apiReqPerMonth: 1000,
     seats: 1,
@@ -241,9 +294,12 @@ export const ENTITLEMENT_MATRIX = {
     rollover: false,
   },
   pro_plus: {
-    monthlyReports: 30,
+    monthlyReports: 15,
+    monthlyDxfIncluded: 200,
+    dxfOverageEur: 0.6,
+    deepOpnIncluded: true,
     overageEur: 14,
-    dxfFairUsePerDay: 100,
+    dxfFairUsePerDay: 200,
     batchMaxPerJob: 50,
     apiReqPerMonth: 5000,
     seats: 3,
@@ -253,9 +309,12 @@ export const ENTITLEMENT_MATRIX = {
     rollover: false,
   },
   studio: {
-    monthlyReports: 80,
+    monthlyReports: 40,
+    monthlyDxfIncluded: 500,
+    dxfOverageEur: 0.6,
+    deepOpnIncluded: true,
     overageEur: 9,
-    dxfFairUsePerDay: 100,
+    dxfFairUsePerDay: 500,
     batchMaxPerJob: 200,
     apiReqPerMonth: 20_000,
     seats: 5,

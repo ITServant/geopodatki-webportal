@@ -50,7 +50,12 @@ export const ParcelReportBuildingRegimeEvalSchema = z.object({
   act: z.string(),
   article: z.string(),
   regimeStatus: z.enum(["enacted", "proposed", "repealed"]),
-  outcome: z.enum(["PASS_LIKELY", "UNCERTAIN", "FAIL_LIKELY", "NOT_APPLICABLE"]),
+  outcome: z.enum([
+    "PASS_LIKELY",
+    "UNCERTAIN",
+    "FAIL_LIKELY",
+    "NOT_APPLICABLE",
+  ]),
   evidenceClass: z.enum(["A", "B", "C", "D"]),
   unreviewed: z.boolean(),
   unreviewedBadgeSl: z.string().nullable(),
@@ -71,6 +76,13 @@ export const ParcelReportBuildingLegalizationSchema = z.object({
   regimeEvaluations: z.array(ParcelReportBuildingRegimeEvalSchema),
 })
 
+export const ParcelReportNeighborhood150mSchema = z.object({
+  buildingCount: z.number().int(),
+  medianFootprintM2: z.number().nullable(),
+  medianFloors: z.number().nullable(),
+  nrpMix: z.record(z.string(), z.number()).default({}),
+})
+
 export const ParcelReportDerivedMetricsSchema = z.object({
   fzHeadroomM2: z.number().nullable(),
   maxBtpM2: z.number().nullable(),
@@ -78,12 +90,14 @@ export const ParcelReportDerivedMetricsSchema = z.object({
   buildableEnvelopeHM: z.number().nullable(),
   buildableEnvelopeAreaM2: z.number().nullable(),
   setbackAppliedM: z.number().nullable(),
+  setbackIsInformative: z.boolean().optional(),
   roadFrontageM: z.number().nullable(),
   isCornerParcel: z.boolean().nullable(),
   landlockedRisk: z.boolean().nullable(),
   shapeCompactness: z.number().nullable(),
   radonZone: z.string().nullable(),
   dataCompletenessPct: z.number().int().min(0).max(100).nullable(),
+  neighborhood150m: ParcelReportNeighborhood150mSchema.nullable().optional(),
   multiParcelBuilding: z.boolean(),
   linkedParcelEids: z.array(z.string()),
 })

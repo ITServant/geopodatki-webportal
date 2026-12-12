@@ -12,8 +12,8 @@ import { setRequestLocale } from "next-intl/server"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import {
+  assertEntitlement,
   buildAnalizaFromSummary,
-  checkAnalizaEntitlement,
 } from "@/lib/analiza-export-gate"
 import { getSessionSSR } from "@/lib/auth"
 import { formatAreaM2, formatDateSI, formatDecimalSI } from "@/lib/format-si"
@@ -131,42 +131,29 @@ export default async function AnalizaPage({
     await Promise.all([
       buildAnalizaFromSummary(summary),
       loadActivePricingSegment("consumer"),
-      checkAnalizaEntitlement({
-        orderId,
-        parcelEid: summary.eid,
-        parcelKey,
-        entitlementCookie,
-        sessionUserId,
-        allowedSkus: [
-          "pdf_report",
-          "dxf_only",
-          "bundle_pdf_dxf",
-          "bundle_deep_opn",
-          "b2b_pro_monthly",
-          "b2b_pro_plus_monthly",
-          "b2b_studio_monthly",
-          "b2b_pro_annual",
-          "b2b_pro_plus_annual",
-          "b2b_studio_annual",
-          "b2b_pro_prepaid_6m",
-          "topup_pro_single",
-          "topup_pro_plus_single",
-          "topup_studio_single",
-        ],
-      }),
+      assertEntitlement(
+        {
+          orderId,
+          parcelKey,
+          entitlementCookie,
+          sessionUserId,
+        },
+        "analiza_web",
+        summary.eid
+      ),
       loadParcelSpatialExtras(summary),
     ])
-  const unlocked = entitlement.unlocked
+  const unlocked = entitlement.allowed
 
   const priceBySku = new Map(
     consumerSegment.map((item) => [item.sku, item.amountEur])
   )
 
   const hasDeepOpnCoverage =
-    spatialExtras.hasDeepOpnCoverage ||
-    (isCityMunicipalityName(summary.municipality) &&
-      Boolean(analysis.zoning.eupCode) &&
-      analysis.zoning.opnRules.length > 0)
+    spatialExtras.hasDeepOpnCoverage &&
+    spatialExtras.opnArticles.length > 0 &&
+    analysis.zoning.opnRules.some((r) => r.confidence === "verbatim") &&
+    isCityMunicipalityName(summary.municipality)
 
   const unlockOptions = [
     {

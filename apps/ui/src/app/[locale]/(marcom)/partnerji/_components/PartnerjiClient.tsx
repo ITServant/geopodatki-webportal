@@ -1,7 +1,17 @@
 "use client"
 
-import { Building2, Compass, CheckCircle2, Ruler, Scale, X } from "lucide-react"
+import {
+  Building2,
+  CheckCircle2,
+  Compass,
+  HardHat,
+  Mail,
+  Scale,
+  X,
+} from "lucide-react"
 import { useState } from "react"
+
+import { Link } from "@/lib/navigation"
 
 const PARTNER_CATEGORIES = [
   {
@@ -10,23 +20,23 @@ const PARTNER_CATEGORIES = [
     leadHook: "geodet_precheck",
     description:
       "Ureditev meje, parcelacija, geodetski načrt ter vpis stavbe in delov stavbe v kataster nepremičnin.",
-    legalBasis: "ZKN, GZ-1C 146.a člen",
+    legalBasis: "ZKatN, GZ-1C 146.a člen",
   },
   {
-    providerType: "arhitekt",
-    title: "Pooblaščeni arhitekti",
-    leadHook: "arhitekt_design",
+    providerType: "arhitekt_projektant",
+    title: "Pooblaščeni arhitekti in projektanti",
+    leadHook: "arhitekt_projektant_design",
     description:
-      "Ocena skladnosti z občinskim prostorskim načrtom, idejna zasnova in projektna dokumentacija.",
+      "Ocena skladnosti z občinskim prostorskim načrtom, idejna zasnova, projektna dokumentacija za gradbeno dovoljenje ali legalizacijo, pridobivanje mnenj ter priprava podatkov za odmero komunalnega prispevka.",
     legalBasis: "GZ-1, ZUreP-3",
   },
   {
-    providerType: "projektant",
-    title: "Odgovorni projektanti",
-    leadHook: "projektant_review",
+    providerType: "geomehanik",
+    title: "Geomehaniki in gradbeni inženirji",
+    leadHook: "geomehanik_geotech",
     description:
-      "Priprava dokumentacije za legalizacijo, pridobivanje mnenj ter izračun komunalnega prispevka.",
-    legalBasis: "GZ-1",
+      "Geološko-geomehansko poročilo, preiskava nosilnosti tal, ocena stabilnosti pobočij in plazovitosti ter načrtovanje temeljenja in opornih konstrukcij.",
+    legalBasis: "GZ-1, Eurocode 7",
   },
   {
     providerType: "odvetnik",
@@ -47,16 +57,19 @@ function categoryIcon(type: string) {
           aria-hidden="true"
         />
       )
-    case "arhitekt":
+    case "arhitekt_projektant":
       return (
         <Building2
           className="h-5 w-5 text-[var(--gp-accent)]"
           aria-hidden="true"
         />
       )
-    case "projektant":
+    case "geomehanik":
       return (
-        <Ruler className="h-5 w-5 text-[var(--gp-accent)]" aria-hidden="true" />
+        <HardHat
+          className="h-5 w-5 text-[var(--gp-accent)]"
+          aria-hidden="true"
+        />
       )
 
     default:
@@ -107,7 +120,7 @@ export function PartnerjiClient() {
             className="flex flex-col justify-between rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 shadow-sm"
           >
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   {categoryIcon(item.providerType)}
                   <h2 className="text-lg font-semibold tracking-tight">
@@ -131,12 +144,44 @@ export function PartnerjiClient() {
                 }}
                 className="rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
               >
-                Izberite partnerja
+                Oddajte povpraševanje
               </button>
             </div>
           </section>
         ))}
       </div>
+
+      <section className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 sm:flex-row sm:items-center">
+        <div className="space-y-1.5">
+          <p className="font-mono text-xs font-semibold tracking-wide text-[var(--gp-accent)] uppercase">
+            Za strokovne partnerje (B2B)
+          </p>
+          <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+            Ste pooblaščeni geodet, arhitekt, projektant, geomehanik ali
+            odvetnik?
+          </h2>
+          <p className="max-w-2xl text-sm text-[var(--gp-ink-muted)]">
+            Pridružite se imeniku partnerjev geopodatki.si in prejemajte
+            kvalificirana povpraševanja strank s pripravljenimi katastrskimi in
+            DXF podlagami.
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          <a
+            href="mailto:info@geopodatki.si?subject=Vpis%20v%20imenik%20partnerjev%20geopodatki.si"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+          >
+            <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+            info@geopodatki.si
+          </a>
+          <Link
+            href="/cenik?tab=podjetja"
+            className="inline-flex min-h-[40px] items-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+          >
+            Paketi za podjetja
+          </Link>
+        </div>
+      </section>
 
       {selectedCategory ? (
         <div

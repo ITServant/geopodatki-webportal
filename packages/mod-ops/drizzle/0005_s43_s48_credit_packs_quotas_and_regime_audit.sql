@@ -147,13 +147,14 @@ ALTER TABLE ops.accounting_outbox
   ADD COLUMN IF NOT EXISTS is_test_mode boolean NOT NULL DEFAULT false;
 
 -- Update ops.revenue_ytd to exclude test-mode orders (ADR-0013)
-CREATE OR REPLACE VIEW ops.revenue_ytd AS
+DROP VIEW IF EXISTS ops.revenue_ytd;
+CREATE VIEW ops.revenue_ytd AS
 SELECT
-  date_trunc('year', COALESCE(o.paid_at, o.created_at)) AS calendar_year,
-  COALESCE(SUM(pv.amount), 0)::numeric(12, 2) AS ytd_eur,
-  COUNT(*)::integer AS paid_orders
-FROM ops.order_ext o
-JOIN pricing.price_version pv ON pv.id = o.price_version_id
-WHERE o.payment_state = 'paid'
-  AND o.is_test_mode = false
+  EXTRACT(YEAR FROM oe.paid_at AT TIME ZONE 'Europe/Ljubljana')::int AS tax_year,
+  COALESCE(SUM(pv.amount), 0)::numeric(12,2) AS ytd_eur,
+  COUNT(*)::int AS paid_orders_count
+FROM ops.order_ext oe
+JOIN pricing.price_version pv ON pv.id = oe.price_version_id
+WHERE oe.paid_at IS NOT NULL
+  AND oe.is_test_mode = false
 GROUP BY 1;

@@ -4,9 +4,9 @@ export const dynamic = "force-static"
 
 const LLMS_FULL_TXT = `# geopodatki.si — Celotna tehnična in produktna dokumentacija
 
-Operater: ECO VIVO d.o.o. (https://www.bizi.si/ECO-VIVO-D-O-O/)
+Operater: ECO-VIVO d.o.o. (https://www.bizi.si/ECO-VIVO-D-O-O/)
 Davčni status: Nismo zavezanci za DDV. Cena je končna.
-Plačilni metodi: Kartično plačilo (Stripe) in nakazilo na poslovni TRR (Revolut Business SEPA).
+Plačilni metodi: Kartično plačilo (Stripe) in SEPA nakazilo na račun podjetja.
 Kanonična domena: https://geopodatki.si
 Nadzorna plošča: https://admin.geopodatki.si
 
@@ -39,7 +39,7 @@ Nadzorna plošča: https://admin.geopodatki.si
 - Pro: 49,00 € / mesec (39,00 € / mesec letno) — 10 celotnih paketov/mes, neomejen samostojni DXF (poštena raba 100/dan), 1 uporabnik, API 1 000 zahtev/mes, presežek 4,90 € / paket.
 - Pro+: 99,00 € / mesec (79,00 € / mesec letno) — 30 celotnih paketov/mes, paketni uvoz CSV -> DXF (50 parcel/opravilo), 3 uporabniki, shranjeni projekti v oblaku, API 5 000 zahtev/mes.
 - Studio: 189,00 € / mesec (149,00 € / mesec letno) — 80 celotnih paketov/mes, lastna glava in logotip na PDF poročilih, 5 uporabnikov, prioritetna podpora, API 20 000 zahtev/mes.
-- Predplačniški zakup: 6-mesečni Pro prek nakazila na TRR (Revolut Business SEPA) za 249,00 € (60 paketov).
+- Predplačniški zakup: 6-mesečni Pro prek SEPA nakazila na račun podjetja za 249,00 € (60 paketov).
 
 ## 5. API in delovni prostor /racun
 - OpenAPI 3.1 specifikacija: https://geopodatki.si/api/openapi.json

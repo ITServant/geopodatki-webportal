@@ -1,5 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 
+import {
+  allocateNextInvoiceNumber,
+  assertMinimaxLiveConfig,
+  MinimaxClient,
+  NonVatInvoiceRenderer,
+  type AccountingSqlExecutor,
+} from "@itservant/mod-accounting-minimax"
 import { enqueueEmailJob, type MinimalPgQueryClient } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
@@ -94,10 +101,12 @@ export async function POST(req: NextRequest) {
   let payload: {
     id?: string
     type?: string
+    livemode?: boolean
     data?: {
       object?: {
         id?: string
         payment_status?: string
+        payment_intent?: string | null
         status?: string
         customer?: string | null
         subscription?: string | null
@@ -111,6 +120,23 @@ export async function POST(req: NextRequest) {
     payload = JSON.parse(rawBody) as typeof payload
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 })
+  }
+
+  const configuredMode =
+    process.env.PAYMENT_MODE?.trim().toLowerCase() === "live" ? "live" : "test"
+  if (typeof payload.livemode === "boolean") {
+    if (configuredMode === "live" && payload.livemode === false) {
+      return NextResponse.json(
+        { error: "Live payment mode rejects test-mode Stripe events" },
+        { status: 400 }
+      )
+    }
+    if (configuredMode === "test" && payload.livemode === true) {
+      return NextResponse.json(
+        { error: "Test payment mode rejects live-mode Stripe events" },
+        { status: 400 }
+      )
+    }
   }
 
   const db = getAppDb(conn) as unknown as {
@@ -151,18 +177,28 @@ export async function POST(req: NextRequest) {
       const customerId = typeof obj.customer === "string" ? obj.customer : null
       const subscriptionId =
         typeof obj.subscription === "string" ? obj.subscription : null
+      const paymentIntentId =
+        typeof obj.payment_intent === "string" ? obj.payment_intent : null
+      const isTestEvent =
+        payload.livemode === false || configuredMode === "test"
 
       await client.query(
         `UPDATE ops.order_ext
          SET payment_state = 'paid',
+             paid_at = COALESCE(paid_at, now()),
              stripe_customer_id = COALESCE($2, stripe_customer_id),
              stripe_subscription_id = COALESCE($3, stripe_subscription_id),
+             stripe_payment_intent_id = COALESCE($5, stripe_payment_intent_id),
              subscription_status = CASE
                WHEN $3 IS NOT NULL THEN 'active'
                ELSE subscription_status
+             END,
+             is_test_mode = CASE
+               WHEN $4 THEN true
+               ELSE is_test_mode
              END
          WHERE order_id = $1`,
-        [validOrderId, customerId, subscriptionId]
+        [validOrderId, customerId, subscriptionId, isTestEvent, paymentIntentId]
       )
 
       type MaybeOrderEmailRow =
@@ -183,6 +219,95 @@ export async function POST(req: NextRequest) {
       } catch {
         orderRow = undefined
       }
+
+      const amountCents = Number(orderRow?.amount_cents ?? 0)
+      if (!isTestEvent && process.env.MINIMAX_ENABLED?.trim() === "true") {
+        const accountingSql = client as unknown as AccountingSqlExecutor
+        const idempotencyKey = `stripe:${paymentIntentId ?? validOrderId}`
+        try {
+          const cfg = assertMinimaxLiveConfig(process.env)
+          const existing = await client.query(
+            `SELECT id FROM accounting.issued_invoice
+             WHERE order_id = $1 AND credit_note_of IS NULL
+             LIMIT 1`,
+            [validOrderId]
+          )
+          if (existing.rows.length === 0) {
+            const minimax = new MinimaxClient({
+              enabled: cfg.enabled,
+              config: cfg,
+              sql: accountingSql,
+            })
+            const now = new Date()
+            const year = now.getFullYear()
+            const invoiceNo = await allocateNextInvoiceNumber(
+              accountingSql,
+              "WEB1",
+              year
+            )
+            const renderer = new NonVatInvoiceRenderer()
+            const invoicePayload = renderer.render({
+              invoiceNumber: invoiceNo,
+              issuedAt: now.toISOString(),
+              customerName: orderRow?.buyer_email ?? "Končni kupec",
+              lines: [
+                {
+                  sku: "geopodatki_order",
+                  description: "geopodatki.si digitalna storitev",
+                  quantity: 1,
+                  unitPriceEur: amountCents / 100,
+                },
+              ],
+            })
+            const issued = await minimax.addIssuedInvoiceAndFiscalize({
+              payload: invoicePayload,
+              paymentMethod: "card",
+              isTestMode: false,
+            })
+            await client.query(
+              `INSERT INTO accounting.issued_invoice (
+                 order_id, invoice_number, invoice_series, zoi, eor,
+                 minimax_invoice_id, pdf_object_key, is_test_mode
+               )
+               VALUES ($1, $2, 'WEB1', $3, $4, $5, $6, false)
+               ON CONFLICT (invoice_number) DO NOTHING`,
+              [
+                validOrderId,
+                issued.invoiceNumber,
+                issued.zoi,
+                issued.eor,
+                issued.invoiceId,
+                issued.pdfBase64
+                  ? `invoices/${String(year)}/${issued.invoiceNumber}.pdf`
+                  : null,
+              ]
+            )
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          try {
+            await client.query(
+              `INSERT INTO accounting.fiscal_retry_queue (
+                   order_id, idempotency_key, status, attempts, last_error, payload
+                 )
+                 VALUES ($1, $2, 'pending', 1, $3, $4::jsonb)
+                 ON CONFLICT (idempotency_key) DO NOTHING`,
+              [
+                validOrderId,
+                idempotencyKey,
+                msg.slice(0, 500),
+                JSON.stringify({
+                  paymentMethod: "card",
+                  amountCents,
+                }),
+              ]
+            )
+          } catch {
+            // best-effort retry queue insert
+          }
+        }
+      }
+
       const buyerEmail = orderRow?.buyer_email?.trim()
       if (buyerEmail) {
         const appUrl =
@@ -194,7 +319,7 @@ export async function POST(req: NextRequest) {
             templatePayload: {
               template: "order_confirmed",
               orderId: validOrderId,
-              amountEurCents: Number(orderRow?.amount_cents ?? 0),
+              amountEurCents: amountCents,
               pdfUrl: `${appUrl}/racun`,
             },
           },
@@ -328,7 +453,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ received: true, pastDueSubscription: subId })
     }
 
-    case "charge.refunded":
+    case "charge.refunded": {
+      const isTestEvent =
+        payload.livemode === false || configuredMode === "test"
       if (validOrderId) {
         await client.query(
           `UPDATE ops.order_ext
@@ -336,6 +463,53 @@ export async function POST(req: NextRequest) {
            WHERE order_id = $1`,
           [validOrderId]
         )
+        if (!isTestEvent && process.env.MINIMAX_ENABLED?.trim() === "true") {
+          try {
+            const origRes = await client.query(
+              `SELECT id, minimax_invoice_id
+               FROM accounting.issued_invoice
+               WHERE order_id = $1
+                 AND is_test_mode = false
+                 AND credit_note_of IS NULL
+                 AND minimax_invoice_id IS NOT NULL
+               LIMIT 1`,
+              [validOrderId]
+            )
+            const orig = origRes.rows[0] as
+              | undefined
+              | { id?: string; minimax_invoice_id?: number }
+            if (orig?.id && typeof orig.minimax_invoice_id === "number") {
+              const cfg = assertMinimaxLiveConfig(process.env)
+              const minimax = new MinimaxClient({
+                enabled: cfg.enabled,
+                config: cfg,
+              })
+              const credit = await minimax.copyToCreditNote({
+                originalInvoiceId: orig.minimax_invoice_id,
+                paymentMethod: "card",
+                isTestMode: false,
+              })
+              if (credit.creditNoteNumber) {
+                await client.query(
+                  `INSERT INTO accounting.issued_invoice (
+                     order_id, invoice_number, invoice_series,
+                     minimax_invoice_id, credit_note_of, is_test_mode
+                   )
+                   VALUES ($1, $2, 'CREDIT_FISCAL', $3, $4, false)
+                   ON CONFLICT (invoice_number) DO NOTHING`,
+                  [
+                    validOrderId,
+                    credit.creditNoteNumber,
+                    credit.creditNoteInvoiceId,
+                    orig.id,
+                  ]
+                )
+              }
+            }
+          } catch {
+            // Non-blocking: refund state is persisted; credit note can be retried
+          }
+        }
       } else if (typeof obj?.customer === "string") {
         await client.query(
           `UPDATE ops.order_ext
@@ -350,6 +524,7 @@ export async function POST(req: NextRequest) {
       }
 
       return NextResponse.json({ received: true, refunded: true })
+    }
 
     default:
       return NextResponse.json({ received: true, fulfilled: false })

@@ -55,7 +55,7 @@ export function formatDateTimeSI(input: Date | string): string {
 export function formatDecimalSI(value: number, decimals = 2): string {
   const fixed = value.toFixed(decimals)
   const [intPartRaw = "0", decPart] = fixed.split(".")
-  const intPart = intPartRaw.replace(/\B(?=(\d{3})+(?!\d))/g, ".")
+  const intPart = intPartRaw.replaceAll(/\B(?=(\d{3})+(?!\d))/g, ".")
 
   return decimals > 0 && decPart !== undefined
     ? `${intPart},${decPart}`

@@ -66,6 +66,7 @@ function TrackingScripts() {
       data-host-url="/u"
       data-website-id={umamiWebsiteId}
       strategy="afterInteractive"
+      defer
     />
   )
 }

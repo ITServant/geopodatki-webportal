@@ -7,6 +7,7 @@ import {
   consumeDailyDxfQuota,
   consumeMonthlyReportQuota,
   CONSUMER_RATE_CARD,
+  CREDIT_PACK_RATE_CARD,
   ENTITLEMENT_MATRIX,
   evaluateCommandApproval,
   executeModOpsCommand,
@@ -15,6 +16,7 @@ import {
   NON_VAT_PRICE_LABEL,
   normalizeSiTaxNumber,
   PREPAID_PRO_SEPA_OPTION,
+  recordMonthlyDxfOverage,
   validateScopedApiKey,
 } from "../index.js"
 
@@ -121,15 +123,23 @@ describe("mod-ops Phase 1.5 core", () => {
     expect(CONSUMER_RATE_CARD.map((p) => p.amountEur)).toEqual([
       0, 9.9, 14.9, 19.9, 39,
     ])
+    expect(CREDIT_PACK_RATE_CARD.map((p) => p.amountEur)).toEqual([79, 139])
     expect(BUSINESS_RATE_CARD.map((p) => p.amountEur)).toEqual([49, 99, 199])
     expect(PREPAID_PRO_SEPA_OPTION.amountEur).toBe(249)
-    expect(ENTITLEMENT_MATRIX.pro.monthlyReports).toBe(10)
-    expect(ENTITLEMENT_MATRIX.pro_plus.monthlyReports).toBe(30)
-    expect(ENTITLEMENT_MATRIX.studio.monthlyReports).toBe(80)
+    expect(PREPAID_PRO_SEPA_OPTION.noteSl).toContain(
+      "SEPA nakazila na račun podjetja"
+    )
+    expect(PREPAID_PRO_SEPA_OPTION.noteSl).not.toMatch(/revolut/i)
+    expect(ENTITLEMENT_MATRIX.pro.monthlyReports).toBe(5)
+    expect(ENTITLEMENT_MATRIX.pro_plus.monthlyReports).toBe(15)
+    expect(ENTITLEMENT_MATRIX.studio.monthlyReports).toBe(40)
+    expect(ENTITLEMENT_MATRIX.pro.monthlyDxfIncluded).toBe(60)
+    expect(ENTITLEMENT_MATRIX.pro_plus.monthlyDxfIncluded).toBe(200)
+    expect(ENTITLEMENT_MATRIX.studio.monthlyDxfIncluded).toBe(500)
     expect(ENTITLEMENT_MATRIX.pro.rollover).toBe(false)
   })
 
-  it("enforces atomic B2B quotas (10/30/80, 100/day DXF) and scoped API key checks", async () => {
+  it("enforces atomic B2B quotas (5/15/40, 60/200/500 DXF + 0.60 EUR overage) and scoped API key checks", async () => {
     expect(B2B_QUOTA_TIERS.b2b_pro_monthly.rolloverAllowed).toBe(false)
     const rawKey = "gp_live_demo_secret_key"
     const record = {
@@ -146,8 +156,13 @@ describe("mod-ops Phase 1.5 core", () => {
 
     const mockSql = {
       query: async <T = Record<string, unknown>>(text: string) => {
+        if (text.includes("dxf_overage_count")) {
+          return {
+            rows: [{ dxf_overage_count: 1, dxf_overage_unit_eur: "0.60" } as T],
+          }
+        }
         if (text.includes("ops.b2b_usage_monthly")) {
-          return { rows: [{ reports_used: 10 } as T] }
+          return { rows: [{ reports_used: 5 } as T] }
         }
 
         return { rows: [] }
@@ -160,8 +175,19 @@ describe("mod-ops Phase 1.5 core", () => {
     })
     expect(okQuota).toEqual({
       allowed: true,
-      used: 10,
-      limit: 10,
+      used: 5,
+      limit: 5,
+      periodKey: "2026-12",
+    })
+
+    const overage = await recordMonthlyDxfOverage(mockSql, {
+      companyId: "comp-1",
+      sku: "b2b_pro_monthly",
+      periodKey: "2026-12",
+    })
+    expect(overage).toEqual({
+      overageCount: 1,
+      unitEur: 0.6,
       periodKey: "2026-12",
     })
 
@@ -171,6 +197,6 @@ describe("mod-ops Phase 1.5 core", () => {
       dayKey: "2026-12-06",
     })
     expect(blockedDxf.allowed).toBe(false)
-    expect(blockedDxf.limit).toBe(100)
+    expect(blockedDxf.limit).toBe(60)
   })
 })

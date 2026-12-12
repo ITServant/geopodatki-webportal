@@ -1,4 +1,7 @@
-import { executeModOpsCommand } from "@itservant/mod-ops"
+import {
+  evaluateCommandApproval,
+  executeModOpsCommand,
+} from "@itservant/mod-ops"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
@@ -6,15 +9,31 @@ import { authorizeControlPlaneOperator } from "@/lib/operator-auth"
 import { getOpsSqlExecutor } from "@/lib/ops-db"
 import { authErrorResponse, verifySameOrigin } from "@/lib/ops-request"
 
-const OrderMarkBankPaidSchema = z.object({
-  orderId: z.string().uuid(),
-})
+const OrderPostSchema = z.union([
+  z.object({
+    action: z.literal("mark_bank_paid").optional(),
+    orderId: z.string().uuid(),
+  }),
+  z.object({
+    action: z.literal("attach_billing"),
+    orderId: z.string().uuid(),
+    billingCompanyId: z.string().uuid().nullable(),
+  }),
+  z.object({
+    action: z.literal("void_and_reissue"),
+    orderId: z.string().uuid(),
+    reason: z.string().trim().min(3).max(500),
+    newBillingCompanyId: z.string().uuid().nullable().optional(),
+  }),
+])
 
 export async function GET(req: NextRequest) {
   const auth = await authorizeControlPlaneOperator(req.headers)
   if (!auth.authorized) {
     return authErrorResponse(auth)
   }
+
+  const includeTest = req.nextUrl.searchParams.get("include_test") === "true"
 
   const sql = getOpsSqlExecutor()
   if (!sql) {
@@ -24,6 +43,8 @@ export async function GET(req: NextRequest) {
       vatThresholdEur: 60_000,
       alertPct: 80,
       alertTriggered: false,
+      criticalAlertTriggered: false,
+      includeTest,
     })
   }
 
@@ -35,18 +56,29 @@ export async function GET(req: NextRequest) {
               o.payment_state,
               o.subscription_status,
               o.revolut_tx_id,
+              o.paid_at,
+              o.proforma_status,
+              o.billing_company_id,
+              o.billing_snapshot_json,
+              COALESCE(o.is_test_mode, false) AS is_test_mode,
+              o.parent_order_id,
               o.created_at,
               o.acquisition->>'buyerEmail' AS buyer_email,
               COALESCE(p.sku, o.price_version_id::text) AS sku,
               COALESCE(pv.unit_amount_cents, 0) AS unit_amount_cents,
               ao.status AS minimax_status,
-              ao.invoice_number AS minimax_invoice_number
+              ao.invoice_number AS minimax_invoice_number,
+              c.legal_name AS billing_company_name,
+              c.tax_number AS billing_company_tax_number
        FROM ops.order_ext o
        LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
        LEFT JOIN pricing.product p ON p.id = pv.product_id
        LEFT JOIN ops.accounting_outbox ao ON ao.order_id = o.order_id
+       LEFT JOIN ops.company c ON c.id = o.billing_company_id
+       WHERE ($1::boolean OR COALESCE(o.is_test_mode, false) = false)
        ORDER BY o.created_at DESC
-       LIMIT 40`
+       LIMIT 60`,
+      [includeTest]
     ),
     sql.query<{ ytd_eur: string | number }>(
       `SELECT COALESCE(ytd_eur, 0) AS ytd_eur
@@ -76,6 +108,8 @@ export async function GET(req: NextRequest) {
     vatThresholdEur: threshold,
     alertPct,
     alertTriggered: pctUsed >= alertPct,
+    criticalAlertTriggered: pctUsed >= 90,
+    includeTest,
   })
 }
 
@@ -96,39 +130,242 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const parsed = OrderMarkBankPaidSchema.safeParse(await req.json())
+  let body: unknown
+  try {
+    body = await req.json()
+  } catch {
+    return NextResponse.json({ error: "Neveljaven JSON" }, { status: 400 })
+  }
+
+  const parsed = OrderPostSchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Invalid orderId", issues: parsed.error.issues },
+      { error: "Neveljavni podatki naročila", issues: parsed.error.issues },
       { status: 400 }
     )
   }
 
-  const { orderId } = parsed.data
   const actorId = auth.actor ?? "operator"
+  const data = parsed.data
 
-  const updated = await sql.query<{ order_id: string }>(
-    `UPDATE ops.order_ext
-     SET payment_state = 'paid'
+  if (!("action" in data) || !data.action || data.action === "mark_bank_paid") {
+    const { orderId } = data
+    const updated = await sql.query<{ order_id: string }>(
+      `UPDATE ops.order_ext
+       SET payment_state = 'paid',
+           paid_at = COALESCE(paid_at, now()),
+           proforma_status = CASE
+             WHEN proforma_status IS NOT NULL AND proforma_status <> 'not_applicable'
+               THEN 'paid'
+             ELSE proforma_status
+           END
+       WHERE order_id = $1
+         AND payment_method = 'bank_transfer'
+       RETURNING order_id`,
+      [orderId]
+    )
+    if (updated.rows.length === 0) {
+      return NextResponse.json(
+        { error: "SEPA naročilo ni najdeno" },
+        { status: 404 }
+      )
+    }
+
+    const cmd = await executeModOpsCommand(sql, {
+      commandName: "order.mark_bank_paid",
+      idempotencyKey: `bank-paid:${orderId}`,
+      actorId,
+      actorRole: "Operator",
+      payload: { orderId },
+    })
+
+    return NextResponse.json(cmd)
+  }
+
+  if (data.action === "attach_billing") {
+    const ordRes = await sql.query<{
+      order_id: string
+      paid_at: string | null
+      proforma_status: string | null
+      acquisition: Record<string, unknown> | null
+    }>(
+      `SELECT order_id, paid_at, proforma_status, acquisition
+       FROM ops.order_ext
+       WHERE order_id = $1
+       LIMIT 1`,
+      [data.orderId]
+    )
+
+    const order = ordRes.rows[0]
+    if (!order) {
+      return NextResponse.json(
+        { error: "Naročilo ni najdeno" },
+        { status: 404 }
+      )
+    }
+
+    if (order.paid_at !== null || order.proforma_status === "paid") {
+      return NextResponse.json(
+        {
+          error:
+            "Plačanega oziroma izdanega računa ni mogoče neposredno spreminjati. Uporabite Storno / Dobropis in ponovno izdajo.",
+        },
+        { status: 409 }
+      )
+    }
+
+    let snapshot: Record<string, unknown> | null = null
+    if (data.billingCompanyId) {
+      const compRes = await sql.query<{
+        id: string
+        legal_name: string
+        tax_number: string | null
+        registration_number: string | null
+        is_vat_payer: boolean
+        street: string | null
+        postal_code: string | null
+        city: string | null
+        country_code: string | null
+      }>(
+        `SELECT id, legal_name, tax_number, registration_number,
+                is_vat_payer, street, postal_code, city, country_code
+         FROM ops.company
+         WHERE id = $1
+         LIMIT 1`,
+        [data.billingCompanyId]
+      )
+      const comp = compRes.rows[0]
+      if (!comp) {
+        return NextResponse.json(
+          { error: "Izbrano podjetje ni najdeno" },
+          { status: 404 }
+        )
+      }
+      snapshot = {
+        companyId: comp.id,
+        legalName: comp.legal_name,
+        taxId: comp.tax_number,
+        registrationNo: comp.registration_number,
+        isVatPayer: comp.is_vat_payer,
+        address: [comp.street, comp.postal_code, comp.city]
+          .filter(Boolean)
+          .join(", "),
+        countryCode: comp.country_code ?? "SI",
+        email:
+          typeof order.acquisition?.buyerEmail === "string"
+            ? order.acquisition.buyerEmail
+            : null,
+      }
+    }
+
+    await sql.query(
+      `UPDATE ops.order_ext
+       SET billing_company_id = $2,
+           billing_snapshot_json = $3::jsonb
+       WHERE order_id = $1`,
+      [
+        data.orderId,
+        data.billingCompanyId,
+        snapshot ? JSON.stringify(snapshot) : null,
+      ]
+    )
+
+    const cmd = await executeModOpsCommand(sql, {
+      commandName: "company.verify",
+      idempotencyKey: `attach-billing:${data.orderId}:${String(Date.now())}`,
+      actorId,
+      actorRole: "Operator",
+      payload: {
+        action: "attach_billing",
+        orderId: data.orderId,
+        billingCompanyId: data.billingCompanyId,
+        snapshot,
+      },
+    })
+
+    return NextResponse.json({ ok: true, ...cmd, snapshot })
+  }
+
+  // action === "void_and_reissue"
+  if (data.action !== "void_and_reissue") {
+    return NextResponse.json({ error: "Neveljavna akcija" }, { status: 400 })
+  }
+
+  const ordRes = await sql.query<{
+    order_id: string
+    paid_at: string | null
+    payment_state: string
+    is_test_mode: boolean
+    billing_company_id: string | null
+  }>(
+    `SELECT order_id, paid_at, payment_state, COALESCE(is_test_mode, false) AS is_test_mode,
+            billing_company_id
+     FROM ops.order_ext
      WHERE order_id = $1
-       AND payment_method = 'bank_transfer'
-     RETURNING order_id`,
-    [orderId]
+     LIMIT 1`,
+    [data.orderId]
   )
-  if (updated.rows.length === 0) {
+
+  const order = ordRes.rows[0]
+  if (!order) {
+    return NextResponse.json({ error: "Naročilo ni najdeno" }, { status: 404 })
+  }
+
+  if (order.paid_at === null && order.payment_state !== "paid") {
     return NextResponse.json(
-      { error: "Bank transfer order not found" },
-      { status: 404 }
+      {
+        error:
+          "Storno / Dobropis je mogoč samo za že plačana naročila oziroma izdane račune.",
+      },
+      { status: 409 }
     )
   }
 
-  const cmd = await executeModOpsCommand(sql, {
-    commandName: "order.mark_bank_paid",
-    idempotencyKey: `bank-paid:${orderId}`,
-    actorId,
-    actorRole: "Operator",
-    payload: { orderId },
+  const policyRes = await sql.query<{ value: unknown }>(
+    `SELECT value FROM ops.policy WHERE key = 'require_second_approver' LIMIT 1`
+  )
+  const requireSecondApprover = policyRes.rows[0]?.value === true
+
+  const approval = evaluateCommandApproval({
+    commandActorId: actorId,
+    approverId: actorId,
+    requireSecondApprover,
+    reason: data.reason,
   })
 
-  return NextResponse.json(cmd)
+  const cmd = await executeModOpsCommand(sql, {
+    commandName: "invoice.void_and_credit",
+    idempotencyKey: `void-reissue:${data.orderId}:${String(Date.now())}`,
+    actorId,
+    actorRole: "Approver",
+    payload: {
+      orderId: data.orderId,
+      reason: data.reason,
+      operation: "copytocreditnote_and_reissue",
+      newBillingCompanyId: data.newBillingCompanyId ?? null,
+      approval,
+    },
+  })
+
+  await sql.query(
+    `INSERT INTO ops.command_approval (command_id, approver_id, self_approved, decision, reason)
+     VALUES ($1, $2, $3, 'approved', $4)
+     ON CONFLICT (command_id, approver_id) DO NOTHING`,
+    [cmd.commandId, actorId, approval.selfApproved, approval.reason]
+  )
+
+  await sql.query(
+    `UPDATE ops.order_ext
+     SET payment_state = 'refunded'
+     WHERE order_id = $1`,
+    [data.orderId]
+  )
+
+  return NextResponse.json({
+    ok: true,
+    ...cmd,
+    approval,
+    creditNoteQueued: true,
+    reissueCompanyId: data.newBillingCompanyId ?? null,
+  })
 }

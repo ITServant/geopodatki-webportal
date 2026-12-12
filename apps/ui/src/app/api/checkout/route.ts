@@ -5,8 +5,10 @@ import {
   ANNUAL_BUSINESS_RATE_CARD,
   BUSINESS_RATE_CARD,
   CONSUMER_RATE_CARD,
+  CREDIT_PACK_RATE_CARD,
   enqueueEmailJob,
   NON_VAT_PRICE_LABEL,
+  normalizeSiTaxNumber,
   PREPAID_PRO_SEPA_OPTION,
   SUBSCRIBER_TOPUP_OPTIONS,
   type MinimalPgQueryClient,
@@ -16,7 +18,12 @@ import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
 import { getSessionSSR } from "@/lib/auth"
+import { normalizeCompanyName } from "@/lib/company-lookup"
 import { getGeoPool } from "@/lib/geo-db"
+import {
+  assertStripeKeyMatchesPaymentMode,
+  SandboxKeyMismatchError,
+} from "@/lib/payment-mode"
 import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
 
 const checkoutRateLimiter = new BoundedRateLimiter(20, 60_000)
@@ -45,10 +52,17 @@ const CheckoutRequestSchema = z.object({
   sku: z.string().min(1),
   paymentMethod: z.enum(["card", "bank_transfer"]),
   billingCycle: z.enum(["monthly", "annual"]).optional(),
+  billingMode: z.enum(["personal", "company"]).optional(),
   buyerEmail: z.string().email().max(254).optional(),
   companyName: z.string().max(180).optional(),
   taxNumber: z.string().max(32).optional(),
+  companyAddress: z.string().max(240).optional(),
+  companyPostalCode: z.string().max(20).optional(),
+  companyCity: z.string().max(120).optional(),
   companyId: z.string().uuid().optional().nullable(),
+  saveCompanyToBook: z.boolean().optional(),
+  zvpot1WaiverAccepted: z.boolean().optional(),
+  upgradeFromOrderId: z.string().uuid().optional().nullable(),
   parcelEid: z.string().max(64).optional().nullable(),
   municipality: z.string().max(160).optional().nullable(),
   acquisition: z
@@ -67,6 +81,7 @@ interface DrizzleSessionClient {
 
 const PAID_SKUS = [
   ...CONSUMER_RATE_CARD.filter((item) => item.amountEur > 0),
+  ...CREDIT_PACK_RATE_CARD,
   ...BUSINESS_RATE_CARD,
   ...ANNUAL_BUSINESS_RATE_CARD,
   ...Object.values(SUBSCRIBER_TOPUP_OPTIONS).map((t) => ({
@@ -122,10 +137,17 @@ export async function POST(req: NextRequest) {
     sku,
     paymentMethod,
     billingCycle,
+    billingMode,
     buyerEmail,
     companyName,
     taxNumber,
+    companyAddress,
+    companyPostalCode,
+    companyCity,
     companyId,
+    saveCompanyToBook,
+    zvpot1WaiverAccepted,
+    upgradeFromOrderId,
     parcelEid,
     municipality,
     acquisition,
@@ -244,8 +266,11 @@ export async function POST(req: NextRequest) {
              FROM cadastre.opn_eup_zones z
              JOIN cadastre.opn_decree_articles a
                ON a.municipality_code = z.municipality_code
+              AND (a.eup_code IS NULL OR a.eup_code = z.eup_code)
              WHERE ST_Intersects(z.geom, ST_SetSRID(ST_Point($1, $2), 3794))
-               AND z.is_city_municipality = true`,
+               AND z.is_city_municipality = true
+               AND a.confidence = 'verbatim'
+               AND (a.valid_to IS NULL OR a.valid_to >= CURRENT_DATE)`,
             [pRow.centroid_d96_x, pRow.centroid_d96_y]
           )
           hasCoverage = Number(covRes.rows[0]?.cnt ?? 0) > 0
@@ -261,7 +286,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Globinski OPN za izbrano parcelo ni na voljo; izberite standardni paket (19,90 €).",
+            "Globinski OPN za izbrano parcelo oziroma njeno EUP ni na voljo; izberite standardni paket (19,90 €).",
           code: "DEEP_OPN_UNAVAILABLE",
         },
         { status: 400 }
@@ -283,11 +308,27 @@ export async function POST(req: NextRequest) {
     )
   }
   const stripeSecret = process.env.STRIPE_SECRET_KEY?.trim()
+  let isTestMode: boolean
+  try {
+    const modeCheck = assertStripeKeyMatchesPaymentMode(stripeSecret)
+    isTestMode = modeCheck.isTestMode
+  } catch (err) {
+    if (err instanceof SandboxKeyMismatchError) {
+      return NextResponse.json(
+        {
+          error: err.message,
+          code: err.code,
+        },
+        { status: 500 }
+      )
+    }
+    throw err
+  }
   if (isProd && paymentMethod === "card" && !stripeSecret) {
     return NextResponse.json(
       {
         error:
-          "Kartično plačilo Stripe trenutno ni konfigurirano. Uporabite nakazilo na TRR ali pišite na podpora@geopodatki.si.",
+          "Kartično plačilo Stripe trenutno ni konfigurirano. Uporabite SEPA nakazilo na račun podjetja ali pišite na podpora@geopodatki.si.",
         code: "STRIPE_ERROR",
       },
       { status: 503 }
@@ -299,17 +340,26 @@ export async function POST(req: NextRequest) {
     billingCycle === "annual" &&
     "annualMonthlyEur" in catalogItem &&
     typeof catalogItem.annualMonthlyEur === "number"
-  const amountEur = isAnnual
+  let amountEur = isAnnual
     ? (catalogItem.annualMonthlyEur as number) * 12
     : catalogItem.amountEur
   let taxRegime: "non_vat" | "vat" = "non_vat"
+  let parentOrderId: string | null = null
+  let resolvedCompanyId: string | null = companyId ?? null
+  const effectiveBillingMode: "personal" | "company" =
+    billingMode ??
+    (resolvedCompanyId || (companyName?.trim() && taxNumber?.trim())
+      ? "company"
+      : "personal")
 
   const enrichedAcquisition = {
     ...acquisition,
     buyerEmail: buyerEmail ?? null,
+    billingMode: effectiveBillingMode,
     companyName: companyName ?? null,
     taxNumber: taxNumber ?? null,
     billingCycle: billingCycle ?? "monthly",
+    zvpot1WaiverAccepted: Boolean(zvpot1WaiverAccepted),
   }
 
   if (conn) {
@@ -353,15 +403,127 @@ export async function POST(req: NextRequest) {
       priceVersionId = row.id
       taxRegime = row.tax_regime
 
+      // 7-day Bundle Delta Upgrade: pdf_report (14.90) or dxf_only (9.90) -> bundle_pdf_dxf (19.90)
+      if (sku === "bundle_pdf_dxf" && parcelEid?.trim()) {
+        const prevRes = await client.query(
+          `SELECT o.order_id, pv.sku, pv.amount::float8 AS prev_amount
+           FROM ops.order_ext o
+           JOIN pricing.price_version pv ON pv.id = o.price_version_id
+           WHERE o.parcel_eid = $1
+             AND o.payment_state = 'paid'
+             AND pv.sku IN ('pdf_report', 'dxf_only')
+             AND o.created_at >= now() - interval '7 days'
+             AND (
+               ($2::uuid IS NOT NULL AND o.order_id = $2::uuid)
+               OR ($3::text IS NOT NULL AND o.user_id = $3)
+               OR ($4::text IS NOT NULL AND lower(o.acquisition->>'buyerEmail') = lower($4))
+             )
+           ORDER BY pv.amount DESC, o.created_at DESC
+           LIMIT 1`,
+          [
+            parcelEid.trim(),
+            upgradeFromOrderId ?? null,
+            sessionUserId,
+            buyerEmail ?? null,
+          ]
+        )
+        const prev = prevRes.rows[0] as
+          | undefined
+          | { order_id: string; sku: string; prev_amount: number }
+        if (prev && Number.isFinite(prev.prev_amount)) {
+          const delta = Math.max(
+            0,
+            Number((catalogItem.amountEur - prev.prev_amount).toFixed(2))
+          )
+          if (delta > 0 && delta < catalogItem.amountEur) {
+            amountEur = delta
+            parentOrderId = prev.order_id
+          }
+        }
+      }
+
+      // Resolve/upsert company for Level 1/2/3 billing snapshot
+      if (
+        effectiveBillingMode === "company" &&
+        !resolvedCompanyId &&
+        companyName?.trim() &&
+        taxNumber?.trim()
+      ) {
+        try {
+          const normTax = normalizeSiTaxNumber(taxNumber.trim(), "SI")
+          if (normTax) {
+            const existingComp = await client.query(
+              `SELECT id FROM ops.company WHERE tax_number = $1 LIMIT 1`,
+              [normTax]
+            )
+            resolvedCompanyId =
+              (existingComp.rows[0] as undefined | { id: string })?.id ?? null
+            if (!resolvedCompanyId) {
+              const insComp = await client.query(
+                `INSERT INTO ops.company (
+                   legal_name, normalized_name, tax_country, tax_number,
+                   address, postal_code, city, status
+                 ) VALUES ($1, $2, 'SI', $3, $4, $5, $6, 'pending')
+                 RETURNING id`,
+                [
+                  companyName.trim(),
+                  normalizeCompanyName(companyName.trim()),
+                  normTax,
+                  companyAddress?.trim() || null,
+                  companyPostalCode?.trim() || null,
+                  companyCity?.trim() || null,
+                ]
+              )
+              resolvedCompanyId = (insComp.rows[0] as { id: string }).id
+            }
+          }
+        } catch {
+          // Invalid tax number format: keep snapshot without company row
+        }
+      }
+
+      if (saveCompanyToBook && sessionUserId && resolvedCompanyId) {
+        try {
+          await client.query(
+            `INSERT INTO ops.user_company (user_id, company_id, is_default)
+             VALUES ($1, $2, false)
+             ON CONFLICT (user_id, company_id) DO NOTHING`,
+            [sessionUserId, resolvedCompanyId]
+          )
+        } catch {
+          // Non-fatal
+        }
+      }
+
+      const billingSnapshot =
+        effectiveBillingMode === "company"
+          ? {
+              billingMode: "company",
+              companyId: resolvedCompanyId,
+              legalName: companyName?.trim() || null,
+              taxNumber: taxNumber?.trim() || null,
+              address: companyAddress?.trim() || null,
+              postalCode: companyPostalCode?.trim() || null,
+              city: companyCity?.trim() || null,
+              buyerEmail: buyerEmail ?? null,
+            }
+          : {
+              billingMode: "personal",
+              buyerEmail: buyerEmail ?? null,
+            }
+
       const paymentState =
         paymentMethod === "bank_transfer" ? "awaiting_bank_transfer" : "pending"
 
       await client.query(
         `INSERT INTO ops.order_ext (
-           order_id, user_id, parcel_eid, tax_regime, payment_method, payment_state, price_version_id, acquisition, company_id, deep_opn_applied
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)`,
+           order_id, parent_order_id, user_id, parcel_eid, tax_regime, payment_method, payment_state,
+           price_version_id, acquisition, company_id, billing_company_id, billing_snapshot_json,
+           deep_opn_applied, is_test_mode
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::jsonb, $13, $14)`,
         [
           orderId,
+          parentOrderId,
           sessionUserId,
           parcelEid ?? null,
           taxRegime,
@@ -369,8 +531,11 @@ export async function POST(req: NextRequest) {
           paymentState,
           priceVersionId,
           JSON.stringify(enrichedAcquisition),
-          companyId ?? null,
+          resolvedCompanyId,
+          resolvedCompanyId,
+          JSON.stringify(billingSnapshot),
           deepOpnApplied,
+          isTestMode,
         ]
       )
     } catch (err) {
@@ -463,6 +628,7 @@ export async function POST(req: NextRequest) {
         !topupRule
       const params = new URLSearchParams({
         mode: isSubscription ? "subscription" : "payment",
+        locale: "sl",
         success_url: `${appUrl}/racun?checkout=success&order=${orderId}`,
         cancel_url: `${appUrl}/cenik?checkout=cancelled`,
         "line_items[0][quantity]": "1",

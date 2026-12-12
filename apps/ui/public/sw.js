@@ -6,7 +6,7 @@ const APP_SLUG =
   new URL(self.location.href).searchParams
     .get("slug")
     ?.toLowerCase()
-    .replace(/[^a-z0-9-]/g, "-") || "app"
+    .replaceAll(/[^a-z0-9-]/g, "-") || "app"
 const CACHE_PREFIX = `${APP_SLUG}-`
 const CACHE_VERSION = "v1"
 const STATIC_CACHE = `${CACHE_PREFIX}static-${CACHE_VERSION}`

@@ -7,9 +7,13 @@ export type B2bQuotaSku =
   | "b2b_pro_annual"
   | "b2b_pro_plus_annual"
   | "b2b_studio_annual"
+  | "b2b_pro_prepaid_6m"
 
 export interface B2bQuotaLimits {
   monthlyReports: number
+  monthlyDxfIncluded: number
+  dxfOverageUnitEur: number
+  deepOpnIncluded: boolean
   dailyDxfHardBlock: number
   monthlyApiRequests: number
   rolloverAllowed: false
@@ -17,39 +21,66 @@ export interface B2bQuotaLimits {
 
 export const B2B_QUOTA_TIERS: Record<B2bQuotaSku, B2bQuotaLimits> = {
   b2b_pro_monthly: {
-    monthlyReports: 10,
-    dailyDxfHardBlock: 100,
+    monthlyReports: 5,
+    monthlyDxfIncluded: 60,
+    dxfOverageUnitEur: 0.6,
+    deepOpnIncluded: false,
+    dailyDxfHardBlock: 60,
     monthlyApiRequests: 1000,
     rolloverAllowed: false,
   },
   b2b_pro_plus_monthly: {
-    monthlyReports: 30,
-    dailyDxfHardBlock: 100,
+    monthlyReports: 15,
+    monthlyDxfIncluded: 200,
+    dxfOverageUnitEur: 0.6,
+    deepOpnIncluded: true,
+    dailyDxfHardBlock: 200,
     monthlyApiRequests: 5000,
     rolloverAllowed: false,
   },
   b2b_studio_monthly: {
-    monthlyReports: 80,
-    dailyDxfHardBlock: 100,
+    monthlyReports: 40,
+    monthlyDxfIncluded: 500,
+    dxfOverageUnitEur: 0.6,
+    deepOpnIncluded: true,
+    dailyDxfHardBlock: 500,
     monthlyApiRequests: 20_000,
     rolloverAllowed: false,
   },
   b2b_pro_annual: {
-    monthlyReports: 10,
-    dailyDxfHardBlock: 100,
+    monthlyReports: 5,
+    monthlyDxfIncluded: 60,
+    dxfOverageUnitEur: 0.6,
+    deepOpnIncluded: false,
+    dailyDxfHardBlock: 60,
     monthlyApiRequests: 1000,
     rolloverAllowed: false,
   },
   b2b_pro_plus_annual: {
-    monthlyReports: 30,
-    dailyDxfHardBlock: 100,
+    monthlyReports: 15,
+    monthlyDxfIncluded: 200,
+    dxfOverageUnitEur: 0.6,
+    deepOpnIncluded: true,
+    dailyDxfHardBlock: 200,
     monthlyApiRequests: 5000,
     rolloverAllowed: false,
   },
   b2b_studio_annual: {
-    monthlyReports: 80,
-    dailyDxfHardBlock: 100,
+    monthlyReports: 40,
+    monthlyDxfIncluded: 500,
+    dxfOverageUnitEur: 0.6,
+    deepOpnIncluded: true,
+    dailyDxfHardBlock: 500,
     monthlyApiRequests: 20_000,
+    rolloverAllowed: false,
+  },
+  b2b_pro_prepaid_6m: {
+    monthlyReports: 5,
+    monthlyDxfIncluded: 60,
+    dxfOverageUnitEur: 0.6,
+    deepOpnIncluded: false,
+    dailyDxfHardBlock: 60,
+    monthlyApiRequests: 1000,
     rolloverAllowed: false,
   },
 }
@@ -192,7 +223,7 @@ export function validateScopedApiKey(
 
 /**
  * Atomically consumes 1 monthly report unit in PostgreSQL with zero monthly rollover
- * (`periodKey` = `YYYY-MM`). Rejects once `used >= limit` (`8 / 25 / 60`).
+ * (`periodKey` = `YYYY-MM`). Rejects once `used >= limit` (`5 / 15 / 40`).
  */
 export async function consumeMonthlyReportQuota(
   sql: OpsSqlExecutor,
@@ -232,7 +263,40 @@ export async function consumeMonthlyReportQuota(
 }
 
 /**
- * Atomically enforces the `200/day` DXF hard block across all B2B tiers.
+ * Meters 1 DXF overage unit at `0,60 €/DXF` beyond the monthly included DXF quota (`60 / 200 / 500`).
+ */
+export async function recordMonthlyDxfOverage(
+  sql: OpsSqlExecutor,
+  input: { companyId: string; sku: B2bQuotaSku; periodKey?: string }
+): Promise<{ overageCount: number; unitEur: number; periodKey: string }> {
+  const limits = B2B_QUOTA_TIERS[input.sku]
+  const now = new Date()
+  const periodKey = input.periodKey ?? now.toISOString().slice(0, 7)
+
+  const res = await sql.query<{
+    dxf_overage_count: number
+    dxf_overage_unit_eur: string | number
+  }>(
+    `INSERT INTO ops.b2b_usage_monthly (company_id, period_ym, dxf_overage_count, dxf_overage_unit_eur)
+     VALUES ($1, $2, 1, $3)
+     ON CONFLICT (company_id, period_ym) DO UPDATE
+       SET dxf_overage_count = ops.b2b_usage_monthly.dxf_overage_count + 1,
+           updated_at = now()
+     RETURNING dxf_overage_count, dxf_overage_unit_eur`,
+    [input.companyId, periodKey, limits.dxfOverageUnitEur]
+  )
+
+  return {
+    overageCount: Number(res.rows[0]?.dxf_overage_count ?? 1),
+    unitEur: Number(
+      res.rows[0]?.dxf_overage_unit_eur ?? limits.dxfOverageUnitEur
+    ),
+    periodKey,
+  }
+}
+
+/**
+ * Atomically enforces the daily DXF fair-use cap (`60 / 200 / 500` per day).
  */
 export async function consumeDailyDxfQuota(
   sql: OpsSqlExecutor,

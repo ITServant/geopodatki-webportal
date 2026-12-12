@@ -73,7 +73,8 @@ export async function reconcileRevolutSepaTransactions(input: {
      FROM ops.order_ext o
      LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
      WHERE o.payment_method = 'bank_transfer'
-       AND o.payment_state = 'awaiting_bank_transfer'`
+       AND o.payment_state = 'awaiting_bank_transfer'
+       AND COALESCE(o.is_test_mode, false) = false`
   )
 
   const orderByPrefix = new Map<string, PendingSepaOrderRow>()

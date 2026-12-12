@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto"
 
+import type { ElaborateBuildingInput } from "./build-elaborate-v1.js"
 import type {
   ParcelReportBuildingLegalization,
   ParcelReportBuildingRegimeEval,
 } from "../contracts/parcel-report-v1.js"
-import type { ElaborateBuildingInput } from "./build-elaborate-v1.js"
 
 export interface LegalizationRegimeRule {
   id: string
@@ -33,7 +33,8 @@ export const DEFAULT_LEGALIZATION_REGIMES: LegalizationRegimeRule[] = [
     article: "150. člen",
     titleSl:
       "Domneva izdanega gradbenega in uporabnega dovoljenja za objekte pred 1. 1. 2005 (GZ-1, 150. člen)",
-    effect: "Objekt daljšega obstoja s potrebnimi dokazili in komunalnimi pogoji",
+    effect:
+      "Objekt daljšega obstoja s potrebnimi dokazili in komunalnimi pogoji",
     appliesTo: "Stavbe zgrajene pred 1. 1. 2005",
     cutoffDate: "2005-01-01",
     filingDeadlineDate: null,

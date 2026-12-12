@@ -13,7 +13,7 @@ const REGISTRY_LINKS = [
 
 const TOOL_LINKS = [
   { href: "/", label: "Interaktivni zemljevid" },
-  { href: "/iskalnik", label: "Kriterijski iskalnik" },
+  { href: "/iskalnik", label: "Kriterijski iskalnik parcel" },
   { href: "/izracun", label: "Izračun donosnosti" },
   { href: "/cenik/zasebniki", label: "Cenik za zasebnike" },
   { href: "/cenik/podjetja", label: "Cenik za podjetja" },

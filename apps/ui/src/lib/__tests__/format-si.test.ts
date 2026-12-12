@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   formatAreaM2,
+  formatBuildingsCountSl,
   formatDateSI,
   formatDistanceKm,
   formatEur,
@@ -35,5 +36,17 @@ describe("format-si", () => {
 
   it("formats currency in EUR", () => {
     expect(formatEur(49.9)).toBe("49,90 €")
+  })
+
+  it("formats building counts with proper Slovenian declension", () => {
+    expect(formatBuildingsCountSl(1)).toBe("1 stavba")
+    expect(formatBuildingsCountSl(2)).toBe("2 stavbi")
+    expect(formatBuildingsCountSl(3)).toBe("3 stavbe")
+    expect(formatBuildingsCountSl(4)).toBe("4 stavbe")
+    expect(formatBuildingsCountSl(5)).toBe("5 stavb")
+    expect(formatBuildingsCountSl(11)).toBe("11 stavb")
+    expect(formatBuildingsCountSl(12)).toBe("12 stavb")
+    expect(formatBuildingsCountSl(101)).toBe("101 stavba")
+    expect(formatBuildingsCountSl(102)).toBe("102 stavbi")
   })
 })

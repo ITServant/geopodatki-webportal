@@ -111,3 +111,26 @@ export function formatEur(amount: number): string {
 
   return `${formatter.format(amount)} €`
 }
+
+/** Format building count with proper Slovenian singular/dual/plural declension. */
+export function formatBuildingsCountSl(count: number): string {
+  const abs = Math.abs(Math.trunc(count))
+  const mod100 = abs % 100
+  const mod10 = abs % 10
+
+  if (mod100 === 1 || (mod10 === 1 && mod100 !== 11)) {
+    return `${String(count)} stavba`
+  }
+  if (mod100 === 2 || (mod10 === 2 && mod100 !== 12)) {
+    return `${String(count)} stavbi`
+  }
+  if (
+    mod100 === 3 ||
+    mod100 === 4 ||
+    ((mod10 === 3 || mod10 === 4) && mod100 !== 13 && mod100 !== 14)
+  ) {
+    return `${String(count)} stavbe`
+  }
+
+  return `${String(count)} stavb`
+}

@@ -113,18 +113,18 @@
   - [ ] Remove all grey `blur()` paywall overlays; replace with visible, labelled curiosity-gap value cards.
   - [ ] Build reusable `<TermHint term="..."/>` inline `?` / dotted-underline popover and wire into Left Drawer, `/povzetek`, `/analiza`, and `/iskalnik`.
   - [ ] Fix mobile bottom-sheet / Left Drawer z-index and control overlap at `375×812`.
-- [ ] **S44.3 Ascending `/cenik`, B2B Quotas & `Projektna zaloga` (`#3, #6, #7, #34`):**
-  - [ ] Sort B2C cards ascending (`0,00 € → 9,90 € → 14,90 € → 19,90 € → 39,00 €`) in `CenikTabbedView.tsx`.
-  - [ ] Update B2B tiers (`Pro` `49 €`: 5+60 DXF; `Pro+` `99 €`: 15 incl. Deep OPN + 200 DXF + logo; `Studio` `199 €`: 40 incl. Deep OPN + 500 DXF + white-label + 5 seats; `0,60 €/DXF` overage; `249 €` 6-month Prepaid Pro SEPA).
-  - [ ] Launch non-recurring `Projektna zaloga` (`5×` = `79,00 €`, `10×` = `139,00 €`, 12-month validity, single invoice) with inline checkout ZVPot-1 Art. 135 digital-content waiver checkbox + 12-month expiry disclosure (or feature-flagged until `S45.3` completes).
-  - [ ] Print `non_vat` notice (_"Cena je končna. Nismo zavezanci za DDV."_) **once** at `/cenik` and checkout footer.
+- [x] **S44.3 Ascending `/cenik`, B2B Quotas & `Projektna zaloga` (`#3, #6, #7, #34`):**
+  - [x] Sort B2C cards ascending (`0,00 € → 9,90 € → 14,90 € → 19,90 € → 39,00 €`) in `CenikTabbedView.tsx`.
+  - [x] Update B2B tiers (`Pro` `49 €`: 5+60 DXF; `Pro+` `99 €`: 15 incl. Deep OPN + 200 DXF + logo; `Studio` `199 €`: 40 incl. Deep OPN + 500 DXF + white-label + 5 seats; `0,60 €/DXF` overage; `249 €` 6-month Prepaid Pro SEPA).
+  - [x] Launch non-recurring `Projektna zaloga` (`5×` = `79,00 €`, `10×` = `139,00 €`, 12-month validity, single invoice) with inline checkout ZVPot-1 Art. 135 digital-content waiver checkbox + 12-month expiry disclosure (or feature-flagged until `S45.3` completes).
+  - [x] Print `non_vat` notice (_"Cena je končna. Nismo zavezanci za DDV."_) **once** at `/cenik` and checkout footer.
 - [ ] **S44.4 Zero-AJPES Company Search, 3-Level Billing UI, `/racun` Vault & Sandbox Banner (`ADR-0013`):**
-  - [ ] Implement `GET /api/company/search?q=...` and `GET /api/company/by-tax-id/[taxId]` (Tier 1 `ops.company` `< 5 ms` → Tier 2 `ops.furs_registry` `< 15 ms` → Tier 3 EU VIES `~150 ms`; `/api/company/*` rate-limited `30 req/min/IP`) with GDPR `s.p.` guardrail (`s.p.` never ingested into `ops.furs_registry`, 8-digit tax ID lookup only via Tier 1/3).
-  - [ ] Wire 3-level billing UI (Customer `ops.user_company` multi-company book, Subscription `billing_company_id`, Checkout company/personal toggle + immutable `billing_snapshot_json`), `/racun` **`Računi in predračuni`** self-service download vault (RustFS invoices, proformas, credit notes), and dynamic 7-day bundle delta upgrade (`bundle_pdf_dxf.amount_eur - order.amount_paid_eur`).
+  - [x] Implement `GET /api/company/search?q=...` and `GET /api/company/by-tax-id/[taxId]` (Tier 1 `ops.company` `< 5 ms` → Tier 2 `ops.furs_registry` `< 15 ms` → Tier 3 EU VIES `~150 ms`; `/api/company/*` rate-limited `30 req/min/IP`) with GDPR `s.p.` guardrail (`s.p.` never ingested into `ops.furs_registry`, 8-digit tax ID lookup only via Tier 1/3).
+  - [x] Wire 3-level billing UI (Customer `ops.user_company` multi-company book, Subscription `billing_company_id`, Checkout company/personal toggle + immutable `billing_snapshot_json`), `/racun` **`Računi in predračuni`** self-service download vault (RustFS invoices, proformas, credit notes), and dynamic 7-day bundle delta upgrade (`bundle_pdf_dxf.amount_eur - order.amount_paid_eur`).
   - [ ] Display crisp amber **`TESTNI NAČIN (Stripe Sandbox)`** banner on `/cenik` and checkout when `PAYMENT_MODE=test`.
-- [ ] **S44.5 Checkout & Grammar Polish (`#2, #5, #30, #33–#35, #37, #50`):**
-  - [ ] Replace any `"Revolut Business SEPA"` copy with `"SEPA nakazilo na račun podjetja"` (IBAN/BIC only in proforma/emails/EPC QR `BCD` SCT slips).
-  - [ ] Eliminate all `"elaborat"` / `"izvod"` strings, enforce formal _vikanje_, `formatDecimalSI`, `formatDateSI`, and metric units (`m`, `km`, `m²`, `ha`).
+- [x] **S44.5 Checkout & Grammar Polish (`#2, #5, #30, #33–#35, #37, #50`):**
+  - [x] Replace any `"Revolut Business SEPA"` copy with `"SEPA nakazilo na račun podjetja"` (IBAN/BIC only in proforma/emails/EPC QR `BCD` SCT slips).
+  - [x] Eliminate all `"elaborat"` / `"izvod"` strings, enforce formal _vikanje_, `formatDecimalSI`, `formatDateSI`, and metric units (`m`, `km`, `m²`, `ha`).
 - **Acceptance Gate (`S44`):** Playwright E2E (`375×812` & `1440×900`) verifying legend, zero blur overlays, ascending `/cenik`, `Projektna zaloga` checkout, and CI grep for `0` forbidden strings (`elaborat`, `izvod`, `Revolut` in public UI).
 
 ---
@@ -135,10 +135,10 @@
   - [ ] Expand all 6 MDX guides in `apps/ui/content/vodnik/*.mdx` to `>= 600` words with structured sections and `/zemljevid` + `/cenik` CTAs; render live `legalRulesHash` stamp on `/vodnik/legalizacija-gz-1c`.
   - [ ] Reorder `/vodnik` index logically, fix sticky sidebar alignment/wrapping, and verify unique SEO metadata.
   - [ ] Build searchable `/slovar` glossary (~30 terms: `FZ`, `FI`, `BTP`, `NRP`, `EUP`, `OPN`, `OPPN`, `GURS KN`, `ZKatN`, `ZKGJI`, `DOF025`, `D96/TM` / `EPSG:3794`, `VVO I–III`, `DRSV`, `GeoZS`, `eVRD`, `Boniteta zemljišča`, `Urejena meja`, `Gradbena parcela`, `GZ-1 (150. člen)`, `Predlog GZ-1C`, `UPN QR`) and link in Footer, `/vodnik`, `sitemap.ts`, and `/llms.txt`.
-- [ ] **S45.2 Advanced Tools Overhaul (`/iskalnik`, `/izracun`, `/partnerji`, `/api-docs`) (`#21–#28`):**
-  - [ ] `/izracun` (`/donosnost`): parcel selector hydration (`?areaM2=` / `FI`), separate `BTP` vs. `82 %` net sellable area, VAT (`9,5 %` / `22 %`) & design/supervision cost lines, clean labels without repeated _"— vaše predpostavke"_, and `formatDecimalSI` thousand separators.
-  - [ ] `/partnerji`: fix `ZKN` → `ZKatN`, merge Architects & Responsible Designers (`Pooblaščeni arhitekti in projektanti`), add `Geomehaniki in gradbeni inženirji`, fix _"priprava podatkov za odmero komunalnega prispevka"_, rename buttons to `Oddajte povpraševanje`, and add B2B partner onboarding banner (`info@geopodatki.si`).
-  - [ ] Polish `/iskalnik` and `/api-docs` (`/api/openapi.json`) with unified `<Breadcrumbs/>` and formal _vikanje_.
+- [x] **S45.2 Advanced Tools Overhaul (`/iskalnik`, `/izracun`, `/partnerji`, `/api-docs`) (`#21–#28`):**
+  - [x] `/izracun` (`/donosnost`): parcel selector hydration (`?areaM2=` / `FI`), separate `BTP` vs. `82 %` net sellable area, VAT (`9,5 %` / `22 %`) & design/supervision cost lines, clean labels without repeated _"— vaše predpostavke"_, and `formatDecimalSI` thousand separators.
+  - [x] `/partnerji`: fix `ZKN` → `ZKatN`, merge Architects & Responsible Designers (`Pooblaščeni arhitekti in projektanti`), add `Geomehaniki in gradbeni inženirji`, fix _"priprava podatkov za odmero komunalnega prispevka"_, rename buttons to `Oddajte povpraševanje`, and add B2B partner onboarding banner (`info@geopodatki.si`).
+  - [x] Polish `/iskalnik` and `/api-docs` (`/api/openapi.json`) with unified `<Breadcrumbs/>` and formal _vikanje_.
 - [ ] **S45.3 Full `ECO-VIVO d.o.o.` Legal/GDPR/Cookie Suite (`#15–#20`):**
   - [ ] Update `/pravno/impressum` (`ECO-VIVO d.o.o.`, `Krakovska ulica 35, 1000 Ljubljana`, Matična `3955109000`, Davčna `41827295`, Okrožno sodišče v Ljubljani, `non_vat`, zero phone numbers).
   - [ ] Update `/pravno/zasebnost` (GDPR Art. 13 + Informacijski pooblaščenec RS).
@@ -151,36 +151,36 @@
 
 ### Sprint `S46` — `admin.geopodatki.si` Layout & UX Redesign, 3-Level Invoice/Company Manager & Regime Editor (Isolated to `apps/control-plane`)
 
-- [ ] **S46.1 Header, Environment Pill, Collapsed Alerts & Above-the-Fold KPIs:**
-  - [ ] Remove `Hub: https://admin.geopodatki.si` and `Analitika: https://analytics.sluga.me` pills; add clean **`Umami ↗`** link button, environment pill (`PRODUKCIJA` / `TESTNI NAČIN` + amber **`TESTNI NAČIN (Stripe Sandbox)`** banner when `PAYMENT_MODE=test`), and move `Dodaj ključ (Passkey)` into a subtle top-header security action.
-  - [ ] Collapse empty `Sistemska opozorila` into a subtle status dot (auto-expanding on active FURS missing-`EOR`, PISRS diff, or infra alerts).
-  - [ ] Move the **5 KPI cards** (`Naročila`, `Naročnine`, `Vračila`, `Prihodki (YTD)` cash-basis `paid_at` excluding `is_test_mode = true` with `80 %`/`90 %` Art. 94 alerts on `60.000 €`, `Obiskovalci (30 dni)`) directly to the top above the fold.
-- [ ] **S46.2 Consolidated Operational Tabs, Loading Fix & Slovenian Localization:**
-  - [ ] Move the **6 consolidated operational tabs** (`Naročila in računi`, `Podjetja in stranke`, `Sporočila`, `Računovodstvo (Minimax)`, `OPN in zakonodaja`, `Analitika`) + `Napredno ▾` (`Ukazi`, `SQL`, `Status storitev`) immediately beneath the 5 KPI cards.
-  - [ ] Fix the stuck `Nalagam naročila...` / `—` loading state and translate all remaining English operator strings (`OPN Pravila`, `Podjetja`, `Ukazi`, `SQL`) into crisp Slovenian.
-- [ ] **S46.3 3-Level Billing/Company Manager & `is_test_mode` Toggle (`ADR-0013`):**
-  - [ ] Add 3-level billing/company attachment UI (Customer / Subscription / Order-Proforma edit prior to issuance + Credit-Note `copytocreditnote` / Re-issue flow for issued/fiscalized invoices) and an `is_test_mode` filter toggle.
-- [ ] **S46.4 `cadastre_meta.legalization_regime` Editor & 1-Click Re-Stamp:**
-  - [ ] Build `apps/control-plane` UI & `/api/ops/regimes/**` endpoints backed by `ops.command` (`cadastre.regime.*`) for zero-deploy editing of `cadastre_meta.legalization_regime` with 1-click re-stamp (`reviewed_at` / `rules_sha256` + `cadastre.parcel_report_cache` invalidation).
+- [x] **S46.1 Header, Environment Pill, Collapsed Alerts & Above-the-Fold KPIs:**
+  - [x] Remove `Hub: https://admin.geopodatki.si` and `Analitika: https://analytics.sluga.me` pills; add clean **`Umami ↗`** link button, environment pill (`PRODUKCIJA` / `TESTNI NAČIN` + amber **`TESTNI NAČIN (Stripe Sandbox)`** banner when `PAYMENT_MODE=test`), and move `Dodaj ključ (Passkey)` into a subtle top-header security action.
+  - [x] Collapse empty `Sistemska opozorila` into a subtle status dot (auto-expanding on active FURS missing-`EOR`, PISRS diff, or infra alerts).
+  - [x] Move the **5 KPI cards** (`Naročila`, `Naročnine`, `Vračila`, `Prihodki (YTD)` cash-basis `paid_at` excluding `is_test_mode = true` with `80 %`/`90 %` Art. 94 alerts on `60.000 €`, `Obiskovalci (30 dni)`) directly to the top above the fold.
+- [x] **S46.2 Consolidated Operational Tabs, Loading Fix & Slovenian Localization:**
+  - [x] Move the **6 consolidated operational tabs** (`Naročila in računi`, `Podjetja in stranke`, `Sporočila`, `Računovodstvo (Minimax)`, `OPN in zakonodaja`, `Analitika`) + `Napredno ▾` (`Ukazi`, `SQL`, `Status storitev`) immediately beneath the 5 KPI cards.
+  - [x] Fix the stuck `Nalagam naročila...` / `—` loading state and translate all remaining English operator strings (`OPN Pravila`, `Podjetja`, `Ukazi`, `SQL`) into crisp Slovenian.
+- [x] **S46.3 3-Level Billing/Company Manager & `is_test_mode` Toggle (`ADR-0013`):**
+  - [x] Add 3-level billing/company attachment UI (Customer / Subscription / Order-Proforma edit prior to issuance + Credit-Note `copytocreditnote` / Re-issue flow for issued/fiscalized invoices) and an `is_test_mode` filter toggle.
+- [x] **S46.4 `cadastre_meta.legalization_regime` Editor & 1-Click Re-Stamp:**
+  - [x] Build `apps/control-plane` UI & `/api/ops/regimes/**` endpoints backed by `ops.command` (`cadastre.regime.*`) for zero-deploy editing of `cadastre_meta.legalization_regime` with 1-click re-stamp (`reviewed_at` / `rules_sha256` + `cadastre.parcel_report_cache` invalidation).
 - **Acceptance Gate (`S46`):** `pnpm --filter control-plane typecheck && pnpm --filter control-plane lint && pnpm --filter control-plane build`, Playwright smoke of `admin.geopodatki.si` verifying 5 top KPIs, 6 tabs + `Napredno ▾`, zero stuck `Nalagam naročila...` state, `is_test_mode` filter, and regime re-stamp.
 
 ---
 
 ### Sprint `S47` — `vm209` Search Cutover, Worker Jobs, Minimax/FURS API, BeaverCheck & Sequential Coolify Rollout
 
-- [ ] **S47.1 Internal `vm209` Geocoder Cutover:**
-  - [ ] Route `/api/search/suggest` primary queries to `GEOCODER_INTERNAL_URL` (`192.168.200.209`) with cold fallback to Photon/Nominatim.
-  - [ ] Add permanent `apps/ui/src/lib/__tests__/search-gate.test.ts` regression test.
-- [ ] **S47.2 Worker Automation (`apps/worker`):**
-  - [ ] Add nightly `03:15 CET` FURS Open Data legal-entity CSV sync (**strictly** _Davčni zavezanci — pravne osebe_ from `fu.gov.si` / `podatki.gov.si` → `ops.furs_registry`, `ADR-0013`).
-  - [ ] Add weekly BullMQ `legal.pisrs_watch` job checking `pisrs.si/api` for `GZ-1` / `GZ-1C` amendments or _Uradni list RS_ updates (`last_verified_at > 30 days` alert in `admin.geopodatki.si`).
-  - [ ] Add Day-3 SEPA payment reminder (`racuni@geopodatki.si`) and Day-10 auto-expiry for unpaid proformas (`ADR-0013`).
-- [ ] **S47.3 BeaverCheck & Lighthouse Security/Performance Fixes:**
-  - [ ] Audit `rel="noopener noreferrer"` on all external `target="_blank"` links, load Umami `/u/script.js` with `afterInteractive` / `defer`, and enforce `Secure` + `SameSite=Lax` on `NEXT_LOCALE`.
+- [x] **S47.1 Internal `vm209` Geocoder Cutover:**
+  - [x] Route `/api/search/suggest` primary queries to `GEOCODER_INTERNAL_URL` (`192.168.200.209`) with cold fallback to Photon/Nominatim.
+  - [x] Add permanent `apps/ui/src/lib/__tests__/search-gate.test.ts` regression test.
+- [x] **S47.2 Worker Automation (`apps/worker`):**
+  - [x] Add nightly `03:15 CET` FURS Open Data legal-entity CSV sync (**strictly** _Davčni zavezanci — pravne osebe_ from `fu.gov.si` / `podatki.gov.si` → `ops.furs_registry`, `ADR-0013`).
+  - [x] Add weekly BullMQ `legal.pisrs_watch` job checking `pisrs.si/api` for `GZ-1` / `GZ-1C` amendments or _Uradni list RS_ updates (`last_verified_at > 30 days` alert in `admin.geopodatki.si`).
+  - [x] Add Day-3 SEPA payment reminder (`racuni@geopodatki.si`) and Day-10 auto-expiry for unpaid proformas (`ADR-0013`).
+- [x] **S47.3 BeaverCheck & Lighthouse Security/Performance Fixes:**
+  - [x] Audit `rel="noopener noreferrer"` on all external `target="_blank"` links, load Umami `/u/script.js` with `afterInteractive` / `defer`, and enforce `Secure` + `SameSite=Lax` on `NEXT_LOCALE`.
 - [ ] **S47.4 Minimax API & FURS Fiscalization (`ADR-0012`):**
   - [ ] **Owner Pre-Activation Gate:** Accountant memo sign-off (`non_vat` 94. člen ZDDV-1 & `SPLET` premise), `.p12` FURS certificate uploaded in Minimax (_Davčno potrdi spremembe_), _Interni akt_, all `MINIMAX_*` IDs populated, and `MINIMAX_ENABLED=false` until verified.
-  - [ ] Implement OAuth2 token manager (`packages/mod-accounting-minimax/src/client/minimax-auth.ts` + `minimax-client.ts` with `900`/24h circuit breaker routing fiscal overflow to `accounting.fiscal_retry_queue` and non-fiscal overflow to `IssuedInvoicePosting`, `20,000`/mo cap), B2C/B2B customer resolution, and `AddIssuedInvoice` + `issueAndGeneratepdf` + `copytocreditnote` (`MINIMAX_NUMBERING_ID_CREDIT_FISCAL` / `SEPA`).
-  - [ ] Wire `apps/ui/src/app/api/checkout/webhook/route.ts` (`event.livemode` assertion; live `checkout.session.completed` → `WEB1` fiscalized `ZOI`/`EOR`/QR; `charge.refunded` → credit note; skip live fiscalization & sequence increments when `is_test_mode = true`) with `stripe_payment_intent_id` / `order_id` idempotency guard, plus SEPA/UPN non-fiscalized path in `apps/worker/src/revolut-sepa-reconciler.ts` & `minimax-outbox-worker.ts` (skipping `is_test_mode = true`).
+  - [x] Implement OAuth2 token manager (`packages/mod-accounting-minimax/src/client/minimax-auth.ts` + `minimax-client.ts` with `900`/24h circuit breaker routing fiscal overflow to `accounting.fiscal_retry_queue` and non-fiscal overflow to `IssuedInvoicePosting`, `20,000`/mo cap), B2C/B2B customer resolution, and `AddIssuedInvoice` + `issueAndGeneratepdf` + `copytocreditnote` (`MINIMAX_NUMBERING_ID_CREDIT_FISCAL` / `SEPA`).
+  - [x] Wire `apps/ui/src/app/api/checkout/webhook/route.ts` (`event.livemode` assertion; live `checkout.session.completed` → `WEB1` fiscalized `ZOI`/`EOR`/QR; `charge.refunded` → credit note; skip live fiscalization & sequence increments when `is_test_mode = true`) with `stripe_payment_intent_id` / `order_id` idempotency guard, plus SEPA/UPN non-fiscalized path in `apps/worker/src/revolut-sepa-reconciler.ts` & `minimax-outbox-worker.ts` (skipping `is_test_mode = true`).
   - [ ] Archive unaltered Minimax PDF in RustFS + PostgreSQL (10-year retention), deliver via Resend (`racuni@geopodatki.si`, `Reply-To: podpora@geopodatki.si`), and surface 48-hour missing-`EOR` FURS outage alert banner in `admin.geopodatki.si`.
 - [ ] **S47.5 Live Integrations & Sequential Coolify Rollout:**
   - [ ] Verify Resend SPF, DKIM, DMARC for `racuni@geopodatki.si`, `podpora@geopodatki.si`, and `info@geopodatki.si`.

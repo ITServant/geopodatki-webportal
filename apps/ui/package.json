@@ -25,6 +25,7 @@
     "@better-auth/passkey": "^1.6.19",
     "@hookform/error-message": "2.0.1",
     "@hookform/resolvers": "5.4.0",
+    "@itservant/mod-accounting-minimax": "workspace:*",
     "@itservant/mod-admin-ui": "workspace:*",
     "@itservant/mod-cadastre": "workspace:*",
     "@itservant/mod-crm": "workspace:*",

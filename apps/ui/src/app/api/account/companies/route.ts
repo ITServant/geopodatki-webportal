@@ -1,0 +1,254 @@
+import { normalizeSiTaxNumber } from "@itservant/mod-ops"
+import { getAppDb } from "@repo/db"
+import { NextResponse, type NextRequest } from "next/server"
+import { z } from "zod"
+
+import { getSessionSSR } from "@/lib/auth"
+import { normalizeCompanyName } from "@/lib/company-lookup"
+
+interface DrizzleSessionClient {
+  query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
+}
+
+const UpsertCompanySchema = z.object({
+  legalName: z.string().trim().min(2).max(180),
+  taxNumber: z.string().trim().min(8).max(20),
+  registrationNumber: z.string().trim().max(20).optional().nullable(),
+  address: z.string().trim().max(240).optional().nullable(),
+  postalCode: z.string().trim().max(20).optional().nullable(),
+  city: z.string().trim().max(120).optional().nullable(),
+  isVatPayer: z.boolean().optional(),
+  isDefault: z.boolean().optional(),
+})
+
+function getClient() {
+  const conn = process.env.DATABASE_URL_APP?.trim()
+  if (!conn) return null
+  const db = getAppDb(conn) as unknown as {
+    $client?: DrizzleSessionClient
+    session?: { client?: DrizzleSessionClient }
+  }
+
+  return db.$client ?? db.session?.client ?? null
+}
+
+export async function GET(req: NextRequest) {
+  let session: Awaited<ReturnType<typeof getSessionSSR>>
+  try {
+    session = await getSessionSSR(req.headers)
+  } catch {
+    session = null
+  }
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Prijava je obvezna." }, { status: 401 })
+  }
+
+  const client = getClient()
+  if (!client) {
+    return NextResponse.json({ companies: [] })
+  }
+
+  try {
+    const res = await client.query(
+      `SELECT uc.id AS link_id,
+              uc.is_default,
+              c.id AS company_id,
+              c.legal_name,
+              c.tax_number,
+              c.registration_number,
+              c.address,
+              c.postal_code,
+              c.city,
+              c.is_vat_payer
+       FROM ops.user_company uc
+       JOIN ops.company c ON c.id = uc.company_id
+       WHERE uc.user_id = $1
+       ORDER BY uc.is_default DESC, uc.created_at DESC`,
+      [session.user.id]
+    )
+
+    const companies = (
+      res.rows as {
+        link_id: string
+        is_default: boolean
+        company_id: string
+        legal_name: string
+        tax_number: string | null
+        registration_number: string | null
+        address: string | null
+        postal_code: string | null
+        city: string | null
+        is_vat_payer: boolean
+      }[]
+    ).map((r) => ({
+      linkId: r.link_id,
+      companyId: r.company_id,
+      isDefault: r.is_default,
+      legalName: r.legal_name,
+      taxNumber: r.tax_number ?? "",
+      registrationNumber: r.registration_number,
+      address: r.address,
+      postalCode: r.postal_code,
+      city: r.city,
+      isVatPayer: Boolean(r.is_vat_payer),
+    }))
+
+    return NextResponse.json({ companies })
+  } catch {
+    return NextResponse.json({ companies: [] })
+  }
+}
+
+export async function POST(req: NextRequest) {
+  let session: Awaited<ReturnType<typeof getSessionSSR>>
+  try {
+    session = await getSessionSSR(req.headers)
+  } catch {
+    session = null
+  }
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Prijava je obvezna." }, { status: 401 })
+  }
+
+  let body: unknown
+  try {
+    body = await req.json()
+  } catch {
+    return NextResponse.json({ error: "Neveljaven JSON." }, { status: 400 })
+  }
+
+  const parsed = UpsertCompanySchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Neveljavni podatki podjetja." },
+      { status: 400 }
+    )
+  }
+
+  let normalizedTax: string | null
+  try {
+    normalizedTax = normalizeSiTaxNumber(parsed.data.taxNumber, "SI")
+  } catch {
+    return NextResponse.json(
+      { error: "Davčna številka mora vsebovati natanko 8 števk." },
+      { status: 400 }
+    )
+  }
+  if (!normalizedTax) {
+    return NextResponse.json(
+      { error: "Davčna številka mora vsebovati natanko 8 števk." },
+      { status: 400 }
+    )
+  }
+
+  const client = getClient()
+  if (!client) {
+    return NextResponse.json(
+      { error: "Podatkovna baza trenutno ni na voljo." },
+      { status: 503 }
+    )
+  }
+
+  const normalizedName = normalizeCompanyName(parsed.data.legalName)
+  const existingRes = await client.query(
+    `SELECT id FROM ops.company WHERE tax_number = $1 LIMIT 1`,
+    [normalizedTax]
+  )
+  let companyId = (existingRes.rows[0] as undefined | { id: string })?.id
+
+  if (!companyId) {
+    const insRes = await client.query(
+      `INSERT INTO ops.company (
+         legal_name, normalized_name, tax_country, tax_number, registration_number,
+         address, postal_code, city, is_vat_payer, status
+       ) VALUES ($1, $2, 'SI', $3, $4, $5, $6, $7, $8, 'pending')
+       RETURNING id`,
+      [
+        parsed.data.legalName,
+        normalizedName,
+        normalizedTax,
+        parsed.data.registrationNumber ?? null,
+        parsed.data.address ?? null,
+        parsed.data.postalCode ?? null,
+        parsed.data.city ?? null,
+        parsed.data.isVatPayer ?? false,
+      ]
+    )
+    companyId = (insRes.rows[0] as { id: string }).id
+  } else {
+    await client.query(
+      `UPDATE ops.company
+       SET legal_name = COALESCE($2, legal_name),
+           normalized_name = COALESCE($3, normalized_name),
+           address = COALESCE($4, address),
+           postal_code = COALESCE($5, postal_code),
+           city = COALESCE($6, city),
+           updated_at = now()
+       WHERE id = $1`,
+      [
+        companyId,
+        parsed.data.legalName,
+        normalizedName,
+        parsed.data.address ?? null,
+        parsed.data.postalCode ?? null,
+        parsed.data.city ?? null,
+      ]
+    )
+  }
+
+  if (parsed.data.isDefault) {
+    await client.query(
+      `UPDATE ops.user_company SET is_default = false WHERE user_id = $1`,
+      [session.user.id]
+    )
+  }
+
+  await client.query(
+    `INSERT INTO ops.user_company (user_id, company_id, is_default)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (user_id, company_id) DO UPDATE
+       SET is_default = CASE WHEN $3 THEN true ELSE ops.user_company.is_default END`,
+    [session.user.id, companyId, Boolean(parsed.data.isDefault)]
+  )
+
+  return NextResponse.json({
+    ok: true,
+    companyId,
+    taxNumber: normalizedTax,
+  })
+}
+
+export async function DELETE(req: NextRequest) {
+  let session: Awaited<ReturnType<typeof getSessionSSR>>
+  try {
+    session = await getSessionSSR(req.headers)
+  } catch {
+    session = null
+  }
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Prijava je obvezna." }, { status: 401 })
+  }
+
+  const companyId = req.nextUrl.searchParams.get("companyId")?.trim()
+  if (!companyId) {
+    return NextResponse.json(
+      { error: "Manjka parameter companyId." },
+      { status: 400 }
+    )
+  }
+
+  const client = getClient()
+  if (!client) {
+    return NextResponse.json(
+      { error: "Podatkovna baza trenutno ni na voljo." },
+      { status: 503 }
+    )
+  }
+
+  await client.query(
+    `DELETE FROM ops.user_company WHERE user_id = $1 AND company_id = $2`,
+    [session.user.id, companyId]
+  )
+
+  return NextResponse.json({ ok: true })
+}

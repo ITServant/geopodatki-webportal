@@ -2,6 +2,7 @@
 
 import { NON_VAT_PRICE_LABEL } from "@itservant/mod-ops"
 import {
+  Building2,
   Check,
   Copy,
   CreditCard,
@@ -11,8 +12,10 @@ import {
   KeyRound,
   Landmark,
   Layers,
+  Lock,
   LogOut,
   Mail,
+  Pencil,
   ShieldAlert,
   Trash2,
   Upload,
@@ -21,6 +24,10 @@ import {
 } from "lucide-react"
 import { useEffect, useState } from "react"
 
+import {
+  CompanyAutocomplete,
+  type CompanyCandidate,
+} from "@/components/billing/CompanyAutocomplete"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { authClient, getSessionCSR } from "@/lib/auth-client"
@@ -42,12 +49,37 @@ interface PlanOption {
 
 interface WorkspaceOrder {
   orderId: string
+  sku?: string | null
+  productName?: string | null
   parcelEid: string | null
   paymentMethod: string
   paymentState: string
+  amountEur?: number | null
+  invoiceNumber?: string | null
+  billingSnapshot?: null | {
+    billingMode?: string
+    legalName?: string | null
+    taxNumber?: string | null
+    address?: string | null
+    postalCode?: string | null
+    city?: string | null
+  }
+  isTestMode?: boolean
   createdAt: string
   koId?: number
   parcelNumber?: string
+}
+
+interface SavedCompanyItem {
+  linkId: string
+  companyId: string
+  isDefault: boolean
+  legalName: string
+  taxNumber: string
+  address: string | null
+  postalCode: string | null
+  city: string | null
+  isVatPayer: boolean
 }
 
 interface SavedParcel {
@@ -188,6 +220,24 @@ export function RacunClient({
   const [createdRawKey, setCreatedRawKey] = useState<string | null>(null)
   const [copiedKey, setCopiedKey] = useState(false)
 
+  const [savedCompanies, setSavedCompanies] = useState<SavedCompanyItem[]>([])
+  const [newCompName, setNewCompName] = useState("")
+  const [newCompTax, setNewCompTax] = useState("")
+  const [newCompAddress, setNewCompAddress] = useState("")
+  const [newCompPostal, setNewCompPostal] = useState("")
+  const [newCompCity, setNewCompCity] = useState("")
+  const [companyBusy, setCompanyBusy] = useState(false)
+  const [companyMsg, setCompanyMsg] = useState<string | null>(null)
+
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null)
+  const [editBillingMode, setEditBillingMode] = useState<
+    "personal" | "company"
+  >("company")
+  const [editBillingName, setEditBillingName] = useState("")
+  const [editBillingTax, setEditBillingTax] = useState("")
+  const [editBillingBusy, setEditBillingBusy] = useState(false)
+  const [editBillingMsg, setEditBillingMsg] = useState<string | null>(null)
+
   const loadWorkspace = async () => {
     try {
       let sessionEmail: string | null = null
@@ -197,9 +247,10 @@ export function RacunClient({
       } catch {
         sessionEmail = null
       }
-      const [wsRes, keysRes] = await Promise.all([
+      const [wsRes, keysRes, compRes] = await Promise.all([
         fetch("/api/account/workspace"),
         fetch("/api/account/api-keys"),
+        fetch("/api/account/companies"),
       ])
       if (wsRes.ok) {
         const wsData = (await wsRes.json()) as {
@@ -227,6 +278,12 @@ export function RacunClient({
       if (keysRes.ok) {
         const keysData = (await keysRes.json()) as { keys?: ApiKeyItem[] }
         setApiKeys(keysData.keys ?? [])
+      }
+      if (compRes.ok) {
+        const compData = (await compRes.json()) as {
+          companies?: SavedCompanyItem[]
+        }
+        setSavedCompanies(compData.companies ?? [])
       }
     } catch {
       // Ignore network errors during initial load
@@ -545,7 +602,7 @@ export function RacunClient({
       }
       if (data.upn) {
         setPlanResult(
-          `Predračun za Revolut Business SEPA pripravljen. Referenca: ${data.upn.reference}, rok plačila ${String(data.upn.termDays)} dni.`
+          `Predračun za SEPA nakazilo na račun podjetja pripravljen. Referenca: ${data.upn.reference}, rok plačila ${String(data.upn.termDays)} dni.`
         )
       } else {
         setPlanResult(
@@ -604,7 +661,8 @@ export function RacunClient({
   const effectivePlanPrice =
     activePlanOption &&
     billingCycle === "annual" &&
-    activePlanOption.sku !== "b2b_pro_prepaid_6m"
+    activePlanOption.sku !== "b2b_pro_prepaid_6m" &&
+    !activePlanOption.sku.startsWith("pack_")
       ? activePlanOption.annualMonthlyEur * 12
       : (activePlanOption?.monthlyEur ?? 49)
 
@@ -971,7 +1029,7 @@ export function RacunClient({
                       className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] disabled:opacity-50"
                     >
                       <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
-                      Predračun (Revolut Business SEPA)
+                      Predračun (SEPA nakazilo na račun podjetja)
                     </button>
                   </div>
                   {planError ? (
@@ -1024,47 +1082,419 @@ export function RacunClient({
                   </div>
                 ) : (
                   <ul className="mt-4 space-y-3">
-                    {orders.map((order) => (
+                    {orders.map((order) => {
+                      const isUnpaid =
+                        order.paymentState === "pending" ||
+                        order.paymentState === "awaiting_bank_transfer"
+                      const isEditing = editingOrderId === order.orderId
+                      const billingLabel =
+                        order.billingSnapshot?.billingMode === "company" &&
+                        order.billingSnapshot.legalName
+                          ? `${order.billingSnapshot.legalName} (${order.billingSnapshot.taxNumber ?? ""})`
+                          : "Osebno (fizična oseba)"
+
+                      return (
+                        <li
+                          key={order.orderId}
+                          className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-sm"
+                        >
+                          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="font-semibold">
+                                  {order.invoiceNumber
+                                    ? `Račun ${order.invoiceNumber}`
+                                    : isUnpaid
+                                      ? `Predračun ${order.orderId.slice(0, 8)}`
+                                      : `Naročilo ${order.orderId.slice(0, 8)}`}
+                                </p>
+                                {order.amountEur !== null &&
+                                order.amountEur !== undefined ? (
+                                  <span className="gp-num font-mono text-xs font-semibold text-[var(--gp-ink)]">
+                                    {formatEur(order.amountEur)}
+                                  </span>
+                                ) : null}
+                                {order.paymentState === "paid" ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--gp-status-ok)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--gp-status-ok)]">
+                                    <Lock
+                                      className="h-3 w-3"
+                                      aria-hidden="true"
+                                    />
+                                    ZDDV-1 zaklenjeno
+                                  </span>
+                                ) : null}
+                                {order.isTestMode ? (
+                                  <span className="rounded-full bg-[var(--gp-status-warn)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--gp-status-warn)]">
+                                    TEST
+                                  </span>
+                                ) : null}
+                              </div>
+                              <p className="text-xs text-[var(--gp-ink-muted)]">
+                                {order.productName ?? order.sku ?? "Paket"} ·{" "}
+                                {order.paymentState} ·{" "}
+                                {formatDateTimeSI(order.createdAt)} · Plačnik:{" "}
+                                {billingLabel}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              {isUnpaid ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isEditing) {
+                                      setEditingOrderId(null)
+                                    } else {
+                                      setEditingOrderId(order.orderId)
+                                      setEditBillingMode(
+                                        order.billingSnapshot?.billingMode ===
+                                          "company"
+                                          ? "company"
+                                          : "personal"
+                                      )
+                                      setEditBillingName(
+                                        order.billingSnapshot?.legalName ?? ""
+                                      )
+                                      setEditBillingTax(
+                                        order.billingSnapshot?.taxNumber ?? ""
+                                      )
+                                      setEditBillingMsg(null)
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
+                                >
+                                  <Pencil
+                                    className="h-3 w-3"
+                                    aria-hidden="true"
+                                  />
+                                  Popravi plačnika
+                                </button>
+                              ) : null}
+                              {order.koId && order.parcelNumber ? (
+                                <>
+                                  <a
+                                    href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/dokument.pdf?orderId=${order.orderId}`}
+                                    className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
+                                  >
+                                    PDF
+                                  </a>
+                                  <a
+                                    href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/skica.dxf?orderId=${order.orderId}`}
+                                    className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
+                                  >
+                                    DXF
+                                  </a>
+                                  <a
+                                    href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/skica.gpkg?orderId=${order.orderId}`}
+                                    className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
+                                  >
+                                    GPKG
+                                  </a>
+                                </>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          {isEditing ? (
+                            <div className="space-y-2 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] p-3 text-xs">
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditBillingMode("personal")
+                                  }}
+                                  className={`rounded-md border px-2.5 py-1 font-semibold ${
+                                    editBillingMode === "personal"
+                                      ? "border-[var(--gp-accent)] bg-[var(--gp-bg)]"
+                                      : "border-[var(--gp-line)] text-[var(--gp-ink-muted)]"
+                                  }`}
+                                >
+                                  Osebno
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditBillingMode("company")
+                                  }}
+                                  className={`rounded-md border px-2.5 py-1 font-semibold ${
+                                    editBillingMode === "company"
+                                      ? "border-[var(--gp-accent)] bg-[var(--gp-bg)]"
+                                      : "border-[var(--gp-line)] text-[var(--gp-ink-muted)]"
+                                  }`}
+                                >
+                                  Na podjetje
+                                </button>
+                              </div>
+                              {editBillingMode === "company" ? (
+                                <div className="grid gap-2 sm:grid-cols-2">
+                                  <input
+                                    type="text"
+                                    value={editBillingName}
+                                    onChange={(e) => {
+                                      setEditBillingName(e.target.value)
+                                    }}
+                                    placeholder="Naziv podjetja"
+                                    className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-2.5 py-1.5"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={editBillingTax}
+                                    onChange={(e) => {
+                                      setEditBillingTax(e.target.value)
+                                    }}
+                                    placeholder="Davčna številka (8 števk)"
+                                    className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-2.5 py-1.5"
+                                  />
+                                </div>
+                              ) : null}
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={editBillingBusy}
+                                  onClick={() => {
+                                    void (async () => {
+                                      setEditBillingBusy(true)
+                                      setEditBillingMsg(null)
+                                      try {
+                                        const res = await fetch(
+                                          `/api/account/orders/${order.orderId}/billing`,
+                                          {
+                                            method: "PATCH",
+                                            headers: {
+                                              "content-type":
+                                                "application/json",
+                                            },
+                                            body: JSON.stringify({
+                                              billingMode: editBillingMode,
+                                              legalName:
+                                                editBillingMode === "company"
+                                                  ? editBillingName
+                                                  : undefined,
+                                              taxNumber:
+                                                editBillingMode === "company"
+                                                  ? editBillingTax
+                                                  : undefined,
+                                            }),
+                                          }
+                                        )
+                                        const data = (await res.json()) as {
+                                          ok?: boolean
+                                          error?: string
+                                        }
+                                        if (!res.ok) {
+                                          setEditBillingMsg(
+                                            data.error ??
+                                              "Posodobitev ni uspela."
+                                          )
+                                        } else {
+                                          setEditingOrderId(null)
+                                          await loadWorkspace()
+                                        }
+                                      } finally {
+                                        setEditBillingBusy(false)
+                                      }
+                                    })()
+                                  }}
+                                  className="rounded-full bg-[var(--gp-accent-strong)] px-3 py-1 font-semibold text-[var(--gp-accent-contrast)]"
+                                >
+                                  {editBillingBusy
+                                    ? "Shranjujem..."
+                                    : "Shrani plačnika"}
+                                </button>
+                                {editBillingMsg ? (
+                                  <span className="text-[var(--gp-status-warn)]">
+                                    {editBillingMsg}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+                          ) : null}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </section>
+
+              {/* 2b. Shranjena podjetja (3-nivojsko fakturiranje) */}
+              <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+                <div className="flex items-center gap-2">
+                  <Building2
+                    className="h-5 w-5 text-[var(--gp-accent)]"
+                    aria-hidden="true"
+                  />
+                  <h2 className="text-lg font-bold">Moja shranjena podjetja</h2>
+                </div>
+                <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+                  Shranite podatke podjetij za hiter B2B nakup ali nastavite
+                  plačnika za prihodnje naročniške račune.
+                </p>
+
+                {savedCompanies.length > 0 ? (
+                  <ul className="mt-3 space-y-2">
+                    {savedCompanies.map((comp) => (
                       <li
-                        key={order.orderId}
-                        className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-sm sm:flex-row sm:items-center"
+                        key={comp.companyId}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-xs"
                       >
                         <div>
-                          <p className="font-semibold">
-                            Naročilo {order.orderId.slice(0, 8)}
-                          </p>
-                          <p className="text-xs text-[var(--gp-ink-muted)]">
-                            {order.paymentState} ·{" "}
-                            {formatDateTimeSI(order.createdAt)} ·{" "}
-                            {order.parcelEid ?? "B2B zakup"}
-                          </p>
+                          <span className="font-semibold text-[var(--gp-ink)]">
+                            {comp.legalName}
+                          </span>{" "}
+                          <span className="font-mono text-[var(--gp-ink-muted)]">
+                            (
+                            {comp.isVatPayer
+                              ? `SI${comp.taxNumber}`
+                              : comp.taxNumber}
+                            )
+                          </span>
+                          {comp.address ? (
+                            <p className="text-[11px] text-[var(--gp-ink-muted)]">
+                              {[comp.address, comp.postalCode, comp.city]
+                                .filter(Boolean)
+                                .join(", ")}
+                            </p>
+                          ) : null}
                         </div>
-                        {order.koId && order.parcelNumber ? (
-                          <div className="flex flex-wrap gap-2 text-xs">
-                            <a
-                              href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/dokument.pdf?orderId=${order.orderId}`}
+                        <div className="flex items-center gap-2">
+                          {activePlan.tier !== "free" ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void (async () => {
+                                  const res = await fetch(
+                                    "/api/account/subscription/billing-company",
+                                    {
+                                      method: "PATCH",
+                                      headers: {
+                                        "content-type": "application/json",
+                                      },
+                                      body: JSON.stringify({
+                                        billingCompanyId: comp.companyId,
+                                      }),
+                                    }
+                                  )
+                                  if (res.ok) {
+                                    setCompanyMsg(
+                                      `Podjetje ${comp.legalName} nastavljeno za prihodnja naročniška podaljšanja.`
+                                    )
+                                  }
+                                })()
+                              }}
                               className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
                             >
-                              PDF
-                            </a>
-                            <a
-                              href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/skica.dxf?orderId=${order.orderId}`}
-                              className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
-                            >
-                              DXF
-                            </a>
-                            <a
-                              href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/skica.gpkg?orderId=${order.orderId}`}
-                              className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
-                            >
-                              GPKG
-                            </a>
-                          </div>
-                        ) : null}
+                              Uporabi za naročnino
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            aria-label={`Odstrani ${comp.legalName}`}
+                            onClick={() => {
+                              void (async () => {
+                                const res = await fetch(
+                                  `/api/account/companies?companyId=${encodeURIComponent(comp.companyId)}`,
+                                  { method: "DELETE" }
+                                )
+                                if (res.ok) {
+                                  await loadWorkspace()
+                                }
+                              })()
+                            }}
+                            className="rounded-lg border border-[var(--gp-line)] p-1 text-[var(--gp-ink-muted)] hover:text-[var(--gp-status-warn)]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </li>
                     ))}
                   </ul>
-                )}
+                ) : null}
+
+                <div className="mt-4 space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+                  <CompanyAutocomplete
+                    onSelect={(c: CompanyCandidate) => {
+                      setNewCompName(c.name)
+                      setNewCompTax(c.isVatPayer ? `SI${c.taxId}` : c.taxId)
+                      setNewCompAddress(c.address ?? "")
+                      setNewCompPostal(c.postalCode ?? "")
+                      setNewCompCity(c.city ?? "")
+                    }}
+                    label="Dodaj podjetje (FURS / EU VIES)"
+                  />
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={newCompName}
+                      onChange={(e) => {
+                        setNewCompName(e.target.value)
+                      }}
+                      placeholder="Naziv podjetja"
+                      className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={newCompTax}
+                      onChange={(e) => {
+                        setNewCompTax(e.target.value)
+                      }}
+                      placeholder="Davčna številka (8 števk)"
+                      className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={
+                        companyBusy || !newCompName.trim() || !newCompTax.trim()
+                      }
+                      onClick={() => {
+                        void (async () => {
+                          setCompanyBusy(true)
+                          setCompanyMsg(null)
+                          try {
+                            const res = await fetch("/api/account/companies", {
+                              method: "POST",
+                              headers: { "content-type": "application/json" },
+                              body: JSON.stringify({
+                                legalName: newCompName.trim(),
+                                taxNumber: newCompTax.trim(),
+                                address: newCompAddress.trim() || null,
+                                postalCode: newCompPostal.trim() || null,
+                                city: newCompCity.trim() || null,
+                              }),
+                            })
+                            const data = (await res.json()) as {
+                              ok?: boolean
+                              error?: string
+                            }
+                            if (!res.ok) {
+                              setCompanyMsg(
+                                data.error ?? "Shranjevanje podjetja ni uspelo."
+                              )
+                            } else {
+                              setNewCompName("")
+                              setNewCompTax("")
+                              setNewCompAddress("")
+                              setNewCompPostal("")
+                              setNewCompCity("")
+                              setCompanyMsg("Podjetje je shranjeno.")
+                              await loadWorkspace()
+                            }
+                          } finally {
+                            setCompanyBusy(false)
+                          }
+                        })()
+                      }}
+                      className="rounded-full bg-[var(--gp-accent-strong)] px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-50"
+                    >
+                      {companyBusy ? "Shranjujem..." : "Shrani podjetje"}
+                    </button>
+                    {companyMsg ? (
+                      <span className="text-xs text-[var(--gp-ink-muted)]">
+                        {companyMsg}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
               </section>
 
               {/* 3. Shranjene parcele in projekti */}

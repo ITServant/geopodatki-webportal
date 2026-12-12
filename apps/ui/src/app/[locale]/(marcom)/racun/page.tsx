@@ -1,5 +1,6 @@
 import {
   BUSINESS_RATE_CARD,
+  CREDIT_PACK_RATE_CARD,
   ENTITLEMENT_MATRIX,
   PREPAID_PRO_SEPA_OPTION,
 } from "@itservant/mod-ops"
@@ -22,6 +23,8 @@ const QUOTA_BY_SKU: Record<string, string> = {
   b2b_pro_plus_monthly: `${String(ENTITLEMENT_MATRIX.pro_plus.monthlyReports)} celotnih paketov/mesec`,
   b2b_studio_monthly: `${String(ENTITLEMENT_MATRIX.studio.monthlyReports)} celotnih paketov/mesec`,
   b2b_pro_prepaid_6m: `${String(PREPAID_PRO_SEPA_OPTION.packagesIncluded)} paketov v 6 mesecih`,
+  pack_5: "5× Celoten paket (veljavnost 12 mesecev)",
+  pack_10: "10× Celoten paket (veljavnost 12 mesecev)",
 }
 
 export default async function RacunPage({
@@ -54,6 +57,13 @@ export default async function RacunPage({
       annualMonthlyEur: PREPAID_PRO_SEPA_OPTION.amountEur,
       quotaLabelSl: QUOTA_BY_SKU[PREPAID_PRO_SEPA_OPTION.sku] ?? "",
     },
+    ...CREDIT_PACK_RATE_CARD.map((p) => ({
+      sku: p.sku,
+      nameSl: p.nameSl,
+      monthlyEur: p.amountEur,
+      annualMonthlyEur: p.amountEur,
+      quotaLabelSl: QUOTA_BY_SKU[p.sku] ?? "",
+    })),
   ]
 
   return (

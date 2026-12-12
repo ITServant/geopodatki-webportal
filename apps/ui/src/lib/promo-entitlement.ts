@@ -135,6 +135,7 @@ export function verifyEntitlementCookieValue(
 ): {
   valid: boolean
   code?: string
+  godMode?: boolean
   remainingUnlocks?: number
   unlockedParcels?: string[]
 } {
@@ -193,6 +194,7 @@ export function verifyEntitlementCookieValue(
     return {
       valid: true,
       code: parsed.code,
+      godMode: parsed.code === "GEODET-TEST",
       unlockedParcels: unlocked,
       remainingUnlocks: Math.max(0, maxUnlocks - unlocked.length),
     }
@@ -204,18 +206,19 @@ export function verifyEntitlementCookieValue(
 export function trackParcelInEntitlementCookie(
   rawCookie: string | null | undefined,
   parcelKey: string
-): { valid: boolean; updatedCookieValue?: string } {
+): { valid: boolean; godMode?: boolean; updatedCookieValue?: string } {
   const verified = verifyEntitlementCookieValue(rawCookie, parcelKey)
   if (!verified.valid || !verified.code) {
     return { valid: false }
   }
   const unlocked = verified.unlockedParcels ?? []
   if (unlocked.includes(parcelKey)) {
-    return { valid: true }
+    return { valid: true, godMode: verified.godMode }
   }
 
   return {
     valid: true,
+    godMode: verified.godMode,
     updatedCookieValue: createEntitlementCookieValue(
       verified.code,
       "all",

@@ -10,6 +10,7 @@ import { setRequestLocale } from "next-intl/server"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import { TermHint } from "@/components/ui/TermHint"
 import { formatAreaM2, formatDecimalSI } from "@/lib/format-si"
 import {
   getFreeParcelSummary,
@@ -140,7 +141,7 @@ export default async function FreeParcelSummaryPage({
         license: "https://creativecommons.org/licenses/by/4.0/",
         creator: {
           "@type": "Organization",
-          name: "ECO VIVO d.o.o.",
+          name: "ECO-VIVO d.o.o.",
           url: "https://geopodatki.si",
         },
         url: canonicalSummaryUrl,
@@ -245,7 +246,7 @@ export default async function FreeParcelSummaryPage({
           </div>
           <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
             <p className="text-sm text-[var(--gp-ink-muted)]">
-              Obstoječi faktor zazidanosti (FZ)
+              Obstoječi faktor zazidanosti (<TermHint term="FZ">FZ</TermHint>)
             </p>
             <p className="gp-num mt-1 text-2xl font-bold text-[var(--gp-ink)]">
               {result.existingFz === null
@@ -257,7 +258,7 @@ export default async function FreeParcelSummaryPage({
 
         <section className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
           <h2 className="text-xl font-bold text-[var(--gp-ink)]">
-            Namenska raba prostora (NRP)
+            Namenska raba prostora (<TermHint term="NRP">NRP</TermHint>)
           </h2>
           {result.nrpSplit.length > 0 ? (
             <>
@@ -380,7 +381,7 @@ export default async function FreeParcelSummaryPage({
         {result.bonitete && result.bonitete.length > 0 ? (
           <section className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
             <h2 className="text-xl font-bold text-[var(--gp-ink)]">
-              Boniteta zemljišča
+              <TermHint term="Boniteta">Boniteta zemljišča</TermHint>
             </h2>
             <p className="text-sm text-[var(--gp-ink-muted)]">
               {result.bonitete
@@ -566,10 +567,11 @@ export default async function FreeParcelSummaryPage({
 
           <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
             <h2 className="text-lg font-bold text-[var(--gp-ink)]">
-              Občinski prostorski akt (OPN / EUP)
+              Občinski prostorski akt (<TermHint term="OPN">OPN</TermHint> /{" "}
+              <TermHint term="EUP">EUP</TermHint>)
             </h2>
             <p className="text-sm text-[var(--gp-ink-muted)]">
-              Enota urejanja prostora (EUP):{" "}
+              Enota urejanja prostora (<TermHint term="EUP">EUP</TermHint>):{" "}
               <span className="font-semibold text-[var(--gp-ink)]">
                 {spatialExtras.opnEupCode
                   ? `${spatialExtras.opnEupCode}${spatialExtras.opnEupName ? ` (${spatialExtras.opnEupName})` : ""}`
@@ -577,7 +579,7 @@ export default async function FreeParcelSummaryPage({
               </span>
             </p>
             <p className="text-sm text-[var(--gp-ink-muted)]">
-              Namenska raba (NRP):{" "}
+              Namenska raba (<TermHint term="NRP">NRP</TermHint>):{" "}
               <span className="font-semibold text-[var(--gp-ink)]">
                 {result.nrpSplit[0]
                   ? `${result.nrpSplit[0].code} (${result.nrpSplit[0].label})`
@@ -590,13 +592,14 @@ export default async function FreeParcelSummaryPage({
               </p>
             ) : null}
             <p className="pt-1 text-xs text-[var(--gp-ink-muted)]">
-              Dobedni citati členov odloka OPN (FZ, FI, etažnost, odmiki) so na
-              voljo v{" "}
+              Dobesedni citati členov odloka OPN (
+              <TermHint term="FZ">FZ</TermHint>,{" "}
+              <TermHint term="FI">FI</TermHint>, etažnost, odmiki) so na voljo v{" "}
               <Link
                 href={`/analiza/${String(result.koId)}/${primarySlug}${parcelsQuery}`}
                 className="font-semibold text-[var(--gp-accent)] hover:underline"
               >
-                celotni analizi parcele
+                celotnem poročilu o nepremičnini
               </Link>
               .
             </p>
@@ -604,15 +607,29 @@ export default async function FreeParcelSummaryPage({
         </section>
 
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-6">
-          <div className="space-y-1">
+          <div className="max-w-2xl space-y-2">
             <p className="inline-flex items-center gap-2 text-base font-bold text-[var(--gp-ink)]">
               <Lock className="h-4 w-4 text-[var(--gp-accent)]" />
-              Celotna analiza in DXF (EPSG:3794)
+              Kaj vključuje polno poročilo in geodetski načrt (EPSG:3794)?
             </p>
-            <p className="text-sm text-[var(--gp-ink-muted)]">
-              Odklenite preverjanje legalizacije po GZ-1C, pravila OPN s citati,
-              mnenjedajalce in geodetski DXF/GPKG izvoz.
-            </p>
+            <ul className="grid gap-1.5 text-sm text-[var(--gp-ink-muted)] sm:grid-cols-2">
+              <li>
+                • Izračuni <TermHint term="FZ">FZ</TermHint>,{" "}
+                <TermHint term="FI">FI</TermHint>,{" "}
+                <TermHint term="BTP">BTP</TermHint> in največja zazidljiva
+                površina
+              </li>
+              <li>
+                • Dobesedni citati <TermHint term="OPN">OPN</TermHint> za vašo{" "}
+                <TermHint term="EUP">EUP</TermHint> in mnenjedajalci
+              </li>
+              <li>
+                • Preverjanje legalizacije po{" "}
+                <TermHint term="GZ-1 / GZ-1C">GZ-1 / GZ-1C</TermHint> (člena 146
+                in 150a)
+              </li>
+              <li>• Geodetski izvoz DXF in GPKG v D96/TM (EPSG:3794)</li>
+            </ul>
           </div>
           <div className="flex flex-wrap gap-3">
             <a

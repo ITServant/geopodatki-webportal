@@ -105,7 +105,7 @@ export function KontaktFormClient({
             Podpora uporabnikom
           </p>
           <h2 className="mt-2 text-lg font-bold text-[var(--gp-ink)]">
-            ECO VIVO d.o.o.
+            ECO-VIVO d.o.o.
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
             Upravljavec platforme geopodatki.si. Na vaša vprašanja odgovorimo
@@ -148,8 +148,8 @@ export function KontaktFormClient({
             Poslovna naročila in SEPA
           </p>
           <p className="mt-1">
-            Za ponudbe po predračunu (Revolut Business SEPA TRR) ali naročniške
-            pakete Pro, Pro+ in Studio izberite kategorijo{" "}
+            Za ponudbe po predračunu (SEPA nakazilo na račun podjetja) ali
+            naročniške pakete Pro, Pro+ in Studio izberite kategorijo{" "}
             <span className="font-medium text-[var(--gp-ink)]">
               Poslovni paketi in ponudba
             </span>
@@ -245,7 +245,7 @@ export function KontaktFormClient({
                   maxLength={160}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Janez Novak"
+                  placeholder="Ime in priimek"
                   className="mt-1.5 w-full rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] focus:border-[var(--gp-accent)] focus:outline-none"
                 />
               </div>
@@ -265,7 +265,7 @@ export function KontaktFormClient({
                   maxLength={200}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="janez.novak@podjetje.si"
+                  placeholder="ime@podjetje.si"
                   className="mt-1.5 w-full rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] focus:border-[var(--gp-accent)] focus:outline-none"
                 />
               </div>

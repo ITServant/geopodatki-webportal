@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   assertNoPiiColumns,
+  buildAnalizaReportPdf,
   buildElaborateV1,
   buildParcelReport,
   deduplicateAndGroupHazards,
@@ -236,4 +237,53 @@ describe("60-Parcel Golden Fixture Suite (ElaborateV1)", () => {
       expect(ev.outcome).toBe("UNCERTAIN")
     }
   })
+
+  it("passes 60-parcel Web/PDF/GPKG parity gate from canonical ParcelReportV1", async () => {
+    for (const item of suite) {
+      const report = await buildParcelReport(item.input.eid, {
+        data: item.input,
+      })
+      expect(report.derivedMetrics).not.toBeNull()
+      expect(report.derivedMetrics?.dataCompletenessPct).toBeGreaterThanOrEqual(
+        0
+      )
+      expect(report.derivedMetrics?.dataCompletenessPct).toBeLessThanOrEqual(
+        100
+      )
+
+      const pdfResult = await buildAnalizaReportPdf(report.legacyReport, {
+        parcelEid: report.eid,
+        koName: report.koName,
+        koId: report.koId,
+        parcelNumber: report.parcelNumber,
+        municipality: report.municipality,
+        areaOfficialM2: report.areaOfficialM2,
+        areaGeomM2: report.areaGeomM2,
+        centroidD96X: item.input.centroidD96TM[0],
+        centroidD96Y: item.input.centroidD96TM[1],
+        boundaryStatus: report.boundaryStatus,
+        existingFz: report.existingFz,
+        nrpSplit: report.nrpBreakdown.map((n) => ({
+          code: n.nrpCode,
+          label: n.nrpLabel,
+          sharePct: n.sharePct,
+        })),
+        utilities: report.utilityDistances.map((u) => ({
+          kind: u.kind,
+          nearestDistanceM: u.nearestDistanceM,
+          operator: u.operator,
+        })),
+        buildings: report.buildingMatrix.map((b) => ({
+          stavbaEid: b.stavbaEid,
+          stStavbe: b.stStavbe ?? b.stavbaEid,
+          yearBuilt: b.yearBuilt,
+          floors: b.floors,
+          areaM2: b.footprintAreaM2,
+        })),
+      })
+
+      expect(pdfResult.pdfBytes.length).toBeGreaterThan(1000)
+      expect(pdfResult.contentHash).toHaveLength(64)
+    }
+  }, 30_000)
 })

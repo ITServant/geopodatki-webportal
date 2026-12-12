@@ -4,8 +4,8 @@ import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 
 import {
+  assertEntitlement,
   buildAnalizaFromSummary,
-  checkAnalizaEntitlement,
 } from "@/lib/analiza-export-gate"
 import { fetchAtlasLayerSnapshots } from "@/lib/atlas-snapshots"
 import { getSessionSSR } from "@/lib/auth"
@@ -126,38 +126,29 @@ export async function GET(
   }
 
   const orderId = req.nextUrl.searchParams.get("orderId")
-  const entitlement = await checkAnalizaEntitlement({
-    orderId,
-    parcelEid: summary.eid,
-    parcelKey: `${String(summary.koId)}:${summary.parcelNumber}`,
-    entitlementCookie: req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value,
-    sessionUserId,
-    consumeQuota: true,
-    allowedSkus: [
-      "pdf_report",
-      "bundle_pdf_dxf",
-      "bundle_deep_opn",
-      "b2b_pro_monthly",
-      "b2b_pro_plus_monthly",
-      "b2b_studio_monthly",
-      "b2b_pro_annual",
-      "b2b_pro_plus_annual",
-      "b2b_studio_annual",
-      "b2b_pro_prepaid_6m",
-      "topup_pro_single",
-      "topup_pro_plus_single",
-      "topup_studio_single",
-    ],
-  })
+  const entitlement = await assertEntitlement(
+    {
+      orderId,
+      parcelKey: `${String(summary.koId)}:${summary.parcelNumber}`,
+      entitlementCookie: req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value,
+      sessionUserId,
+      consumeQuota: true,
+    },
+    "pdf_report",
+    summary.eid
+  )
 
-  if (!entitlement.unlocked) {
+  if (!entitlement.allowed) {
     return NextResponse.json(
       {
-        error: "Plačilo je potrebno za prenos poročila (PDF).",
+        error:
+          entitlement.upgradePromptSl ??
+          "Plačilo je potrebno za prenos poročila (PDF).",
+        code: entitlement.reason,
         checkoutUrl: `/cenik/zasebniki?sku=pdf_report&ko=${encodeURIComponent(ko)}&st=${encodeURIComponent(st)}`,
         redirectFrom: req.nextUrl.pathname,
       },
-      { status: 402 }
+      { status: entitlement.status }
     )
   }
 

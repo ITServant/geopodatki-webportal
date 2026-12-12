@@ -1,6 +1,9 @@
 import { createHash, timingSafeEqual } from "node:crypto"
 
-import { PhotonFallbackClient } from "@itservant/mod-cadastre"
+import {
+  parseTrailingHouseNumber,
+  PhotonFallbackClient,
+} from "@itservant/mod-cadastre"
 import { NextResponse, type NextRequest } from "next/server"
 
 import {
@@ -15,6 +18,7 @@ const ANON_LIMIT = 120
 const B2B_LIMIT = 600
 const MAX_BUCKETS = 5000
 const SUGGEST_TIMEOUT_MS = 3000
+const INTERNAL_GEOCODER_TIMEOUT_MS = 900
 const PUBLIC_PHOTON_URL = "https://photon.komoot.io/api"
 const PUBLIC_NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 const SLOVENIA_BBOX = "13.37,45.42,16.61,46.88"
@@ -382,33 +386,30 @@ export async function GET(req: NextRequest) {
   const biasLon = parseFiniteFloat(req.nextUrl.searchParams.get("lon"))
   const maxDistKm = parseFiniteFloat(req.nextUrl.searchParams.get("maxDistKm"))
 
-  const gursResults = await withTimeout(
-    searchAddressSuggestions(q, maxItems),
-    SUGGEST_TIMEOUT_MS,
-    []
-  )
-  let suggestions: AddressSuggestion[] = [...gursResults]
+  const internalGeocoderUrl =
+    process.env.GEOCODER_INTERNAL_URL?.trim() ||
+    process.env.PHOTON_INTERNAL_URL?.trim()
 
-  const photonUrl = process.env.PHOTON_INTERNAL_URL?.trim()
-  let photonItems: AddressSuggestion[] = []
-
-  if (gursResults.length < 5 && photonUrl) {
+  const queryInternalGeocoder = async (): Promise<AddressSuggestion[]> => {
+    if (!internalGeocoderUrl) return []
     try {
       const photon = new PhotonFallbackClient({
-        baseUrl: photonUrl,
-        timeoutMs: SUGGEST_TIMEOUT_MS,
+        baseUrl: internalGeocoderUrl,
+        timeoutMs: INTERNAL_GEOCODER_TIMEOUT_MS,
       })
       const hits = await withTimeout(
         photon.search(
           q,
-          Math.max(1, maxItems - gursResults.length),
+          maxItems,
           biasLat !== null && biasLon !== null
             ? { lat: biasLat, lon: biasLon }
             : undefined
         ),
-        SUGGEST_TIMEOUT_MS,
+        INTERNAL_GEOCODER_TIMEOUT_MS + 50,
         []
       )
+
+      const items: AddressSuggestion[] = []
       for (const hit of hits) {
         const label = [hit.name, hit.postcode, hit.city]
           .filter(Boolean)
@@ -417,7 +418,7 @@ export async function GET(req: NextRequest) {
         const hasHouse = Boolean(hit.housenumber?.trim())
         const isStreet =
           Boolean(hit.street?.trim()) || hit.placeType === "street"
-        photonItems.push({
+        items.push({
           source: "photon",
           kind: hasHouse ? "house" : isStreet ? "street" : "settlement",
           street: hit.street,
@@ -430,10 +431,20 @@ export async function GET(req: NextRequest) {
           centroid: [hit.lon, hit.lat],
         })
       }
+
+      return items
     } catch {
-      // Fall back to public Photon below
+      return []
     }
   }
+
+  const [gursResults, internalGeocoderItems] = await Promise.all([
+    withTimeout(searchAddressSuggestions(q, maxItems), SUGGEST_TIMEOUT_MS, []),
+    queryInternalGeocoder(),
+  ])
+
+  let suggestions: AddressSuggestion[] = [...gursResults]
+  let photonItems: AddressSuggestion[] = [...internalGeocoderItems]
 
   if (gursResults.length < 5 && photonItems.length === 0) {
     photonItems = await fetchPublicPhoton(
@@ -460,9 +471,24 @@ export async function GET(req: NextRequest) {
 
       return true
     })
-    const houseHits = dedupedPhoton.filter((item) => item.kind === "house")
+    const { houseNumber } = parseTrailingHouseNumber(q)
+    const exactHouseHits = houseNumber
+      ? dedupedPhoton.filter(
+          (item) =>
+            item.housenumber?.replaceAll(/\s+/g, "").toLowerCase() ===
+            houseNumber
+        )
+      : []
+    const otherHouseHits = dedupedPhoton.filter(
+      (item) => item.kind === "house" && !exactHouseHits.includes(item)
+    )
     const otherPhoton = dedupedPhoton.filter((item) => item.kind !== "house")
-    suggestions = [...houseHits, ...suggestions, ...otherPhoton]
+    suggestions = [
+      ...exactHouseHits,
+      ...otherHouseHits,
+      ...suggestions,
+      ...otherPhoton,
+    ]
   }
 
   if (

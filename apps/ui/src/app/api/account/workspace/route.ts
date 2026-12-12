@@ -47,6 +47,10 @@ export async function GET(req: NextRequest) {
     parcelEid: string | null
     paymentMethod: string
     paymentState: string
+    amountEur: number | null
+    invoiceNumber: string | null
+    billingSnapshot: Record<string, unknown> | null
+    isTestMode: boolean
     createdAt: string
     koId?: number
     parcelNumber?: string
@@ -102,6 +106,8 @@ export async function GET(req: NextRequest) {
                     o.payment_method,
                     o.payment_state,
                     o.company_id,
+                    o.billing_snapshot_json,
+                    o.is_test_mode,
                     o.stripe_customer_id,
                     o.stripe_subscription_id,
                     o.subscription_status,
@@ -109,10 +115,13 @@ export async function GET(req: NextRequest) {
                     o.cancel_at_period_end,
                     o.created_at,
                     pv.sku,
-                    p.name_sl
+                    pv.amount::float8 AS amount_eur,
+                    p.name_sl,
+                    ao.invoice_number
              FROM ops.order_ext o
              LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
              LEFT JOIN pricing.product p ON p.sku = pv.sku
+             LEFT JOIN ops.accounting_outbox ao ON ao.order_id = o.order_id
              WHERE o.user_id = $1
                 OR ($2::text IS NOT NULL AND lower(o.acquisition->>'buyerEmail') = lower($2))
              ORDER BY o.created_at DESC
@@ -141,6 +150,8 @@ export async function GET(req: NextRequest) {
           payment_method: string
           payment_state: string
           company_id: string | null
+          billing_snapshot_json: Record<string, unknown> | null
+          is_test_mode: boolean | null
           stripe_customer_id: string | null
           stripe_subscription_id: string | null
           subscription_status: string | null
@@ -148,7 +159,9 @@ export async function GET(req: NextRequest) {
           cancel_at_period_end: boolean | null
           created_at: string
           sku: string | null
+          amount_eur: number | null
           name_sl: string | null
+          invoice_number: string | null
         }[]
 
         const eids = Array.from(
@@ -197,6 +210,10 @@ export async function GET(req: NextRequest) {
             parcelEid: row.parcel_eid,
             paymentMethod: row.payment_method,
             paymentState: row.payment_state,
+            amountEur: row.amount_eur,
+            invoiceNumber: row.invoice_number,
+            billingSnapshot: row.billing_snapshot_json,
+            isTestMode: Boolean(row.is_test_mode),
             createdAt: row.created_at,
             koId: pInfo?.koId,
             parcelNumber: pInfo?.parcelNumber,
@@ -219,7 +236,7 @@ export async function GET(req: NextRequest) {
 
           const monthlyLimit =
             activeSub.sku === "b2b_pro_prepaid_6m"
-              ? 60
+              ? 30
               : (B2B_QUOTA_TIERS[activeSub.sku as B2bQuotaSku]
                   ?.monthlyReports ?? ENTITLEMENT_MATRIX[tier].monthlyReports)
 

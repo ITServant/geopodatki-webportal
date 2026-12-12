@@ -146,13 +146,22 @@ export class PhotonFallbackClient {
         return hits
       }
 
+      const baseNumber = houseNumber.replace(/[a-z]+$/i, "")
+
       return [...hits].sort((a, b) => {
         const aNorm = a.housenumber?.replaceAll(/\s+/g, "").toLowerCase() ?? ""
         const bNorm = b.housenumber?.replaceAll(/\s+/g, "").toLowerCase() ?? ""
-        const aScore = aNorm === houseNumber ? 2 : aNorm ? 1 : 0
-        const bScore = bNorm === houseNumber ? 2 : bNorm ? 1 : 0
+        const score = (norm: string) => {
+          if (!norm) return 0
+          if (norm === houseNumber) return 3
+          if (baseNumber && norm.replace(/[a-z]+$/i, "") === baseNumber) {
+            return 2
+          }
 
-        return bScore - aScore
+          return 1
+        }
+
+        return score(bNorm) - score(aNorm)
       })
     } catch {
       return []

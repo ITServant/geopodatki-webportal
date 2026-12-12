@@ -32,6 +32,7 @@ import { closeAllAppDbs, getAppDb } from "@repo/db"
 import { createLogging } from "@repo/logging"
 
 import { runBillingDunningTick } from "./billing-dunning.js"
+import { syncFursLegalEntityRegistry } from "./furs-registry-sync.js"
 import {
   runIncrementalGursDeltaSync,
   startGursSyncScheduler,
@@ -42,7 +43,9 @@ import {
   startTelemetryScheduler,
   type TransactionalOutboxSqlClient,
 } from "./outbox-worker.js"
+import { runPisrsWatchdog } from "./pisrs-watch.js"
 import { reconcileRevolutSepaTransactions } from "./revolut-sepa-reconciler.js"
+import { runSepaProformaLifecycle } from "./sepa-proforma-lifecycle.js"
 
 const execFileAsync = promisify(execFile)
 
@@ -77,6 +80,9 @@ export function createWorkerRunner(
       "revolut.reconcile_sepa",
       "billing.dunning_tick",
       "minimax.sync_outbox",
+      "furs.sync_registry",
+      "legal.pisrs_watch",
+      "sepa.proforma_lifecycle",
     ],
     idleIntervalMs: 5000,
     busyIntervalMs: 250,
@@ -250,6 +256,35 @@ export function createWorkerRunner(
     async (_payload: Record<string, unknown>, _ctx: JobHandlerContext) => {
       const res = await runIncrementalGursDeltaSync(geoSql)
       logger.info("Completed GURS incremental delta sync", res)
+    }
+  )
+
+  runner.registerHandler(
+    "furs.sync_registry",
+    async (payload: { csvUrl?: string }, _ctx: JobHandlerContext) => {
+      await syncFursLegalEntityRegistry({
+        sql,
+        csvUrl: payload?.csvUrl,
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "legal.pisrs_watch",
+    async (payload: { pisrsApiUrl?: string }, _ctx: JobHandlerContext) => {
+      await runPisrsWatchdog({
+        geoSql,
+        pisrsApiUrl: payload?.pisrsApiUrl,
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "sepa.proforma_lifecycle",
+    async (_payload: Record<string, unknown>, _ctx: JobHandlerContext) => {
+      await runSepaProformaLifecycle({ sql, logger })
     }
   )
 
@@ -475,6 +510,62 @@ export async function bootstrapWorker(
     5 * 60 * 1000
   )
 
+  const sepaLifecycleTimer = setInterval(
+    async () => {
+      try {
+        await runSepaProformaLifecycle({ sql, logger })
+      } catch (err) {
+        logger.error("SEPA proforma lifecycle cycle failed", {
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    },
+    60 * 60 * 1000
+  )
+
+  let lastFursSyncDate = ""
+  let lastPisrsWatchDate = ""
+  const ljubljanaFormatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Ljubljana",
+    weekday: "short",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })
+  const dailyLifecycleCronTimer = setInterval(async () => {
+    const parts = ljubljanaFormatter.formatToParts(new Date())
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ""
+    const dateKey = `${get("year")}-${get("month")}-${get("day")}`
+    const weekday = get("weekday")
+    const hour = Number(get("hour"))
+    const minute = Number(get("minute"))
+
+    if (hour === 3 && minute >= 15 && lastFursSyncDate !== dateKey) {
+      lastFursSyncDate = dateKey
+      try {
+        await syncFursLegalEntityRegistry({ sql, logger })
+      } catch (err) {
+        logger.error("Nightly FURS legal-entity CSV sync failed", {
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+
+    if (weekday === "Mon" && hour === 6 && lastPisrsWatchDate !== dateKey) {
+      lastPisrsWatchDate = dateKey
+      try {
+        await runPisrsWatchdog({ geoSql, logger })
+      } catch (err) {
+        logger.error("Weekly PISRS watchdog failed", {
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+  }, 60 * 1000)
+
   let shuttingDown = false
   const shutdown = async (signal: string) => {
     if (shuttingDown) return
@@ -483,6 +574,8 @@ export async function bootstrapWorker(
     clearInterval(revolutTimer)
     clearInterval(dunningTimer)
     clearInterval(minimaxTimer)
+    clearInterval(sepaLifecycleTimer)
+    clearInterval(dailyLifecycleCronTimer)
     stopOutboxScheduler()
     stopTelemetryScheduler()
     stopGursSyncScheduler()

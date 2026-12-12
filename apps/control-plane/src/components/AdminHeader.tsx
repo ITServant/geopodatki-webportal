@@ -2,7 +2,9 @@
 
 import { PwaInstallAction } from "@itservant/mod-admin-ui/shell"
 import Link from "next/link"
-import { useSyncExternalStore } from "react"
+import { useState, useSyncExternalStore } from "react"
+
+import { authClient } from "@/lib/auth-client"
 
 type Theme = "light" | "dark"
 
@@ -48,8 +50,18 @@ function GeopodatkiDatumMark({ size = 18 }: { size?: number }) {
   )
 }
 
-export function AdminHeader() {
+export function AdminHeader({
+  paymentMode,
+  umamiBaseUrl,
+  showOperatorActions = false,
+}: {
+  paymentMode?: "live" | "test"
+  umamiBaseUrl?: string
+  showOperatorActions?: boolean
+}) {
   const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
+  const [passkeyMsg, setPasskeyMsg] = useState<string | null>(null)
+  const [addingPasskey, setAddingPasskey] = useState(false)
 
   const toggleTheme = () => {
     const next: Theme = theme === "dark" ? "light" : "dark"
@@ -61,6 +73,37 @@ export function AdminHeader() {
       // Ignore storage errors in private browsing
     }
     window.dispatchEvent(new Event(THEME_EVENT))
+  }
+
+  const handleAddPasskey = async () => {
+    setPasskeyMsg(null)
+    setAddingPasskey(true)
+    try {
+      const res = await authClient.passkey.addPasskey({
+        name: "geopodatki-admin",
+      })
+      if (res?.error) {
+        const msg = res.error.message ?? ""
+        if (/domain|origin|rpId/i.test(msg)) {
+          setPasskeyMsg(
+            "Ključ Passkey mora biti ustvarjen na isti domeni (admin.geopodatki.si ali localhost)."
+          )
+        } else {
+          setPasskeyMsg(msg || "Dodajanje ključa (Passkey) ni uspelo.")
+        }
+
+        return
+      }
+      setPasskeyMsg("Ključ (Passkey) je uspešno dodan.")
+    } catch (err) {
+      setPasskeyMsg(
+        err instanceof Error
+          ? err.message
+          : "Dodajanje ključa (Passkey) ni uspelo."
+      )
+    } finally {
+      setAddingPasskey(false)
+    }
   }
 
   const label =
@@ -87,12 +130,51 @@ export function AdminHeader() {
               <span>podatki</span>
             </span>
           </Link>
-          <span className="rounded-full border border-[var(--gp-border)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--gp-ink-muted)]">
+          <span className="hidden rounded-full border border-[var(--gp-border)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--gp-ink-muted)] sm:inline-flex">
             Nadzorna plošča
           </span>
+          {paymentMode ? (
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+                paymentMode === "live"
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                  : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  paymentMode === "live" ? "bg-emerald-400" : "bg-amber-400"
+                }`}
+              />
+              {paymentMode === "live"
+                ? "PRODUKCIJA"
+                : "TESTNI NAČIN (Stripe Sandbox)"}
+            </span>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-2">
+          {showOperatorActions ? (
+            <button
+              type="button"
+              disabled={addingPasskey}
+              onClick={() => void handleAddPasskey()}
+              title="Registrirajte nov ključ Passkey za prijavo operaterja"
+              className="hidden rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--gp-ink-muted)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)] disabled:opacity-50 md:inline-flex"
+            >
+              {addingPasskey ? "Dodajanje..." : "Dodaj ključ (Passkey)"}
+            </button>
+          ) : null}
+          {umamiBaseUrl ? (
+            <a
+              href={umamiBaseUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--gp-ink-muted)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)] sm:inline-flex"
+            >
+              Umami ↗
+            </a>
+          ) : null}
           <PwaInstallAction
             variant="compact"
             labels={{
@@ -103,9 +185,11 @@ export function AdminHeader() {
           />
           <a
             href="https://geopodatki.si"
-            className="hidden rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--gp-ink-muted)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)] sm:inline-flex"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hidden rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--gp-ink-muted)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)] lg:inline-flex"
           >
-            Javni portal
+            Javni portal ↗
           </a>
           <button
             type="button"
@@ -141,12 +225,17 @@ export function AdminHeader() {
                 strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
               </svg>
             )}
           </button>
         </div>
       </div>
+      {passkeyMsg ? (
+        <div className="border-b border-[var(--gp-border)] bg-[var(--gp-surface)] px-4 py-1.5 text-center font-mono text-xs text-[var(--gp-ink)]">
+          {passkeyMsg}
+        </div>
+      ) : null}
     </header>
   )
 }

@@ -6,14 +6,26 @@ import { authorizeControlPlaneOperator } from "@/lib/operator-auth"
 import { getOpsSqlExecutor } from "@/lib/ops-db"
 import { authErrorResponse, verifySameOrigin } from "@/lib/ops-request"
 
-const CompanyActionSchema = z.object({
-  action: z.enum(["company.verify", "company.merge", "company.mark_stale"]),
-  companyId: z.string().uuid(),
-  taxNumber: z.string().optional(),
-  countryCode: z.string().length(2).optional(),
-  isVatPayer: z.boolean().optional(),
-  targetCompanyId: z.string().uuid().optional(),
-})
+const CompanyActionSchema = z.union([
+  z.object({
+    action: z.enum(["company.verify", "company.merge", "company.mark_stale"]),
+    companyId: z.string().uuid(),
+    taxNumber: z.string().optional(),
+    countryCode: z.string().length(2).optional(),
+    isVatPayer: z.boolean().optional(),
+    targetCompanyId: z.string().uuid().optional(),
+  }),
+  z.object({
+    action: z.literal("subscription.set_billing_company"),
+    subscriptionId: z.string().uuid(),
+    billingCompanyId: z.string().uuid().nullable(),
+  }),
+  z.object({
+    action: z.literal("user_company.set_default"),
+    userId: z.string().min(1),
+    companyId: z.string().uuid(),
+  }),
+])
 
 export async function GET(req: NextRequest) {
   const auth = await authorizeControlPlaneOperator(req.headers)
@@ -22,28 +34,68 @@ export async function GET(req: NextRequest) {
   }
 
   const q = req.nextUrl.searchParams.get("q")?.trim() ?? ""
+  const includeTest = req.nextUrl.searchParams.get("include_test") === "true"
   const sql = getOpsSqlExecutor()
   if (!sql) {
-    return NextResponse.json({ companies: [] })
+    return NextResponse.json({
+      companies: [],
+      subscriptions: [],
+      userCompanies: [],
+    })
   }
 
-  const res = q
-    ? await sql.query(
-        `SELECT id, legal_name, tax_number, is_vat_payer, country_code, status, city
-         FROM ops.company
-         WHERE normalized_name % lower($1) OR tax_number = $2
-         ORDER BY similarity(normalized_name, lower($1)) DESC
-         LIMIT 25`,
-        [q, q.replaceAll(/\s+/g, "").replace(/^SI/i, "")]
-      )
-    : await sql.query(
-        `SELECT id, legal_name, tax_number, is_vat_payer, country_code, status, city
-         FROM ops.company
-         ORDER BY created_at DESC
-         LIMIT 25`
-      )
+  const safeQuery = async (text: string, params?: unknown[]) => {
+    try {
+      return await sql.query(text, params)
+    } catch {
+      return { rows: [] }
+    }
+  }
 
-  return NextResponse.json({ companies: res.rows })
+  const [companiesRes, subscriptionsRes, userCompaniesRes] = await Promise.all([
+    q
+      ? sql.query(
+          `SELECT id, legal_name, tax_number, is_vat_payer, country_code, status, city
+           FROM ops.company
+           WHERE normalized_name % lower($1) OR tax_number = $2
+           ORDER BY similarity(normalized_name, lower($1)) DESC
+           LIMIT 25`,
+          [q, q.replaceAll(/\s+/g, "").replace(/^SI/i, "")]
+        )
+      : sql.query(
+          `SELECT id, legal_name, tax_number, is_vat_payer, country_code, status, city
+           FROM ops.company
+           ORDER BY created_at DESC
+           LIMIT 25`
+        ),
+    safeQuery(
+      `SELECT s.id, s.user_id, s.sku, s.status, s.current_period_end,
+              s.cancel_at_period_end, s.billing_company_id,
+              COALESCE(s.is_test_mode, false) AS is_test_mode,
+              c.legal_name AS billing_company_name,
+              c.tax_number AS billing_company_tax_number
+       FROM ops.subscription s
+       LEFT JOIN ops.company c ON c.id = s.billing_company_id
+       WHERE ($1::boolean OR COALESCE(s.is_test_mode, false) = false)
+       ORDER BY s.created_at DESC
+       LIMIT 30`,
+      [includeTest]
+    ),
+    safeQuery(
+      `SELECT uc.id, uc.user_id, uc.company_id, uc.is_default,
+              c.legal_name, c.tax_number, c.is_vat_payer
+       FROM ops.user_company uc
+       JOIN ops.company c ON c.id = uc.company_id
+       ORDER BY uc.is_default DESC, uc.created_at DESC
+       LIMIT 40`
+    ),
+  ])
+
+  return NextResponse.json({
+    companies: companiesRes.rows,
+    subscriptions: subscriptionsRes.rows,
+    userCompanies: userCompaniesRes.rows,
+  })
 }
 
 export async function POST(req: NextRequest) {
@@ -66,13 +118,61 @@ export async function POST(req: NextRequest) {
   const parsed = CompanyActionSchema.safeParse(await req.json())
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Invalid company payload", issues: parsed.error.issues },
+      { error: "Neveljavni podatki podjetja", issues: parsed.error.issues },
       { status: 400 }
     )
   }
 
   const body = parsed.data
   const actorId = auth.actor ?? "operator"
+
+  if (body.action === "subscription.set_billing_company") {
+    await sql.query(
+      `UPDATE ops.subscription
+       SET billing_company_id = $2,
+           updated_at = now()
+       WHERE id = $1`,
+      [body.subscriptionId, body.billingCompanyId]
+    )
+
+    const cmd = await executeModOpsCommand(sql, {
+      commandName: "company.verify",
+      idempotencyKey: `sub-billing:${body.subscriptionId}:${String(Date.now())}`,
+      actorId,
+      actorRole: "Operator",
+      payload: {
+        action: "subscription.set_billing_company",
+        subscriptionId: body.subscriptionId,
+        billingCompanyId: body.billingCompanyId,
+      },
+    })
+
+    return NextResponse.json({ ok: true, ...cmd })
+  }
+
+  if (body.action === "user_company.set_default") {
+    await sql.query(
+      `UPDATE ops.user_company
+       SET is_default = (company_id = $2)
+       WHERE user_id = $1`,
+      [body.userId, body.companyId]
+    )
+
+    const cmd = await executeModOpsCommand(sql, {
+      commandName: "company.verify",
+      idempotencyKey: `user-company-default:${body.userId}:${body.companyId}:${String(Date.now())}`,
+      actorId,
+      actorRole: "Operator",
+      payload: {
+        action: "user_company.set_default",
+        userId: body.userId,
+        companyId: body.companyId,
+      },
+    })
+
+    return NextResponse.json({ ok: true, ...cmd })
+  }
+
   const normalizedTax = body.taxNumber
     ? normalizeSiTaxNumber(body.taxNumber, body.countryCode ?? "SI")
     : null

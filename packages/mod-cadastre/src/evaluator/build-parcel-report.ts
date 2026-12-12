@@ -1,12 +1,4 @@
 import {
-  ParcelReportV1Schema,
-  type ParcelReportHazardClass,
-  type ParcelReportUtility,
-  type ParcelReportV1,
-} from "../contracts/parcel-report-v1.js"
-import type { GeoSqlClient } from "../adapters/geohub-drsv-client.js"
-import { formatFZ, formatParcelNo } from "../format/slovenian.js"
-import {
   buildElaborateV1,
   type ElaborateV1Input,
 } from "./build-elaborate-v1.js"
@@ -16,6 +8,18 @@ import {
   evaluateBuildingAgainstRegimes,
   type LegalizationRegimeRule,
 } from "./legalization-regime-engine.js"
+import {
+  computeWaveADerivedMetrics,
+  getOrComputeWaveADerivedMetrics,
+} from "./wave-a-derived.js"
+import type { GeoSqlClient } from "../adapters/geohub-drsv-client.js"
+import {
+  ParcelReportV1Schema,
+  type ParcelReportHazardClass,
+  type ParcelReportUtility,
+  type ParcelReportV1,
+} from "../contracts/parcel-report-v1.js"
+import { formatFZ, formatParcelNo } from "../format/slovenian.js"
 
 export const PARCEL_REPORT_ALGO_VERSION = "s43.0"
 
@@ -51,6 +55,13 @@ export interface BuildParcelReportDataInput extends ElaborateV1Input {
   rawHazards?: readonly RawHazardPolygonInput[]
   derivedMetrics?: ParcelReportV1["derivedMetrics"]
   nrpBreakdown?: ParcelReportV1["nrpBreakdown"]
+  parcelRingD96?: readonly [number, number][]
+  roadSharedBoundaryM?: number | null
+  isCornerParcel?: boolean | null
+  linkedParcelEids?: readonly string[]
+  neighborhood150m?: NonNullable<
+    ParcelReportV1["derivedMetrics"]
+  >["neighborhood150m"]
 }
 
 export function normalizeHazardClassLabel(
@@ -58,10 +69,10 @@ export function normalizeHazardClassLabel(
   fallbackLabelSl: string
 ): string {
   const code = rawCode?.trim().toUpperCase()
-  if (code && RAW_HAZARD_CODE_LABELS_SL[code]) {
-    return RAW_HAZARD_CODE_LABELS_SL[code]
+  if (code && Object.hasOwn(RAW_HAZARD_CODE_LABELS_SL, code)) {
+    return RAW_HAZARD_CODE_LABELS_SL[code]!
   }
-  const stripped = fallbackLabelSl.replace(/\bNUV[1-4]\b/gi, "").trim()
+  const stripped = fallbackLabelSl.replaceAll(/\bNUV[1-4]\b/gi, "").trim()
 
   return stripped || "Zaznano območje nevarnosti"
 }
@@ -115,7 +126,14 @@ export function buildCanonicalUtilityProfile(
 
   for (const u of utilities) {
     if (u.opuscenost) continue
-    if (u.kind !== "road" && u.kind !== "water" && u.kind !== "wastewater" && u.kind !== "electricity" && u.kind !== "gas" && u.kind !== "telecom") {
+    if (
+      u.kind !== "road" &&
+      u.kind !== "water" &&
+      u.kind !== "wastewater" &&
+      u.kind !== "electricity" &&
+      u.kind !== "gas" &&
+      u.kind !== "telecom"
+    ) {
       continue
     }
     const prev = byKind.get(u.kind)
@@ -163,9 +181,8 @@ export function buildParcelReportFromData(
   const regimes = input.regimes ?? DEFAULT_LEGALIZATION_REGIMES
   const { shortHash } = computeLegalRulesSha256(regimes)
 
-  const availableEvidenceCount = elaborate.legalizationReadiness.evidence.filter(
-    (e) => e.available
-  ).length
+  const availableEvidenceCount =
+    elaborate.legalizationReadiness.evidence.filter((e) => e.available).length
   const extensionSuspected = elaborate.buildings.some(
     (b) => b.extensionSuspected
   )
@@ -193,7 +210,7 @@ export function buildParcelReportFromData(
   const reviewedDates = regimes
     .map((r) => r.reviewedAt)
     .filter((d): d is string => Boolean(d))
-    .sort()
+    .sort((a, b) => a.localeCompare(b))
   const legalVerifiedAt = reviewedDates.at(-1) ?? null
 
   const rawHazards: RawHazardPolygonInput[] = [...(input.rawHazards ?? [])]
@@ -277,7 +294,16 @@ export function buildParcelReportFromData(
     legalVerifiedAt,
     unreviewedRegimeBadgeSl,
     buildingMatrix,
-    derivedMetrics: input.derivedMetrics ?? null,
+    derivedMetrics:
+      input.derivedMetrics ??
+      computeWaveADerivedMetrics({
+        elaborateInput: input,
+        parcelRingD96: input.parcelRingD96,
+        roadSharedBoundaryM: input.roadSharedBoundaryM,
+        isCornerParcel: input.isCornerParcel,
+        linkedParcelEids: input.linkedParcelEids,
+        neighborhood150m: input.neighborhood150m,
+      }),
     legacyReport: elaborate,
   })
 }
@@ -298,11 +324,11 @@ export async function buildParcelReport(
   eid: string,
   opts?: BuildParcelReportOptions
 ): Promise<ParcelReportV1> {
-  const algoVersion = opts?.algoVersion ?? PARCEL_REPORT_ALGO_VERSION
-
   if (opts?.data && !opts.sql) {
     return buildParcelReportFromData(opts.data)
   }
+
+  const algoVersion = opts?.algoVersion ?? PARCEL_REPORT_ALGO_VERSION
 
   if (opts?.sql) {
     const regimeRes = await opts.sql.query<LegalizationRegimeRule>(
@@ -355,23 +381,52 @@ export async function buildParcelReport(
         opuscenost: boolean
       }>(`SELECT * FROM cadastre.fn_utility_profile($1)`, [eid])
 
+      const roadRow = utilityRes.rows.find(
+        (u) => u.kind === "road" && !u.opuscenost
+      )
+      const resolvedUtilities =
+        utilityRes.rows.length > 0
+          ? utilityRes.rows.map((u) => ({
+              parcelEid: eid,
+              kind: u.kind,
+              nearestDistanceM:
+                u.nearest_distance_m === null
+                  ? null
+                  : Number(u.nearest_distance_m),
+              isUnderground: u.is_underground,
+              operator: u.operator,
+              opuscenost: u.opuscenost,
+            }))
+          : opts.data.utilities
+
+      const derivedMetrics =
+        opts.data.derivedMetrics ??
+        (await getOrComputeWaveADerivedMetrics(
+          eid,
+          {
+            elaborateInput: {
+              ...opts.data,
+              utilities: resolvedUtilities,
+            },
+            parcelRingD96: opts.data.parcelRingD96,
+            roadSharedBoundaryM:
+              opts.data.roadSharedBoundaryM ??
+              (roadRow?.shared_boundary_m === null ||
+              roadRow?.shared_boundary_m === undefined
+                ? null
+                : Number(roadRow.shared_boundary_m)),
+            isCornerParcel: opts.data.isCornerParcel,
+            linkedParcelEids: opts.data.linkedParcelEids,
+            neighborhood150m: opts.data.neighborhood150m,
+          },
+          opts.sql
+        ))
+
       const report = buildParcelReportFromData({
         ...opts.data,
         regimes,
-        utilities:
-          utilityRes.rows.length > 0
-            ? utilityRes.rows.map((u) => ({
-                parcelEid: eid,
-                kind: u.kind,
-                nearestDistanceM:
-                  u.nearest_distance_m === null
-                    ? null
-                    : Number(u.nearest_distance_m),
-                isUnderground: u.is_underground,
-                operator: u.operator,
-                opuscenost: u.opuscenost,
-              }))
-            : opts.data.utilities,
+        derivedMetrics,
+        utilities: resolvedUtilities,
       })
 
       await opts.sql.query(

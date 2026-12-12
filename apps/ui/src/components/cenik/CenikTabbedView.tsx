@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  CREDIT_PACK_RATE_CARD,
   PREPAID_PRO_SEPA_OPTION,
   type PriceVersionDisplay,
 } from "@itservant/mod-ops"
@@ -17,14 +18,25 @@ export type CenikTab = "zasebniki" | "podjetja"
 export function CenikTabbedView({
   initialTab,
   consumerItems,
+  creditPacks = CREDIT_PACK_RATE_CARD,
   businessPlans,
   nonVatLabel,
 }: {
   readonly initialTab: CenikTab
   readonly consumerItems: readonly PriceVersionDisplay[]
+  readonly creditPacks?: readonly PriceVersionDisplay[]
   readonly businessPlans: readonly PriceVersionDisplay[]
   readonly nonVatLabel: string
 }) {
+  const sortedConsumerItems = [...consumerItems].sort(
+    (a, b) => a.amountEur - b.amountEur
+  )
+  const sortedCreditPacks = [...creditPacks].sort(
+    (a, b) => a.amountEur - b.amountEur
+  )
+  const sortedBusinessPlans = [...businessPlans].sort(
+    (a, b) => a.amountEur - b.amountEur
+  )
   const [activeTab, setActiveTab] = useState<CenikTab>(initialTab)
   const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">(
     "monthly"
@@ -106,7 +118,7 @@ export function CenikTabbedView({
             aria-label="Cenik za zasebnike"
             className="space-y-6"
           >
-            {consumerItems
+            {sortedConsumerItems
               .filter((item) => item.sku === "summary_free")
               .map((freeItem) => (
                 <div
@@ -140,7 +152,7 @@ export function CenikTabbedView({
               aria-label="Plačljivi paketi za zasebnike"
               className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4"
             >
-              {consumerItems
+              {sortedConsumerItems
                 .filter((item) => item.sku !== "summary_free")
                 .map((item) => {
                   const selected = selectedConsumerSku === item.sku
@@ -174,7 +186,7 @@ export function CenikTabbedView({
                           </h2>
                           {item.highlighted ? (
                             <span className="shrink-0 rounded-full bg-[var(--gp-accent)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gp-accent-contrast)]">
-                              Najbolj priljubljeno
+                              {item.highlightBadgeSl ?? "Najbolj priljubljeno"}
                             </span>
                           ) : null}
                         </div>
@@ -210,6 +222,77 @@ export function CenikTabbedView({
                   )
                 })}
             </div>
+
+            {sortedCreditPacks.length > 0 ? (
+              <div className="space-y-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-6">
+                <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+                  <div>
+                    <p className="font-mono text-xs font-semibold tracking-wide text-[var(--gp-accent)] uppercase">
+                      Projektna zaloga · Enkraten nakup
+                    </p>
+                    <h2 className="text-lg font-bold text-[var(--gp-ink)]">
+                      Zaloga paketov brez naročnine (veljavnost 12 mesecev)
+                    </h2>
+                    <p className="text-sm text-[var(--gp-ink-muted)]">
+                      Idealno za projektante, vlagatelje in večje projekte:
+                      enoten račun ob nakupu, dobroimetje pa porabite kadarkoli
+                      v 12 mesecih od plačila.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {sortedCreditPacks.map((pack) => (
+                    <div
+                      key={pack.sku}
+                      data-price-version-id={pack.priceVersionId ?? undefined}
+                      className={`flex flex-col justify-between rounded-xl border bg-[var(--gp-surface)] p-5 shadow-sm ${
+                        pack.highlighted
+                          ? "border-[var(--gp-accent)]"
+                          : "border-[var(--gp-line)]"
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-base font-semibold text-[var(--gp-ink)]">
+                            {pack.nameSl}
+                          </h3>
+                          {pack.highlighted ? (
+                            <span className="shrink-0 rounded-full bg-[var(--gp-accent)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gp-accent-contrast)]">
+                              {pack.highlightBadgeSl ?? "Najboljša vrednost"}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
+                          {formatEur(pack.amountEur)}{" "}
+                          <span className="text-xs font-normal text-[var(--gp-ink-muted)]">
+                            / enkratno · enoten račun
+                          </span>
+                        </p>
+                        <ul className="mt-3 list-none space-y-1.5 text-sm text-[var(--gp-ink-muted)]">
+                          {pack.featuresSl.map((feat) => (
+                            <li key={feat} className="flex items-start gap-2">
+                              <Check
+                                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-status-ok)]"
+                                aria-hidden="true"
+                              />
+                              <span>{feat}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      <Link
+                        href={`/racun?plan=${pack.sku}`}
+                        className="mt-5 inline-flex justify-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+                      >
+                        Kupite projektno zalogo
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs text-[var(--gp-ink-muted)]">
               <span>Vas zanima, kako izgleda plačljivo poročilo?</span>
               <a
@@ -270,7 +353,7 @@ export function CenikTabbedView({
               aria-label="Poslovni paketi"
               className="grid grid-cols-1 gap-6 md:grid-cols-3"
             >
-              {businessPlans.map((item) => {
+              {sortedBusinessPlans.map((item) => {
                 const selected = selectedBusinessSku === item.sku
                 const effectiveMonthlyEur =
                   billingCycle === "annual"
@@ -360,8 +443,8 @@ export function CenikTabbedView({
                 </p>
                 <p>{PREPAID_PRO_SEPA_OPTION.noteSl}</p>
                 <p className="text-xs">
-                  Podpiramo kartično plačilo (Stripe) ter nakazilo na poslovni
-                  TRR (Revolut Business SEPA) z 15-dnevnim rokom plačila.
+                  Podpiramo kartično plačilo (Stripe) ter SEPA nakazilo na račun
+                  podjetja s 15-dnevnim rokom plačila.
                 </p>
               </div>
               <Link

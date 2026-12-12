@@ -1,7 +1,8 @@
 import {
-  buildElaborateV1,
+  buildParcelReport,
   FeatureFlaggedUrszrAdapter,
   type GeoSqlClient,
+  type ParcelReportV1,
   PartialHazardAdapter,
   resolveDeepOpnForParcel,
   resolveDrsvAndMkHazards,
@@ -125,6 +126,106 @@ export async function recordB2bParcelUnlock(
   }
 }
 
+export type EntitlementArtifact =
+  | "dxf"
+  | "gpkg"
+  | "pdf_report"
+  | "analiza_web"
+  | "deep_opn"
+
+export const SKU_ENTITLEMENTS: Record<string, readonly EntitlementArtifact[]> =
+  {
+    dxf_only: ["dxf", "gpkg"],
+    pdf_report: ["pdf_report", "analiza_web"],
+    bundle_pdf_dxf: ["pdf_report", "analiza_web", "dxf", "gpkg"],
+    bundle_deep_opn: ["pdf_report", "analiza_web", "dxf", "gpkg", "deep_opn"],
+    topup_pro_single: ["pdf_report", "analiza_web", "dxf", "gpkg"],
+    topup_pro_plus_single: ["pdf_report", "analiza_web", "dxf", "gpkg"],
+    topup_studio_single: [
+      "pdf_report",
+      "analiza_web",
+      "dxf",
+      "gpkg",
+      "deep_opn",
+    ],
+    b2b_pro_monthly: ["pdf_report", "analiza_web", "dxf", "gpkg"],
+    b2b_pro_plus_monthly: ["pdf_report", "analiza_web", "dxf", "gpkg"],
+    b2b_studio_monthly: [
+      "pdf_report",
+      "analiza_web",
+      "dxf",
+      "gpkg",
+      "deep_opn",
+    ],
+    b2b_pro_annual: ["pdf_report", "analiza_web", "dxf", "gpkg"],
+    b2b_pro_plus_annual: ["pdf_report", "analiza_web", "dxf", "gpkg"],
+    b2b_studio_annual: ["pdf_report", "analiza_web", "dxf", "gpkg", "deep_opn"],
+    b2b_pro_prepaid_6m: ["pdf_report", "analiza_web", "dxf", "gpkg"],
+  }
+
+export function getAllowedSkusForArtifact(
+  artifact: EntitlementArtifact
+): string[] {
+  return Object.entries(SKU_ENTITLEMENTS)
+    .filter(([, artifacts]) => artifacts.includes(artifact))
+    .map(([sku]) => sku)
+}
+
+export interface EntitlementPrincipal {
+  orderId: string | null
+  parcelKey?: string
+  entitlementCookie?: string | null
+  sessionUserId?: string | null
+  consumeQuota?: boolean
+}
+
+export interface AssertEntitlementResult {
+  allowed: boolean
+  status: 200 | 402 | 403
+  reason?: "PAYMENT_REQUIRED" | "MISSING_ARTIFACT_ENTITLEMENT"
+  upgradePromptSl?: string
+  updatedPromoCookie?: string
+}
+
+export async function assertEntitlement(
+  principal: EntitlementPrincipal,
+  artifact: EntitlementArtifact,
+  parcelEid: string
+): Promise<AssertEntitlementResult> {
+  const allowedSkus = getAllowedSkusForArtifact(artifact)
+  const check = await checkAnalizaEntitlement({
+    orderId: principal.orderId,
+    parcelEid,
+    parcelKey: principal.parcelKey,
+    allowedSkus,
+    entitlementCookie: principal.entitlementCookie,
+    sessionUserId: principal.sessionUserId,
+    consumeQuota: principal.consumeQuota,
+    requireGodModeForPromo: artifact === "deep_opn",
+  })
+
+  if (check.unlocked) {
+    return {
+      allowed: true,
+      status: 200,
+      updatedPromoCookie: check.updatedPromoCookie,
+    }
+  }
+
+  const hasCredential = Boolean(
+    principal.orderId || principal.sessionUserId || principal.entitlementCookie
+  )
+
+  return {
+    allowed: false,
+    status: hasCredential ? 403 : 402,
+    reason: hasCredential ? "MISSING_ARTIFACT_ENTITLEMENT" : "PAYMENT_REQUIRED",
+    upgradePromptSl: hasCredential
+      ? "Vaš trenutni paket ne vključuje izbranega dokumenta. Nadgradite paket za prenos."
+      : "Za prenos dokumentacije odklenite analizo parcele.",
+  }
+}
+
 export async function checkAnalizaEntitlement(input: {
   orderId: string | null
   parcelEid: string
@@ -133,13 +234,17 @@ export async function checkAnalizaEntitlement(input: {
   entitlementCookie?: string | null
   sessionUserId?: string | null
   consumeQuota?: boolean
+  requireGodModeForPromo?: boolean
 }): Promise<{ unlocked: boolean; updatedPromoCookie?: string }> {
   if (input.entitlementCookie) {
     const cookieCheck = trackParcelInEntitlementCookie(
       input.entitlementCookie,
       input.parcelKey ?? input.parcelEid
     )
-    if (cookieCheck.valid) {
+    if (
+      cookieCheck.valid &&
+      (!input.requireGodModeForPromo || cookieCheck.godMode)
+    ) {
       return {
         unlocked: true,
         updatedPromoCookie: cookieCheck.updatedCookieValue,
@@ -328,9 +433,9 @@ async function getLegalizationCutoffMeta(): Promise<LegalizationCutoffMeta> {
   }
 }
 
-export async function buildAnalizaFromSummary(
+export async function buildParcelReportFromSummary(
   summary: GeoParcelFound
-): Promise<ElaborateV1> {
+): Promise<ParcelReportV1> {
   const pool = getGeoPool()
   const geoSql: GeoSqlClient | null = pool
     ? {
@@ -460,76 +565,94 @@ export async function buildAnalizaFromSummary(
     ])
   )
 
-  return buildElaborateV1({
-    snapshotId: "gurs-kn-2026-12",
-    eid: summary.eid,
-    koId: summary.koId,
-    koName: summary.koName,
-    parcelNumber: summary.parcelNumber,
-    municipality: summary.municipality,
-    areaOfficialM2: summary.areaOfficialM2,
-    areaGeomM2: summary.areaGeomM2,
-    centroidD96TM: [summary.centroidD96X, summary.centroidD96Y],
-    boundaryStatus: summary.boundaryStatus,
-    geometry: {
-      maxInscribedRectWM: summary.inscribedRect?.widthM ?? null,
-      maxInscribedRectHM: summary.inscribedRect?.heightM ?? null,
-      maxInscribedRectAreaM2: summary.inscribedRect?.areaM2 ?? null,
-      rectFillPct: summary.inscribedRect?.rectFillPct ?? null,
-      elongation: summary.inscribedRect?.elongation ?? null,
-      orientationDeg: summary.inscribedRect?.orientationDeg ?? null,
-      existingFz: summary.existingFz,
-      obstojecFzPct:
-        summary.existingFz !== null ? summary.existingFz * 100 : null,
-    },
-    terrain: {
-      elevM: summary.elevM,
-      slopeDeg: summary.slopeDeg,
-      aspect: summary.aspect,
-    },
-    utilities: summary.utilities
-      .map((u) => {
-        const mappedKind = mapUtilityKind(u.kind)
-        if (!mappedKind) return null
+  return buildParcelReport(summary.eid, {
+    sql: geoSql ?? undefined,
+    data: {
+      snapshotId: "gurs-kn-2026-12",
+      eid: summary.eid,
+      koId: summary.koId,
+      koName: summary.koName,
+      parcelNumber: summary.parcelNumber,
+      municipality: summary.municipality,
+      areaOfficialM2: summary.areaOfficialM2,
+      areaGeomM2: summary.areaGeomM2,
+      centroidD96TM: [summary.centroidD96X, summary.centroidD96Y],
+      boundaryStatus: summary.boundaryStatus,
+      parcelRingD96: summary.parcelRingD96,
+      geometry: {
+        maxInscribedRectWM: summary.inscribedRect?.widthM ?? null,
+        maxInscribedRectHM: summary.inscribedRect?.heightM ?? null,
+        maxInscribedRectAreaM2: summary.inscribedRect?.areaM2 ?? null,
+        rectFillPct: summary.inscribedRect?.rectFillPct ?? null,
+        elongation: summary.inscribedRect?.elongation ?? null,
+        orientationDeg: summary.inscribedRect?.orientationDeg ?? null,
+        existingFz: summary.existingFz,
+        obstojecFzPct:
+          summary.existingFz !== null ? summary.existingFz * 100 : null,
+      },
+      terrain: {
+        elevM: summary.elevM,
+        slopeDeg: summary.slopeDeg,
+        aspect: summary.aspect,
+      },
+      utilities: summary.utilities
+        .map((u) => {
+          const mappedKind = mapUtilityKind(u.kind)
+          if (!mappedKind) return null
 
-        return {
-          parcelEid: summary.eid,
-          kind: mappedKind,
-          nearestDistanceM: u.nearestDistanceM,
-          isUnderground: mappedKind !== "road",
-          operator: u.operator,
-          opuscenost: false as const,
-        }
-      })
-      .filter((item): item is NonNullable<typeof item> => item !== null),
-    nrpCode: summary.nrpSplit[0]?.code ?? null,
-    nrpLabel: summary.nrpSplit[0]?.label ?? null,
-    eupCode: deepOpn.eupCode,
-    opnRules: deepOpn.opnRules,
-    buildings: (summary.buildings ?? []).map((b) => ({
-      stavbaEid: b.stavbaEid ?? `${summary.eid}:${b.stStavbe}`,
-      stStavbe: b.stStavbe,
-      registeredInKn: true,
-      yearBuilt: b.yearBuilt,
-      floors: b.floors,
-      typeLabel: b.typeLabel,
-      partsCount: b.partsCount ?? 0,
-      footprintAreaM2: b.areaM2 ?? null,
-      cadastreFootprintAreaM2: b.areaM2 ?? null,
-    })),
-    linkedParcels: summary.linkedParcels?.map((lp) => ({
-      parcelNumber: lp.parcelNumber,
-      areaOfficialM2: lp.areaOfficialM2,
-    })),
-    cutoffStatus: cutoffMeta.status,
-    filingHorizon: cutoffMeta.filingHorizon,
-    arsoHazards: arso,
-    urszrHazards: urszr,
-    evrdHeritage: evrdMerged,
-    roadCorridor: summary.regimes?.roadCorridor ?? null,
-    zgsForestZone: summary.regimes?.zgsForestZone ?? fallbackForest,
-    mkgpAgriClass: summary.regimes?.mkgpAgriClass ?? fallbackAgri,
+          return {
+            parcelEid: summary.eid,
+            kind: mappedKind,
+            nearestDistanceM: u.nearestDistanceM,
+            isUnderground: mappedKind !== "road",
+            operator: u.operator,
+            opuscenost: false as const,
+          }
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null),
+      nrpCode: summary.nrpSplit[0]?.code ?? null,
+      nrpLabel: summary.nrpSplit[0]?.label ?? null,
+      eupCode: deepOpn.eupCode,
+      opnRules: deepOpn.opnRules,
+      buildings: (summary.buildings ?? []).map((b) => ({
+        stavbaEid: b.stavbaEid ?? `${summary.eid}:${b.stStavbe}`,
+        stStavbe: b.stStavbe,
+        registeredInKn: true,
+        yearBuilt: b.yearBuilt,
+        floors: b.floors,
+        typeLabel: b.typeLabel,
+        partsCount: b.partsCount ?? 0,
+        footprintAreaM2: b.areaM2 ?? null,
+        cadastreFootprintAreaM2: b.areaM2 ?? null,
+      })),
+      linkedParcels: summary.linkedParcels?.map((lp) => ({
+        parcelNumber: lp.parcelNumber,
+        areaOfficialM2: lp.areaOfficialM2,
+      })),
+      cutoffStatus: cutoffMeta.status,
+      filingHorizon: cutoffMeta.filingHorizon,
+      arsoHazards: arso,
+      urszrHazards: urszr,
+      evrdHeritage: evrdMerged,
+      roadCorridor: summary.regimes?.roadCorridor ?? null,
+      zgsForestZone: summary.regimes?.zgsForestZone ?? fallbackForest,
+      mkgpAgriClass: summary.regimes?.mkgpAgriClass ?? fallbackAgri,
+      nrpBreakdown: summary.nrpSplit.map((n) => ({
+        nrpCode: n.code,
+        nrpLabel: n.label,
+        eupCode: deepOpn.eupCode,
+        sharePct: n.pct,
+      })),
+    },
   })
+}
+
+export async function buildAnalizaFromSummary(
+  summary: GeoParcelFound
+): Promise<ElaborateV1> {
+  const report = await buildParcelReportFromSummary(summary)
+
+  return report.legacyReport
 }
 
 export { getFreeParcelSummary }

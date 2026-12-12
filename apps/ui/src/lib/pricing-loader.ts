@@ -1,6 +1,7 @@
 import {
   BUSINESS_RATE_CARD,
   CONSUMER_RATE_CARD,
+  CREDIT_PACK_RATE_CARD,
   type PriceVersionDisplay,
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
@@ -10,14 +11,18 @@ interface DrizzleSessionClient {
 }
 
 export async function loadActivePricingSegment(
-  segment: "consumer" | "business"
+  segment: "consumer" | "business" | "credits"
 ): Promise<readonly PriceVersionDisplay[]> {
   const fallback =
-    segment === "consumer" ? CONSUMER_RATE_CARD : BUSINESS_RATE_CARD
+    segment === "consumer"
+      ? CONSUMER_RATE_CARD
+      : segment === "credits"
+        ? CREDIT_PACK_RATE_CARD
+        : BUSINESS_RATE_CARD
 
   const conn = process.env.DATABASE_URL_APP?.trim()
   if (!conn) {
-    return fallback
+    return [...fallback].sort((a, b) => a.amountEur - b.amountEur)
   }
 
   try {
@@ -26,10 +31,11 @@ export async function loadActivePricingSegment(
       session?: { client?: DrizzleSessionClient }
     }
     const client = db.$client ?? db.session?.client
-    if (!client) return fallback
+    if (!client) return [...fallback].sort((a, b) => a.amountEur - b.amountEur)
 
     const res = await client.query(
       `SELECT DISTINCT ON (p.sku)
+         pv.id::text AS price_version_id,
          p.sku,
          p.segment,
          p.name_sl,
@@ -45,15 +51,16 @@ export async function loadActivePricingSegment(
     )
 
     if (res.rows.length === 0) {
-      return fallback
+      return [...fallback].sort((a, b) => a.amountEur - b.amountEur)
     }
 
     const bySku = new Map(fallback.map((f) => [f.sku, f]))
 
     return (
       res.rows as {
+        price_version_id: string
         sku: string
-        segment: "consumer" | "business"
+        segment: "consumer" | "business" | "credits"
         name_sl: string
         amount_eur: number
         tax_regime: "non_vat" | "vat"
@@ -78,10 +85,15 @@ export async function loadActivePricingSegment(
           billingPeriod: r.billing_period,
           featuresSl: base?.featuresSl ?? [],
           highlighted: base?.highlighted,
+          highlightBadgeSl: base?.highlightBadgeSl,
+          creditsTotal: base?.creditsTotal,
+          validityMonths: base?.validityMonths,
+          priceVersionId: r.price_version_id,
         }
       })
+      .sort((a, b) => a.amountEur - b.amountEur)
   } catch {
-    return fallback
+    return [...fallback].sort((a, b) => a.amountEur - b.amountEur)
   }
 }
 

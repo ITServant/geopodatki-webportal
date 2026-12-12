@@ -15,7 +15,7 @@ const NAV_LINKS = [
 ] as const
 
 const ADVANCED_TOOLS = [
-  { href: "/iskalnik", label: "Napredni iskalnik" },
+  { href: "/iskalnik", label: "Kriterijski iskalnik parcel" },
   { href: "/izracun", label: "Izračun donosnosti" },
   { href: "/partnerji", label: "Partnerji" },
   { href: "/api-docs", label: "API dokumentacija" },

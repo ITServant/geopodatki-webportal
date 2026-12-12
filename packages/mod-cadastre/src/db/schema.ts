@@ -225,9 +225,7 @@ export const legalizationRegime = cadastreMeta.table("legalization_regime", {
   filingDeadlineDate: date("filing_deadline_date"),
   effectiveFrom: date("effective_from"),
   repealedAt: date("repealed_at"),
-  status: text("status")
-    .$type<"enacted" | "proposed" | "repealed">()
-    .notNull(),
+  status: text("status").$type<"enacted" | "proposed" | "repealed">().notNull(),
   conditionsJson: jsonb("conditions_json")
     .$type<Record<string, unknown>>()
     .notNull()

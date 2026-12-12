@@ -1,8 +1,10 @@
 import type { SqlExecutor } from "@itservant/core/worker"
 import {
   allocateNextInvoiceNumber,
+  assertMinimaxLiveConfig,
   assertZdavprEorGate,
   buildMinimaxOrderCallPlan,
+  MinimaxClient,
   NON_VAT_INVOICE_CLAUSE,
   NonVatInvoiceRenderer,
   type AccountingSqlExecutor,
@@ -13,6 +15,11 @@ export interface MinimaxOutboxBatchResult {
   awaitingEor: number
   failed: number
   sandboxNoop: boolean
+}
+
+export interface MissingEorOutageStatus {
+  outageAlert: boolean
+  missingEorCount: number
 }
 
 interface OutboxRow {
@@ -26,25 +33,61 @@ interface OutboxRow {
   eor_code: string | null
   zois_code: string | null
   attempts: number
+  is_test_mode?: boolean
+}
+
+export async function detectMissingEorOutage(input: {
+  sql: SqlExecutor
+  now?: Date
+}): Promise<MissingEorOutageStatus> {
+  const refDate = input.now ?? new Date()
+  const cutoffDate = new Date(refDate.getTime() - 48 * 60 * 60 * 1000)
+  const cutoff = cutoffDate.toISOString()
+
+  const rows = await input.sql<{ cnt: number | string }>(
+    `SELECT COUNT(*)::integer AS cnt
+     FROM (
+       SELECT id FROM ops.accounting_outbox
+       WHERE payment_method = 'card'
+         AND COALESCE(is_test_mode, false) = false
+         AND status = 'awaiting_eor'
+         AND created_at <= $1::timestamptz
+       UNION ALL
+       SELECT id FROM accounting.fiscal_retry_queue
+       WHERE status IN ('pending', 'failed')
+         AND created_at <= $1::timestamptz
+     ) q`,
+    [cutoff]
+  )
+
+  const missingEorCount = Number(rows[0]?.cnt ?? 0)
+
+  return {
+    outageAlert: missingEorCount > 0,
+    missingEorCount,
+  }
 }
 
 export async function processMinimaxAccountingOutbox(input: {
   sql: SqlExecutor
+  fetchFn?: typeof fetch
   logger?: {
     info: (msg: string, meta?: Record<string, unknown>) => void
     warn: (msg: string, meta?: Record<string, unknown>) => void
   }
 }): Promise<MinimaxOutboxBatchResult> {
+  const cfg = assertMinimaxLiveConfig(process.env)
   const sandboxNoop =
-    process.env.MINIMAX_SANDBOX_MODE === "true" ||
-    !process.env.MINIMAX_CLIENT_ID?.trim()
+    process.env.MINIMAX_SANDBOX_MODE === "true" || !cfg.enabled || !cfg.clientId
 
   const rows = await input.sql<OutboxRow>(
     `SELECT id, order_id, idempotency_key, invoice_number,
             payment_method, tax_regime, amount_eur,
-            eor_code, zois_code, attempts
+            eor_code, zois_code, attempts,
+            COALESCE(is_test_mode, false) AS is_test_mode
      FROM ops.accounting_outbox
      WHERE status IN ('pending', 'failed')
+       AND COALESCE(is_test_mode, false) = false
        AND attempts < 8
      ORDER BY created_at ASC
      LIMIT 25`
@@ -59,14 +102,23 @@ export async function processMinimaxAccountingOutbox(input: {
     }),
   }
   const renderer = new NonVatInvoiceRenderer()
+  const minimaxClient = new MinimaxClient({
+    enabled: !sandboxNoop,
+    config: cfg,
+    fetchFn: input.fetchFn,
+    sql: accountingSql,
+  })
 
   let synced = 0
   let awaitingEor = 0
   let failed = 0
 
   for (const row of rows) {
+    if (row.is_test_mode) {
+      continue
+    }
     try {
-      if (row.payment_method === "card") {
+      if (row.payment_method === "card" && sandboxNoop) {
         try {
           assertZdavprEorGate({
             paymentMethod: "card",
@@ -87,16 +139,17 @@ export async function processMinimaxAccountingOutbox(input: {
 
       const nowDate = new Date()
       const currentYear = nowDate.getFullYear()
+      const series = row.payment_method === "card" ? "WEB1" : "SEPA"
       let invoiceNo = row.invoice_number
       if (!invoiceNo) {
         try {
           invoiceNo = await allocateNextInvoiceNumber(
             accountingSql,
-            "GP",
+            series,
             currentYear
           )
         } catch {
-          invoiceNo = `GP-${String(currentYear)}-${row.order_id.slice(0, 6).toUpperCase()}`
+          invoiceNo = `${series}-${String(currentYear)}-${row.order_id.slice(0, 6).toUpperCase()}`
         }
       }
 
@@ -116,10 +169,46 @@ export async function processMinimaxAccountingOutbox(input: {
         ],
       })
 
-      const plan = buildMinimaxOrderCallPlan(renderedInvoice, {
-        paymentMethod: row.payment_method,
-        callsLast24h: rows.length,
-      })
+      if (!sandboxNoop) {
+        const liveResult = await minimaxClient.addIssuedInvoiceAndFiscalize({
+          payload: renderedInvoice,
+          paymentMethod: row.payment_method,
+          isTestMode: false,
+        })
+        await input.sql(
+          `INSERT INTO accounting.issued_invoice (
+             order_id, invoice_number, invoice_series, zoi, eor,
+             minimax_invoice_id, pdf_object_key, is_test_mode
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, false)
+           ON CONFLICT (invoice_number) DO NOTHING`,
+          [
+            row.order_id,
+            liveResult.invoiceNumber,
+            series,
+            liveResult.zoi,
+            liveResult.eor,
+            liveResult.invoiceId,
+            liveResult.pdfBase64
+              ? `invoices/${String(currentYear)}/${liveResult.invoiceNumber}.pdf`
+              : null,
+          ]
+        )
+      }
+
+      const plan = buildMinimaxOrderCallPlan(
+        {
+          ...renderedInvoice,
+          eorCode:
+            row.payment_method === "card"
+              ? (renderedInvoice.eorCode ?? "MINIMAX_LIVE_EOR")
+              : renderedInvoice.eorCode,
+        },
+        {
+          paymentMethod: row.payment_method,
+          callsLast24h: rows.length,
+        }
+      )
 
       await input.sql(
         `UPDATE ops.accounting_outbox

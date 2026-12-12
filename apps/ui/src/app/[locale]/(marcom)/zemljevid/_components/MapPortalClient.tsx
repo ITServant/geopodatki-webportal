@@ -44,7 +44,13 @@ import {
   AddressOmnibox,
   type OmniboxSuggestion,
 } from "@/components/search/AddressOmnibox"
-import { formatAreaM2, formatDecimalSI, formatEur } from "@/lib/format-si"
+import { TermHint } from "@/components/ui/TermHint"
+import {
+  formatAreaM2,
+  formatBuildingsCountSl,
+  formatDecimalSI,
+  formatEur,
+} from "@/lib/format-si"
 import type {
   BuildingSummaryItem,
   DejanskaRabaItem,
@@ -66,6 +72,7 @@ import {
   SLOVENIA_BOUNDS,
   toWgs84,
 } from "./map-style"
+import { MapLayerLegend } from "./MapLayerLegend"
 
 interface PendingLocation {
   label: string
@@ -2635,7 +2642,8 @@ export function MapPortalClient({
               </p>
               {showCombinedParcels && matchedExistingFzPct !== null ? (
                 <p className="gp-num mt-0.5 text-[11px] text-[var(--gp-ink-muted)]">
-                  Obstoječi FZ: {formatDecimalSI(matchedExistingFzPct, 1)} %
+                  Obstoječi <TermHint term="FZ">FZ</TermHint>:{" "}
+                  {formatDecimalSI(matchedExistingFzPct, 1)} %
                 </p>
               ) : null}
             </div>
@@ -2654,7 +2662,7 @@ export function MapPortalClient({
                     ? "Brez evidentiranih stavb"
                     : matchedBuildings.length === 1
                       ? `1 stavba${matchedBuildings[0]?.yearBuilt ? ` (leto ${String(matchedBuildings[0].yearBuilt)})` : ""}`
-                      : `${String(matchedBuildings.length)} stavb na parceli`}
+                      : `${formatBuildingsCountSl(matchedBuildings.length)} na parceli`}
               </p>
             </div>
           </div>
@@ -2804,7 +2812,7 @@ export function MapPortalClient({
                 ) : null}
                 {matchedBonitete.length > 0 ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 font-medium text-[var(--gp-ink)]">
-                    Boniteta:{" "}
+                    <TermHint term="Boniteta">Boniteta</TermHint>:{" "}
                     <span className="gp-num font-semibold">
                       {String(matchedBonitete[0]?.boniteta ?? "")}
                     </span>
@@ -2824,7 +2832,10 @@ export function MapPortalClient({
                 k.o. {String(matchedParcel.koId)} · EID {matchedParcel.eid}
               </p>
               <p>
-                NRP:{" "}
+                <TermHint term="NRP" className="font-sans">
+                  NRP
+                </TermHint>
+                :{" "}
                 {matchedParcel.nrpSplit.length > 0
                   ? matchedParcel.nrpSplit
                       .map(
@@ -2867,19 +2878,53 @@ export function MapPortalClient({
             </button>
           </div>
 
-          {/* Pressure-free Paid Upgrade Card */}
-          <div className="space-y-2 rounded-xl border border-dashed border-[var(--gp-line-control)] bg-[var(--gp-bg)] p-3.5">
+          {/* Curiosity-Gap Value Card (no blur boxes) */}
+          <div className="space-y-2.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] p-3.5">
             <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--gp-ink)]">
               <Lock
                 className="h-3.5 w-3.5 text-[var(--gp-accent)]"
                 aria-hidden="true"
               />
-              Potrebujete poglobljeno poročilo ali CAD načrt?
+              Kaj vključuje polno poročilo in CAD načrt?
             </p>
-            <p className="text-xs text-[var(--gp-ink-muted)]">
-              Poročilo in CAD od {formatEur(dxfPriceEur)} (celoten paket{" "}
-              {formatEur(bundlePriceEur)}). Vključuje citate OPN, mnenjedajalce,
-              preverjanje legalizacije GZ-1C ter izvoz DXF in GPKG.
+            <ul className="space-y-1 text-xs text-[var(--gp-ink-muted)]">
+              <li className="flex items-start gap-1.5">
+                <ShieldCheck
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
+                  aria-hidden="true"
+                />
+                <span>
+                  Izračuni <TermHint term="FZ">FZ</TermHint>,{" "}
+                  <TermHint term="FI">FI</TermHint>,{" "}
+                  <TermHint term="BTP">BTP</TermHint> in največja zazidljiva
+                  površina po <TermHint term="OPN">OPN</TermHint>
+                </span>
+              </li>
+              <li className="flex items-start gap-1.5">
+                <ShieldCheck
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
+                  aria-hidden="true"
+                />
+                <span>
+                  Dobesedni citati členov odloka za{" "}
+                  <TermHint term="EUP">EUP</TermHint> ter seznam mnenjedajalcev
+                </span>
+              </li>
+              <li className="flex items-start gap-1.5">
+                <ShieldCheck
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
+                  aria-hidden="true"
+                />
+                <span>
+                  Preverjanje legalizacije po{" "}
+                  <TermHint term="GZ-1 / GZ-1C">GZ-1 / GZ-1C</TermHint> ter
+                  izvoz DXF in GPKG (EPSG:3794)
+                </span>
+              </li>
+            </ul>
+            <p className="gp-num text-[11px] font-medium text-[var(--gp-ink-muted)]">
+              Na voljo od {formatEur(dxfPriceEur)} · celoten paket{" "}
+              {formatEur(bundlePriceEur)}
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-0.5">
               <Link
@@ -3477,93 +3522,11 @@ export function MapPortalClient({
             </div>
           ) : null}
 
-          {activeDrsvOverlays.flood ||
-          activeDrsvOverlays.vvo ||
-          activeDrsvOverlays.landslide ? (
-            <div className="gp-map-overlay pointer-events-auto absolute bottom-16 left-4 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs shadow-sm">
-              <span className="font-semibold text-[var(--gp-ink)]">
-                DRSV / ARSO / GeoZS:
-              </span>
-              {DRSV_OVERLAYS.filter((ov) => {
-                if (ov.id === "flood") return activeDrsvOverlays.flood
-                if (ov.id === "vvo") return activeDrsvOverlays.vvo
-
-                return activeDrsvOverlays.landslide
-              }).map((ov) => (
-                <span key={ov.id} className="inline-flex items-center gap-1.5">
-                  <span
-                    className="h-2.5 w-2.5 rounded-sm"
-                    style={{ backgroundColor: ov.swatch }}
-                  />
-                  {ov.label}
-                </span>
-              ))}
-            </div>
-          ) : null}
-
-          {/* Mode Legend (Namenska raba / Omejitve) */}
-          {mapMode === "namenska" || mapMode === "omejitve" ? (
-            <div className="gp-map-overlay pointer-events-auto absolute bottom-5 left-4 z-20 hidden rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3.5 py-2.5 text-xs shadow-sm md:block">
-              {mapMode === "namenska" ? (
-                <div className="flex items-center gap-4">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-3 w-3 rounded-sm border border-[var(--gp-line-control)]"
-                      style={{
-                        backgroundColor: "var(--gp-map-nrp-residential)",
-                      }}
-                    />
-                    Stanovanjsko
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-3 w-3 rounded-sm border border-[var(--gp-line-control)]"
-                      style={{ backgroundColor: "var(--gp-map-nrp-agri)" }}
-                    />
-                    Kmetijsko
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-3 w-3 rounded-sm border border-[var(--gp-line-control)]"
-                      style={{ backgroundColor: "var(--gp-map-forest)" }}
-                    />
-                    Gozd
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-3 w-3 rounded-sm border border-[var(--gp-line-control)]"
-                      style={{ backgroundColor: "var(--gp-map-nrp-road)" }}
-                    />
-                    Mešano
-                  </span>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-4">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-3 w-3 rounded-sm"
-                      style={{ backgroundColor: "var(--gp-status-warn)" }}
-                    />
-                    Neurejena meja / preverjanje
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-3 w-3 rounded-sm"
-                      style={{ backgroundColor: "var(--gp-map-water)" }}
-                    />
-                    Vodna in varovalna območja
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-3 w-3 rounded-sm border border-[var(--gp-accent)]"
-                      style={{ backgroundColor: "var(--gp-accent)" }}
-                    />
-                    Kulturna dediščina — eVRD
-                  </span>
-                </div>
-              )}
-            </div>
-          ) : null}
+          <MapLayerLegend
+            mapMode={mapMode}
+            activeDrsvOverlays={activeDrsvOverlays}
+            hiddenOnMobile={sheetState !== "closed"}
+          />
 
           {/* Floating GPU Hover Pill (zero DB queries) */}
           {hoveredParcel ? (
@@ -3628,7 +3591,7 @@ export function MapPortalClient({
           {sheetState !== "closed" ? (
             <aside
               aria-label="Mobilni pregled parcele"
-              className={`gp-sheet fixed inset-x-0 bottom-0 z-30 flex flex-col rounded-t-3xl border-t border-[var(--gp-line)] bg-[var(--gp-surface)] shadow-2xl transition-all md:hidden ${
+              className={`gp-sheet fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-3xl border-t border-[var(--gp-line)] bg-[var(--gp-surface)] shadow-2xl transition-all md:hidden ${
                 sheetState === "expanded" ? "max-h-[80dvh]" : "max-h-[46dvh]"
               }`}
               style={{ paddingBottom: "env(safe-area-inset-bottom)" }}

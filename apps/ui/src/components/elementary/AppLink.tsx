@@ -75,7 +75,7 @@ export function AppLink({
         href={formattedHref}
         {...props}
         target={openInNewTab ? "_blank" : ""}
-        rel={openInNewTab ? "noopener" : ""}
+        rel={openInNewTab ? "noopener noreferrer" : ""}
         className={combinedClassName}
       >
         {AppLinkInner}

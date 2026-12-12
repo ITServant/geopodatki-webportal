@@ -15,6 +15,7 @@ import {
   getControlPlaneDb,
 } from "@/lib/db-control-plane"
 import { authorizeControlPlaneOperator } from "@/lib/operator-auth"
+import { getGeoSqlExecutor, getOpsSqlExecutor } from "@/lib/ops-db"
 import { fetchUmamiStats } from "@/lib/umami-client"
 
 export const dynamic = "force-dynamic"
@@ -33,14 +34,26 @@ const FALLBACK_TENANTS: TenantRow[] = [
   },
 ]
 
+function resolvePaymentMode(): "live" | "test" {
+  const mode = process.env.PAYMENT_MODE?.trim().toLowerCase()
+  if (mode === "live") return "live"
+  if (mode === "test") return "test"
+  if (process.env.STRIPE_SECRET_KEY?.startsWith("sk_live_")) return "live"
+
+  return "test"
+}
+
 export default async function ControlPlanePage() {
   const reqHeaders = await headers()
   const auth = await authorizeControlPlaneOperator(reqHeaders)
+  const paymentMode = resolvePaymentMode()
+  const umamiBaseUrl =
+    process.env.UMAMI_BASE_URL ?? "https://analytics.sluga.me"
 
   if (!auth.authorized) {
     return (
       <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
-        <AdminHeader />
+        <AdminHeader paymentMode={paymentMode} umamiBaseUrl={umamiBaseUrl} />
         <main className="mx-auto w-full max-w-[1440px] px-4 pb-16 sm:px-6 lg:px-8">
           <div className="mx-auto mt-20 max-w-md space-y-4 rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-8 shadow-sm">
             <p className="font-mono text-xs font-medium text-[var(--gp-accent)]">
@@ -68,11 +81,6 @@ export default async function ControlPlanePage() {
   }
 
   const db = getControlPlaneDb()
-  const controlPlaneUrl =
-    process.env.CONTROL_PLANE_URL ?? "https://admin.geopodatki.si"
-  const umamiBaseUrl =
-    process.env.UMAMI_BASE_URL ?? "https://analytics.sluga.me"
-
   let tenants: TenantRow[] = FALLBACK_TENANTS
   let alerts: AlertRow[] = []
 
@@ -139,17 +147,150 @@ export default async function ControlPlanePage() {
     }
   }
 
+  const appSql = getOpsSqlExecutor()
+  const geoSql = getGeoSqlExecutor()
+
+  if (appSql) {
+    const safeAppQuery = async <T = Record<string, unknown>,>(
+      text: string
+    ): Promise<{ rows: T[] }> => {
+      try {
+        return await appSql.query<T>(text)
+      } catch {
+        return { rows: [] }
+      }
+    }
+
+    try {
+      const [eorRes, ytdRes] = await Promise.all([
+        safeAppQuery<{ overdue_count: string | number }>(
+          `SELECT COUNT(*)::int AS overdue_count
+           FROM ops.accounting_outbox
+           WHERE status = 'awaiting_eor'
+             AND created_at < now() - interval '48 hours'`
+        ),
+        safeAppQuery<{ ytd_eur: string | number }>(
+          `SELECT COALESCE(ytd_eur, 0) AS ytd_eur
+           FROM ops.revenue_ytd
+           WHERE calendar_year = date_trunc('year', now())
+           LIMIT 1`
+        ),
+      ])
+
+      const overdueEor = Number(eorRes.rows[0]?.overdue_count ?? 0)
+      if (overdueEor > 0) {
+        alerts.push({
+          id: "sys-eor-overdue",
+          brandId: "geopodatki",
+          ruleCode: "FURS_EOR_48H",
+          severity: "critical",
+          title: `Manjkajoča FURS EOR koda (${overdueEor} računov > 48 ur)`,
+          rationale:
+            "V čakalni vrsti Minimax so računi brez potrjene EOR kode, starejši od 48 ur. Preverite zavihek Računovodstvo (Minimax).",
+          recommendedModule: null,
+          status: "active",
+        })
+      }
+
+      const ytdEur = Number(ytdRes.rows[0]?.ytd_eur ?? 0)
+      const pct = (ytdEur / 60_000) * 100
+      if (pct >= 80) {
+        const formattedYtd = ytdEur.toFixed(2).replace(".", ",")
+        alerts.push({
+          id: "sys-vat-threshold",
+          brandId: "geopodatki",
+          ruleCode: pct >= 90 ? "ZDDV1_90_PCT" : "ZDDV1_80_PCT",
+          severity: pct >= 90 ? "critical" : "warning",
+          title: `Prag 60.000 € po 94. členu ZDDV-1 (${pct.toFixed(1).replace(".", ",")} %)`,
+          rationale: `Letni prihodek YTD znaša ${formattedYtd} € od 60.000,00 €. Posvetujte se z računovodstvom glede pravočasne DDV registracije.`,
+          recommendedModule: null,
+          status: "active",
+        })
+      }
+    } catch {
+      // Non-fatal operational check
+    }
+  }
+
+  if (geoSql) {
+    const safeGeoQuery = async <T = Record<string, unknown>,>(
+      text: string
+    ): Promise<{ rows: T[] }> => {
+      try {
+        return await geoSql.query<T>(text)
+      } catch {
+        return { rows: [] }
+      }
+    }
+
+    try {
+      const [unreviewedRes, pisrsRes] = await Promise.all([
+        safeGeoQuery<{ count: string | number }>(
+          `SELECT COUNT(*)::int AS count
+           FROM cadastre_meta.legalization_regime
+           WHERE status <> 'repealed' AND reviewed_by IS NULL`
+        ),
+        safeGeoQuery<{ pisrs_diff_summary: string | null }>(
+          `SELECT pisrs_diff_summary
+           FROM cadastre_meta.legalization_verification_log
+           WHERE pisrs_diff_summary IS NOT NULL
+           ORDER BY pisrs_checked_at DESC NULLS LAST
+           LIMIT 1`
+        ),
+      ])
+
+      const unreviewed = Number(unreviewedRes.rows[0]?.count ?? 0)
+      if (unreviewed > 0) {
+        alerts.push({
+          id: "sys-regime-unreviewed",
+          brandId: "geopodatki",
+          ruleCode: "REGIME_UNREVIEWED",
+          severity: "warning",
+          title: `Nepregledani režimi legalizacije (${unreviewed})`,
+          rationale:
+            "V tabeli cadastre_meta.legalization_regime obstajajo pravila brez potrditve operaterja. Odprite zavihek OPN & Zakonodaja za pregled in potrditev.",
+          recommendedModule: null,
+          status: "active",
+        })
+      }
+
+      const pisrsDiff = pisrsRes.rows[0]?.pisrs_diff_summary
+      if (pisrsDiff) {
+        alerts.push({
+          id: "sys-pisrs-diff",
+          brandId: "geopodatki",
+          ruleCode: "PISRS_DIFF",
+          severity: "warning",
+          title: "Zaznana sprememba zakonodaje v PISRS",
+          rationale: pisrsDiff,
+          recommendedModule: null,
+          status: "active",
+        })
+      }
+    } catch {
+      // Non-fatal geo check
+    }
+  }
+
+  const initialVisitors30d = tenants.reduce(
+    (sum, t) => sum + (t.visitors30d ?? 0),
+    0
+  )
+
   return (
-    <div className="min-h-screen bg-[var(--gp-bg)] pb-12 text-[var(--gp-ink)]">
-      <AdminHeader />
+    <div className="min-h-screen bg-[var(--gp-bg)] pb-16 text-[var(--gp-ink)]">
+      <AdminHeader
+        paymentMode={paymentMode}
+        umamiBaseUrl={umamiBaseUrl}
+        showOperatorActions
+      />
       <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-8">
-        <CommandCenterClient
-          controlPlaneUrl={controlPlaneUrl}
-          umamiBaseUrl={umamiBaseUrl}
+        <CommandCenterClient tenants={tenants} alerts={alerts} />
+        <OpsConsolePanel
           tenants={tenants}
-          alerts={alerts}
+          initialVisitors30d={initialVisitors30d}
+          paymentMode={paymentMode}
         />
-        <OpsConsolePanel />
       </div>
     </div>
   )

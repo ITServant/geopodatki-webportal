@@ -38,6 +38,20 @@ export {
   evaluateBuildingAgainstRegimes,
   type LegalizationRegimeRule,
 } from "./evaluator/legalization-regime-engine.js"
+export {
+  DEFAULT_INFORMATIVNI_ODMIK_M,
+  WAVE_A_ALGO_VERSION,
+  classifyRadonZone,
+  computeFzHeadroomM2,
+  computeMaxBtpM2,
+  computeShapeCompactness,
+  computeWaveADerivedMetrics,
+  getOrComputeWaveADerivedMetrics,
+  insetPolygonRingD96,
+  resolveSetbackM,
+  type WaveADerivedInput,
+  type WaveADerivedMetrics,
+} from "./evaluator/wave-a-derived.js"
 export { PRIMER_PRIKAZA_PARCELS } from "./fixtures/primer-prikaza.js"
 export {
   PII_COLUMN_TRIPWIRE_RE,
@@ -63,6 +77,7 @@ export {
   type UrszrHazardLookup,
 } from "./adapters/urszr-hazards.js"
 export {
+  parseTrailingHouseNumber,
   PhotonFallbackClient,
   type PhotonHit,
 } from "./adapters/photon-fallback.js"

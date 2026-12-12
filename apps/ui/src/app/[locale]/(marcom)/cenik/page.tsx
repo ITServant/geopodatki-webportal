@@ -30,8 +30,9 @@ export default async function CenikPage({
   const initialTab: CenikTab =
     query.tab === "podjetja" ? "podjetja" : "zasebniki"
 
-  const [consumerItems, businessPlans] = await Promise.all([
+  const [consumerItems, creditPacks, businessPlans] = await Promise.all([
     loadActivePricingSegment("consumer"),
+    loadActivePricingSegment("credits"),
     loadActivePricingSegment("business"),
   ])
 
@@ -39,6 +40,7 @@ export default async function CenikPage({
     <CenikTabbedView
       initialTab={initialTab}
       consumerItems={consumerItems}
+      creditPacks={creditPacks}
       businessPlans={businessPlans}
       nonVatLabel={NON_VAT_PRICE_LABEL}
     />
