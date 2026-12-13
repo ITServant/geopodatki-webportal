@@ -240,60 +240,66 @@
 
 ---
 
-### Sprint `S51` — Pre-Live Truth, Krakovo Fixes & Worker Partitions (`RFC-011`)
+> **Launch Strategy (Path B — Full v1.1 Launch):** The portal remains in `PAYMENT_MODE=test` sandbox until `S51`–`S54` complete, enabling a strictly bottom-up, zero-rework sequence (no throwaway PDF v3 patches before PDF v4, single consolidated DB migration in `S51`).
 
-- [ ] **S51.1 Remove GZ-1C Hero KPI & Two-Regime Comparison (`ADR-01`):**
-  - [ ] Delete `legalizationReadiness` from hero KPIs across all views and replace with archetype-specific hero KPIs.
-  - [ ] Model `permit_evidence.source ∈ {'eGraditev', 'arhiv', 'unknown'}` (never `'absent'`); render legalization strictly as two mutually exclusive rows (_Domneva GD/UD po 150. čl. GZ-1_ vs. _Legalizacija po GZ-1C, 146.a čl._) only when `archetype ∈ {HISA, POSLOVNO}`, `has_registered_building`, `permit_evidence.source = 'unknown'`, and `building_year < 2006`.
-- [ ] **S51.2 Data-Driven NRP Buildable Clipping & Boundary `ST_Distance` (`ADR-02`):**
-  - [ ] Create `cadastre.nrp_class` (`code`, `label_sl`, `group_code`, `is_buildable`, `is_agricultural`, `is_forest`, `source_act`, `valid_from`).
-  - [ ] Compute `buildable = ST_Intersection(parcel.geom, buildableNrpUnion)`, `full = largestInscribedRect(buildable)`, `free = largestInscribedRect(ST_Difference(buildable, existingFootprints))` so `free <= full` holds unconditionally.
-  - [ ] Switch ZKGJI utility distances from centroid to boundary `ST_Distance(parcel.geom, util.geom)` (`0 m` = _poteka po parceli_).
-- [ ] **S51.3 Canonical Protection Regime Model (`ADR-03`):**
-  - [ ] Store ZVKD (`eVRD`/`RNPD` with `esd_id`, `spomenik` vs. `vplivno_obmocje`), DRSV, ARSO, ZGS, and MKGP regimes in `cadastre.protection_regime` queried via `fn_regimes(subject_key)`.
-  - [ ] Derive `mnenjedajalci` purely as a projection of `protection_regime`, eliminating Karta 4 vs. Page 4 contradictions.
-- [ ] **S51.4 5-Parcel PDF Header/Footer Fix, Worker Partitions & Beta Fixes:**
-  - [ ] Fix 5-parcel header/footer truncation (`Stran 8 od 10`) in `unicode-analiza-pdf.ts`.
-  - [ ] Automate monthly `job_archive` partitions (`2026-12`..`2027-12`), verify `RESEND_API_KEY`, and resolve remaining beta tester feedback items.
-- **Acceptance Gate (`S51`):** Krakovo (`k.o. 1720`, 5 merged parcels) regression suite green (`free <= full`, boundary `ST_Distance`, unified ZVKD on Karta 4 + Page 4, intact `Stran X od Y` footer), `job_archive` partitions created, and `pnpm typecheck` / `lint` / `test` green.
+### Sprint `S51` — Ops Hygiene, Consolidated DB Migration & Worker ETL Ingests (`RFC-011`)
 
----
-
-### Sprint `S52` — National Urban Data Moat (`eVRD`, `DMR`, `ETN`, `MOL + 12 OPN`)
-
-- [ ] **S52.1 Scheduled `eVRD + RNPD` Ingest:** Monthly `apps/worker` ingest (`~15 MB`) into `cadastre.protection_regime` with `esd_id` and `spomenik` / `vplivno_obmocje` classification.
-- [ ] **S52.2 `GURS DMR` Urban Terrain Precomputation:** Store `GURS DMR` COGs in RustFS and precompute `cadastre.parcel_terrain` for urban parcels where GERK is `null`.
-- [ ] **S52.3 `GURS ETN` Sales & Rentals Comparables:** Quarterly ingest filtered to `is_market = true`, single-unit, non-related-party transactions (`n >= 5` guard) for apartment `€/m²` and rental yield bands.
-- [ ] **S52.4 `MOL + 12` Urban OPN EUP Curation & Geometry Guard:** Curate MOL and 12 urban OPN EUP rules with monthly polygon hash checks setting `status = 'needs_review'` if municipal geometry changes.
-- **Acceptance Gate (`S52`):** Worker ingest jobs green, urban Krakovo/Ljubljana parcels resolve DMR elevation and MOL OPN EUP clauses without `GERK` dependency, and `needs_review` alert surfaces on geometry hash drift.
+- [ ] **S51.0 Ops Hygiene & Email/Partition Readiness:**
+  - [ ] Automate monthly `job_archive` partitions (`2026-12`..`2027-12`), verify Anže email (`anze@sluga.me`) and `RESEND_API_KEY`.
+- [ ] **S51.1 Single Consolidated DB Migration:**
+  - [ ] Ship one consolidated Geo-Plane migration creating `cadastre.nrp_class`, `cadastre.protection_regime`, `cadastre.report_cache`, `cadastre.etn_sales`, `cadastre.etn_rentals`, `cadastre.deli_stavb`, `cadastre.prostori`, and `cadastre.parcel_terrain`.
+- [ ] **S51.2 Worker ETL Ingests (`eVRD/RNPD`, `ETN`, `DMR`, `DELI_STAVB/PROSTORI`, `MOL + 12 OPN`):**
+  - [ ] Monthly `apps/worker` ingest of `eVRD + RNPD` (`~15 MB`) into `cadastre.protection_regime` (`esd_id`, `spomenik` / `vplivno_obmocje`).
+  - [ ] Quarterly `GURS ETN` ingest into `cadastre.etn_sales` and `cadastre.etn_rentals` (`is_market = true`, single-unit, non-related-party, separate parking/cellar handling).
+  - [ ] Store `GURS DMR` COGs in RustFS and precompute `cadastre.parcel_terrain` for urban parcels where `GERK` is `null`.
+  - [ ] Monthly ingest of `SI.GURS.KN:DELI_STAVB` and `SI.GURS.KN:PROSTORI` into `cadastre.deli_stavb` and `cadastre.prostori`.
+  - [ ] Curate `MOL + 12` urban OPN EUP rules with monthly polygon geometry-hash checks setting `status = 'needs_review'` on drift.
+- **Acceptance Gate (`S51`):** Consolidated migration applied cleanly, `job_archive` partitions (`2026-12`..`2027-12`) created, all `apps/worker` ETL ingest jobs green, `needs_review` alert verified on geometry hash drift, and `pnpm typecheck` / `lint` / `test` green.
 
 ---
 
-### Sprint `S53` — Multi-Archetype Classifier & Apartment Engine (_Poljanski nasip 30_)
+### Sprint `S52` — Pure Domain Engine (`mod-cadastre`) & Composable 3-Pass PDF v4
 
-- [ ] **S53.1 `DELI_STAVB + PROSTORI` Ingest & 2-Step Unit Selector (`ADR-04`):**
-  - [ ] Monthly ingest of `SI.GURS.KN:DELI_STAVB` and `SI.GURS.KN:PROSTORI`.
-  - [ ] Implement `GET /api/buildings/{eid}/units` grouping units by `nadstropje`, `uporabna` vs. `neto m²`, and `PROSTORI` room breakdown, with area filter and direct `ID znak` escape hatch (`units_count >= 2`).
-- [ ] **S53.2 Deterministic Classifier & Canonical Routes:**
+- [ ] **S52.1 Deterministic Classifier & Universal `subject_key` (`ADR-04`):**
   - [ ] Ship `classifyPropertyArchetype()` with `classifier_version`, `UNKNOWN` operator-review fallback, and `200`-subject golden test suite (`100 %` agreement).
-  - [ ] Ship universal `subject_key = '{type}:{eid}'` across entitlements, Stripe metadata, `report_cache`, `ops.order_ext`, PDF paths, and API responses, plus canonical `/stavba/{ko}/{stavba}` and `/stanovanje/{ko}/{stavba}/{del}` routes with `301` redirects from legacy merged URLs.
-- [ ] **S53.3 Composable PDF v4 3-Pass Engine (`ADR-06`) & Content-Addressed Cache (`ADR-05`):**
-  - [ ] Refactor `unicode-analiza-pdf.ts` into `Block` + `Section` + `ReportTemplate` with 3-pass layout (`plan maps` → `measure heights` → `render with keepWithNext & minFillRatio >= 0.20`).
-  - [ ] Enforce CI invariants `INV-01`..`INV-08` and replace TTL report invalidation with content-addressed `cadastre.report_cache` + immutable `dof025/{z}/{x}/{y}@{captureYmd}.jpg` (18-month lifecycle).
-- [ ] **S53.4 SKU × Archetype Double Gate (`ADR-07`):**
-  - [ ] Hide `dxf_only`, `bundle`, and `deep_opn` for `STANOVANJE` and enforce `SKU_ENTITLEMENTS[sku] ∧ archetypeAllows(export, archetype)` on all export routes.
-- **Acceptance Gate (`S53`):** `200`-subject classifier suite `100 %` green, `INV-01`..`INV-08` CI tests green on _Poljanski nasip 30_ (`STANOVANJE`) and _Krakovo_ (`HISA`), `/stanovanje/...` 2-step selector Playwright E2E green, and double entitlement gate verified.
+  - [ ] Ship universal `subject_key = '{type}:{eid}'` (plus `building:{eid}+parcels:<hash>`) across `mod-cadastre` evaluator, entitlements, `report_cache`, `ops.order_ext`, and PDF paths.
+- [ ] **S52.2 Domain Rules (`ADR-01/02/03/08`), `PROSTORI` Degradation, 4-Condition `ZVEtL` & Tiered ETN:**
+  - [ ] `ADR-01`: Remove `legalizationReadiness` from hero KPIs; model `permit_evidence.source ∈ {'eGraditev', 'arhiv', 'unknown'}` and render two-row comparison (_Domneva GD/UD po 150. čl. GZ-1_ vs. _Legalizacija po GZ-1C, 146.a čl._) only when `archetype ∈ {HISA, POSLOVNO}`, `has_registered_building`, `permit_evidence.source = 'unknown'`, and `building_year < 2006`.
+  - [ ] `ADR-02`: Single-chain buildable clipping (`buildable = ST_Intersection(parcel.geom, buildableNrpUnion)`, `full = largestInscribedRect(buildable)`, `free = largestInscribedRect(ST_Difference(buildable, existingFootprints))` guaranteeing `free <= full`) and boundary `ST_Distance(parcel.geom, util.geom)` (`0 m` = _poteka po parceli_).
+  - [ ] `ADR-03`: Query all regimes via `fn_regimes(subject_key)` and derive `mnenjedajalci` purely as a projection of `cadastre.protection_regime`.
+  - [ ] `PROSTORI` degradation (`prostori_completeness ∈ {complete, partial, none}`: official areas only, no derived `neto`, suppress ETN band on `partial`/`none`) and 4-condition `ZVEtL` flag (footprint/parcel `> 0.85`, `units_count >= 4`, built `1945–1991`, multi-dwelling type; _"možna zahteva"_ copy only).
+  - [ ] Tiered ETN confidence (24-month window / 36 fallback, `year_built` ±10 y, area ±20 %, radius `500 m → 1 km → 2 km` within one statistical district, `P10–P90` trim): `n >= 8` → `confidence: 'high'` (full ETN Median + IQR `P10–P90` labeled _"Informativni statistični razpon (ni cenitev)"_); `5 <= n <= 7` → `confidence: 'medium'` (ETN Median + IQR with small-sample badge _"Omejen vzorec (n = X) — informativni razpon"_ + `GURS REN` secondary context); `n < 5` → `confidence: 'low'` (suppress ETN band; fall back to `GURS REN` with valuation model date).
+  - [ ] `ADR-08`: Store lean dataset-level provenance once per report in `provenance: Record<DatasetKey, { source, as_of, cadence_days, is_stale, confidence }>` (rendered in _"Viri in svežina podatkov"_ table + page-1 _"Omejitve tega poročila"_ box), per-claim `{ confidence, basis, disclaimer }` only on synthesized/inferred blocks (`permit_regime`, `zvetl_risk`, `etn_band`, `utility_cost`), and freshness guard (`is_stale` when `as_of` > `2 × cadence_days`).
+- [ ] **S52.3 Composable 3-Pass PDF v4 (`ADR-06`) & Content-Addressed Cache (`ADR-05`):**
+  - [ ] Build composable PDF v4 once (`Block` + `Section` + `ReportTemplate`, 3-pass layout: `plan maps` → `measure heights` → `render with keepWithNext & minFillRatio >= 0.20`), fixing 5-parcel header/footer truncation (`Stran X od Y`) and long-table `Appendix A` pagination (atomic rows, max 3 inline records, last-page pull-back, fixed map aspect ratio).
+  - [ ] Enforce CI invariants `INV-01`..`INV-09` (`INV-09` asserts every rendered section maps to a non-null `DatasetKey` with non-null `source` and `as_of`) and content-addressed `cadastre.report_cache` (keyed on `subject_key`, `archetype`, `classifier_version`, `parcels:<hash>`, `report_schema_version`, `section_set_hash`, `renderer_version`, `data_fingerprint`) + immutable `dof025/{z}/{x}/{y}@{captureYmd}.jpg` (18-month lifecycle).
+- **Acceptance Gate (`S52`):** `200`-subject classifier suite `100 %` green, Krakovo (`k.o. 1720`, 5 merged parcels) & _Poljanski nasip 30_ (`STANOVANJE`) PDF v4 regression + `INV-01`..`INV-09` CI tests green (`free <= full`, boundary `ST_Distance`, unified ZVKD, intact `Stran X od Y`), and `pnpm typecheck` / `lint` / `test` green.
 
 ---
 
-### Sprint `S54` — `/cenik`, `/slovar`, `/vodnik`, Admin `Šifranti` & Production Go-Live
+### Sprint `S53` — Canonical UI Routes, 2-Step Unit Selector & Entitlement Gate
 
-- [ ] **S54.1 `/cenik`, `/slovar` & `/vodnik` Content Rollout:**
-  - [ ] Update `/cenik` `14,90 €` (_Poročilo o nepremičnini_) copy to cover parcels, houses, and apartments (`ETN primerljivi posli`, `ZVKD kulturna dediščina`, `ZVEtL`, `energetska izkaznica`, `GZ-1/GZ-1C`).
+- [ ] **S53.1 Canonical Routes & `301` Redirects (`ADR-04`):**
+  - [ ] Ship canonical `/stavba/{ko}/{stavba}` and `/stanovanje/{ko}/{stavba}/{del}` routes with `subject_key` and `301` redirects from legacy merged URLs and `/predogled` aliases.
+- [ ] **S53.2 `GET /api/buildings/{eid}/units` & 2-Step Floor/Area Selector:**
+  - [ ] Implement `GET /api/buildings/{eid}/units` grouping every `DELI_STAVB` row by `nadstropje`, `uporabna` vs. `neto m²`, `PROSTORI` room breakdown, and `prostori_completeness` (`"omejeni podatki"` chip on `partial`/`none`), with area filter and direct `ID znak` escape hatch (`units_count >= 2`).
+- [ ] **S53.3 Explicit User-Confirmed Parcel Bundle & Archetype-Aware Surfaces:**
+  - [ ] Support explicit user-confirmed `building:{eid}+parcels:<hash>` (sorted, versioned hash; labelled _Obseg, ki ga je določil uporabnik, ni katastrski podatek_; separate _"Sosednje parcele"_ block; never merged into building data).
+  - [ ] Update `/povzetek`, `/analiza`, and `/cenik` to be archetype-aware (`14,90 €` _Poročilo o nepremičnini_ covering parcels, houses, and apartments) and resolve remaining beta tester UI feedback.
+- [ ] **S53.4 SKU × Archetype Double Gate (`ADR-07`):**
+  - [ ] Hide `dxf_only`, `bundle`, and `deep_opn` for `STANOVANJE` and enforce `SKU_ENTITLEMENTS[sku] && archetypeAllows(exportType, archetype)` on all export routes.
+- **Acceptance Gate (`S53`):** `/stavba/...` and `/stanovanje/...` 2-step selector Playwright E2E green, `301` redirects verified, double entitlement gate verified, and `pnpm typecheck` / `lint` / `test` / `build:ui` green.
+
+---
+
+### Sprint `S54` — Content Rollout, Admin `Šifranti`, Sandbox E2E, Coolify Deploy & Go-Live
+
+- [ ] **S54.1 `/slovar` & `/vodnik` Content Rollout:**
   - [ ] Add 7 new `/slovar` glossary entries (_Etažna lastnina & del stavbe_, _Funkcionalno zemljišče ZVEtL_, _Evidenca trga nepremičnin ETN_, _Energetska izkaznica EI_, _eVRD & EŠD spomenik/vplivno območje_, _Domneva GD/UD po 150. čl. GZ-1 vs. GZ-1C_, _Gradbena parcela eGraditev_) and publish 2 flagship `/vodnik` guides (apartment due diligence & ZVKD heritage renovation).
 - [ ] **S54.2 Admin Console `Šifranti in pregled` (`:3003`):**
-  - [ ] Add `Šifranti in pregled` (`cadastre.nrp_class`, `OPN EUP` `needs_review` alerts, and archetype revenue breakdown in `Analitika`).
-- [ ] **S54.3 Sandbox Verification & Production Go-Live:**
+  - [ ] Add `Šifranti in pregled` (`cadastre.nrp_class` management, `OPN EUP` `needs_review` alerts, and archetype revenue breakdown in `Analitika`).
+- [ ] **S54.3 Full Sandbox E2E Review, Sequential Coolify Deploy & Production Go-Live:**
   - [ ] Execute full end-to-end sandbox verification across `STANOVANJE`, `HISA`, `PARCELA`, `KMETIJSKO`, and `POSLOVNO`.
+  - [ ] Execute sequential Coolify deploy (`worker-vm226-ros` / app services).
   - [ ] Switch `PAYMENT_MODE=live`, `sk_live_...`, and `MINIMAX_ENABLED=true` on `worker-vm226-ros`.
-- **Acceptance Gate (`S54`):** All `/cenik`, `/slovar`, `/vodnik`, and `:3003` Playwright checks green, zero forbidden AI/vendor/terminology strings, and live checkout + Minimax/FURS fiscalization smoke verified.
+- **Acceptance Gate (`S54`):** All `/cenik`, `/slovar`, `/vodnik`, and `:3003` Playwright checks green, zero forbidden AI/vendor/terminology strings, sequential Coolify deploy healthy, and live checkout + Minimax/FURS fiscalization smoke verified.

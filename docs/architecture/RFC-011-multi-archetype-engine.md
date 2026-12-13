@@ -2,7 +2,7 @@
 
 > **Status:** Proposed  
 > **Target Sprints:** `S51`–`S54`  
-> **Scope:** Property Archetype Classification (`STANOVANJE`, `HISA`, `PARCELA`, `KMETIJSKO`, `POSLOVNO`), Canonical Protection Regimes & NRP Clipping, Type-Explicit URLs & `subject_key`, Snapshot-First Urban Data Moat, Composable PDF v4 Two-Pass Engine (`INV-01`..`INV-08`), and SKU × Archetype Packaging  
+> **Scope:** Property Archetype Classification (`STANOVANJE`, `HISA`, `PARCELA`, `KMETIJSKO`, `POSLOVNO`), Canonical Protection Regimes & NRP Clipping, Type-Explicit URLs & `subject_key`, Snapshot-First Urban Data Moat, Composable PDF v4 Two-Pass Engine (`INV-01`..`INV-09`), and SKU × Archetype Packaging  
 > **Related ADRs:** [ADR-0008](../adr/0008-single-parcel-report-pipeline.md), [ADR-0009](../adr/0009-artifact-entitlements-and-curiosity-gap-pricing.md), [ADR-0010](../adr/0010-adaptive-legalization-regime-engine.md), [ADR-0011](../adr/0011-derived-spatial-intelligence-waves.md), [ADR-0012](../adr/0012-minimax-api-furs-fiscalization.md), [ADR-0013](../adr/0013-zero-ajpes-company-billing-and-sandbox-mode.md)
 
 ---
@@ -129,7 +129,11 @@ All design shifts between v1.0 and v1.1 are recorded as formal Architectural Dec
      - `/stavba/{ko}/{stavba}` — houses & commercial buildings (`HISA`, `POSLOVNO`), resolving merged parcels via `GP_NA_STAVBI_Z_AGG_PARCELAMI`
      - `/stanovanje/{ko}/{stavba}/{del}` — apartment/condo units (`STANOVANJE`)
   3. For multi-unit buildings (`units_count >= 2`), trigger a 2-step unit selector backed by `GET /api/buildings/{eid}/units`, grouping units by floor (`nadstropje`), showing usable vs. net area (`uporabna` vs. `neto m²`) and room breakdown (`SI.GURS.KN:PROSTORI`), plus an area-filter input and a direct `ID znak` escape hatch.
-- **Why This Solution Was Chosen:** Matches Slovenia's legal cadastre hierarchy (`Parcel` / `Building` / `BuildingUnit`), solves the real-world UX gap between street address and `del stavbe`, and gives every paid artifact an unambiguous key.
+  4. **Strictly cadastral building scope:** `building:{eid}` covers only the parcels returned by `GP_NA_STAVBI_Z_AGG_PARCELAMI`. Adjacent unbuilt parcels (gardens, courtyards) are never inferred as part of the building. The GURS KN public view exposes no owner data, so common ownership can never be used as a signal.
+  5. **Optional user-scoped bundle `building:{eid}+parcels:<hash>`:** The user may add adjacent parcels by entering parcel numbers. `<hash>` is a versioned hash (`v1`) over the sorted parcel IDs. The bundle is labelled in web and PDF as _"Obseg, ki ga je določil uporabnik, ni katastrski podatek"_. Bundle area is never merged into building data; it renders as a separate _"Sosednje parcele (niso del stavbe)"_ block. The bundle is part of `subject_key` and the `report_cache` key.
+  6. **`PROSTORI` degradation:** `GET /api/buildings/{eid}/units` always lists every `DELI_STAVB` row and returns per-unit `prostori_completeness ∈ {complete, partial, none}` with field-level provenance. For `partial` and `none`: show only the official `DELI_STAVB` areas labelled _"uporabna površina (uradni podatek)"_, leave the room breakdown empty, never derive `neto` from `uporabna`, never sum partial rooms. Lumped cellar/balcony areas are flagged _"vključuje pomožne prostore"_ and excluded from ETN `€/m²` comparison. The selector never greys out units; it shows a _"omejeni podatki"_ chip. The PDF prints a visible banner on `partial`/`none` units and suppresses the ETN valuation band (see `ADR-05`).
+  7. **ZVEtL _pripadajoče zemljišče_ flag (4 conditions, all required):** (a) `footprint_m2 / parcel_area_m2 > 0.85`; (b) `units_count >= 4` in `DELI_STAVB`; (c) building year in `1945–1991`; (d) building type is multi-dwelling (not a single-unit or row house). Any failed condition suppresses the flag. Output copy is always _"Možna zahteva po ZVEtL, preverite v katastru/zemljiški knjigi"_, never an ownership or legal conclusion. Ownership of surrounding parcels is not part of the rule because it is not available in the GURS KN public view.
+- **Why This Solution Was Chosen:** Matches Slovenia's legal cadastre hierarchy (`Parcel` / `Building` / `BuildingUnit`), solves the real-world UX gap between street address and `del stavbe`, and gives every paid artifact an unambiguous key without presenting inferred facts as cadastral facts.
 
 ### ADR-05 — Snapshot-First Data Ingestion vs. Content-Addressed Caching
 
@@ -139,14 +143,25 @@ All design shifts between v1.0 and v1.1 are recorded as formal Architectural Dec
   1. **Scheduled Local Ingests (`apps/worker`):**
      - `eVRD + RNPD` (`~15 MB`, monthly)
      - `DELI_STAVB + PROSTORI` (monthly)
-     - `ETN` sales + rentals (quarterly, strictly filtered `is_market = true`, single-unit, non-related-party, `n >= 5`)
+     - `ETN` sales + rentals (quarterly, strictly filtered, see item 4 below)
      - `MOL + 12 urban OPN EUP` (human-curated rules + monthly polygon hash check setting `status = 'needs_review'` if municipal geometry changes)
      - `GURS DMR` COGs in RustFS, precomputing `cadastre.parcel_terrain` for urban parcels where GERK is `null`.
   2. **Two-Phase ZKGJI Strategy:** Use live WFS → PostGIS snapshot-on-demand per bounding box in Sprints `S51`–`S52`, graduating to a national `0,5 m`-simplified ZKGJI PostGIS table for instant boundary distance queries + on-demand full-resolution WFS for DXF exports.
   3. **Content-Addressed Caching:** Replace TTL report invalidation with `cadastre.report_cache` keyed on `(subject_key, archetype, report_schema_version, section_set_hash, renderer_version, data_fingerprint)`. Store `DOF025` orthophoto tiles immutably at `dof025/{z}/{x}/{y}@{captureYmd}.jpg` with an 18-month RustFS lifecycle policy.
+  4. **ETN comparable rules (tiered confidence for apartment `€/m²` bands):**
+     - Sales only (rentals use a separate pipeline); `is_market = true`; non-related-party; single-unit; exclude records with parking/cellar bundled unless the record states a separate price for them (then subtract it; otherwise drop the record).
+     - Window: last 24 months, fallback 36 months; older records are dropped.
+     - Cohort: same building type, `year_built` within ±10 years, area within ±20 %.
+     - Trim to the 10th–90th percentile (`P10–P90`); publish median and interquartile range (`IQR`), never a mean. Radius steps `500 m → 1 km → 2 km`, never crossing a statistical district boundary.
+     - **3-tier sample-size confidence:**
+       - `n >= 8` → `confidence: 'high'` (full ETN Median + IQR `P10–P90` statistical range, labeled _"Informativni statistični razpon (ni cenitev)"_).
+       - `5 <= n <= 7` → `confidence: 'medium'` (ETN Median + IQR with explicit small-sample badge _"Omejen vzorec (n = X) — informativni razpon"_ + `GURS REN` secondary context).
+       - `n < 5` → `confidence: 'low'` (suppress ETN band; fall back to `GURS REN` (`S50.1`) with valuation model date).
+     - Suppressed entirely when the unit's `prostori_completeness != complete`.
+     - Every rendered band prints `n`, date range, radius used, and exclusion counts.
 - **Why This Solution Was Chosen:** Guarantees deterministic, reproducible paid reports without runtime WFS fragility and avoids unnecessary re-rendering or tile re-fetching.
 
-### ADR-06 — Composable PDF v4 Two-Pass Layout Engine & Hard Invariants (`INV-01`..`INV-08`)
+### ADR-06 — Composable PDF v4 Two-Pass Layout Engine & Hard Invariants (`INV-01`..`INV-09`)
 
 - **Initial Draft Proposal:** Add conditional `if (archetype === ...)` branches directly inside `unicode-analiza-pdf.ts`.
 - **External Architecture Review Critique:** Monolithic branching inside a single imperative PDF builder caused the 5-parcel header/footer truncation (`Stran  od 10`) and cannot guarantee page-fill quality or geometry consistency across 5 archetypes.
@@ -156,7 +171,8 @@ All design shifts between v1.0 and v1.1 are recorded as formal Architectural Dec
      - _Pass 1:_ Plan map viewports and render/fetch deterministic map snapshots (`content_hash`).
      - _Pass 2:_ Measure block and section heights with `keepWithNext` and `minFillRatio >= 0.20`.
      - _Pass 3:_ Render final PDF pages with clean headers/footers (wrapped/truncated parcel lists, exact `"Stran X od Y"`).
-  3. Enforce CI-tested invariants `INV-01`..`INV-08`:
+       2a. **Long-table and Appendix A rule:** A table row (one regime record) is atomic and never splits across pages. A regime table renders at most its first 3 records inline plus a line _"in N več, glej Dodatek A"_; the remainder goes to **Appendix A**, the last section before the sources page. If the final page would fall below `minFillRatio`, Pass 2 first pulls the last block back onto the previous page by reducing inter-block spacing within a fixed bound, then merges Appendix A with the sources page. All of this is decided in Pass 2 from pinned font metrics, with no randomness. Map cards have a fixed aspect ratio and never resize with table height.
+  3. Enforce CI-tested invariants `INV-01`..`INV-09`:
      - `INV-01`: `freeRect.area <= fullRect.area`
      - `INV-02`: `freeRect ⊆ buildable ⊆ parcel`
      - `INV-03`: `buildable ⊆ nrp_class.is_buildable`
@@ -165,6 +181,7 @@ All design shifts between v1.0 and v1.1 are recorded as formal Architectural Dec
      - `INV-06`: Zero template-side arithmetic (all values precomputed in the report model)
      - `INV-07`: Zero leaked `UNKNOWN`, `null`, or `NaN` strings in rendered text
      - `INV-08`: All utility distances computed from parcel boundary (`ST_Distance(parcel.geom, util.geom)`), never centroid.
+     - `INV-09`: Every rendered section maps to a non-null `DatasetKey` in `provenance` with non-null `source` and `as_of` (see `ADR-08`).
 - **Why This Solution Was Chosen:** Separates domain math from pagination, eliminates orphan/truncated pages, and turns spatial/rendering regressions into automated CI failures.
 
 ### ADR-07 — SKU × Archetype Packaging Matrix & Double Entitlement Gate
@@ -177,6 +194,17 @@ All design shifts between v1.0 and v1.1 are recorded as formal Architectural Dec
   3. Enforce a double entitlement gate on every export route:
      `authorized = SKU_ENTITLEMENTS[sku].includes(exportType) && archetypeAllows(exportType, archetype)`
 - **Why This Solution Was Chosen:** Preserves clean Minimax/FURS accounting and Stripe SKU mapping while preventing users from buying or exporting land-only artifacts (`DXF`/`GPKG`/`deep_opn`) for an apartment.
+
+### ADR-08 — Lean Dataset-Level Provenance, Data Currency & Legal-Claim Boundary
+
+- **Gap found in review:** `ADR-05` makes reports reproducible from a frozen `snapshot_id`, but nothing tells the reader how old each dataset is. Ingest cadences differ (`DELI_STAVB` monthly, `eVRD` monthly, `ETN` quarterly, OPN EUP human-curated), and `eGraditev` and GURS KN carry no historical permit archive. A reproducible report can therefore be reproducibly out of date, and a buyer can read a multi-register PDF as a legal opinion. `classifier_version` is also missing from the cache key, so a classifier fix would serve a report with the wrong archetype. Meanwhile, attaching full provenance envelopes to every individual scalar field bloats the report model unnecessarily.
+- **Adopted Resolution:**
+  1. **Lean Dataset-Level Provenance:** Provenance is stored **once per report** in `provenance: Record<DatasetKey, { source, as_of, cadence_days, is_stale, confidence }>` and rendered in a dedicated _"Viri in svežina podatkov"_ table. `INV-06` extends to this: templates render `provenance` and claim metadata, never compute them.
+  2. **Per-Claim Metadata on Synthesized Blocks Only:** Attach per-claim `{ confidence, basis, disclaimer }` **only** to synthesized/inferred blocks (`permit_regime`, `zvetl_risk`, `etn_band`, `utility_cost`). For `etn_band`, `confidence` uses the 3-tier ETN scale (`'high'` for `n >= 8`, `'medium'` for `5 <= n <= 7` with small-sample badge + `GURS REN` secondary context, `'low'` for `n < 5` suppressing the band in favor of `GURS REN` with valuation model date).
+  3. **Page-1 Limitations Box & Legal-Claim Boundary:** Page 1 of every PDF has an _"Omejitve tega poročila"_ box summarizing dataset `as_of` dates, stating that the report is not a legal opinion, appraisal (_cenitev_), or land-registry extract, and listing inferred (`derived` / `user_supplied`) sections. An inferred legal conclusion is never displayed as fact; ZVEtL, GZ-1 presumption, and ETN bands use only _"možno"_ / _"informativno"_ wording.
+  4. **Cache Key & `INV-09`:** Add `classifier_version` and the `parcels:<hash>` bundle to the `cadastre.report_cache` key. `INV-09` asserts that every rendered section maps to a non-null `DatasetKey` with non-null `source` and `as_of`.
+  5. **Freshness Guard:** If a dataset's `as_of` is older than `2 × cadence_days` (`is_stale = true`), the corresponding section renders _"podatek morda ni aktualen"_ instead of failing silently.
+- **Why This Solution Was Chosen:** The product is sold as a trustworthy report; the main exposure is stale or inferred data presented as authoritative. Dataset-level provenance plus targeted per-claim metadata on synthesized blocks gives full auditability without bloating every scalar field.
 
 ---
 
@@ -194,14 +222,20 @@ All design shifts between v1.0 and v1.1 are recorded as formal Architectural Dec
 
 ## 5. Phased Roadmap (Sprints `S51`–`S54`)
 
-- **Sprint `S51` — Pre-Live Truth, Krakovo Fixes & Worker Partitions:**
-  Implement `ADR-01` (remove GZ-1C hero KPI, two-row `< 2006` permit/legalization block), `ADR-02` (`cadastre.nrp_class`, single-chain buildable clipping, `free <= full`, boundary `ST_Distance`), `ADR-03` (`cadastre.protection_regime` + `fn_regimes` ZVKD unification), 5-parcel header/footer truncation fixes (`Stran 8 od 10`), automated `job_archive` partitions (`2026-12`..`2027-12`), `RESEND_API_KEY` verification, and beta tester feedback fixes.
-- **Sprint `S52` — National Urban Data Moat (`eVRD`, `DMR`, `ETN`, `MOL + 12 OPN`):**
-  Scheduled `apps/worker` ingest for `eVRD + RNPD` (`~15 MB` monthly), `GURS DMR` urban terrain precomputation (`parcel_terrain` where GERK is `null`), `GURS ETN` sales + rentals comparables (`is_market = true`), and `MOL + 12` urban OPN EUP rule curation + monthly geometry hash guard (`status = 'needs_review'`).
-- **Sprint `S53` — Multi-Archetype Classifier & Apartment Engine (_Poljanski nasip 30_):**
-  Ingest `DELI_STAVB + PROSTORI`, ship `classifyPropertyArchetype()` + `200`-subject golden test suite (`100 %` agreement), build `GET /api/buildings/{eid}/units` 2-step selector, canonical `/stavba/{ko}/{stavba}` and `/stanovanje/{ko}/{stavba}/{del}` routes with `subject_key`, composable PDF v4 3-pass engine (`INV-01`..`INV-08`), content-addressed `cadastre.report_cache`, and SKU × Archetype double entitlement gate.
-- **Sprint `S54` — `/cenik`, `/slovar`, `/vodnik`, Admin `Šifranti` & Production Go-Live:**
-  Update `/cenik`, `/slovar` (7 new entries), `/vodnik` (2 flagship guides), Admin `Šifranti in pregled` (`nrp_class`, `OPN EUP` `needs_review`, archetype analytics), verify end-to-end in Stripe sandbox, and switch `PAYMENT_MODE=live` + `sk_live_...` + `MINIMAX_ENABLED=true`.
+### 5.1 Launch Strategy (Path B — Full v1.1 Launch)
+
+`geopodatki.si` remains in `PAYMENT_MODE=test` (Stripe sandbox) until Sprints `S51`–`S54` complete. Staying in sandbox enables a strictly **bottom-up, zero-rework** execution sequence: a single consolidated database migration and worker ETL foundation in `S51`, followed by the pure domain engine and composable PDF v4 in `S52` (built once, with zero throwaway PDF v3 patches), canonical UI routes and selectors in `S53`, and content/admin/deployment/live cutover in `S54`.
+
+### 5.2 Bottom-Up Sprint Sequence
+
+- **Sprint `S51` — Ops Hygiene, Consolidated DB Migration & Worker ETL Ingests:**
+  Ops hygiene (`S51.0`: automated monthly `job_archive` partitions `2026-12`..`2027-12`, Anže email `anze@sluga.me`, `RESEND_API_KEY` verification); single consolidated DB migration (`nrp_class`, `protection_regime`, `report_cache`, `etn_sales`, `etn_rentals`, `deli_stavb`, `prostori`, `parcel_terrain`); and scheduled `apps/worker` ETL ingests (`eVRD/RNPD` `~15 MB` monthly, `ETN` sales + rentals quarterly, `GURS DMR` COGs in RustFS + `parcel_terrain`, `DELI_STAVB/PROSTORI` monthly, and `MOL + 12 OPN` EUP curation with monthly polygon geometry-hash check setting `status = 'needs_review'`).
+- **Sprint `S52` — Pure Domain Engine (`mod-cadastre`) & Composable 3-Pass PDF v4:**
+  Pure domain engine in `packages/mod-cadastre`: universal `subject_key`, `classifyPropertyArchetype()` + `200`-subject golden test suite (`100 %` agreement, `UNKNOWN` operator fallback), `ADR-01` (remove GZ-1C hero KPI, two-row `< 2006` permit/legalization block), `ADR-02` (single-chain buildable clipping `free <= full`, boundary `ST_Distance`), `ADR-03` (`fn_regimes` ZVKD unification), `ADR-08` (lean dataset-level `provenance` + per-claim metadata + freshness guard), `PROSTORI` completeness degradation, 4-condition `ZVEtL`, and 3-tier ETN confidence (`high` / `medium` / `low`). Composable 3-pass PDF v4 (`Block` + `Section` + `ReportTemplate`, `Appendix A`, 5-parcel header/footer fix, `INV-01`..`INV-09`, content-addressed `cadastre.report_cache`, immutable `DOF025` tiles) — built once.
+- **Sprint `S53` — Canonical UI Routes, 2-Step Unit Selector & Entitlement Gate:**
+  `apps/ui` canonical routes (`/stavba/{ko}/{stavba}`, `/stanovanje/{ko}/{stavba}/{del}`, `301` redirects from legacy merged URLs and `/predogled` aliases), `GET /api/buildings/{eid}/units` + 2-step floor/area selector (`nadstropje`, `uporabna` vs. `neto m²`, `PROSTORI` room breakdown, `prostori_completeness`, area filter, `ID znak` escape hatch), explicit user-confirmed parcel bundle (`building:{eid}+parcels:<hash>`), archetype-aware `/povzetek` / `/analiza` / `/cenik`, and SKU × Archetype double entitlement gate (`ADR-07`).
+- **Sprint `S54` — Content Rollout, Admin `Šifranti`, Sandbox E2E, Coolify Deploy & Go-Live:**
+  Update `/slovar` (7 new entries) + publish 2 flagship `/vodnik` guides, add Admin `:3003` _Šifranti in pregled_ (`cadastre.nrp_class`, `OPN EUP` `needs_review` alerts, archetype analytics), run full end-to-end sandbox verification across all 5 archetypes, execute sequential Coolify deploy, and switch `PAYMENT_MODE=live` + `sk_live_...` + `MINIMAX_ENABLED=true`.
 
 ---
 
@@ -213,5 +247,5 @@ The following six stress-test questions are designed for standalone external arc
 2. **2-Step Unit Selection UX (`DELI_STAVB`):** Because Slovenian RPE addresses end at _hišna številka_ and physical apartment doors rarely show GURS `del stavbe` numbers, is grouping `GET /api/buildings/{eid}/units` by `nadstropje` + `uporabna/neto m²` + `PROSTORI` room breakdown (with an area filter and `ID znak` escape hatch) sufficient to prevent wrong-unit purchases?
 3. **Two-Phase ZKGJI Ingestion:** Is running live WFS → PostGIS snapshot-on-demand per bounding box in `S51`–`S52` before graduating to a national `0,5 m`-simplified ZKGJI PostGIS table + on-demand full-res WFS for DXF exports the right trade-off for latency vs. engineering effort?
 4. **Content-Addressed `report_cache` & Immutable `DOF025` Tiles:** Does keying `cadastre.report_cache` on `(subject_key, archetype, report_schema_version, section_set_hash, renderer_version, data_fingerprint)` alongside `dof025/{z}/{x}/{y}@{captureYmd}.jpg` (18-month lifecycle) introduce any subtle staleness or cache-explosion risks?
-5. **PDF v4 3-Pass Paginator & `INV-01`..`INV-08`:** Are invariants `INV-01`..`INV-08` (especially `free <= full`, `minFillRatio >= 0.20`, unique map `content_hash`, zero template-side arithmetic) sufficient to guarantee visual and spatial correctness across all 5 archetypes, or what additional invariant should be added?
+5. **PDF v4 3-Pass Paginator & `INV-01`..`INV-09`:** Are invariants `INV-01`..`INV-09` (especially `free <= full`, `minFillRatio >= 0.20`, unique map `content_hash`, zero template-side arithmetic) sufficient to guarantee visual and spatial correctness across all 5 archetypes, or what additional invariant should be added?
 6. **SKU × Archetype Double Gate & B2B Quotas:** When hiding `dxf_only`, `bundle`, and `deep_opn` for `STANOVANJE` while retaining the 4 retail SKUs and 3 B2B tiers (`Pro`, `Pro+`, `Studio`), how should B2B monthly bundle quotas treat `STANOVANJE` reports vs. `PARCELA` bundles (1:1 credit consumption vs. separate counter)?
