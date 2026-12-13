@@ -23,6 +23,10 @@ const localeTranslation: Record<string, string> = {
 }
 
 function LocaleSwitcher({ locale }: { locale: Locale }) {
+  if (routing.locales.length <= 1) {
+    return null
+  }
+
   return (
     <UseSearchParamsWrapper>
       <SuspensedLocaleSwitcher locale={locale} />

@@ -28,9 +28,9 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
     billingPeriod: "one_off",
     featuresSl: [
       "Zemljevid in javni /povzetek",
-      "Uradna in geometrijska površina",
+      "Uradna in geometrijska površina + urejenost meje",
       "Namenska raba (NRP %) in obstoječi FZ",
-      "Informativni povzetek (1 stran / PDF)",
+      "Informativni povzetek (1 stran / PDF) brez prijave",
     ],
   },
   {
@@ -43,8 +43,8 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
     billingPeriod: "one_off",
     featuresSl: [
       "AutoCAD R2018 DXF v EPSG:3794 (D96/TM)",
-      "Spremljevalna datoteka GPKG",
-      "100 m kontekstni pas",
+      "Spremljevalna datoteka GPKG (parcele, stavbe, raba)",
+      "100 m kontekstni pas okoli parcele",
     ],
   },
   {
@@ -56,9 +56,10 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
     vatRate: null,
     billingPeriod: "one_off",
     featuresSl: [
-      "Celotna analiza legalizacije (GZ-1C)",
-      "Pravila OPN s citati in lokatorji",
-      "Mnenjedajalci, tveganja in naslednji koraki",
+      "Celotna analiza legalizacije (GZ-1 / GZ-1B / GZ-1C) s preverjanjem tlorisa stavb",
+      "3 kompozitni indeksi (0–100) z izključitvenimi omejitvami",
+      "Odprti prostorski podatki: ETN ocena vrednosti, priključni pasovi ZKGJI, LiDAR in FTTH",
+      "Pravila OPN s citati, mnenjedajalci in naslednji koraki",
     ],
   },
   {
@@ -73,8 +74,9 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
     highlightBadgeSl: "Najpogostejša izbira · Prihranite 4,90 €",
     featuresSl: [
       "Prihranek 4,90 € glede na posamezni nakup",
+      "Vključuje celotno Poročilo PDF + kompozitne indekse + odprte prostorske podatke",
       "Velja tudi za združeno gradbeno parcelo do 5 parcel",
-      "Poročilo PDF, DRSV nevarnosti ter DXF in GPKG",
+      "AutoCAD R2018 DXF in GPKG s 100 m kontekstnim pasom",
     ],
   },
   {
@@ -86,9 +88,9 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
     vatRate: null,
     billingPeriod: "one_off",
     featuresSl: [
-      "Verificirana določila 12 mestnih občin po EUP",
-      "Natančni parametri FZ, FI, odmikov in etažnosti",
-      "Celoten paket PDF, DRSV nevarnosti, DXF in GPKG",
+      "Verificirana določila 12 mestnih občin po EUP z dobesednimi členi odloka",
+      "Natančni parametri FZ, FI, odmikov in preostali dovoljeni tloris / BTP",
+      "Celoten paket PDF, kompozitni indeksi, odprti prostorski podatki, DXF in GPKG",
     ],
   },
 ]

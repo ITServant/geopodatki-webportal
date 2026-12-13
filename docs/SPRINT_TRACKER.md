@@ -192,14 +192,48 @@
 
 ### Sprint `S48` — Wave B Open-Data Ingests & Transparent Composite Indices (`ADR-0011`)
 
-- [ ] **S48.1 ETN 3-Year Realized Transaction Medians (`CC BY 4.0`):**
-  - [ ] Ingest GURS ETN data into `cadastre.etn_market_medians` with `n >= 5` sample-size guard and `CC BY 4.0` attribution.
-- [ ] **S48.2 Valhalla / OSRM Walk & Drive Isochrones:**
-  - [ ] Compute travel times (`min`) to nearest `OŠ`, `vrtec`, motorway junction, and `ZD` into `cadastre.parcel_accessibility`.
-- [ ] **S48.3 LiDAR / DMR Slope Shares & Roof PV `kWp`:**
-  - [ ] Compute `> 15 %` and `> 25 %` slope shares (`%`) and roof PV potential (`kWp`) into `cadastre.parcel_lidar_solar`.
-- [ ] **S48.4 AKOS FTTH Fiber Coverage:**
-  - [ ] Ingest AKOS optical broadband coverage into `cadastre.parcel_telecom`.
-- [ ] **S48.5 3 Published-Formula `0–100` Composite Indices:**
-  - [ ] Implement _Gradbeni potencial_, _Komunalna opremljenost in dostopnost_, and _Okoljska varnost_ (`0–100`) with full formula & input transparency in `/vodnik` and `/analiza`.
+- [x] **S48.1 ETN 3-Year Realized Transaction Medians (`CC BY 4.0`):**
+  - [x] Ingest GURS ETN data into `cadastre.etn_market_medians` with `n >= 5` sample-size guard and `CC BY 4.0` attribution.
+- [x] **S48.2 Valhalla / OSRM Walk & Drive Isochrones:**
+  - [x] Compute travel times (`min`) to nearest `OŠ`, `vrtec`, motorway junction, and `ZD` into `cadastre.parcel_accessibility`.
+- [x] **S48.3 LiDAR / DMR Slope Shares & Roof PV `kWp`:**
+  - [x] Compute `> 15 %` and `> 25 %` slope shares (`%`) and roof PV potential (`kWp`) into `cadastre.parcel_lidar_solar`.
+- [x] **S48.4 AKOS FTTH Fiber Coverage:**
+  - [x] Ingest AKOS optical broadband coverage into `cadastre.parcel_telecom`.
+- [x] **S48.5 3 Published-Formula `0–100` Composite Indices:**
+  - [x] Implement _Gradbeni potencial_, _Komunalna opremljenost in dostopnost_, and _Okoljska varnost_ (`0–100`) with full formula & input transparency in `/vodnik` and `/analiza`.
 - **Acceptance Gate (`S48`):** Worker ingest tests green, `ParcelReportV1` `algo_version = 'wave_b_v1'` populated, and published-formula unit tests passing.
+
+---
+
+### Sprint `S49` — Derived Calculations, Index Hardening, Package Entitlements, Legal/Glossary Docs & Admin `:3003` Fix
+
+- [x] **S49.1 Harden Composite Indices & Knock-Out Flags:**
+  - [x] Remove silent neutral defaults; compute `coveragePct` (`0–100`) per index with `"Nezadostna pokritost podatkov za zanesljivo oceno"` below `50 %`.
+  - [x] Replace fragile Slovenian substring matching in _Okoljska varnost_ with structured hazard codes/domains (`serviceLayerKey`, `domain`, `severityRank`).
+  - [x] Add separate deterministic `knockoutFlags` rendered as red warning badges next to `0–100` scores.
+- [x] **S49.2 New Derived Calculations from Existing Ingested Data:**
+  - [x] Remaining Buildable Headroom (`remainingFootprintM2`, `remainingGfaM2`).
+  - [x] Building-Footprint Hazard & Legalization Cross-Check (`STAVBE` vs. DRSV/eVRD/road corridor) updating `buildingMatrix` and `mnenjedajalci`.
+  - [x] Indicative Land Value Band (`p25`/`median`/`p75 × areaOfficialM2` with hazard/slope adjustment, `n >= 5`, labeled `"Informativna tržna ocena (ni uradna cenitev po ZUPPS)"`).
+  - [x] Indicative Utility Connection Cost Range (`ZKGJI` distance bands `0–15 m`, `15–50 m`, `> 50 m`, `"Komunalno neopremljeno"` flag, and non-binding disclaimer).
+  - [x] Solar PV Annual Yield (`kWh/leto`) using GERK `aspect` factor.
+- [x] **S49.3 Package Entitlements, Clean Customer Copy & PDF:**
+  - [x] Enforce clean tier gating across `/povzetek`, `Poročilo o nepremičnini (14,90 €)`, `Celoten paket (19,90 €)`, and `Globinski OPN (39,00 €)` / B2B plans; update `CenikTabbedView.tsx` & `catalog.ts`.
+  - [x] Remove all internal `"Wave B"` and `algo_version = wave_b_v1` strings from customer-facing UI and PDF text (use `"Odprti prostorski podatki"`).
+- [x] **S49.4 Documentation, Glossary (`/slovar`) & Legal Methodology (`/vodnik`):**
+  - [x] Add 6 new terms to `/slovar` and update `/vodnik/kompozitni-indeksi-in-odprti-podatki` with exact formulas, distance cost bands, ETN `n >= 5` rule, and legal disclaimers.
+- [x] **S49.5 Stabilize Admin Control Plane (`:3003`) & Fix Worker Test:**
+  - [x] Gate `<PwaRegister enabled={process.env.NODE_ENV === "production"} />` and ensure `public/sw.js` self-unregisters in non-production so `next dev` never loops on `GET /`.
+  - [x] Fix `syncFursLegalEntityRegistry` mock `fetch` in `apps/worker/src/__tests__/s47-worker-jobs.test.ts`.
+- **Acceptance Gate (`S49`):** `mod-cadastre` + `worker` tests green, `pnpm typecheck` green, `pnpm lint` clean on touched files.
+
+---
+
+### Sprint `S50` — Additional Open Datasets (High-ROI Open Datasets)
+
+- [x] **S50.1 GURS Vrednotenje REN:** Ingest mass-appraisal values / value zones (`cadastre.parcel_valuation_ren`, `s50.ren_valuation_ingest`) as valuation fallback where ETN `n < 5` (`"Informativna posplošena vrednost GURS (ni tržna cenitev)"`).
+- [x] **S50.2 NAP GTFS Transit:** Ingest public bus/rail GTFS stops & frequency (`s50.gtfs_transit_ingest`, extended `cadastre.parcel_accessibility`) into `komunalna_dostopnost` without penalizing when missing.
+- [x] **S50.3 MNVP OPPN / DPN Corridors:** Ingest detailed municipal plans (OPPN) and national spatial plans (DPN) (`cadastre.parcel_spatial_acts`, `s50.oppn_dpn_ingest`) into zoning/legalization and `mnenjedajalci` (`OBCINA` / `MNVP`).
+- [x] **S50.4 GURS RPE Public Road Frontage:** Exact public road category & frontage classification (`cadastre.parcel_road_access`, `s50.road_frontage_compute`) with easement caution (`NO_DIRECT_PUBLIC_ROAD`) when `brez_neposrednega_stika`.
+- **Acceptance Gate (`S50`):** `0005_s50_open_datasets.sql`, `mod-cadastre` (`48` tests) + `worker` (`15` tests) green, `pnpm typecheck` green (`23/23`), `eslint` clean (`0` errors) on all touched files.

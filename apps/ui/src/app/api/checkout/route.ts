@@ -24,6 +24,13 @@ import {
   assertStripeKeyMatchesPaymentMode,
   SandboxKeyMismatchError,
 } from "@/lib/payment-mode"
+import {
+  BETA_ENTITLEMENT_COOKIE,
+  computePromoDiscountedAmount,
+  createEntitlementCookieValue,
+  validatePromoCode,
+  type PromoValidationResult,
+} from "@/lib/promo-entitlement"
 import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
 
 const checkoutRateLimiter = new BoundedRateLimiter(20, 60_000)
@@ -65,6 +72,7 @@ const CheckoutRequestSchema = z.object({
   upgradeFromOrderId: z.string().uuid().optional().nullable(),
   parcelEid: z.string().max(64).optional().nullable(),
   municipality: z.string().max(160).optional().nullable(),
+  promoCode: z.string().max(64).optional().nullable(),
   acquisition: z
     .object({
       utmSource: z.string().max(120).optional(),
@@ -150,6 +158,7 @@ export async function POST(req: NextRequest) {
     upgradeFromOrderId,
     parcelEid,
     municipality,
+    promoCode,
     acquisition,
   } = parsed.data
 
@@ -324,16 +333,6 @@ export async function POST(req: NextRequest) {
     }
     throw err
   }
-  if (isProd && paymentMethod === "card" && !stripeSecret) {
-    return NextResponse.json(
-      {
-        error:
-          "Kartično plačilo Stripe trenutno ni konfigurirano. Uporabite SEPA nakazilo na račun podjetja ali pišite na podpora@geopodatki.si.",
-        code: "STRIPE_ERROR",
-      },
-      { status: 503 }
-    )
-  }
   const orderId = randomUUID()
   let priceVersionId: string | null = null
   const isAnnual =
@@ -346,6 +345,7 @@ export async function POST(req: NextRequest) {
   let taxRegime: "non_vat" | "vat" = "non_vat"
   let parentOrderId: string | null = null
   let resolvedCompanyId: string | null = companyId ?? null
+  let appliedPromo: PromoValidationResult | null = null
   const effectiveBillingMode: "personal" | "company" =
     billingMode ??
     (resolvedCompanyId || (companyName?.trim() && taxNumber?.trim())
@@ -442,6 +442,31 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      if (promoCode?.trim()) {
+        const promoRes = await validatePromoCode(promoCode, {
+          sku,
+          consume: true,
+          client,
+        })
+        if (!promoRes.valid) {
+          return NextResponse.json(
+            {
+              error:
+                promoRes.errorMessage ??
+                "Promocijska koda ni veljavna ali je potekla.",
+              code: "INVALID_PROMO_CODE",
+            },
+            { status: 400 }
+          )
+        }
+        appliedPromo = promoRes
+        amountEur = computePromoDiscountedAmount(
+          amountEur,
+          promoRes.discountType ?? "free_100",
+          promoRes.discountValue ?? 100
+        )
+      }
+
       // Resolve/upsert company for Level 1/2/3 billing snapshot
       if (
         effectiveBillingMode === "company" &&
@@ -512,22 +537,32 @@ export async function POST(req: NextRequest) {
               buyerEmail: buyerEmail ?? null,
             }
 
-      const paymentState =
-        paymentMethod === "bank_transfer" ? "awaiting_bank_transfer" : "pending"
+      const isZeroEurPromo = Boolean(appliedPromo && amountEur <= 0)
+      const effectivePaymentMethod = isZeroEurPromo
+        ? "promo_100"
+        : paymentMethod
+      const paymentState = isZeroEurPromo
+        ? "paid"
+        : paymentMethod === "bank_transfer"
+          ? "awaiting_bank_transfer"
+          : "pending"
+
+      const nowDate = new Date()
+      const nowIso = nowDate.toISOString()
 
       await client.query(
         `INSERT INTO ops.order_ext (
            order_id, parent_order_id, user_id, parcel_eid, tax_regime, payment_method, payment_state,
            price_version_id, acquisition, company_id, billing_company_id, billing_snapshot_json,
-           deep_opn_applied, is_test_mode
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::jsonb, $13, $14)`,
+           deep_opn_applied, is_test_mode, paid_at, proforma_status, promo_code_id, promo_code
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18)`,
         [
           orderId,
           parentOrderId,
           sessionUserId,
           parcelEid ?? null,
           taxRegime,
-          paymentMethod,
+          effectivePaymentMethod,
           paymentState,
           priceVersionId,
           JSON.stringify(enrichedAcquisition),
@@ -536,6 +571,10 @@ export async function POST(req: NextRequest) {
           JSON.stringify(billingSnapshot),
           deepOpnApplied,
           isTestMode,
+          isZeroEurPromo ? nowIso : null,
+          isZeroEurPromo ? "not_applicable" : null,
+          appliedPromo?.promoCodeId ?? null,
+          appliedPromo?.code ?? null,
         ]
       )
     } catch (err) {
@@ -553,6 +592,78 @@ export async function POST(req: NextRequest) {
         { status: 503 }
       )
     }
+  } else if (promoCode?.trim()) {
+    const promoRes = await validatePromoCode(promoCode, {
+      sku,
+      consume: true,
+    })
+    if (!promoRes.valid) {
+      return NextResponse.json(
+        {
+          error:
+            promoRes.errorMessage ??
+            "Promocijska koda ni veljavna ali je potekla.",
+          code: "INVALID_PROMO_CODE",
+        },
+        { status: 400 }
+      )
+    }
+    appliedPromo = promoRes
+    amountEur = computePromoDiscountedAmount(
+      amountEur,
+      promoRes.discountType ?? "free_100",
+      promoRes.discountValue ?? 100
+    )
+  }
+
+  if (appliedPromo && amountEur <= 0) {
+    // Zero-EUR (free_100 / 100% discount): bypass Stripe & Minimax accounting_outbox, unlock immediately
+    const response = NextResponse.json({
+      orderId,
+      priceVersionId,
+      taxRegime,
+      paymentMethod: "promo_100",
+      paymentState: "paid",
+      amountEur: 0,
+      promoCode: appliedPromo.code,
+      unlocked: true,
+      taxClause: NON_VAT_PRICE_LABEL,
+      message:
+        "Promocijska koda sprejeta: 100 % popust (0,00 €). Dostop je takoj odklenjen.",
+    })
+
+    try {
+      const token = createEntitlementCookieValue(
+        appliedPromo.code,
+        "all",
+        parcelEid?.trim() ? [parcelEid.trim()] : [],
+        appliedPromo.maxUnlocks ?? 3
+      )
+      response.cookies.set(BETA_ENTITLEMENT_COOKIE, token, {
+        httpOnly: true,
+        secure:
+          process.env.NODE_ENV === "production" &&
+          process.env.DISABLE_HTTPS_REDIRECT !== "true",
+        sameSite: "lax",
+        path: "/",
+        maxAge: 7 * 24 * 60 * 60,
+      })
+    } catch {
+      // If signing secret is not configured in unit tests, order_ext paid_at + orderId still grants access
+    }
+
+    return response
+  }
+
+  if (isProd && paymentMethod === "card" && !stripeSecret) {
+    return NextResponse.json(
+      {
+        error:
+          "Kartično plačilo Stripe trenutno ni konfigurirano. Uporabite SEPA nakazilo na račun podjetja ali pišite na podpora@geopodatki.si.",
+        code: "STRIPE_ERROR",
+      },
+      { status: 503 }
+    )
   }
 
   if (paymentMethod === "bank_transfer") {

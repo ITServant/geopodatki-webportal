@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import { formatDateSI } from "@/lib/format-si"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
+import { resolveAdministrativeMunicipality } from "@/lib/gurs-wfs"
 import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import { getTrustedClientIp } from "@/lib/rate-limit"
 import { buildUnicodeSummaryPdf } from "@/lib/unicode-summary-pdf"
@@ -100,12 +101,20 @@ export async function GET(
     )
   }
 
-  const spatialExtras = await loadParcelSpatialExtras(summary)
+  const [spatialExtras, resolvedMunicipality] = await Promise.all([
+    loadParcelSpatialExtras(summary),
+    resolveAdministrativeMunicipality({
+      koId: summary.koId,
+      koName: summary.koName,
+      centroidD96: [summary.centroidD96X, summary.centroidD96Y],
+      currentMunicipality: summary.municipality,
+    }),
+  ])
   const drsvSummaryText =
     spatialExtras.drsvHazards.length > 0
       ? spatialExtras.drsvHazards
           .slice(0, 2)
-          .map((h) => h.labelSl)
+          .map((h) => h.labelSl.replaceAll(/\(\s*\)/g, "").trim())
           .join(", ")
       : "brez zaznanih aktivnih prekrivanj"
   const opnEupSummaryText = spatialExtras.opnEupCode
@@ -118,7 +127,7 @@ export async function GET(
       koId: summary.koId,
       koName: summary.koName,
       parcelNumber: summary.parcelNumber,
-      municipality: summary.municipality,
+      municipality: resolvedMunicipality,
       areaOfficialM2: summary.areaOfficialM2,
       areaGeomM2: summary.areaGeomM2,
       areaDeltaPct: summary.areaDeltaPct,

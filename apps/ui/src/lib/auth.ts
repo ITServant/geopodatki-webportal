@@ -7,7 +7,7 @@ import {
   sessionMiddleware,
 } from "better-auth/api"
 import { deleteSessionCookie, setSessionCookie } from "better-auth/cookies"
-import { customSession } from "better-auth/plugins"
+import { customSession, magicLink } from "better-auth/plugins"
 import type { ReadonlyHeaders } from "next/dist/server/web/spec-extension/adapters/headers"
 import { z } from "zod"
 
@@ -456,6 +456,53 @@ export const auth = betterAuth({
       rpID: authRpId,
       rpName: "geopodatki.si",
       origin: authBaseUrl,
+    }) as unknown as BetterAuthPlugin,
+    magicLink({
+      sendMagicLink: async ({ email, url }) => {
+        const resendKey = process.env.RESEND_API_KEY?.trim()
+        const from =
+          process.env.EMAIL_FROM?.trim() ||
+          process.env.SMTP_FROM?.trim() ||
+          "geopodatki.si <podpora@geopodatki.si>"
+        const subject = "Prijava v vaš poslovni račun geopodatki.si"
+        const html = `
+          <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1f2937;">
+            <h2 style="margin-bottom: 12px;">Enoklikna prijava v geopodatki.si</h2>
+            <p>Za neposreden dostop do vašega računa, naročil in predračunov kliknite spodnji gumb:</p>
+            <p style="margin: 24px 0;">
+              <a href="${url}" style="background-color: #b45309; color: #ffffff; padding: 12px 24px; border-radius: 9999px; text-decoration: none; font-weight: 600;">
+                Odprite moj račun (/racun)
+              </a>
+            </p>
+            <p style="font-size: 12px; color: #6b7280;">Povezava je veljavna 15 minut. Če prijave niste zahtevali vi, to sporočilo prezrite.</p>
+          </div>
+        `
+        if (resendKey) {
+          try {
+            await fetch("https://api.resend.com/emails", {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${resendKey}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                from,
+                to: [email],
+                subject,
+                html,
+              }),
+            })
+          } catch (err) {
+            console.error("[auth] Resend magic-link failed:", err)
+          }
+
+          return
+        }
+        console.info("[auth] Magic link generated (no RESEND_API_KEY):", {
+          email,
+          url,
+        })
+      },
     }) as unknown as BetterAuthPlugin,
   ],
 })

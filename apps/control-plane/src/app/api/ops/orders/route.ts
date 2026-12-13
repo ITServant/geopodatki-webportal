@@ -64,15 +64,15 @@ export async function GET(req: NextRequest) {
               o.parent_order_id,
               o.created_at,
               o.acquisition->>'buyerEmail' AS buyer_email,
-              COALESCE(p.sku, o.price_version_id::text) AS sku,
-              COALESCE(pv.unit_amount_cents, 0) AS unit_amount_cents,
+              COALESCE(p.sku, pv.sku, o.price_version_id::text) AS sku,
+              COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
               ao.status AS minimax_status,
               ao.invoice_number AS minimax_invoice_number,
               c.legal_name AS billing_company_name,
               c.tax_number AS billing_company_tax_number
        FROM ops.order_ext o
        LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
-       LEFT JOIN pricing.product p ON p.id = pv.product_id
+       LEFT JOIN pricing.product p ON p.sku = pv.sku
        LEFT JOIN ops.accounting_outbox ao ON ao.order_id = o.order_id
        LEFT JOIN ops.company c ON c.id = o.billing_company_id
        WHERE ($1::boolean OR COALESCE(o.is_test_mode, false) = false)
@@ -80,12 +80,27 @@ export async function GET(req: NextRequest) {
        LIMIT 60`,
       [includeTest]
     ),
-    sql.query<{ ytd_eur: string | number }>(
-      `SELECT COALESCE(ytd_eur, 0) AS ytd_eur
-       FROM ops.revenue_ytd
-       WHERE calendar_year = date_trunc('year', now())
-       LIMIT 1`
-    ),
+    (async () => {
+      try {
+        return await sql.query<{ ytd_eur: string | number }>(
+          `SELECT COALESCE(ytd_eur, 0) AS ytd_eur
+           FROM ops.revenue_ytd
+           WHERE calendar_year = date_trunc('year', now())
+           LIMIT 1`
+        )
+      } catch {
+        try {
+          return await sql.query<{ ytd_eur: string | number }>(
+            `SELECT COALESCE(ytd_eur, 0) AS ytd_eur
+             FROM ops.revenue_ytd
+             WHERE tax_year = EXTRACT(YEAR FROM now() AT TIME ZONE 'Europe/Ljubljana')::int
+             LIMIT 1`
+          )
+        } catch {
+          return { rows: [] }
+        }
+      }
+    })(),
     sql.query<{ key: string; value: number }>(
       `SELECT key, (value::text)::numeric AS value
        FROM ops.policy
@@ -104,6 +119,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     orders: ordersRes.rows,
+    totalOrdersCount: ordersRes.rows.length,
     ytdEur,
     vatThresholdEur: threshold,
     alertPct,
@@ -111,6 +127,106 @@ export async function GET(req: NextRequest) {
     criticalAlertTriggered: pctUsed >= 90,
     includeTest,
   })
+}
+
+const OrderPatchSchema = z.object({
+  orderId: z.string().uuid(),
+  action: z.enum(["mark_paid"]).optional().default("mark_paid"),
+})
+
+export async function PATCH(req: NextRequest) {
+  const csrfErr = verifySameOrigin(req)
+  if (csrfErr) return csrfErr
+
+  const auth = await authorizeControlPlaneOperator(req.headers)
+  if (!auth.authorized) {
+    return authErrorResponse(auth)
+  }
+
+  const sql = getOpsSqlExecutor()
+  if (!sql) {
+    return NextResponse.json(
+      { error: "DATABASE_URL_APP is not configured" },
+      { status: 503 }
+    )
+  }
+
+  let body: unknown
+  try {
+    body = await req.json()
+  } catch {
+    return NextResponse.json({ error: "Neveljaven JSON" }, { status: 400 })
+  }
+
+  const parsed = OrderPatchSchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Neveljavni podatki naročila" },
+      { status: 400 }
+    )
+  }
+
+  const { orderId } = parsed.data
+  const actorId = auth.actor ?? "operator"
+
+  const updated = await sql.query<{
+    order_id: string
+    user_id: string | null
+    payment_method: string
+    sku: string | null
+  }>(
+    `UPDATE ops.order_ext o
+     SET payment_state = 'paid',
+         paid_at = COALESCE(paid_at, now()),
+         proforma_status = CASE
+           WHEN proforma_status IS NOT NULL AND proforma_status <> 'not_applicable'
+             THEN 'paid'
+           ELSE proforma_status
+         END
+     FROM pricing.price_version pv
+     WHERE o.order_id = $1
+       AND pv.id = o.price_version_id
+     RETURNING o.order_id, o.user_id, o.payment_method, pv.sku`,
+    [orderId]
+  )
+
+  const row = updated.rows[0]
+  if (!row) {
+    return NextResponse.json({ error: "Naročilo ni najdeno" }, { status: 404 })
+  }
+
+  if (row.user_id && row.sku) {
+    try {
+      await sql.query(
+        `UPDATE ops.subscription
+         SET status = 'active', updated_at = now()
+         WHERE user_id = $1 AND sku = $2 AND status = 'incomplete'`,
+        [row.user_id, row.sku]
+      )
+      await sql.query(
+        `UPDATE ops.credit_pack_balance
+         SET credits_remaining = credits_total
+         WHERE order_id = $1 AND credits_remaining = 0`,
+        [orderId]
+      )
+    } catch {
+      // Optional activation
+    }
+  }
+
+  await executeModOpsCommand(sql, {
+    commandName: "order.mark_bank_paid",
+    idempotencyKey: `mark-paid:${orderId}`,
+    actorId,
+    actorRole: "Operator",
+    payload: {
+      orderId,
+      paymentMethod: row.payment_method,
+      manualMarkPaid: true,
+    },
+  })
+
+  return NextResponse.json({ ok: true, orderId, paymentState: "paid" })
 }
 
 export async function POST(req: NextRequest) {

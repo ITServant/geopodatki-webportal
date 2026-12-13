@@ -8,7 +8,7 @@ const APP_SLUG =
     ?.toLowerCase()
     .replaceAll(/[^a-z0-9-]/g, "-") || "app"
 const CACHE_PREFIX = `${APP_SLUG}-`
-const CACHE_VERSION = "v1"
+const CACHE_VERSION = "v2"
 const STATIC_CACHE = `${CACHE_PREFIX}static-${CACHE_VERSION}`
 const PAGE_CACHE = `${CACHE_PREFIX}pages-${CACHE_VERSION}`
 const API_CACHE = `${CACHE_PREFIX}api-${CACHE_VERSION}`
@@ -21,7 +21,6 @@ self.addEventListener("install", (event) => {
     caches.open(STATIC_CACHE).then((cache) => {
       return cache.addAll([
         "/",
-        "/en",
         "/favicon.ico",
         "/favicon.svg",
         "/manifest.json",
@@ -59,6 +58,17 @@ self.addEventListener("fetch", (event) => {
   // Skip non-GET requests and browser extensions
   if (request.method !== "GET") return
   if (!url.protocol.startsWith("http")) return
+
+  // Never intercept Next.js dev/HMR/RSC streams or auth session endpoints
+  if (
+    url.pathname.startsWith("/_next/") ||
+    url.pathname.startsWith("/api/auth/") ||
+    url.searchParams.has("_rsc") ||
+    request.headers.get("RSC") === "1" ||
+    request.headers.get("Accept")?.includes("text/event-stream")
+  ) {
+    return
+  }
 
   // ── Static assets (JS, CSS, images, fonts) ──
   if (

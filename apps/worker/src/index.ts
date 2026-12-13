@@ -45,7 +45,28 @@ import {
 } from "./outbox-worker.js"
 import { runPisrsWatchdog } from "./pisrs-watch.js"
 import { reconcileRevolutSepaTransactions } from "./revolut-sepa-reconciler.js"
+import {
+  computePublicRoadFrontage,
+  ingestGursValuationRen,
+  ingestMnvpOppnDpn,
+  ingestNapGtfsTransit,
+  type GtfsStopInput,
+  type GtfsTransitTarget,
+  type GursValuationRenInput,
+  type MnvpSpatialActInput,
+  type PublicRoadFrontageInput,
+} from "./s50-open-datasets-ingest.js"
 import { runSepaProformaLifecycle } from "./sepa-proforma-lifecycle.js"
+import {
+  ingestAkosTelecomCoverage,
+  ingestEtnMarketMedians,
+  ingestParcelAccessibility,
+  ingestParcelLidarSolar,
+  type AkosTelecomInput,
+  type EtnTransactionInput,
+  type ParcelAccessibilityTarget,
+  type ParcelLidarInput,
+} from "./wave-b-ingest.js"
 
 const execFileAsync = promisify(execFile)
 
@@ -83,6 +104,14 @@ export function createWorkerRunner(
       "furs.sync_registry",
       "legal.pisrs_watch",
       "sepa.proforma_lifecycle",
+      "waveb.etn_ingest",
+      "waveb.accessibility_compute",
+      "waveb.lidar_solar_compute",
+      "waveb.akos_telecom_ingest",
+      "s50.ren_valuation_ingest",
+      "s50.road_frontage_compute",
+      "s50.gtfs_transit_ingest",
+      "s50.oppn_dpn_ingest",
     ],
     idleIntervalMs: 5000,
     busyIntervalMs: 250,
@@ -333,6 +362,160 @@ export function createWorkerRunner(
     "minimax.sync_outbox",
     async (_payload: Record<string, unknown>, _ctx: JobHandlerContext) => {
       await processMinimaxAccountingOutbox({ sql, logger })
+    }
+  )
+
+  runner.registerHandler(
+    "waveb.etn_ingest",
+    async (
+      payload: {
+        transactions?: readonly EtnTransactionInput[]
+        csvText?: string
+        etnCsvUrl?: string
+      },
+      _ctx: JobHandlerContext
+    ) => {
+      await ingestEtnMarketMedians({
+        geoSql,
+        transactions: payload?.transactions,
+        csvText: payload?.csvText,
+        etnCsvUrl: payload?.etnCsvUrl,
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "waveb.accessibility_compute",
+    async (
+      payload: {
+        targets?: readonly ParcelAccessibilityTarget[]
+        valhallaUrl?: string
+        osrmUrl?: string
+      },
+      _ctx: JobHandlerContext
+    ) => {
+      await ingestParcelAccessibility({
+        geoSql,
+        targets: payload?.targets ?? [],
+        valhallaUrl: payload?.valhallaUrl,
+        osrmUrl: payload?.osrmUrl,
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "waveb.lidar_solar_compute",
+    async (
+      payload: { parcels?: readonly ParcelLidarInput[] },
+      _ctx: JobHandlerContext
+    ) => {
+      await ingestParcelLidarSolar({
+        geoSql,
+        parcels: payload?.parcels ?? [],
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "waveb.akos_telecom_ingest",
+    async (
+      payload: {
+        records?: readonly AkosTelecomInput[]
+        csvText?: string
+        akosUrl?: string
+        snapshotDate?: string
+      },
+      _ctx: JobHandlerContext
+    ) => {
+      await ingestAkosTelecomCoverage({
+        geoSql,
+        records: payload?.records,
+        csvText: payload?.csvText,
+        akosUrl: payload?.akosUrl,
+        snapshotDate: payload?.snapshotDate,
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "s50.ren_valuation_ingest",
+    async (
+      payload: {
+        records?: readonly GursValuationRenInput[]
+        csvText?: string
+        renUrl?: string
+      },
+      _ctx: JobHandlerContext
+    ) => {
+      await ingestGursValuationRen({
+        geoSql,
+        records: payload?.records,
+        csvText: payload?.csvText,
+        renUrl: payload?.renUrl,
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "s50.road_frontage_compute",
+    async (
+      payload: {
+        targets?: readonly PublicRoadFrontageInput[]
+        rpeWfsUrl?: string
+      },
+      _ctx: JobHandlerContext
+    ) => {
+      await computePublicRoadFrontage({
+        geoSql,
+        targets: payload?.targets,
+        rpeWfsUrl: payload?.rpeWfsUrl,
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "s50.gtfs_transit_ingest",
+    async (
+      payload: {
+        targets?: readonly GtfsTransitTarget[]
+        stops?: readonly GtfsStopInput[]
+        gtfsCsvText?: string
+        gtfsStopsUrl?: string
+      },
+      _ctx: JobHandlerContext
+    ) => {
+      await ingestNapGtfsTransit({
+        geoSql,
+        targets: payload?.targets,
+        stops: payload?.stops,
+        gtfsCsvText: payload?.gtfsCsvText,
+        gtfsStopsUrl: payload?.gtfsStopsUrl,
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "s50.oppn_dpn_ingest",
+    async (
+      payload: {
+        records?: readonly MnvpSpatialActInput[]
+        mnvpWfsUrl?: string
+      },
+      _ctx: JobHandlerContext
+    ) => {
+      await ingestMnvpOppnDpn({
+        geoSql,
+        records: payload?.records,
+        mnvpWfsUrl: payload?.mnvpWfsUrl,
+        logger,
+      })
     }
   )
 

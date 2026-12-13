@@ -12,16 +12,30 @@ import {
   computeWaveADerivedMetrics,
   getOrComputeWaveADerivedMetrics,
 } from "./wave-a-derived.js"
+import {
+  WAVE_B_ALGO_VERSION,
+  buildWaveBSummary,
+  loadWaveBParcelData,
+  type EtnRawRow,
+} from "./wave-b-indices.js"
 import type { GeoSqlClient } from "../adapters/geohub-drsv-client.js"
 import {
   ParcelReportV1Schema,
+  type ParcelReportAccessibility,
   type ParcelReportHazardClass,
+  type ParcelReportLidarSolar,
+  type ParcelReportRoadAccess,
+  type ParcelReportSpatialAct,
+  type ParcelReportTelecom,
   type ParcelReportUtility,
   type ParcelReportV1,
+  type ParcelReportValuationRen,
+  type ParcelReportWaveB,
 } from "../contracts/parcel-report-v1.js"
 import { formatFZ, formatParcelNo } from "../format/slovenian.js"
+import { isCityMunicipalityName } from "../opn/deep-opn-resolver.js"
 
-export const PARCEL_REPORT_ALGO_VERSION = "s43.0"
+export const PARCEL_REPORT_ALGO_VERSION = WAVE_B_ALGO_VERSION
 
 const ALL_UTILITY_KINDS = [
   "road",
@@ -45,6 +59,8 @@ const RAW_HAZARD_CODE_LABELS_SL: Record<string, string> = {
 export interface RawHazardPolygonInput {
   domain: ParcelReportHazardClass["domain"]
   rawCode?: string | null
+  serviceLayerKey?: string | null
+  severityRank?: number | null
   labelSl: string
   intersectAreaM2?: number | null
   intersectSharePct?: number | null
@@ -62,6 +78,15 @@ export interface BuildParcelReportDataInput extends ElaborateV1Input {
   neighborhood150m?: NonNullable<
     ParcelReportV1["derivedMetrics"]
   >["neighborhood150m"]
+  waveB?: ParcelReportWaveB | null
+  etnMarketMedian?: EtnRawRow | null
+  valuationRen?: ParcelReportValuationRen | null
+  roadAccess?: ParcelReportRoadAccess | null
+  spatialActs?: readonly ParcelReportSpatialAct[]
+  accessibility?: ParcelReportAccessibility | null
+  lidarSolar?: ParcelReportLidarSolar | null
+  telecom?: ParcelReportTelecom | null
+  buildingFootprintAffectedDomains?: Record<string, readonly string[]>
 }
 
 export function normalizeHazardClassLabel(
@@ -95,6 +120,9 @@ export function deduplicateAndGroupHazards(
     if (!existing) {
       grouped.set(key, {
         domain: item.domain,
+        rawCode: item.rawCode ?? null,
+        serviceLayerKey: item.serviceLayerKey ?? null,
+        severityRank: item.severityRank ?? null,
         probabilityClass,
         labelSl: probabilityClass,
         intersectAreaM2: area,
@@ -103,6 +131,15 @@ export function deduplicateAndGroupHazards(
       })
     } else {
       existing.polygonCount += 1
+      if (
+        item.severityRank !== null &&
+        item.severityRank !== undefined &&
+        (existing.severityRank === null ||
+          existing.severityRank === undefined ||
+          item.severityRank > existing.severityRank)
+      ) {
+        existing.severityRank = item.severityRank
+      }
       if (area !== null) {
         existing.intersectAreaM2 = Number(
           ((existing.intersectAreaM2 ?? 0) + area).toFixed(2)
@@ -187,32 +224,6 @@ export function buildParcelReportFromData(
     (b) => b.extensionSuspected
   )
 
-  const buildingMatrix = input.buildings.map((b) =>
-    evaluateBuildingAgainstRegimes(b, regimes, {
-      evidenceClass: elaborate.legalizationReadiness.evidenceClass,
-      availableEvidenceCount,
-      extensionSuspected,
-    })
-  )
-
-  const unreviewedProposed = regimes.some(
-    (r) => r.status === "proposed" && (!r.reviewedBy || !r.reviewedAt)
-  )
-  const unreviewedAny = regimes.some(
-    (r) => r.status !== "repealed" && (!r.reviewedBy || !r.reviewedAt)
-  )
-  const unreviewedRegimeBadgeSl = unreviewedProposed
-    ? "Nepreverjeno pravilo — predlog v obravnavi"
-    : unreviewedAny
-      ? "Nepreverjeno pravilo"
-      : null
-
-  const reviewedDates = regimes
-    .map((r) => r.reviewedAt)
-    .filter((d): d is string => Boolean(d))
-    .sort((a, b) => a.localeCompare(b))
-  const legalVerifiedAt = reviewedDates.at(-1) ?? null
-
   const rawHazards: RawHazardPolygonInput[] = [...(input.rawHazards ?? [])]
   if (rawHazards.length === 0) {
     if (input.arsoHazards.floodHazard) {
@@ -250,6 +261,122 @@ export function buildParcelReportFromData(
     }
   }
 
+  const hazardClasses = deduplicateAndGroupHazards(rawHazards)
+
+  const buildingMatrix = input.buildings.map((b) => {
+    const baseEval = evaluateBuildingAgainstRegimes(b, regimes, {
+      evidenceClass: elaborate.legalizationReadiness.evidenceClass,
+      availableEvidenceCount,
+      extensionSuspected,
+    })
+
+    const explicitDomains =
+      input.buildingFootprintAffectedDomains?.[b.stavbaEid]
+    let affectedDomains: string[] = []
+    const crossCheckDomains = new Set(["flood", "water_protection", "heritage"])
+    if (explicitDomains) {
+      affectedDomains = [...explicitDomains]
+    } else {
+      for (const h of hazardClasses) {
+        if (
+          crossCheckDomains.has(h.domain) &&
+          (h.intersectSharePct === null || h.intersectSharePct >= 50)
+        ) {
+          affectedDomains.push(h.domain)
+        }
+      }
+      if (input.roadCorridor) {
+        affectedDomains.push("road_corridor")
+      }
+    }
+
+    const parcelHasRelevantHazards =
+      hazardClasses.some((h) => crossCheckDomains.has(h.domain)) ||
+      Boolean(input.roadCorridor)
+
+    const buildingFootprintDirectlyAffected = affectedDomains.length > 0
+    const parcelCornerOnly =
+      !buildingFootprintDirectlyAffected && parcelHasRelevantHazards
+
+    const DOMAIN_LABEL_SL: Record<string, string> = {
+      flood: "poplavna zaščita",
+      water_protection: "vodovarstvena zaščita",
+      heritage: "kulturna dediščina",
+      road_corridor: "varovalni pas ceste",
+      landslide: "plazovitost",
+      nature: "varstvo narave",
+    }
+    const formatAffectedDomainsSl = (domains: readonly string[]): string => {
+      const hasFlood = domains.includes("flood")
+      const hasWaterProt = domains.includes("water_protection")
+      const parts: string[] = []
+      if (hasFlood && hasWaterProt) {
+        parts.push("poplavna in vodovarstvena zaščita")
+      } else if (hasFlood) {
+        parts.push("poplavna zaščita")
+      } else if (hasWaterProt) {
+        parts.push("vodovarstvena zaščita")
+      }
+      for (const d of domains) {
+        if (d === "flood" || d === "water_protection") continue
+        parts.push(DOMAIN_LABEL_SL[d] ?? d)
+      }
+
+      return parts.join(", ")
+    }
+
+    const summarySl = buildingFootprintDirectlyAffected
+      ? `Tloris stavbe neposredno sega v območje omejitev (${formatAffectedDomainsSl(affectedDomains)}).`
+      : parcelCornerOnly
+        ? "Omejitev zadeva le rob parcele; tloris evidentirane stavbe ni neposredno prizadet."
+        : "Tloris stavbe ni v območju zaznanih omejitev."
+
+    return {
+      ...baseEval,
+      hazardCrossCheck: {
+        buildingFootprintDirectlyAffected,
+        parcelCornerOnly,
+        affectedDomains,
+        summarySl,
+      },
+    }
+  })
+
+  // Update mnenjedajalci basis with building-footprint cross-check precision
+  if (buildingMatrix.length > 0) {
+    const anyDirect = buildingMatrix.some(
+      (bm) => bm.hazardCrossCheck?.buildingFootprintDirectlyAffected
+    )
+    const anyCornerOnly = buildingMatrix.some(
+      (bm) => bm.hazardCrossCheck?.parcelCornerOnly
+    )
+    for (const m of elaborate.legalizationReadiness.mnenjedajalci) {
+      if (anyDirect) {
+        m.basis = `${m.basis} (neposreden vpliv na tloris stavbe)`
+      } else if (anyCornerOnly) {
+        m.basis = `${m.basis} (vpliv omejen na rob parcele izven tlorisa stavbe)`
+      }
+    }
+  }
+
+  const unreviewedProposed = regimes.some(
+    (r) => r.status === "proposed" && (!r.reviewedBy || !r.reviewedAt)
+  )
+  const unreviewedAny = regimes.some(
+    (r) => r.status !== "repealed" && (!r.reviewedBy || !r.reviewedAt)
+  )
+  const unreviewedRegimeBadgeSl = unreviewedProposed
+    ? "Nepreverjeno pravilo — predlog v obravnavi"
+    : unreviewedAny
+      ? "Nepreverjeno pravilo"
+      : null
+
+  const reviewedDates = regimes
+    .map((r) => r.reviewedAt)
+    .filter((d): d is string => Boolean(d))
+    .sort((a, b) => a.localeCompare(b))
+  const legalVerifiedAt = reviewedDates.at(-1) ?? null
+
   const nrpBreakdown =
     input.nrpBreakdown ??
     (elaborate.zoning.nrpCode
@@ -263,8 +390,86 @@ export function buildParcelReportFromData(
         ]
       : [])
 
+  const utilityDistances = buildCanonicalUtilityProfile(input.utilities)
+  const derivedMetrics =
+    input.derivedMetrics ??
+    computeWaveADerivedMetrics({
+      elaborateInput: input,
+      parcelRingD96: input.parcelRingD96,
+      roadSharedBoundaryM: input.roadSharedBoundaryM,
+      isCornerParcel: input.isCornerParcel,
+      linkedParcelEids: input.linkedParcelEids,
+      neighborhood150m: input.neighborhood150m,
+    })
+
+  const parseOpnNumeric = (paramKey: string): number | null => {
+    const rule = input.opnRules.find((r) =>
+      r.parameter.toUpperCase().includes(paramKey)
+    )
+    if (!rule) return null
+    const n = Number(rule.value.replace(",", ".").replaceAll(/[^\d.]/g, ""))
+
+    return Number.isFinite(n) && n > 0 ? n : null
+  }
+
+  const fzMax = parseOpnNumeric("FZ")
+  const fiMax = parseOpnNumeric("FI")
+  const existingFootprintM2 = input.buildings.reduce(
+    (s, b) => s + (b.footprintAreaM2 ?? 0),
+    0
+  )
+  const existingGfaM2 = input.buildings.reduce(
+    (s, b) => s + (b.footprintAreaM2 ?? 0) * Math.max(1, b.floors ?? 1),
+    0
+  )
+
+  const spatialActs = input.spatialActs ?? []
+  for (const act of spatialActs) {
+    if (act.actType === "OPPN") {
+      elaborate.legalizationReadiness.mnenjedajalci.push({
+        agency: "OBCINA",
+        basis: `Občinski podrobni prostorski načrt (${act.actCode}: ${act.actTitle}, status: ${act.status})`,
+        severity: "caution",
+      })
+    } else if (act.actType === "DPN") {
+      elaborate.legalizationReadiness.mnenjedajalci.push({
+        agency: "MNVP",
+        basis: `Državni prostorski načrt (${act.actCode}: ${act.actTitle}, status: ${act.status})`,
+        severity: "caution",
+      })
+    }
+  }
+
+  const waveB =
+    input.waveB ??
+    buildWaveBSummary({
+      areaOfficialM2: elaborate.parcel.areaOfficialM2,
+      boundaryStatus: elaborate.parcel.boundaryStatus,
+      nrpBreakdown,
+      utilityDistances,
+      hazardClasses,
+      derivedMetrics,
+      slopeDeg: input.terrain.slopeDeg,
+      aspect: input.terrain.aspect,
+      etnMarketMedian: input.etnMarketMedian,
+      valuationRen: input.valuationRen,
+      roadAccess: input.roadAccess,
+      spatialActs,
+      accessibility: input.accessibility,
+      lidarSolar: input.lidarSolar,
+      telecom: input.telecom,
+      roadCorridor: input.roadCorridor,
+      zgsForestZone: input.zgsForestZone ?? null,
+      fzMax,
+      fiMax,
+      existingFootprintM2,
+      existingGfaM2,
+      hasExistingBuilding: input.buildings.length > 0,
+    })
+
   return ParcelReportV1Schema.parse({
     schemaVersion: "1.0",
+    algoVersion: WAVE_B_ALGO_VERSION,
     generatedAt: elaborate.generatedAt,
     snapshotId: elaborate.snapshotId,
     crs: "EPSG:3794",
@@ -286,24 +491,16 @@ export function buildParcelReportFromData(
     existingFzFormatted: formatFZ(elaborate.geometry.existingFz),
     eupCode: elaborate.zoning.eupCode,
     nrpBreakdown,
-    utilityDistances: buildCanonicalUtilityProfile(input.utilities),
-    hazardClasses: deduplicateAndGroupHazards(rawHazards),
+    utilityDistances,
+    hazardClasses,
     legalizationEvidenceClass: elaborate.legalizationReadiness.evidenceClass,
     legalizationStatus: elaborate.legalizationReadiness.existenceTest2005,
     legalRulesHash: shortHash,
     legalVerifiedAt,
     unreviewedRegimeBadgeSl,
     buildingMatrix,
-    derivedMetrics:
-      input.derivedMetrics ??
-      computeWaveADerivedMetrics({
-        elaborateInput: input,
-        parcelRingD96: input.parcelRingD96,
-        roadSharedBoundaryM: input.roadSharedBoundaryM,
-        isCornerParcel: input.isCornerParcel,
-        linkedParcelEids: input.linkedParcelEids,
-        neighborhood150m: input.neighborhood150m,
-      }),
+    derivedMetrics,
+    waveB,
     legacyReport: elaborate,
   })
 }
@@ -313,6 +510,47 @@ export interface BuildParcelReportOptions {
   mergedEids?: string[]
   data?: BuildParcelReportDataInput
   algoVersion?: string
+}
+
+function isStaleCachedParcelReport(report: ParcelReportV1): boolean {
+  const muni = report.municipality.trim()
+  const koName = report.koName.trim()
+  if (!muni || muni.toLowerCase() === koName.toLowerCase()) {
+    return true
+  }
+  if (/^občina\s+občina/i.test(muni)) {
+    return true
+  }
+  if (isCityMunicipalityName(muni) && !/^mestna\s+občina\s+/i.test(muni)) {
+    return true
+  }
+
+  const hasActiveUtilities = report.utilityDistances.some(
+    (u) => !u.opuscenost && (u.intersects || u.nearestDistanceM !== null)
+  )
+  const komunalna = report.waveB?.compositeIndices.find(
+    (c) => c.key === "komunalna_dostopnost"
+  )
+  if (hasActiveUtilities && (!komunalna || komunalna.score === 0)) {
+    return true
+  }
+
+  const hasRoadUtility = report.utilityDistances.some(
+    (u) =>
+      u.kind === "road" &&
+      !u.opuscenost &&
+      (u.intersects || (u.nearestDistanceM ?? Infinity) <= 15)
+  )
+  if (
+    hasRoadUtility &&
+    (report.waveB?.knockoutFlags ?? []).some((f) =>
+      `${f.code} ${f.labelSl}`.includes("Brez neposrednega cestnega dostopa")
+    )
+  ) {
+    return true
+  }
+
+  return false
 }
 
 /**
@@ -366,7 +604,7 @@ export async function buildParcelReport(
       [eid, algoVersion, snapshotId, fullSha256]
     )
     const cachedRow = cached.rows[0]?.report_json
-    if (cachedRow) {
+    if (cachedRow && !isStaleCachedParcelReport(cachedRow)) {
       return ParcelReportV1Schema.parse(cachedRow)
     }
 
@@ -422,11 +660,26 @@ export async function buildParcelReport(
           opts.sql
         ))
 
+      const loadedWaveB = await loadWaveBParcelData(
+        eid,
+        opts.data.municipality,
+        opts.data.koId,
+        opts.sql
+      )
+
       const report = buildParcelReportFromData({
         ...opts.data,
         regimes,
         derivedMetrics,
         utilities: resolvedUtilities,
+        etnMarketMedian:
+          opts.data.etnMarketMedian ?? loadedWaveB.etnMarketMedian,
+        valuationRen: opts.data.valuationRen ?? loadedWaveB.valuationRen,
+        roadAccess: opts.data.roadAccess ?? loadedWaveB.roadAccess,
+        spatialActs: opts.data.spatialActs ?? loadedWaveB.spatialActs,
+        accessibility: opts.data.accessibility ?? loadedWaveB.accessibility,
+        lidarSolar: opts.data.lidarSolar ?? loadedWaveB.lidarSolar,
+        telecom: opts.data.telecom ?? loadedWaveB.telecom,
       })
 
       await opts.sql.query(

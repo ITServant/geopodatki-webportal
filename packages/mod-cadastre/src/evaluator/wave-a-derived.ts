@@ -80,6 +80,7 @@ function normalizeMunicipalityName(name: string): string {
     .replaceAll("č", "c")
     .replaceAll("š", "s")
     .replaceAll("ž", "z")
+    .replace(/^(mestna\s+)?obcina\s+/i, "")
     .replaceAll(/\s+/g, " ")
 }
 
@@ -284,10 +285,10 @@ export interface WaveADerivedInput {
   isCornerParcel?: boolean | null
   linkedParcelEids?: readonly string[]
   neighborhood150m?: null | {
-    buildingCount: number
-    medianFootprintM2: number | null
-    medianFloors: number | null
-    nrpMix: Record<string, number>
+    buildingCount?: number | null
+    medianFootprintM2?: number | null
+    medianFloors?: number | null
+    nrpMix?: Record<string, number>
   }
 }
 
@@ -343,10 +344,14 @@ export function computeWaveADerivedMetrics(
   const roadFrontageM =
     input.roadSharedBoundaryM ??
     (roadUtility?.nearestDistanceM === 0 ? 0 : null)
+  const hasZkgjiRoadProximity =
+    Boolean(roadUtility) &&
+    !roadUtility!.opuscenost &&
+    roadUtility!.nearestDistanceM !== null &&
+    roadUtility!.nearestDistanceM <= 50
   const landlockedRisk =
-    !roadUtility ||
-    roadUtility.nearestDistanceM === null ||
-    roadUtility.nearestDistanceM > 5
+    !(input.roadSharedBoundaryM && input.roadSharedBoundaryM > 0) &&
+    !hasZkgjiRoadProximity
 
   const shapeCompactness = computeShapeCompactness(areaM2, input.parcelRingD96)
   const radonZone = classifyRadonZone(elaborateInput.municipality)
@@ -383,7 +388,16 @@ export function computeWaveADerivedMetrics(
     shapeCompactness,
     radonZone,
     dataCompletenessPct,
-    neighborhood150m: input.neighborhood150m ?? null,
+    neighborhood150m:
+      input.neighborhood150m &&
+      typeof input.neighborhood150m.buildingCount === "number"
+        ? {
+            buildingCount: input.neighborhood150m.buildingCount,
+            medianFootprintM2: input.neighborhood150m.medianFootprintM2 ?? null,
+            medianFloors: input.neighborhood150m.medianFloors ?? null,
+            nrpMix: input.neighborhood150m.nrpMix ?? {},
+          }
+        : null,
     multiParcelBuilding: linkedEids.length > 0,
     linkedParcelEids: linkedEids,
   }
@@ -430,7 +444,15 @@ export async function getOrComputeWaveADerivedMetrics(
   )
 
   const row = cached.rows[0]
-  if (row) {
+  const hasNearbyRoadUtility = input.elaborateInput.utilities.some(
+    (u) =>
+      u.kind === "road" &&
+      !u.opuscenost &&
+      (u.nearestDistanceM ?? Infinity) <= 15
+  )
+  const isStaleLandlocked =
+    row?.landlocked_risk === true && hasNearbyRoadUtility
+  if (row && !isStaleLandlocked) {
     const { isInformative } = resolveSetbackM(input.elaborateInput.opnRules)
 
     return {
@@ -463,7 +485,12 @@ export async function getOrComputeWaveADerivedMetrics(
         row.data_completeness_pct === null
           ? null
           : Number(row.data_completeness_pct),
-      neighborhood150m: row.neighborhood_150m_json ?? null,
+      neighborhood150m:
+        row.neighborhood_150m_json &&
+        typeof row.neighborhood_150m_json === "object" &&
+        typeof row.neighborhood_150m_json.buildingCount === "number"
+          ? row.neighborhood_150m_json
+          : null,
       multiParcelBuilding: Boolean(row.multi_parcel_building),
       linkedParcelEids: Array.isArray(row.linked_parcel_eids)
         ? row.linked_parcel_eids

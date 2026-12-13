@@ -1,6 +1,7 @@
 import { PRIMER_PRIKAZA_PARCELS } from "@itservant/mod-cadastre"
 import { NextResponse, type NextRequest } from "next/server"
 
+import { enforceOpsApiKeyBurstLimit } from "@/lib/api-key-auth"
 import { getGeoPool } from "@/lib/geo-db"
 import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
 
@@ -21,6 +22,9 @@ const NRP_LABEL_FALLBACK: Record<string, string> = {
 }
 
 export async function GET(req: NextRequest) {
+  const apiKeyBurstResp = await enforceOpsApiKeyBurstLimit(req)
+  if (apiKeyBurstResp) return apiKeyBurstResp
+
   if (!criteriaLimiter.check(getTrustedClientIp(req.headers)).allowed) {
     return NextResponse.json(
       { results: [], error: "Preveč iskalnih zahtevkov. Počakajte minuto." },

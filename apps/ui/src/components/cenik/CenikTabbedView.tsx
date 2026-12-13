@@ -150,7 +150,7 @@ export function CenikTabbedView({
             <div
               role="radiogroup"
               aria-label="Plačljivi paketi za zasebnike"
-              className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4"
+              className="grid grid-cols-1 gap-6 pt-3 md:grid-cols-2 lg:grid-cols-4"
             >
               {sortedConsumerItems
                 .filter((item) => item.sku !== "summary_free")
@@ -175,21 +175,19 @@ export function CenikTabbedView({
                         selected
                           ? "border-[var(--gp-accent-strong)] ring-2 ring-[var(--gp-accent-strong)]/25"
                           : item.highlighted
-                            ? "border-[var(--gp-accent)] hover:border-[var(--gp-accent-strong)]"
+                            ? "border-[var(--gp-accent)] ring-1 ring-[var(--gp-accent)]/30 hover:border-[var(--gp-accent-strong)]"
                             : "border-[var(--gp-line)] hover:border-[var(--gp-accent)]"
                       }`}
                     >
+                      {item.highlighted ? (
+                        <span className="absolute -top-3 left-5 rounded-full bg-[var(--gp-accent)] px-3 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--gp-accent-contrast)] shadow-sm">
+                          {item.highlightBadgeSl ?? "Najbolj priljubljeno"}
+                        </span>
+                      ) : null}
                       <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
-                            {item.nameSl}
-                          </h2>
-                          {item.highlighted ? (
-                            <span className="shrink-0 rounded-full bg-[var(--gp-accent)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gp-accent-contrast)]">
-                              {item.highlightBadgeSl ?? "Najbolj priljubljeno"}
-                            </span>
-                          ) : null}
-                        </div>
+                        <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+                          {item.nameSl}
+                        </h2>
                         <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
                           {formatEur(item.amountEur)}{" "}
                           <span className="text-sm font-normal text-[var(--gp-ink-muted)]">
@@ -214,7 +212,11 @@ export function CenikTabbedView({
                         onClick={(e) => {
                           e.stopPropagation()
                         }}
-                        className="mt-6 inline-flex justify-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+                        className={`mt-6 inline-flex justify-center rounded-full px-4 py-2 text-sm font-semibold transition ${
+                          item.highlighted
+                            ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
+                            : "border border-stone-300 bg-white text-stone-900 hover:bg-stone-50"
+                        }`}
                       >
                         Izberite na zemljevidu
                       </Link>
@@ -222,6 +224,151 @@ export function CenikTabbedView({
                   )
                 })}
             </div>
+
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs text-[var(--gp-ink-muted)]">
+              <span>Vas zanima, kako izgleda plačljivo poročilo?</span>
+              <a
+                href="/api/sample-pdf"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3.5 py-1.5 font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
+              >
+                Primer poročila (PDF)
+              </a>
+            </div>
+          </section>
+        ) : (
+          <div
+            role="tabpanel"
+            aria-label="Cenik za podjetja"
+            className="space-y-8"
+          >
+            <div className="flex justify-center">
+              <div
+                role="group"
+                aria-label="Obračunsko obdobje"
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-1"
+              >
+                <button
+                  type="button"
+                  aria-pressed={billingCycle === "monthly"}
+                  onClick={() => {
+                    setBillingCycle("monthly")
+                  }}
+                  className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                    billingCycle === "monthly"
+                      ? "bg-[var(--gp-surface)] text-[var(--gp-ink)] shadow-sm"
+                      : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                  }`}
+                >
+                  Mesečni obračun
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={billingCycle === "annual"}
+                  onClick={() => {
+                    setBillingCycle("annual")
+                  }}
+                  className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                    billingCycle === "annual"
+                      ? "bg-[var(--gp-surface)] text-[var(--gp-ink)] shadow-sm"
+                      : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                  }`}
+                >
+                  Letni obračun (-20 %)
+                </button>
+              </div>
+            </div>
+
+            <section
+              role="radiogroup"
+              aria-label="Poslovni paketi"
+              className="grid grid-cols-1 gap-6 pt-3 md:grid-cols-3"
+            >
+              {sortedBusinessPlans.map((item) => {
+                const selected = selectedBusinessSku === item.sku
+                const effectiveMonthlyEur =
+                  billingCycle === "annual"
+                    ? (item.annualMonthlyEur ?? item.amountEur)
+                    : item.amountEur
+                const b2bOrderHref = `/narocilo/b2b?plan=${item.sku}${
+                  billingCycle === "annual" ? "&billing=annual" : ""
+                }`
+
+                return (
+                  <div
+                    key={item.sku}
+                    role="radio"
+                    aria-checked={selected}
+                    tabIndex={0}
+                    onClick={() => {
+                      setSelectedBusinessSku(item.sku)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" && e.key !== " ") return
+                      e.preventDefault()
+                      setSelectedBusinessSku(item.sku)
+                    }}
+                    className={`gp-price relative flex cursor-pointer flex-col justify-between rounded-2xl border bg-[var(--gp-surface)] p-6 shadow-sm transition ${
+                      selected
+                        ? "border-[var(--gp-accent-strong)] ring-2 ring-[var(--gp-accent-strong)]/25"
+                        : item.highlighted
+                          ? "border-[var(--gp-accent)] ring-1 ring-[var(--gp-accent)]/30 hover:border-[var(--gp-accent-strong)]"
+                          : "border-[var(--gp-line)] hover:border-[var(--gp-accent)]"
+                    }`}
+                  >
+                    {item.highlighted ? (
+                      <span className="absolute -top-3 left-5 rounded-full bg-[var(--gp-accent)] px-3 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--gp-accent-contrast)] shadow-sm">
+                        Najbolj priljubljeno
+                      </span>
+                    ) : null}
+                    <div>
+                      <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+                        {item.nameSl}
+                      </h2>
+                      <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
+                        {formatEur(effectiveMonthlyEur)}{" "}
+                        <span className="text-sm font-normal text-[var(--gp-ink-muted)]">
+                          / mesec
+                        </span>
+                      </p>
+                      {item.annualMonthlyEur ? (
+                        <p className="mt-0.5 text-xs text-[var(--gp-ink-muted)]">
+                          {billingCycle === "annual"
+                            ? `Letno plačilo ${formatEur(item.annualMonthlyEur * 12)} (prihranek 20 %)`
+                            : `${formatEur(item.annualMonthlyEur)} / mesec pri letnem obračunu`}
+                        </p>
+                      ) : null}
+                      <ul className="mt-4 list-none space-y-2 text-sm text-[var(--gp-ink-muted)]">
+                        {item.featuresSl.map((feat) => (
+                          <li key={feat} className="flex items-start gap-2">
+                            <Check
+                              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-status-ok)]"
+                              aria-hidden="true"
+                            />
+                            <span>{feat}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <Link
+                      href={b2bOrderHref}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                      }}
+                      className={`mt-6 inline-flex justify-center rounded-full px-4 py-2 text-sm font-semibold transition ${
+                        item.highlighted
+                          ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
+                          : "border border-stone-300 bg-white text-stone-900 hover:bg-stone-50"
+                      }`}
+                    >
+                      Izberite {item.nameSl}
+                    </Link>
+                  </div>
+                )
+              })}
+            </section>
 
             {sortedCreditPacks.length > 0 ? (
               <div className="space-y-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-6">
@@ -282,7 +429,7 @@ export function CenikTabbedView({
                         </ul>
                       </div>
                       <Link
-                        href={`/racun?plan=${pack.sku}`}
+                        href={`/narocilo/b2b?plan=${pack.sku}`}
                         className="mt-5 inline-flex justify-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
                       >
                         Kupite projektno zalogo
@@ -292,149 +439,6 @@ export function CenikTabbedView({
                 </div>
               </div>
             ) : null}
-
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs text-[var(--gp-ink-muted)]">
-              <span>Vas zanima, kako izgleda plačljivo poročilo?</span>
-              <a
-                href="/api/sample-pdf"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3.5 py-1.5 font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
-              >
-                Primer poročila (PDF)
-              </a>
-            </div>
-          </section>
-        ) : (
-          <div
-            role="tabpanel"
-            aria-label="Cenik za podjetja"
-            className="space-y-8"
-          >
-            <div className="flex justify-center">
-              <div
-                role="group"
-                aria-label="Obračunsko obdobje"
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-1"
-              >
-                <button
-                  type="button"
-                  aria-pressed={billingCycle === "monthly"}
-                  onClick={() => {
-                    setBillingCycle("monthly")
-                  }}
-                  className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                    billingCycle === "monthly"
-                      ? "bg-[var(--gp-surface)] text-[var(--gp-ink)] shadow-sm"
-                      : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                  }`}
-                >
-                  Mesečni obračun
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={billingCycle === "annual"}
-                  onClick={() => {
-                    setBillingCycle("annual")
-                  }}
-                  className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                    billingCycle === "annual"
-                      ? "bg-[var(--gp-surface)] text-[var(--gp-ink)] shadow-sm"
-                      : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                  }`}
-                >
-                  Letni obračun (-20 %)
-                </button>
-              </div>
-            </div>
-
-            <section
-              role="radiogroup"
-              aria-label="Poslovni paketi"
-              className="grid grid-cols-1 gap-6 md:grid-cols-3"
-            >
-              {sortedBusinessPlans.map((item) => {
-                const selected = selectedBusinessSku === item.sku
-                const effectiveMonthlyEur =
-                  billingCycle === "annual"
-                    ? (item.annualMonthlyEur ?? item.amountEur)
-                    : item.amountEur
-                const racunHref = `/racun?plan=${item.sku}${
-                  billingCycle === "annual" ? "&billing=annual" : ""
-                }`
-
-                return (
-                  <div
-                    key={item.sku}
-                    role="radio"
-                    aria-checked={selected}
-                    tabIndex={0}
-                    onClick={() => {
-                      setSelectedBusinessSku(item.sku)
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key !== "Enter" && e.key !== " ") return
-                      e.preventDefault()
-                      setSelectedBusinessSku(item.sku)
-                    }}
-                    className={`gp-price flex cursor-pointer flex-col justify-between rounded-2xl border bg-[var(--gp-surface)] p-6 shadow-sm transition ${
-                      selected
-                        ? "border-[var(--gp-accent-strong)] ring-2 ring-[var(--gp-accent-strong)]/25"
-                        : item.highlighted
-                          ? "border-[var(--gp-accent)] hover:border-[var(--gp-accent-strong)]"
-                          : "border-[var(--gp-line)] hover:border-[var(--gp-accent)]"
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
-                          {item.nameSl}
-                        </h2>
-                        {item.highlighted ? (
-                          <span className="shrink-0 rounded-full bg-[var(--gp-accent)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gp-accent-contrast)]">
-                            Najbolj priljubljeno
-                          </span>
-                        ) : null}
-                      </div>
-                      <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
-                        {formatEur(effectiveMonthlyEur)}{" "}
-                        <span className="text-sm font-normal text-[var(--gp-ink-muted)]">
-                          / mesec
-                        </span>
-                      </p>
-                      {item.annualMonthlyEur ? (
-                        <p className="mt-0.5 text-xs text-[var(--gp-ink-muted)]">
-                          {billingCycle === "annual"
-                            ? `Letno plačilo ${formatEur(item.annualMonthlyEur * 12)} (prihranek 20 %)`
-                            : `${formatEur(item.annualMonthlyEur)} / mesec pri letnem obračunu`}
-                        </p>
-                      ) : null}
-                      <ul className="mt-4 list-none space-y-2 text-sm text-[var(--gp-ink-muted)]">
-                        {item.featuresSl.map((feat) => (
-                          <li key={feat} className="flex items-start gap-2">
-                            <Check
-                              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-status-ok)]"
-                              aria-hidden="true"
-                            />
-                            <span>{feat}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <Link
-                      href={racunHref}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                      }}
-                      className="mt-6 inline-flex justify-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
-                    >
-                      Izberite {item.nameSl}
-                    </Link>
-                  </div>
-                )
-              })}
-            </section>
 
             <section className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-5 text-sm text-[var(--gp-ink-muted)] sm:flex-row sm:items-center">
               <div className="space-y-1">

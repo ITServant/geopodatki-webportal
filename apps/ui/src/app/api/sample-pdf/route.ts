@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server"
 
 import {
-  buildAnalizaFromSummary,
+  buildParcelReportFromSummary,
   type GeoParcelFound,
 } from "@/lib/analiza-export-gate"
-import { fetchAtlasLayerSnapshots } from "@/lib/atlas-snapshots"
+import {
+  fetchAtlasLayerSnapshots,
+  type ZkgjiVectorFeature,
+} from "@/lib/atlas-snapshots"
 import { fetchDofParcelSnapshot } from "@/lib/dof-parcel-snapshot"
 import { buildUnicodeAnalizaPdf } from "@/lib/unicode-analiza-pdf"
 
@@ -129,16 +132,86 @@ async function safeFetchAtlas() {
   }
 }
 
+const SAMPLE_ZKGJI_FEATURES: ZkgjiVectorFeature[] = [
+  {
+    kind: "road",
+    coordsD96: [
+      [
+        [459852, 100588],
+        [459889, 100591],
+        [459926, 100594],
+      ],
+    ],
+  },
+  {
+    kind: "water",
+    coordsD96: [
+      [
+        [459854, 100591],
+        [459889, 100593],
+        [459924, 100596],
+      ],
+      [
+        [459886, 100593],
+        [459887, 100604],
+      ],
+    ],
+  },
+  {
+    kind: "wastewater",
+    coordsD96: [
+      [
+        [459854, 100589],
+        [459891, 100592],
+        [459925, 100595],
+      ],
+      [
+        [459891, 100592],
+        [459890, 100604],
+      ],
+    ],
+  },
+  {
+    kind: "electricity",
+    coordsD96: [
+      [
+        [459856, 100622],
+        [459889, 100620],
+        [459922, 100619],
+      ],
+      [
+        [459889, 100620],
+        [459889, 100611],
+      ],
+    ],
+  },
+]
+
 export async function GET() {
-  const [elaborate, dofSnapshot, atlasSnapshots] = await Promise.all([
-    buildAnalizaFromSummary(SAMPLE_SUMMARY),
+  const [parcelReport, dofSnapshot, atlasSnapshots] = await Promise.all([
+    buildParcelReportFromSummary(SAMPLE_SUMMARY),
     safeFetchDof(),
     safeFetchAtlas(),
   ])
+  const elaborate = parcelReport.legacyReport
+  const mergedAtlasSnapshots = {
+    bbox: atlasSnapshots?.bbox ?? dofSnapshot?.bbox ?? null,
+    nrpPngBytes: atlasSnapshots?.nrpPngBytes ?? null,
+    drsvPngBytes: atlasSnapshots?.drsvPngBytes ?? null,
+    drsvExtraPngBytes: atlasSnapshots?.drsvExtraPngBytes,
+    regimesPngBytes: atlasSnapshots?.regimesPngBytes ?? null,
+    regimesExtraPngBytes: atlasSnapshots?.regimesExtraPngBytes,
+    zkgjiPngBytes: atlasSnapshots?.zkgjiPngBytes ?? null,
+    zkgjiFeatures:
+      atlasSnapshots?.zkgjiFeatures && atlasSnapshots.zkgjiFeatures.length > 0
+        ? atlasSnapshots.zkgjiFeatures
+        : SAMPLE_ZKGJI_FEATURES,
+  }
   const { pdfBytes } = await buildUnicodeAnalizaPdf(SAMPLE_SUMMARY, elaborate, {
+    parcelReport,
     dofPngBytes: dofSnapshot?.pngBytes ?? null,
     dofBbox: dofSnapshot?.bbox ?? null,
-    atlasSnapshots,
+    atlasSnapshots: mergedAtlasSnapshots,
     opnEupCode: "VI-423",
     opnEupName: "Vič – stanovanjsko območje",
     opnParameters: {

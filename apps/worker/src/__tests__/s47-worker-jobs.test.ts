@@ -41,7 +41,8 @@ describe("S47.2 Worker Scheduled & Lifecycle Jobs", () => {
     const fetchFn = vi.fn().mockResolvedValueOnce({
       ok: true,
       text: async () => csv,
-    } as Response)
+      arrayBuffer: async () => Buffer.from(csv, "utf8"),
+    } as unknown as Response)
 
     const res = await syncFursLegalEntityRegistry({
       sql,
@@ -50,11 +51,11 @@ describe("S47.2 Worker Scheduled & Lifecycle Jobs", () => {
     })
 
     expect(res).toEqual({
-      fetchedRows: 3,
+      fetchedRows: 2,
       skippedNaturalPersons: 1,
       upsertedRows: 2,
     })
-    expect(queries).toHaveLength(2)
+    expect(queries).toHaveLength(1)
     expect(queries[0]?.text).toContain("INSERT INTO ops.furs_registry")
   })
 

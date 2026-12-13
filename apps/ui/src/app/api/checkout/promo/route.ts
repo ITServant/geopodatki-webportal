@@ -43,10 +43,34 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const check = await validatePromoCode(parsed.data.code)
+  const preview = await validatePromoCode(parsed.data.code, { consume: false })
+  if (!preview.valid) {
+    return NextResponse.json(
+      {
+        error:
+          preview.errorMessage ??
+          "Promocijska koda ni veljavna ali je potekla.",
+      },
+      { status: 400 }
+    )
+  }
+  if (preview.discountPct < 100) {
+    return NextResponse.json(
+      {
+        error:
+          "Ta promocijska koda prinaša delni popust; vnesite jo pri zaključku naročila.",
+      },
+      { status: 400 }
+    )
+  }
+
+  const check = await validatePromoCode(parsed.data.code, { consume: true })
   if (!check.valid || check.discountPct < 100) {
     return NextResponse.json(
-      { error: "Promocijska koda ni veljavna ali je potekla." },
+      {
+        error:
+          check.errorMessage ?? "Promocijska koda ni veljavna ali je potekla.",
+      },
       { status: 400 }
     )
   }

@@ -6,6 +6,7 @@ import type {
   LegalizationRegimeDto,
   LegalizationRegimeStatus,
 } from "@/lib/legalization-regimes"
+import { formatDateSl, parseDateSl } from "@/lib/sl-formatters"
 
 interface RegimesResponse {
   regimes: LegalizationRegimeDto[]
@@ -16,14 +17,6 @@ interface RegimesResponse {
   pisrsCheckedAt: string | null
   pisrsDiffAlert: string | null
   unreviewedCount: number
-}
-
-function formatSlDate(iso: string | null | undefined): string {
-  if (!iso) return "—"
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-
-  return `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}`
 }
 
 const STATUS_LABELS: Record<LegalizationRegimeStatus, string> = {
@@ -76,10 +69,14 @@ export function LegalizationRegimesPanel() {
 
   function startEdit(regime: LegalizationRegimeDto) {
     setEditingId(regime.id)
-    setCutoffDate(regime.cutoffDate)
-    setFilingDeadlineDate(regime.filingDeadlineDate ?? "")
-    setEffectiveFrom(regime.effectiveFrom ?? "")
-    setRepealedAt(regime.repealedAt ?? "")
+    setCutoffDate(regime.cutoffDate ? formatDateSl(regime.cutoffDate) : "")
+    setFilingDeadlineDate(
+      regime.filingDeadlineDate ? formatDateSl(regime.filingDeadlineDate) : ""
+    )
+    setEffectiveFrom(
+      regime.effectiveFrom ? formatDateSl(regime.effectiveFrom) : ""
+    )
+    setRepealedAt(regime.repealedAt ? formatDateSl(regime.repealedAt) : "")
     setStatus(regime.status)
     setExplanationTemplateSl(regime.explanationTemplateSl)
     setRestampOnSave(true)
@@ -88,6 +85,39 @@ export function LegalizationRegimesPanel() {
 
   async function saveEdit() {
     if (!editingId) return
+    const parsedCutoff = parseDateSl(cutoffDate)
+    if (!parsedCutoff) {
+      setFeedback(
+        "Presečni datum mora biti v slovenski obliki dd. mm. llll (npr. 31. 12. 2004)."
+      )
+
+      return
+    }
+    const parsedFiling = filingDeadlineDate.trim()
+      ? parseDateSl(filingDeadlineDate)
+      : null
+    if (filingDeadlineDate.trim() && !parsedFiling) {
+      setFeedback(
+        "Rok vložitve mora biti v slovenski obliki dd. mm. llll (npr. 31. 05. 2025)."
+      )
+
+      return
+    }
+    const parsedEffective = effectiveFrom.trim()
+      ? parseDateSl(effectiveFrom)
+      : null
+    if (effectiveFrom.trim() && !parsedEffective) {
+      setFeedback("Datum »Velja od« mora biti v obliki dd. mm. llll.")
+
+      return
+    }
+    const parsedRepealed = repealedAt.trim() ? parseDateSl(repealedAt) : null
+    if (repealedAt.trim() && !parsedRepealed) {
+      setFeedback("Datum razveljavitve mora biti v obliki dd. mm. llll.")
+
+      return
+    }
+
     setSaving(true)
     setFeedback(null)
     try {
@@ -97,10 +127,10 @@ export function LegalizationRegimesPanel() {
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            cutoffDate,
-            filingDeadlineDate: filingDeadlineDate.trim() || null,
-            effectiveFrom: effectiveFrom.trim() || null,
-            repealedAt: repealedAt.trim() || null,
+            cutoffDate: parsedCutoff,
+            filingDeadlineDate: parsedFiling,
+            effectiveFrom: parsedEffective,
+            repealedAt: parsedRepealed,
             status,
             explanationTemplateSl,
             restamp: restampOnSave,
@@ -187,9 +217,9 @@ export function LegalizationRegimesPanel() {
             ) : null}
           </div>
           <p className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
-            Zadnji pregled: {formatSlDate(data?.lastVerifiedAt)}
+            Zadnji pregled: {formatDateSl(data?.lastVerifiedAt)}
             {data?.lastVerifiedBy ? ` (${data.lastVerifiedBy})` : ""} · Zadnje
-            preverjanje PISRS: {formatSlDate(data?.pisrsCheckedAt)}
+            preverjanje PISRS: {formatDateSl(data?.pisrsCheckedAt)}
           </p>
           {data?.pisrsDiffAlert ? (
             <p className="font-mono text-[11px] text-amber-300">
@@ -244,7 +274,7 @@ export function LegalizationRegimesPanel() {
                     </span>
                     {!regime.reviewedBy && regime.status !== "repealed" ? (
                       <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-                        Čaka pregled
+                        Čaka na pregled
                       </span>
                     ) : null}
                   </div>
@@ -252,11 +282,11 @@ export function LegalizationRegimesPanel() {
                     {regime.titleSl}
                   </h4>
                   <p className="mt-0.5 text-[11px] text-[var(--gp-ink-muted)]">
-                    Presečni datum: {formatSlDate(regime.cutoffDate)} · Velja
-                    od: {formatSlDate(regime.effectiveFrom)} · Rok vložitve:{" "}
-                    {formatSlDate(regime.filingDeadlineDate)}
+                    Presečni datum: {formatDateSl(regime.cutoffDate)} · Velja
+                    od: {formatDateSl(regime.effectiveFrom)} · Rok vložitve:{" "}
+                    {formatDateSl(regime.filingDeadlineDate)}
                     {regime.repealedAt
-                      ? ` · Razveljavljeno: ${formatSlDate(regime.repealedAt)}`
+                      ? ` · Razveljavljeno: ${formatDateSl(regime.repealedAt)}`
                       : ""}
                   </p>
                 </div>
@@ -290,10 +320,12 @@ export function LegalizationRegimesPanel() {
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                     <label className="block space-y-1">
                       <span className="font-mono text-[10px] text-[var(--gp-ink-muted)]">
-                        Presečni datum (YYYY-MM-DD)
+                        Presečni datum (dd. mm. llll)
                       </span>
                       <input
-                        type="date"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="31. 12. 2004"
                         value={cutoffDate}
                         onChange={(e) => setCutoffDate(e.target.value)}
                         className="w-full rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono text-xs"
@@ -304,7 +336,9 @@ export function LegalizationRegimesPanel() {
                         Rok vložitve (neobvezno)
                       </span>
                       <input
-                        type="date"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="31. 05. 2025"
                         value={filingDeadlineDate}
                         onChange={(e) => setFilingDeadlineDate(e.target.value)}
                         className="w-full rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono text-xs"
@@ -315,7 +349,9 @@ export function LegalizationRegimesPanel() {
                         Velja od
                       </span>
                       <input
-                        type="date"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="31. 12. 2004"
                         value={effectiveFrom}
                         onChange={(e) => setEffectiveFrom(e.target.value)}
                         className="w-full rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono text-xs"
@@ -326,7 +362,9 @@ export function LegalizationRegimesPanel() {
                         Razveljavljeno dne
                       </span>
                       <input
-                        type="date"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="dd. mm. llll"
                         value={repealedAt}
                         onChange={(e) => setRepealedAt(e.target.value)}
                         className="w-full rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono text-xs"

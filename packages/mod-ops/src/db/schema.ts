@@ -67,7 +67,7 @@ export const opsOrderExt = ops.table("order_ext", {
   parcelEid: text("parcel_eid"),
   taxRegime: text("tax_regime").$type<"non_vat" | "vat">().notNull(),
   paymentMethod: text("payment_method")
-    .$type<"card" | "bank_transfer">()
+    .$type<"card" | "bank_transfer" | "promo_100">()
     .notNull(),
   paymentState: text("payment_state")
     .$type<
@@ -94,6 +94,8 @@ export const opsOrderExt = ops.table("order_ext", {
   billingSnapshotJson: jsonb("billing_snapshot_json").$type<
     Record<string, unknown>
   >(),
+  promoCodeId: uuid("promo_code_id"),
+  promoCode: text("promo_code"),
   isTestMode: boolean("is_test_mode").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
@@ -370,7 +372,7 @@ export const opsAccountingOutbox = ops.table("accounting_outbox", {
   idempotencyKey: text("idempotency_key").notNull().unique(),
   invoiceNumber: text("invoice_number"),
   paymentMethod: text("payment_method")
-    .$type<"card" | "bank_transfer">()
+    .$type<"card" | "bank_transfer" | "promo_100">()
     .notNull(),
   taxRegime: text("tax_regime")
     .$type<"non_vat" | "vat">()
@@ -443,13 +445,26 @@ export const opsB2bUsageParcelLog = ops.table(
 )
 
 export const opsPromoCode = ops.table("promo_code", {
-  code: text("code").primaryKey(),
-  discountPct: integer("discount_pct").notNull().default(100),
+  id: uuid("id").defaultRandom().primaryKey(),
+  code: text("code").notNull().unique(),
+  discountType: text("discount_type")
+    .$type<"percent" | "fixed_eur" | "free_100">()
+    .notNull()
+    .default("free_100"),
+  discountValue: numeric("discount_value", {
+    precision: 10,
+    scale: 2,
+  })
+    .notNull()
+    .default("100.00"),
+  allowedSkus: text("allowed_skus").array(),
   maxUses: integer("max_uses"),
   usedCount: integer("used_count").notNull().default(0),
   maxUnlocks: integer("max_unlocks").notNull().default(3),
-  active: boolean("active").notNull().default(true),
   expiresAt: timestamp("expires_at", { withTimezone: true }),
+  isActive: boolean("is_active").notNull().default(true),
+  createdBy: text("created_by").notNull().default("system"),
+  note: text("note"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

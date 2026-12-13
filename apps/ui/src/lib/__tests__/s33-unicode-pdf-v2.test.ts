@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process"
+import fs from "node:fs"
 import { inflateSync } from "node:zlib"
 
 import { buildElaborateV1 } from "@itservant/mod-cadastre"
@@ -6,6 +8,7 @@ import { describe, expect, it } from "vitest"
 
 import type { GeoParcelFound } from "@/lib/analiza-export-gate"
 import { buildUnicodeAnalizaPdf } from "@/lib/unicode-analiza-pdf"
+import { buildUnicodeSummaryPdf } from "@/lib/unicode-summary-pdf"
 
 function extractPdfStreamsText(pdfBytes: Uint8Array): string {
   const raw = Buffer.from(pdfBytes).toString("latin1")
@@ -244,5 +247,110 @@ describe("buildUnicodeAnalizaPdf (S33 PDF Dossier v2)", () => {
     expect(Buffer.from(pdfBytes.slice(0, 5)).toString("ascii")).toBe("%PDF-")
     const parsedDoc = await PDFDocument.load(pdfBytes)
     expect(parsedDoc.getPageCount()).toBeGreaterThanOrEqual(9)
+  })
+
+  it("reconciles Karta 4 VVO, cleans empty parens, renders S48-S50, and formats summary CTA/municipality", async () => {
+    const elaborate = makeSampleElaborate()
+    const { pdfBytes } = await buildUnicodeAnalizaPdf(
+      {
+        ...SAMPLE_PARCEL,
+        koId: 1735,
+        koName: "Stožice",
+        parcelNumber: "117/1 + 118",
+        linkedParcels: [
+          {
+            parcelNumber: "117/1",
+            areaOfficialM2: 680,
+            ringD96: SAMPLE_PARCEL.parcelRingD96,
+          },
+          {
+            parcelNumber: "118",
+            areaOfficialM2: 500,
+            ringD96: SAMPLE_PARCEL.parcelRingD96,
+          },
+        ],
+      } as unknown as GeoParcelFound,
+      elaborate,
+      {
+        drsvHazards: [
+          {
+            serviceLayerKey: "drsv_vvo",
+            domain: "water_protection",
+            severityRank: 2,
+            sourceObjectId: "vvo-1",
+            labelSl: "Vodovarstveno območje (VVO IIB)",
+            detailSl: null,
+            intersectAreaM2: 642,
+            intersectSharePct: 100,
+            nearestDistanceM: null,
+            ocZanNormalized: null,
+            attributes: {},
+          },
+          {
+            serviceLayerKey: "geozs_landslide",
+            domain: "landslide",
+            severityRank: 1,
+            sourceObjectId: "ls-1",
+            labelSl: "Plazljiva območja (NUV1)",
+            detailSl: null,
+            intersectAreaM2: null,
+            intersectSharePct: null,
+            nearestDistanceM: 45,
+            ocZanNormalized: null,
+            attributes: {},
+          },
+        ],
+      }
+    )
+
+    if (fs.existsSync("/usr/bin/pdftotext")) {
+      const text = execFileSync("/usr/bin/pdftotext", ["-", "-"], {
+        input: Buffer.from(pdfBytes),
+        encoding: "utf8",
+      })
+      expect(text).not.toContain("()")
+      expect(text).toContain("Prostorski kazalniki in tržni okvir")
+      expect(text).not.toContain("S48–S50")
+      expect(text).toContain("Zaznani varstveni režimi")
+      expect(text).toContain("VVO: Vodovarstveno območje (VVO IIB)")
+      expect(text).toContain("PREGLEDNICA ODDALJENOSTI ZKGJI")
+      expect(text).toContain("Stran 8 od ")
+    }
+
+    const sumBytes = await buildUnicodeSummaryPdf({
+      eid: "100100000173500117",
+      koId: 1735,
+      koName: "Stožice",
+      parcelNumber: "117/1 + 118",
+      municipality: "Mestna občina Ljubljana",
+      areaOfficialM2: 1180,
+      areaGeomM2: 1178.4,
+      areaDeltaPct: -0.1,
+      boundaryStatus: "UREJENA",
+      existingFz: 0.18,
+      elevM: 299,
+      slopeDeg: 1.2,
+      aspect: "J",
+      nrpSplit: [
+        { code: "SSse", label: "Splošne stanovanjske površine", pct: 100 },
+      ],
+      utilities: [],
+      generatedDateSl: "13. 12. 2026",
+      linkedParcels: [
+        { parcelNumber: "117/1", areaOfficialM2: 680 },
+        { parcelNumber: "118", areaOfficialM2: 500 },
+      ],
+    })
+    expect(Buffer.from(sumBytes.slice(0, 5)).toString("ascii")).toBe("%PDF-")
+    if (fs.existsSync("/usr/bin/pdftotext")) {
+      const sumText = execFileSync("/usr/bin/pdftotext", ["-", "-"], {
+        input: Buffer.from(sumBytes),
+        encoding: "utf8",
+      })
+      expect(sumText).toContain(
+        "https://geopodatki.si/analiza/1735/117-1?parcels=117-1,118"
+      )
+      expect(sumText).toContain("Mestna občina Ljubljana")
+    }
   })
 })

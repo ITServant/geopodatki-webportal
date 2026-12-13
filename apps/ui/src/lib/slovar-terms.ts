@@ -311,4 +311,88 @@ export const SLOVAR_TERMS: readonly SlovarTerm[] = [
       label: "Cenik in načini plačila",
     },
   },
+  {
+    id: "kompozitni-indeksi",
+    term: "Kompozitni indeksi (0–100)",
+    title: "Kompozitni indeksi (0–100)",
+    category: "Prostorsko načrtovanje (OPN)",
+    summary:
+      "Trije deterministični indeksi z javno objavljenimi utežmi (Gradbeni potencial, Komunalna opremljenost in dostopnost, Okoljska varnost). Če pokritost vhodnih podatkov pade pod 50 %, se prikaže izrecno opozorilo o nezadostni pokritosti.",
+    relatedLink: {
+      href: "/vodnik/kompozitni-indeksi-in-odprti-podatki",
+      label: "Formule in uteži indeksov",
+    },
+  },
+  {
+    id: "izkljucitvene-omejitve",
+    term: "Izključitvene omejitve (Knock-out)",
+    title: "Izključitvene omejitve (Knock-out)",
+    category: "Vode, narava in varstva",
+    summary:
+      "Samostojna rdeča ali jantarna opozorila za stroge pravne ali naravne ovire (npr. nezazidljiva namenska raba K1/K2/G, brezcestna parcela, VVO I, poplavno območje Q10, varovalni pas ceste, kulturna dediščina eVRD), prikazana ločeno od točkovnih indeksov.",
+  },
+  {
+    id: "preostali-tloris-btp",
+    term: "Preostali dovoljeni tloris / BTP",
+    title: "Preostali dovoljeni tloris / BTP",
+    category: "Prostorsko načrtovanje (OPN)",
+    summary:
+      "Razlika med največjim dovoljenim tlorisom (površina parcele × FZ max) oziroma BTP (površina parcele × FI max) po OPN in seštevkom obstoječih evidentiranih stavb (GURS STAVBE).",
+  },
+  {
+    id: "indikativna-trzna-vrednost-etn",
+    term: "Indikativna tržna vrednost (ETN)",
+    title: "Indikativna tržna vrednost (ETN)",
+    category: "Poslovanje in plačila",
+    summary:
+      "Informativni razpon vrednosti (P25 / mediana / P75 × površina parcele) iz 3-letnih realiziranih poslov GURS ETN (CC BY 4.0), izračunan le za stavbna zemljišča pri vzorcu n ≥ 5 in prilagojen za poplavne ter naklonske omejitve. Ni uradna cenitev po ZUPPS.",
+  },
+  {
+    id: "komunalni-prikljucni-pasovi",
+    term: "Komunalna opremljenost in priključni pasovi (ZKGJI)",
+    title: "Komunalna opremljenost in priključni pasovi (ZKGJI)",
+    category: "Kataster in geodezija",
+    summary:
+      "Razvrstitev najbližjih javnih vodov (vodovod, kanalizacija, elektrika, plin, cesta) v razdaljne pasove 0–15 m, 15–50 m in > 50 m z okvirno oceno gradbenega priključka. Kadar jedrni vodi presegajo prag, je parcela označena kot komunalno neopremljena.",
+  },
+  {
+    id: "soncni-potencial",
+    term: "Sončni potencial (kWp / kWh)",
+    title: "Sončni potencial (kWp / kWh)",
+    category: "Kataster in geodezija",
+    summary:
+      "Ocena moči strešne sončne elektrarne (kWp) in letnega donosa električne energije (kWh/leto) na podlagi uporabne površine strehe, sončnega obsevanja (LiDAR/DMR) in ekspozicije terena (GERK).",
+  },
+  {
+    id: "gurs-ren",
+    term: "Posplošena vrednost (GURS REN)",
+    title: "Množično vrednotenje nepremičnin (GURS REN)",
+    category: "Poslovanje in plačila",
+    summary:
+      "Informativna posplošena vrednost nepremičnine po modelu množičnega vrednotenja GURS (CC BY 4.0). Uporablja se kot referenca kadar v katastrski občini ali občini ni dovolj realiziranih poslov ETN (n < 5) in ni tržna cenitev po ZUPPS.",
+  },
+  {
+    id: "dpn",
+    term: "DPN",
+    title: "Državni prostorski načrt (DPN)",
+    category: "Prostorsko načrtovanje (OPN)",
+    summary:
+      "Državni prostorski akt za prostorske ureditve državnega pomena (npr. avtoceste, železnice, energetski in vodni objekti), za katerega je pristojno Ministrstvo za naravne vire in prostor (MNVP).",
+  },
+  {
+    id: "javni-cestni-stik",
+    term: "Javni cestni stik in služnost",
+    title: "Neposredni stik z javno cesto (GURS RPE)",
+    category: "Kataster in geodezija",
+    summary:
+      "Preveritev neposrednega mejnega stika parcele z državno ali občinsko javno cesto v evidenci GURS RPE. Kadar parcela nima neposrednega stika z javno cesto, je za gradbeno dovoljenje praviloma potrebna pravica dostopa (služnost).",
+  },
+  {
+    id: "nap-gtfs-jpp",
+    term: "Dostopnost JPP (GTFS)",
+    title: "Dostopnost javnega potniškega prometa (NAP GTFS)",
+    category: "Kataster in geodezija",
+    summary:
+      "Oddaljenost najbližjega postajališča avtobusnega ali železniškega prometa v minutah hoje in povprečno število dnevnih odhodov iz Nacionalne točke dostopa (NAP).",
+  },
 ]

@@ -17,6 +17,10 @@ const LAYER_CONFIG: Record<
       "DRSV/Terensko_preverjeni_zemeljski_in_hribinski_plazovi__GeoZS/MapServer",
     layers: "show:4403",
   },
+  arso_seismic: {
+    servicePath: "DRSV/Ogrozena_obmocja/MapServer",
+    layers: "show:4400",
+  },
 }
 
 // 1x1 transparent PNG fallback when external geohub.gov.si times out

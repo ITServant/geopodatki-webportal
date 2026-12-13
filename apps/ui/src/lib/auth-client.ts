@@ -1,5 +1,6 @@
 import { passkeyClient } from "@better-auth/passkey/client"
 import type { BetterAuthClientPlugin } from "better-auth/client"
+import { magicLinkClient } from "better-auth/client/plugins"
 import { createAuthClient } from "better-auth/react"
 
 import { getEnvVar } from "@/lib/env-vars"
@@ -22,7 +23,12 @@ export const authClient = createAuthClient({
     typeof window !== "undefined"
       ? window.location.origin
       : getEnvVar("APP_PUBLIC_URL"),
-  plugins: [strapiAuthClientPlugin, strapiOAuthClientPlugin, passkeyClient()],
+  plugins: [
+    strapiAuthClientPlugin,
+    strapiOAuthClientPlugin,
+    passkeyClient(),
+    magicLinkClient(),
+  ],
 })
 
 export const getSessionCSR = async () => {

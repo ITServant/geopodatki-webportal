@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import {
   assertEntitlement,
-  buildAnalizaFromSummary,
+  buildParcelReportFromSummary,
 } from "@/lib/analiza-export-gate"
 import { fetchAtlasLayerSnapshots } from "@/lib/atlas-snapshots"
 import { getSessionSSR } from "@/lib/auth"
@@ -152,14 +152,17 @@ export async function GET(
     )
   }
 
-  const [elaborate, partnerInfo, dofSnapshot, atlasSnapshots, spatialExtras] =
+  const [partnerInfo, dofSnapshot, atlasSnapshots, spatialExtras] =
     await Promise.all([
-      buildAnalizaFromSummary(summary),
       loadPartnerBrand(sessionUserId),
       fetchDofParcelSnapshot(summary),
       fetchAtlasLayerSnapshots(summary),
       loadParcelSpatialExtras(summary),
     ])
+  const parcelReport = await buildParcelReportFromSummary(summary, {
+    zkgjiFeatures: atlasSnapshots.zkgjiFeatures,
+  })
+  const elaborate = parcelReport.legacyReport
 
   const contentSeed = createHash("sha256")
     .update(
@@ -170,14 +173,15 @@ export async function GET(
         drsvCount: spatialExtras.drsvHazards.length,
         opnCount: spatialExtras.opnArticles.length,
         hasDof: Boolean(dofSnapshot),
+        zkgjiCount: atlasSnapshots.zkgjiFeatures?.length ?? 0,
       })
     )
     .digest("hex")
 
   const cacheKey = createHash("sha256")
-    .update(`${contentSeed}:${partnerInfo.brandHash}:v2`)
+    .update(`${contentSeed}:${partnerInfo.brandHash}:v3`)
     .digest("hex")
-  const s3CacheKey = `pdf/v2/${cacheKey}.pdf`
+  const s3CacheKey = `pdf/v3/${cacheKey}.pdf`
 
   let pdfBytes: Uint8Array | null = null
   try {
@@ -192,6 +196,7 @@ export async function GET(
   if (!pdfBytes) {
     const built = await buildUnicodeAnalizaPdf(summary, elaborate, {
       brand: partnerInfo.brand,
+      parcelReport,
       dofPngBytes: dofSnapshot?.pngBytes ?? null,
       dofBbox: dofSnapshot?.bbox ?? null,
       atlasSnapshots,

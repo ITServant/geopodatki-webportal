@@ -20,6 +20,7 @@ const ignoredPaths = [
   "/izracun",
   "/moje",
   "/racun",
+  "/narocilo",
 ]
 
 /**
@@ -62,7 +63,10 @@ export const dynamicRewrite = (
 
   if (
     pathWithoutLocale === "/" ||
-    ignoredPaths.some((path) => pathWithoutLocale.startsWith(path)) ||
+    ignoredPaths.some(
+      (path) =>
+        pathWithoutLocale === path || pathWithoutLocale.startsWith(`${path}/`)
+    ) ||
     !search
   ) {
     return null

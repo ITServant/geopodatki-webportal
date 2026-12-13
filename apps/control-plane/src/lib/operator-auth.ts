@@ -5,6 +5,7 @@ import {
   verify,
 } from "node:crypto"
 
+import { getOpsSqlExecutor } from "./ops-db"
 import { getControlPlaneAuth } from "./passkey-auth"
 
 export interface OperatorAuthResult {
@@ -237,12 +238,48 @@ export async function authorizeControlPlaneOperator(
           headers: new Headers({ cookie: cookieHeader }),
         })
         const email = session?.user?.email?.toLowerCase()
-        if (session?.user && email) {
-          const allowedEmails = (process.env.ADMIN_OPERATOR_EMAILS ?? "")
-            .split(",")
-            .map((e) => e.trim().toLowerCase())
-            .filter(Boolean)
-          if (allowedEmails.length === 0 || allowedEmails.includes(email)) {
+        const userId = session?.user?.id
+        if (session?.user && email && userId) {
+          let role =
+            (session.user as { role?: string | null }).role?.toLowerCase() ??
+            null
+          const sql = getOpsSqlExecutor()
+          if (sql) {
+            try {
+              const userRes = await sql.query<{ role: string | null }>(
+                `SELECT role FROM "user" WHERE id = $1 LIMIT 1`,
+                [userId]
+              )
+              role = userRes.rows[0]?.role?.toLowerCase() ?? role
+              if (role !== "admin") {
+                const countsRes = await sql.query<{
+                  admin_count: number
+                  total_count: number
+                }>(
+                  `SELECT
+                     COUNT(*) FILTER (WHERE lower(COALESCE(role, '')) = 'admin')::int AS admin_count,
+                     COUNT(*)::int AS total_count
+                   FROM "user"`
+                )
+                const counts = countsRes.rows[0]
+                if (
+                  counts &&
+                  counts.admin_count === 0 &&
+                  counts.total_count === 1
+                ) {
+                  await sql.query(
+                    `UPDATE "user" SET role = 'admin' WHERE id = $1`,
+                    [userId]
+                  )
+                  role = "admin"
+                }
+              }
+            } catch {
+              // Fall back to session role if DB role column query fails
+            }
+          }
+
+          if (role === "admin") {
             return {
               authorized: true,
               status: 200,
@@ -253,7 +290,8 @@ export async function authorizeControlPlaneOperator(
           return {
             authorized: false,
             status: 403,
-            reason: "Uporabnik ni na seznamu pooblaščenih operaterjev",
+            reason:
+              "Dostop je dovoljen samo uporabnikom z vlogo Administrator.",
           }
         }
       } catch {

@@ -26,7 +26,10 @@ export function assertStripeKeyMatchesPaymentMode(
   const paymentMode = getPaymentMode()
   const key = stripeSecret?.trim() ?? ""
 
-  if (paymentMode === "test" && key.startsWith("sk_live_")) {
+  if (
+    paymentMode === "test" &&
+    (key.startsWith("sk_live_") || key.startsWith("rk_live_"))
+  ) {
     throw new SandboxKeyMismatchError(
       "PAYMENT_MODE=test ne dovoljuje produkcijskega ključa Stripe (sk_live_)."
     )
@@ -35,7 +38,7 @@ export function assertStripeKeyMatchesPaymentMode(
   if (
     paymentMode === "live" &&
     process.env.NODE_ENV === "production" &&
-    key.startsWith("sk_test_")
+    (key.startsWith("sk_test_") || key.startsWith("rk_test_"))
   ) {
     throw new SandboxKeyMismatchError(
       "PAYMENT_MODE=live v produkciji ne dovoljuje testnega ključa Stripe (sk_test_)."

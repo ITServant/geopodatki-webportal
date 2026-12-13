@@ -9,6 +9,7 @@ export interface ActiveDrsvOverlaysState {
   flood: boolean
   vvo: boolean
   landslide: boolean
+  seismic: boolean
 }
 
 interface LegendSwatch {
@@ -148,13 +149,26 @@ const OVERLAY_LEGENDS: {
   {
     key: "landslide",
     section: {
-      title: "Plazovitost GeoZS",
+      title: "Terensko preverjeni plazovi (GeoZS)",
       items: [
-        { label: "Zanemarljiva", color: "#FDE68A" },
-        { label: "Majhna", color: "#FBBF24" },
-        { label: "Srednja", color: "#F59E0B" },
-        { label: "Velika", color: "#D97706" },
-        { label: "Zelo velika", color: "#B45309" },
+        { label: "2019", color: "#FF0000" },
+        { label: "2020–2023", color: "#55FF00" },
+        { label: "2024", color: "#A900E6" },
+        { label: "2025", color: "#005CE6" },
+        { label: "2026", color: "#FFAA00" },
+      ],
+    },
+  },
+  {
+    key: "seismic",
+    section: {
+      title: "Potresna nevarnost (ARSO)",
+      items: [
+        { label: "< 0,10 g", color: "#FEF9C3" },
+        { label: "0,10–0,15 g", color: "#FDE047" },
+        { label: "0,15–0,20 g", color: "#FB923C" },
+        { label: "0,20–0,25 g", color: "#EF4444" },
+        { label: "≥ 0,25 g", color: "#991B1B" },
       ],
     },
   },
@@ -216,7 +230,7 @@ export function MapLayerLegend({
       </button>
 
       {isOpen ? (
-        <div className="space-y-2.5 border-t border-[var(--gp-line)] px-3 py-2.5">
+        <div className="max-h-72 space-y-2.5 overflow-y-auto border-t border-[var(--gp-line)] px-3 py-2.5">
           {sections.map((section) => (
             <div key={section.title} className="space-y-1.5">
               <p className="text-[11px] font-semibold tracking-wide text-[var(--gp-ink-muted)] uppercase">

@@ -1,6 +1,6 @@
 import "@/styles/globals.css"
 
-import type { Viewport } from "next"
+import type { Metadata, Viewport } from "next"
 import { notFound } from "next/navigation"
 import { setRequestLocale } from "next-intl/server"
 
@@ -20,6 +20,15 @@ import { debugStaticParams } from "@/lib/build"
 import { fontIbmPlexMono, fontManrope } from "@/lib/fonts"
 import { isValidLocale, routing } from "@/lib/navigation"
 import { cn } from "@/lib/styles"
+
+export const metadata: Metadata = {
+  icons: {
+    icon: [
+      { url: "/favicon.svg", type: "image/svg+xml" },
+      { url: "/favicon.ico", sizes: "16x16 32x32" },
+    ],
+  },
+}
 
 export const viewport: Viewport = {
   viewportFit: "cover",

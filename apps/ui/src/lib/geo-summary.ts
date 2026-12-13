@@ -12,7 +12,9 @@ import { cache } from "react"
 
 import { getGeoPool } from "./geo-db"
 import {
+  isValidEnrichmentCachePayload,
   lookupParcelByKoSt,
+  resolveAdministrativeMunicipality,
   type ParcelLookupResult,
   type ParcelRegimesInfo,
 } from "./gurs-wfs"
@@ -327,7 +329,12 @@ async function queryEnrichmentCacheSafe(
       [eid]
     )
 
-    return res.rows[0]?.payload ?? null
+    const payload = res.rows[0]?.payload
+    if (!isValidEnrichmentCachePayload(payload)) {
+      return null
+    }
+
+    return payload
   } catch {
     return null
   }
@@ -517,13 +524,20 @@ async function fetchFreeParcelSummaryUncached(
             ? ((p.area_geom_m2 - p.area_official_m2) / p.area_official_m2) * 100
             : 0
 
+        const resolvedMunicipality = await resolveAdministrativeMunicipality({
+          koId: p.ko_id,
+          koName: p.ko_name,
+          centroidD96: [p.centroid_d96_x, p.centroid_d96_y],
+          currentMunicipality: p.municipality,
+        })
+
         const dbSummary: FreeParcelSummaryResult = {
           kind: "found",
           eid: p.eid,
           koId: p.ko_id,
           koName: p.ko_name,
           parcelNumber: p.parcel_number,
-          municipality: p.municipality,
+          municipality: resolvedMunicipality,
           areaOfficialM2: p.area_official_m2,
           areaGeomM2: p.area_geom_m2,
           areaDeltaPct,

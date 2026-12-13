@@ -17,6 +17,7 @@ import {
 } from "pdf-lib"
 
 import { formatDecimalSI } from "./format-si"
+import { formatMunicipalityDisplay } from "./gurs-wfs"
 import { drawGeopodatkiVectorLogo, GP_PDF_PALETTE } from "./pdf-brand-logo"
 
 let cachedRegularFont: Uint8Array | null = null
@@ -317,8 +318,8 @@ export async function buildUnicodeSummaryPdf(
     borderWidth: 0.8,
   })
 
-  drawGeopodatkiVectorLogo(page1, margin + 14, 796, {
-    fontSize: 14.5,
+  drawGeopodatkiVectorLogo(page1, margin + 14, 794, {
+    fontSize: 17,
     boldFont: bold,
   })
   page1.drawText("BREZPLAČNI INFORMATIVNI POVZETEK", {
@@ -342,7 +343,7 @@ export async function buildUnicodeSummaryPdf(
   )
   page1.drawText(
     sanitizeSummaryText(
-      `Občina ${input.municipality} · EID: ${input.eid} · Pripravljeno: ${input.generatedDateSl}`
+      `${formatMunicipalityDisplay(input.municipality)} · EID: ${input.eid} · Pripravljeno: ${input.generatedDateSl}`
     ),
     {
       x: margin + 14,
@@ -435,11 +436,17 @@ export async function buildUnicodeSummaryPdf(
   }
 
   // Left Summary Column beside Vector Map Box
+  const resolvedMuniDisplay = formatMunicipalityDisplay(input.municipality)
+  const muniLineValue = /^mestna\s+občina\s+/i.test(resolvedMuniDisplay)
+    ? resolvedMuniDisplay
+    : resolvedMuniDisplay.replace(/^občina\s+/i, "")
   const leftLines: { text: string; isBold?: boolean }[] = [
     { text: "Osnovni katastrski podatki", isBold: true },
     { text: `Katastrska občina: ${input.koName} (${String(input.koId)})` },
     { text: `Parcelna številka: ${input.parcelNumber}` },
-    { text: `Občina: ${input.municipality}` },
+    {
+      text: `Občina: ${muniLineValue}`,
+    },
     { text: `EID: ${input.eid}` },
     { text: `Urejenost meje: ${statusLabel}` },
   ]
@@ -506,7 +513,10 @@ export async function buildUnicodeSummaryPdf(
   })
 
   const activeUtilities = input.utilities.filter((u) => !u.opuscenost)
-  const slug = input.parcelNumber.replaceAll("/", "-")
+  const ctaUrl =
+    input.linkedParcels && input.linkedParcels.length > 1
+      ? `https://geopodatki.si/analiza/${String(input.koId)}/${encodeURIComponent(input.linkedParcels[0]!.parcelNumber.replaceAll("/", "-"))}?parcels=${input.linkedParcels.map((p) => encodeURIComponent(p.parcelNumber.replaceAll("/", "-"))).join(",")}`
+      : `https://geopodatki.si/analiza/${String(input.koId)}/${encodeURIComponent(input.parcelNumber.replaceAll("/", "-"))}`
   const detailBlocks: { heading: string; lines: string[] }[] = []
 
   if (input.dejanskaRaba && input.dejanskaRaba.length > 0) {
@@ -602,9 +612,9 @@ export async function buildUnicodeSummaryPdf(
     bodyY -= row.gapAfter
   }
 
-  // Bottom upgrade callout box to /analiza/[ko]/[slug]
-  const ctaY = 52
+  // Bottom upgrade callout box to /analiza/[ko]/[slug] placed cleanly below details
   const ctaH = 62
+  const ctaY = Math.max(52, Math.min(260, bodyY - ctaH - 12))
   page1.drawRectangle({
     x: margin,
     y: ctaY,
@@ -625,11 +635,11 @@ export async function buildUnicodeSummaryPdf(
     }
   )
   page1.drawText(
-    `Odprite celotno analizo za parcelo ${input.parcelNumber}: https://geopodatki.si/analiza/${String(input.koId)}/${slug}`,
+    `Odprite celotno analizo za parcelo ${input.parcelNumber}: ${ctaUrl}`,
     {
       x: margin + 12,
       y: ctaY + ctaH - 32,
-      size: 8.2,
+      size: 7.8,
       font: bold,
       color: GP_PDF_PALETTE.ink,
     }

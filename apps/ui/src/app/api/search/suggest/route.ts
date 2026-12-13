@@ -6,6 +6,7 @@ import {
 } from "@itservant/mod-cadastre"
 import { NextResponse, type NextRequest } from "next/server"
 
+import { enforceOpsApiKeyBurstLimit } from "@/lib/api-key-auth"
 import {
   normalizeSlDiacritics,
   searchAddressSuggestions,
@@ -18,7 +19,7 @@ const ANON_LIMIT = 120
 const B2B_LIMIT = 600
 const MAX_BUCKETS = 5000
 const SUGGEST_TIMEOUT_MS = 3000
-const INTERNAL_GEOCODER_TIMEOUT_MS = 900
+const INTERNAL_GEOCODER_TIMEOUT_MS = 1500
 const PUBLIC_PHOTON_URL = "https://photon.komoot.io/api"
 const PUBLIC_NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 const SLOVENIA_BBOX = "13.37,45.42,16.61,46.88"
@@ -358,6 +359,10 @@ async function fetchNominatimFallback(
 export async function GET(req: NextRequest) {
   const apiKey = req.headers.get("x-api-key")
   const isB2b = isValidB2bApiKey(apiKey)
+  if (!isB2b && apiKey) {
+    const apiKeyBurstResp = await enforceOpsApiKeyBurstLimit(req)
+    if (apiKeyBurstResp) return apiKeyBurstResp
+  }
   const ip = getClientIp(req)
   const limit = isB2b ? B2B_LIMIT : ANON_LIMIT
   const bucketKey = isB2b ? `key:${apiKey ?? ""}` : `ip:${ip}`

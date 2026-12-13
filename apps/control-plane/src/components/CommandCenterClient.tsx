@@ -42,7 +42,7 @@ export function CommandCenterClient({
   const [preview, setPreview] = useState<GeneratedManifestPreview | null>(null)
   const [generatingBrand, setGeneratingBrand] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [alertsExpanded, setAlertsExpanded] = useState(alerts.length > 0)
+  const [alertsExpanded, setAlertsExpanded] = useState(false)
 
   const handleGenerateTrialManifest = async (
     brandId: string,

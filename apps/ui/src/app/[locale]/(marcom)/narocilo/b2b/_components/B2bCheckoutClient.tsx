@@ -1,0 +1,556 @@
+"use client"
+
+import type { PriceVersionDisplay } from "@itservant/mod-ops"
+import {
+  ArrowRight,
+  Building2,
+  Check,
+  CheckCircle2,
+  CreditCard,
+  Landmark,
+  ShieldCheck,
+} from "lucide-react"
+import { useState } from "react"
+
+import {
+  CompanyAutocomplete,
+  type CompanyCandidate,
+} from "@/components/billing/CompanyAutocomplete"
+import { formatEur } from "@/lib/format-si"
+import { Link } from "@/lib/navigation"
+
+export function B2bCheckoutClient({
+  plans,
+  initialPlanSku,
+  initialBillingCycle,
+  sessionEmail,
+  nonVatLabel,
+}: {
+  readonly plans: readonly PriceVersionDisplay[]
+  readonly initialPlanSku: string
+  readonly initialBillingCycle: "monthly" | "annual"
+  readonly sessionEmail: string | null
+  readonly nonVatLabel: string
+}) {
+  const initialPlan =
+    plans.find((p) => p.sku === initialPlanSku) ??
+    plans.find((p) => p.sku === "b2b_pro_plus_monthly") ??
+    plans[0]
+
+  const [selectedSku, setSelectedSku] = useState(
+    initialPlan?.sku ?? initialPlanSku
+  )
+  const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">(
+    initialBillingCycle
+  )
+  const [paymentMethod, setPaymentMethod] = useState<"card" | "bank_transfer">(
+    "card"
+  )
+
+  const [companyId, setCompanyId] = useState<string | null>(null)
+  const [companyName, setCompanyName] = useState("")
+  const [taxNumber, setTaxNumber] = useState("")
+  const [companyAddress, setCompanyAddress] = useState("")
+  const [companyPostalCode, setCompanyPostalCode] = useState("")
+  const [companyCity, setCompanyCity] = useState("")
+  const [workEmail, setWorkEmail] = useState(sessionEmail ?? "")
+
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [sepaResult, setSepaResult] = useState<null | {
+    orderId: string
+    amountEur: number
+    magicLinkSent: boolean
+    sepa: {
+      reference: string
+      iban: string
+      bic: string
+      recipientName: string
+      dueDateSl: string
+      purpose: string
+    }
+  }>(null)
+
+  const activePlan = plans.find((p) => p.sku === selectedSku) ?? plans[0]
+  const isCreditPack = activePlan?.billingPeriod === "one_off"
+  const effectiveAmount =
+    !isCreditPack && billingCycle === "annual" && activePlan?.annualMonthlyEur
+      ? activePlan.annualMonthlyEur * 12
+      : (activePlan?.amountEur ?? 0)
+
+  const handleCompanySelect = (c: CompanyCandidate) => {
+    setCompanyId(c.id ?? null)
+    setCompanyName(c.name)
+    setTaxNumber(c.taxId)
+    setCompanyAddress(c.address ?? "")
+    setCompanyPostalCode(c.postalCode ?? "")
+    setCompanyCity(c.city ?? "")
+  }
+
+  const currentReturnUrl = `/narocilo/b2b?plan=${encodeURIComponent(selectedSku)}${
+    billingCycle === "annual" && !isCreditPack ? "&billing=annual" : ""
+  }`
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!activePlan) return
+    if (!companyName.trim() || !taxNumber.trim()) {
+      setError("Poiščite podjetje ali vnesite naziv podjetja in 8-mestno DŠ.")
+
+      return
+    }
+    if (!workEmail.trim() || !workEmail.includes("@")) {
+      setError("Vnesite veljaven službeni e-naslov.")
+
+      return
+    }
+
+    setBusy(true)
+    setError(null)
+    setSepaResult(null)
+    try {
+      const res = await fetch("/api/checkout/b2b", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          sku: activePlan.sku,
+          billingCycle: isCreditPack ? "monthly" : billingCycle,
+          paymentMethod,
+          workEmail: workEmail.trim(),
+          companyName: companyName.trim(),
+          taxNumber: taxNumber.trim(),
+          companyAddress: companyAddress.trim(),
+          companyPostalCode: companyPostalCode.trim(),
+          companyCity: companyCity.trim(),
+          companyId,
+        }),
+      })
+      const data = (await res.json()) as {
+        error?: string
+        checkoutUrl?: string
+        orderId?: string
+        amountEur?: number
+        magicLinkSent?: boolean
+        sepa?: {
+          reference: string
+          iban: string
+          bic: string
+          recipientName: string
+          dueDateSl: string
+          purpose: string
+        }
+      }
+      if (!res.ok) {
+        setError(data.error ?? "Naročila ni bilo mogoče ustvariti.")
+
+        return
+      }
+      if (data.checkoutUrl) {
+        window.location.assign(data.checkoutUrl)
+
+        return
+      }
+      if (data.sepa && data.orderId) {
+        setSepaResult({
+          orderId: data.orderId,
+          amountEur: data.amountEur ?? effectiveAmount,
+          magicLinkSent: Boolean(data.magicLinkSent),
+          sepa: data.sepa,
+        })
+      }
+    } catch {
+      setError("Napaka pri povezavi s strežnikom. Poskusite znova.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-1">
+        <Link
+          href="/cenik?tab=podjetja"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--gp-accent)] hover:underline"
+        >
+          ← Nazaj na cenik za podjetja
+        </Link>
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+          Sklenitev poslovnega paketa
+        </h1>
+        <p className="text-sm text-[var(--gp-ink-muted)]">
+          Vnesite podatke podjetja in izberite način plačila. Dostop do portala{" "}
+          <span className="font-mono">/racun</span> uredimo samodejno brez
+          gesla.
+        </p>
+      </div>
+
+      <div className="grid gap-8 lg:grid-cols-[1.35fr_0.9fr] lg:items-start">
+        {/* Left: Checkout Form */}
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-6">
+          {!sessionEmail ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-4 py-3 text-xs">
+              <span className="text-[var(--gp-ink-muted)]">
+                Že imate račun pri geopodatki.si?
+              </span>
+              <Link
+                href={`/racun?redirect=${encodeURIComponent(currentReturnUrl)}`}
+                className="inline-flex items-center gap-1 font-semibold text-[var(--gp-accent)] hover:underline"
+              >
+                Prijavite se z enim klikom
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          ) : null}
+
+          {/* Korak 1: Podatki o podjetju in kontakt */}
+          <section className="space-y-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--gp-accent)] text-xs font-bold text-[var(--gp-accent-contrast)]">
+                1
+              </span>
+              <h2 className="text-lg font-bold">
+                Podatki o podjetju in kontakt
+              </h2>
+            </div>
+
+            <CompanyAutocomplete
+              onSelect={handleCompanySelect}
+              label="Poiščite podjetje v registru FURS / VIES"
+              placeholder="Naziv podjetja ali 8-mestna davčna številka (npr. 12345678)"
+            />
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="b2b-company-name"
+                  className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
+                >
+                  Naziv podjetja *
+                </label>
+                <input
+                  id="b2b-company-name"
+                  type="text"
+                  required
+                  value={companyName}
+                  onChange={(e) => {
+                    setCompanyName(e.target.value)
+                    setCompanyId(null)
+                  }}
+                  placeholder="npr. Geodetski biro d.o.o."
+                  className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="b2b-tax-number"
+                  className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
+                >
+                  Davčna številka (DŠ) *
+                </label>
+                <input
+                  id="b2b-tax-number"
+                  type="text"
+                  required
+                  value={taxNumber}
+                  onChange={(e) => {
+                    setTaxNumber(e.target.value)
+                    setCompanyId(null)
+                  }}
+                  placeholder="12345678"
+                  className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="b2b-work-email"
+                  className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
+                >
+                  Službeni e-naslov *
+                </label>
+                <input
+                  id="b2b-work-email"
+                  type="email"
+                  required
+                  value={workEmail}
+                  onChange={(e) => setWorkEmail(e.target.value)}
+                  placeholder="ime@podjetje.si"
+                  className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="b2b-address"
+                  className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
+                >
+                  Naslov sedeža
+                </label>
+                <input
+                  id="b2b-address"
+                  type="text"
+                  value={companyAddress}
+                  onChange={(e) => setCompanyAddress(e.target.value)}
+                  placeholder="Ulica in hišna številka"
+                  className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="b2b-postal"
+                  className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
+                >
+                  Poštna številka
+                </label>
+                <input
+                  id="b2b-postal"
+                  type="text"
+                  value={companyPostalCode}
+                  onChange={(e) => setCompanyPostalCode(e.target.value)}
+                  placeholder="1000"
+                  className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="b2b-city"
+                  className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
+                >
+                  Kraj
+                </label>
+                <input
+                  id="b2b-city"
+                  type="text"
+                  value={companyCity}
+                  onChange={(e) => setCompanyCity(e.target.value)}
+                  placeholder="Ljubljana"
+                  className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Korak 2: Način plačila */}
+          <section className="space-y-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--gp-accent)] text-xs font-bold text-[var(--gp-accent-contrast)]">
+                2
+              </span>
+              <h2 className="text-lg font-bold">Način plačila</h2>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2" role="radiogroup">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={paymentMethod === "card"}
+                onClick={() => setPaymentMethod("card")}
+                className={`flex flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition ${
+                  paymentMethod === "card"
+                    ? "border-[var(--gp-accent-strong)] bg-[var(--gp-surface-muted)] ring-2 ring-[var(--gp-accent-strong)]/20"
+                    : "border-[var(--gp-line-control)] hover:border-[var(--gp-accent)]"
+                }`}
+              >
+                <span className="inline-flex items-center gap-2 text-sm font-bold text-[var(--gp-ink)]">
+                  <CreditCard className="h-4 w-4 text-[var(--gp-accent)]" />
+                  Kartično plačilo
+                </span>
+                <span className="text-xs text-[var(--gp-ink-muted)]">
+                  Takojšnja aktivacija preko Stripe (Visa, Mastercard, Apple
+                  Pay).
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={paymentMethod === "bank_transfer"}
+                onClick={() => setPaymentMethod("bank_transfer")}
+                className={`flex flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition ${
+                  paymentMethod === "bank_transfer"
+                    ? "border-[var(--gp-accent-strong)] bg-[var(--gp-surface-muted)] ring-2 ring-[var(--gp-accent-strong)]/20"
+                    : "border-[var(--gp-line-control)] hover:border-[var(--gp-accent)]"
+                }`}
+              >
+                <span className="inline-flex items-center gap-2 text-sm font-bold text-[var(--gp-ink)]">
+                  <Landmark className="h-4 w-4 text-[var(--gp-accent)]" />
+                  SEPA predračun
+                </span>
+                <span className="text-xs text-[var(--gp-ink-muted)]">
+                  PDF predračun na e-naslov, aktivacija takoj ob prejemu
+                  plačila.
+                </span>
+              </button>
+            </div>
+
+            {error ? (
+              <p
+                role="alert"
+                className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs font-medium text-[var(--gp-status-warn)]"
+              >
+                {error}
+              </p>
+            ) : null}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-full bg-[var(--gp-accent-strong)] px-6 py-3 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
+            >
+              {busy
+                ? "Pripravljam naročilo..."
+                : paymentMethod === "card"
+                  ? "Nadaljujte na kartično plačilo →"
+                  : "Izdajte SEPA predračun →"}
+            </button>
+
+            {sepaResult ? (
+              <div className="space-y-2 rounded-xl border border-[var(--gp-status-ok)]/40 bg-[var(--gp-bg)] p-4 text-xs">
+                <p className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--gp-ink)]">
+                  <CheckCircle2 className="h-4 w-4 text-[var(--gp-status-ok)]" />
+                  SEPA predračun izdan ({sepaResult.orderId.slice(0, 8)})
+                </p>
+                <div className="grid gap-1 text-[var(--gp-ink-muted)]">
+                  <p>
+                    Prejemnik:{" "}
+                    <strong className="text-[var(--gp-ink)]">
+                      {sepaResult.sepa.recipientName}
+                    </strong>
+                  </p>
+                  <p>
+                    IBAN:{" "}
+                    <strong className="font-mono text-[var(--gp-ink)]">
+                      {sepaResult.sepa.iban}
+                    </strong>{" "}
+                    (BIC {sepaResult.sepa.bic})
+                  </p>
+                  <p>
+                    Sklic:{" "}
+                    <strong className="font-mono text-[var(--gp-ink)]">
+                      {sepaResult.sepa.reference}
+                    </strong>{" "}
+                    · Rok: {sepaResult.sepa.dueDateSl}
+                  </p>
+                  <p>
+                    Znesek:{" "}
+                    <strong className="gp-num text-[var(--gp-ink)]">
+                      {formatEur(sepaResult.amountEur)}
+                    </strong>
+                  </p>
+                </div>
+                {sepaResult.magicLinkSent ? (
+                  <p className="pt-1 font-medium text-[var(--gp-accent)]">
+                    Na naslov {workEmail} smo poslali tudi povezavo za enoklikno
+                    prijavo v /racun.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+        </form>
+
+        {/* Right: Sticky Summary */}
+        <aside className="space-y-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm lg:sticky lg:top-24">
+          <div className="space-y-2">
+            <label
+              htmlFor="b2b-plan-select"
+              className="block text-xs font-semibold tracking-wide text-[var(--gp-ink-muted)] uppercase"
+            >
+              Izbrani paket
+            </label>
+            <select
+              id="b2b-plan-select"
+              value={selectedSku}
+              onChange={(e) => setSelectedSku(e.target.value)}
+              className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm font-semibold text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
+            >
+              {plans.map((p) => (
+                <option key={p.sku} value={p.sku}>
+                  {p.nameSl} ({formatEur(p.amountEur)})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {!isCreditPack && activePlan?.annualMonthlyEur ? (
+            <div className="flex gap-1 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setBillingCycle("monthly")}
+                className={`flex-1 rounded-full px-3 py-1 font-semibold transition ${
+                  billingCycle === "monthly"
+                    ? "bg-[var(--gp-surface)] text-[var(--gp-ink)] shadow-sm"
+                    : "text-[var(--gp-ink-muted)]"
+                }`}
+              >
+                Mesečno
+              </button>
+              <button
+                type="button"
+                onClick={() => setBillingCycle("annual")}
+                className={`flex-1 rounded-full px-3 py-1 font-semibold transition ${
+                  billingCycle === "annual"
+                    ? "bg-[var(--gp-surface)] text-[var(--gp-ink)] shadow-sm"
+                    : "text-[var(--gp-ink-muted)]"
+                }`}
+              >
+                Letno (-20 %)
+              </button>
+            </div>
+          ) : null}
+
+          <div className="border-y border-[var(--gp-line)] py-4">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-sm text-[var(--gp-ink-muted)]">
+                Skupaj za plačilo
+              </span>
+              <span className="gp-num text-2xl font-bold text-[var(--gp-ink)]">
+                {formatEur(effectiveAmount)}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+              {isCreditPack
+                ? "Enkraten nakup · veljavnost 12 mesecev"
+                : billingCycle === "annual"
+                  ? "Letno obračunsko obdobje (prihranek 20 %)"
+                  : "Mesečna naročnina · preklic kadarkoli"}
+            </p>
+            <p className="mt-1 text-[11px] font-medium text-[var(--gp-ink-muted)]">
+              {nonVatLabel}
+            </p>
+          </div>
+
+          {activePlan && activePlan.featuresSl.length > 0 ? (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[var(--gp-ink)]">
+                Vključene kvote in funkcionalnosti:
+              </p>
+              <ul className="space-y-1.5 text-xs text-[var(--gp-ink-muted)]">
+                {activePlan.featuresSl.map((feat) => (
+                  <li key={feat} className="flex items-start gap-2">
+                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-status-ok)]" />
+                    <span>{feat}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <div className="space-y-2 rounded-xl bg-[var(--gp-surface-muted)] p-3.5 text-xs text-[var(--gp-ink-muted)]">
+            <p className="flex items-center gap-2 font-medium text-[var(--gp-ink)]">
+              <Building2 className="h-4 w-4 text-[var(--gp-accent)]" />
+              FURS & VIES samodejno preverjanje
+            </p>
+            <p className="flex items-center gap-2 font-medium text-[var(--gp-ink)]">
+              <ShieldCheck className="h-4 w-4 text-[var(--gp-status-ok)]" />
+              Varen vstop v /racun brez gesla
+            </p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  )
+}

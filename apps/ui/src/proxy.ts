@@ -89,10 +89,10 @@ export const config = {
     "/sitemap.xml",
     // Set a cookie to remember the previous locale for
     // all requests that have a locale prefix
-    `/(de|en|sl)/:path*`,
+    `/(sl)/:path*`,
 
     // Skip all paths that should not be internationalized
 
-    "/((?!_next|_vercel|api(?:/|$)|images|maplibre-gl-worker.mjs|sw.js|robots.txt|llms.txt|llms-full.txt|favicon.ico|icon.svg|apple-icon.png|icon-192.png|icon-512.png|maskable-512.png|manifest.json|sitemap).*)",
+    "/((?!_next|_vercel|api(?:/|$)|images|maplibre-gl-worker.mjs|sw.js|robots.txt|llms.txt|llms-full.txt|favicon.ico|favicon.svg|icon.svg|apple-icon.png|icon-192.png|icon-512.png|maskable-512.png|manifest.json|sitemap).*)",
   ],
 }

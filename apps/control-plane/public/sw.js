@@ -4,8 +4,16 @@ const STATIC_ASSETS = [
   "/icons/icon-512.png",
   "/icons/apple-touch-icon.png",
 ]
+const IS_LOCAL_DEV =
+  self.location.hostname === "localhost" ||
+  self.location.hostname === "127.0.0.1"
 
 self.addEventListener("install", (event) => {
+  if (IS_LOCAL_DEV) {
+    self.skipWaiting()
+
+    return
+  }
   event.waitUntil(
     (async () => {
       const cache = await caches.open(STATIC_CACHE)
@@ -16,6 +24,18 @@ self.addEventListener("install", (event) => {
 })
 
 self.addEventListener("activate", (event) => {
+  if (IS_LOCAL_DEV) {
+    event.waitUntil(
+      (async () => {
+        const keys = await caches.keys()
+        await Promise.all(keys.map((key) => caches.delete(key)))
+        await self.registration.unregister()
+      })()
+    )
+    self.clients.claim()
+
+    return
+  }
   event.waitUntil(
     (async () => {
       const keys = await caches.keys()
@@ -30,6 +50,7 @@ self.addEventListener("activate", (event) => {
 })
 
 self.addEventListener("fetch", (event) => {
+  if (IS_LOCAL_DEV) return
   const req = event.request
   if (req.method !== "GET") return
 

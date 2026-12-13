@@ -10,6 +10,7 @@ Operater platforme je **ECO VIVO d.o.o.** Vse cene so v režimu **`non_vat`** (_
 
 - **Pokritost celotne Slovenije (212 občin):** Takojšen izpis parcelnih mej (`EPSG:3794`), uradne in geometrijske površine, odstopanja meje, stavb (`STAVBE`, `DELI_STAVB`), največjega vrisanega pravokotnika, obstoječega faktorja zazidanosti (`FZ`), komunalnih vodov (`ZKGJI`), reliefa (`MKGP GERK`) in naravnih/varstvenih režimov.
 - **Globinski OPN za 12 mestnih občin:** Ljubljana, Maribor, Celje, Kranj, Koper, Novo mesto, Velenje, Nova Gorica, Krško, Ptuj, Murska Sobota in Slovenj Gradec z verificiranimi določili odloka (`cadastre.opn_decree_articles`), referencami na Uradni list RS in dinamično ceno `39,00 €`.
+- **Kompozitni indeksi (`0–100`) in izvedeni izračuni:** Deterministični indeksi (_Gradbeni potencial_, _Komunalna opremljenost in dostopnost_, _Okoljska varnost_), izključitvene omejitve (_knock-out_), preostali dovoljeni tloris/BTP, GURS ETN 3-letne mediane (`n ≥ 5`) z nadomestno referenco **GURS REN** (`CC BY 4.0`), pasovi stroškov priključkov (ZKGJI), sončni potencial (`kWp`/`kWh/leto`), optika AKOS FTTH, neposredni stik z javno cesto (GURS RPE), dostopnost JPP (NAP GTFS) in prostorski akti **OPPN / DPN** (MNVP eProstor).
 - **Profesionalni izvozi in poročila:** PDF Dossier v2 (z ortofotom `DOF025`, vektorsko skico, tabelama DRSV in OPN ter možnostjo `co_brand` / `white_label` podobe), vektorski `DXF` (`EPSG:3794`) in `GeoPackage` (`.gpkg`).
 - **Zasebnost po zasnovi (GDPR / ZVOP-2):** Portal ne obdeluje in ne objavlja imen, priimkov ali EMŠO lastnikov parcel; za uradni vpogled v lastništvo usmerja na Elektronsko zemljiško knjigo (eZK).
 
@@ -27,7 +28,7 @@ Operater platforme je **ECO VIVO d.o.o.** Vse cene so v režimu **`non_vat`** (_
 | `packages/mod-accounting-minimax`                                                       | ZDavPR EOR varovalo, `NonVatInvoiceRenderer` (`NON_VAT_INVOICE_CLAUSE`), zaporedje računov in nočna rekonciliacija                                                     |
 | `packages/core`, `mod-auth`, `mod-admin-ui`, `mod-commerce`, `mod-crm`, `mod-telemetry` | **Podpisano jedro** (`kernel.manifest.json`) — nespremenljivi koreni platforme                                                                                         |
 
-**Infrastruktura:** Dvojni PostgreSQL/PostGIS 16 (`:5432` `geopodatki_app` in `:5433` `geopodatki_geo`), S3/RustFS shramba (logotipi partnerjev in predpomnilnik `pdf/v2/{cacheKey}.pdf`), Coolify + Caddy v2 + Cloudflare.
+**Infrastruktura in uvajanje (Coolify):** Dvojni PostgreSQL/PostGIS 16 (`:5432` `geopodatki_app` in `:5433` `geopodatki_geo`), S3/RustFS shramba (logotipi partnerjev in predpomnilnik `pdf/v2/{cacheKey}.pdf`), Coolify + Caddy v2 + Cloudflare v dvonivojskem zaporedju uvajanja **`worker` → `admin` (`apps/control-plane`) → `ui` (`apps/ui`)**.
 
 ---
 
@@ -48,7 +49,7 @@ Operater platforme je **ECO VIVO d.o.o.** Vse cene so v režimu **`non_vat`** (_
 ### Nadzorna plošča (`admin.geopodatki.si`)
 
 - Namestljiva **PWA** (`manifest.webmanifest`, `sw.js` brez predpomnjenja `/api/*` ali `/login`).
-- Pregledne KPI **ploščice**, tabela naročil z enokliknim potrjevanjem SEPA nakazil, kontaktni nabiralnik, **Analitika (Umami)** (`7d` / `30d`), **Računovodstvo (Minimax)** (vnos `EOR` kode in ponovni poskus), urejevalnik pravil OPN in bralni SQL vmesnik.
+- Pregledne KPI **ploščice**, 3-nivojsko obračunavanje (`order` / `company` / `billingCompanyId`), tabela naročil z enokliknim potrjevanjem SEPA nakazil, generator **promo kod** (`ops.promo_code`), kontaktni nabiralnik, **Analitika (Umami)** (`7d` / `30d`), **Računovodstvo (Minimax & FURS outbox)** (`minimax.sync_outbox`, `furs.sync_registry`, vnos `EOR` kode in ponovni poskus), urejevalnik legalizacijskih režimov (`cadastre_meta.legalization_regime` + PISRS nadzor), urejevalnik pravil OPN in bralni SQL vmesnik.
 
 ---
 
@@ -56,8 +57,9 @@ Operater platforme je **ECO VIVO d.o.o.** Vse cene so v režimu **`non_vat`** (_
 
 ### Zunanji javni registri (`CC BY 4.0`)
 
-- **GURS:** Kataster nepremičnin (`SI.GURS.KN`), Register prostorskih enot (`SI.GURS.RPE`), ZKGJI (`SI.GURS.KGI:LINIJE`), Ortofoto (`SI.GURS.ZPDZ:DOF025`).
-- **MNVP PIS:** Namenska raba prostora in EUP (`SI.MNVP.PA:NRP_OPN`).
+- **GURS:** Kataster nepremičnin (`SI.GURS.KN`), Register prostorskih enot (`SI.GURS.RPE`), ZKGJI (`SI.GURS.KGI:LINIJE`), Ortofoto (`SI.GURS.ZPDZ:DOF025`), Evidenca trga nepremičnin (ETN) in Množično vrednotenje nepremičnin (REN).
+- **MNVP PIS / eProstor:** Namenska raba prostora in EUP (`SI.MNVP.PA:NRP_OPN`), občinski podrobni prostorski načrti (`OPPN`) in državni prostorski načrti (`DPN`).
+- **NAP, AKOS & ARSO:** Javni potniški promet (NAP GTFS), optična pokritost (AKOS FTTH), LiDAR / DMR naklon in sončni potencial.
 - **DRSV & GeoZS (`geohub.gov.si/ags/rest/services`, `EPSG:3794`):** `DRSV/Opozorilna_KP_new`, `DRSV/Ogrozena_obmocja`, `DRSV/Varstvo_voda`, `DRSV/Terensko_preverjeni_zemeljski_in_hribinski_plazovi__GeoZS`, `DRSV/Vodna_zemljisca`, `DRSV/Zavarovana_in_varovana_obmocja_po_ZON`, `MK` (kulturna dediščina), `MKGP` (GERK).
 
 ### Notranje končne točke API

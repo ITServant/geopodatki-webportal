@@ -39,6 +39,7 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
+      { url: "/favicon.svg", type: "image/svg+xml" },
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
     ],
@@ -65,7 +66,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-screen bg-[var(--gp-bg)] font-sans text-[var(--gp-ink)] antialiased">
-        <PwaRegister swUrl="/sw.js" />
+        <PwaRegister
+          swUrl="/sw.js"
+          enabled={process.env.NODE_ENV === "production"}
+        />
         {children}
       </body>
     </html>

@@ -1,3 +1,50 @@
+const CITY_MUNICIPALITY_NAMES = new Set([
+  "ljubljana",
+  "maribor",
+  "celje",
+  "kranj",
+  "koper",
+  "koper - capodistria",
+  "novo mesto",
+  "velenje",
+  "nova gorica",
+  "krsko",
+  "ptuj",
+  "murska sobota",
+  "slovenj gradec",
+])
+
+function normMunicipalityKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replaceAll("č", "c")
+    .replaceAll("š", "s")
+    .replaceAll("ž", "z")
+    .replaceAll(/\s+/g, " ")
+}
+
+export function formatMunicipalityDisplay(municipality: string): string {
+  const trimmed = municipality.trim()
+  if (!trimmed) return "Občina ni znana"
+
+  const stripped = trimmed.replace(/^((mestna\s+)?občina\s+)+/i, "").trim()
+  if (!stripped) return "Občina ni znana"
+
+  const norm = normMunicipalityKey(stripped)
+  if (CITY_MUNICIPALITY_NAMES.has(norm)) {
+    const baseName = norm === "koper - capodistria" ? "Koper" : stripped
+
+    return `Mestna občina ${baseName}`
+  }
+
+  if (/^mestna\s+občina\s+/i.test(trimmed)) {
+    return `Mestna občina ${stripped}`
+  }
+
+  return `Občina ${stripped}`
+}
+
 const SI_LOCALE = "sl-SI"
 
 function toValidDate(input: Date | string): Date {
@@ -107,7 +154,8 @@ export function formatEur(amount: number): string {
   const formatter = new Intl.NumberFormat(SI_LOCALE, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  })
+    useGrouping: "always",
+  } as unknown as Intl.NumberFormatOptions)
 
   return `${formatter.format(amount)} €`
 }

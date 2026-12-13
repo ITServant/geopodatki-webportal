@@ -11,11 +11,13 @@ import { setRequestLocale } from "next-intl/server"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { TermHint } from "@/components/ui/TermHint"
+import { buildParcelReportFromSummary } from "@/lib/analiza-export-gate"
 import { formatAreaM2, formatDecimalSI } from "@/lib/format-si"
 import {
   getFreeParcelSummary,
   getMergedFreeParcelSummary,
 } from "@/lib/geo-summary"
+import { formatUtilityOperatorLabel } from "@/lib/gurs-wfs"
 import { Link } from "@/lib/navigation"
 import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import { signSummaryPdfToken } from "@/lib/pdf-token"
@@ -110,6 +112,15 @@ export default async function FreeParcelSummaryPage({
   const badge = boundaryLabel(result.boundaryStatus)
   const areaDeltaHighlight = Math.abs(result.areaDeltaPct) > 1
   const spatialExtras = await loadParcelSpatialExtras(result)
+  let previewWaveB: Awaited<
+    ReturnType<typeof buildParcelReportFromSummary>
+  >["waveB"]
+  try {
+    const report = await buildParcelReportFromSummary(result)
+    previewWaveB = report.waveB ?? null
+  } catch {
+    previewWaveB = null
+  }
 
   const [geoLon, geoLat] = d96tmToWgs84(
     result.centroidD96X,
@@ -435,18 +446,23 @@ export default async function FreeParcelSummaryPage({
             </h2>
             {result.utilities.length > 0 ? (
               <ul className="space-y-1 text-sm text-[var(--gp-ink-muted)]">
-                {result.utilities.map((u) => (
-                  <li key={u.kind} className="flex justify-between">
-                    <span>
-                      {u.kind} ({u.operator ?? "ni podatka"})
-                    </span>
-                    <span className="font-semibold text-[var(--gp-ink)]">
-                      {u.opuscenost
-                        ? "Ni zaznano v bližini"
-                        : "Zaznano v bližini"}
-                    </span>
-                  </li>
-                ))}
+                {result.utilities.map((u) => {
+                  const opLabel = formatUtilityOperatorLabel(u.operator)
+
+                  return (
+                    <li key={u.kind} className="flex justify-between">
+                      <span>
+                        {u.kind}
+                        {opLabel ? ` (${opLabel})` : ""}
+                      </span>
+                      <span className="font-semibold text-[var(--gp-ink)]">
+                        {u.opuscenost
+                          ? "Ni zaznano v bližini"
+                          : "Zaznano v bližini"}
+                      </span>
+                    </li>
+                  )
+                })}
               </ul>
             ) : (
               <p className="text-sm text-[var(--gp-ink-muted)]">ni podatka</p>
@@ -606,29 +622,91 @@ export default async function FreeParcelSummaryPage({
           </div>
         </section>
 
+        {previewWaveB ? (
+          <section className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[var(--gp-ink)]">
+                Predogled prostorskih indeksov in vrednosti
+              </h2>
+              {previewWaveB.etnMarketMedian &&
+              !previewWaveB.etnMarketMedian.suppressedDueToSmallSample &&
+              previewWaveB.etnMarketMedian.medianEurM2 !== null ? (
+                <span className="gp-num rounded-full border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-1 text-xs font-semibold text-[var(--gp-ink)]">
+                  ETN mediana:{" "}
+                  {formatDecimalSI(previewWaveB.etnMarketMedian.medianEurM2, 0)}{" "}
+                  €/m² (n = {previewWaveB.etnMarketMedian.sampleCount})
+                </span>
+              ) : previewWaveB.valuationRen &&
+                previewWaveB.valuationRen.valueEurM2 !== null ? (
+                <span className="gp-num rounded-full border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-1 text-xs font-semibold text-[var(--gp-ink)]">
+                  GURS REN:{" "}
+                  {formatDecimalSI(previewWaveB.valuationRen.valueEurM2, 0)}{" "}
+                  €/m² (informativno)
+                </span>
+              ) : null}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              {previewWaveB.compositeIndices.map((idx) => (
+                <div
+                  key={idx.key}
+                  className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3"
+                >
+                  <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
+                    {idx.titleSl}
+                  </p>
+                  <p className="gp-num mt-1 text-lg font-bold text-[var(--gp-ink)]">
+                    {idx.coveragePct === 0 && idx.score === 0
+                      ? "Ni izračunljivo"
+                      : `${String(idx.score)} / 100`}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {previewWaveB.knockoutFlags.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {previewWaveB.knockoutFlags.map((flag) => (
+                  <span
+                    key={flag.code}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                      flag.severity === "blocking"
+                        ? "bg-red-500/15 text-red-700 dark:text-red-300"
+                        : "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                    }`}
+                  >
+                    <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                    {flag.labelSl}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-6">
           <div className="max-w-2xl space-y-2">
             <p className="inline-flex items-center gap-2 text-base font-bold text-[var(--gp-ink)]">
               <Lock className="h-4 w-4 text-[var(--gp-accent)]" />
               Kaj vključuje polno poročilo in geodetski načrt (EPSG:3794)?
             </p>
-            <ul className="grid gap-1.5 text-sm text-[var(--gp-ink-muted)] sm:grid-cols-2">
+            <ul className="grid list-disc gap-1.5 pl-5 text-sm text-[var(--gp-ink-muted)] sm:grid-cols-2">
               <li>
-                • Izračuni <TermHint term="FZ">FZ</TermHint>,{" "}
+                Izračuni <TermHint term="FZ">FZ</TermHint>,{" "}
                 <TermHint term="FI">FI</TermHint>,{" "}
                 <TermHint term="BTP">BTP</TermHint> in največja zazidljiva
                 površina
               </li>
               <li>
-                • Dobesedni citati <TermHint term="OPN">OPN</TermHint> za vašo{" "}
+                Dobesedni citati <TermHint term="OPN">OPN</TermHint> za vašo{" "}
                 <TermHint term="EUP">EUP</TermHint> in mnenjedajalci
               </li>
               <li>
-                • Preverjanje legalizacije po{" "}
+                Preverjanje legalizacije po{" "}
                 <TermHint term="GZ-1 / GZ-1C">GZ-1 / GZ-1C</TermHint> (člena 146
                 in 150a)
               </li>
-              <li>• Geodetski izvoz DXF in GPKG v D96/TM (EPSG:3794)</li>
+              <li>Geodetski izvoz DXF in GPKG v D96/TM (EPSG:3794)</li>
             </ul>
           </div>
           <div className="flex flex-wrap gap-3">

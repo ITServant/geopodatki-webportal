@@ -52,47 +52,90 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const [companiesRes, subscriptionsRes, userCompaniesRes] = await Promise.all([
-    q
-      ? sql.query(
-          `SELECT id, legal_name, tax_number, is_vat_payer, country_code, status, city
-           FROM ops.company
-           WHERE normalized_name % lower($1) OR tax_number = $2
-           ORDER BY similarity(normalized_name, lower($1)) DESC
-           LIMIT 25`,
-          [q, q.replaceAll(/\s+/g, "").replace(/^SI/i, "")]
-        )
-      : sql.query(
-          `SELECT id, legal_name, tax_number, is_vat_payer, country_code, status, city
-           FROM ops.company
-           ORDER BY created_at DESC
-           LIMIT 25`
-        ),
-    safeQuery(
-      `SELECT s.id, s.user_id, s.sku, s.status, s.current_period_end,
-              s.cancel_at_period_end, s.billing_company_id,
-              COALESCE(s.is_test_mode, false) AS is_test_mode,
-              c.legal_name AS billing_company_name,
-              c.tax_number AS billing_company_tax_number
-       FROM ops.subscription s
-       LEFT JOIN ops.company c ON c.id = s.billing_company_id
-       WHERE ($1::boolean OR COALESCE(s.is_test_mode, false) = false)
-       ORDER BY s.created_at DESC
-       LIMIT 30`,
-      [includeTest]
-    ),
-    safeQuery(
-      `SELECT uc.id, uc.user_id, uc.company_id, uc.is_default,
-              c.legal_name, c.tax_number, c.is_vat_payer
-       FROM ops.user_company uc
-       JOIN ops.company c ON c.id = uc.company_id
-       ORDER BY uc.is_default DESC, uc.created_at DESC
-       LIMIT 40`
-    ),
-  ])
+  const normalizedDigits = q.replaceAll(/\s+/g, "").replace(/^SI/i, "")
+  const normText = q
+    .normalize("NFD")
+    .replaceAll(/[\u{0300}-\u{036F}]/gu, "")
+    .toLowerCase()
+    .trim()
+  const likePattern = `%${normText}%`
+  const rawLikePattern = `%${q}%`
+
+  const [companiesRes, fursRes, subscriptionsRes, userCompaniesRes] =
+    await Promise.all([
+      q
+        ? safeQuery(
+            `SELECT id::text AS id, legal_name, tax_number, is_vat_payer, country_code, status, city, 'ops_company' AS source
+             FROM ops.company
+             WHERE normalized_name ILIKE $1
+                OR legal_name ILIKE $2
+                OR tax_number = $3
+             ORDER BY (tax_number = $3) DESC, similarity(normalized_name, $4) DESC, legal_name ASC
+             LIMIT 15`,
+            [likePattern, rawLikePattern, normalizedDigits, normText]
+          )
+        : safeQuery(
+            `SELECT id::text AS id, legal_name, tax_number, is_vat_payer, country_code, status, city, 'ops_company' AS source
+             FROM ops.company
+             ORDER BY created_at DESC
+             LIMIT 25`
+          ),
+      q
+        ? safeQuery(
+            `SELECT ('furs:' || tax_id) AS id,
+                    name AS legal_name,
+                    tax_id AS tax_number,
+                    COALESCE(is_vat_payer, false) AS is_vat_payer,
+                    'SI' AS country_code,
+                    'furs_registry' AS status,
+                    city,
+                    'furs_registry' AS source
+             FROM ops.furs_registry
+             WHERE name_normalized ILIKE $1
+                OR name ILIKE $2
+                OR tax_id = $3
+             ORDER BY (tax_id = $3) DESC, similarity(name_normalized, $4) DESC, name ASC
+             LIMIT 15`,
+            [likePattern, rawLikePattern, normalizedDigits, normText]
+          )
+        : Promise.resolve({ rows: [] }),
+      safeQuery(
+        `SELECT s.id, s.user_id, s.sku, s.status, s.current_period_end,
+                s.cancel_at_period_end, s.billing_company_id,
+                COALESCE(s.is_test_mode, false) AS is_test_mode,
+                c.legal_name AS billing_company_name,
+                c.tax_number AS billing_company_tax_number
+         FROM ops.subscription s
+         LEFT JOIN ops.company c ON c.id = s.billing_company_id
+         WHERE ($1::boolean OR COALESCE(s.is_test_mode, false) = false)
+         ORDER BY s.created_at DESC
+         LIMIT 30`,
+        [includeTest]
+      ),
+      safeQuery(
+        `SELECT uc.id, uc.user_id, uc.company_id, uc.is_default,
+                c.legal_name, c.tax_number, c.is_vat_payer
+         FROM ops.user_company uc
+         JOIN ops.company c ON c.id = uc.company_id
+         ORDER BY uc.is_default DESC, uc.created_at DESC
+         LIMIT 40`
+      ),
+    ])
+
+  const mergedCompanies: Record<string, unknown>[] = []
+  const seenTax = new Set<string>()
+  for (const row of [...companiesRes.rows, ...fursRes.rows] as Record<
+    string,
+    unknown
+  >[]) {
+    const tax = String(row.tax_number ?? "").trim()
+    if (tax && seenTax.has(tax)) continue
+    if (tax) seenTax.add(tax)
+    mergedCompanies.push(row)
+  }
 
   return NextResponse.json({
-    companies: companiesRes.rows,
+    companies: mergedCompanies.slice(0, 25),
     subscriptions: subscriptionsRes.rows,
     userCompanies: userCompaniesRes.rows,
   })

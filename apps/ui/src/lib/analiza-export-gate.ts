@@ -15,6 +15,11 @@ import {
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 
+import {
+  extractZkgjiUtilityDistances,
+  fetchZkgjiVectorLinesForSummary,
+  type ZkgjiVectorFeature,
+} from "./atlas-snapshots"
 import { getGeoPool } from "./geo-db"
 import { getFreeParcelSummary } from "./geo-summary"
 import { trackParcelInEntitlementCookie } from "./promo-entitlement"
@@ -434,7 +439,8 @@ async function getLegalizationCutoffMeta(): Promise<LegalizationCutoffMeta> {
 }
 
 export async function buildParcelReportFromSummary(
-  summary: GeoParcelFound
+  summary: GeoParcelFound,
+  options?: { zkgjiFeatures?: ZkgjiVectorFeature[] }
 ): Promise<ParcelReportV1> {
   const pool = getGeoPool()
   const geoSql: GeoSqlClient | null = pool
@@ -452,23 +458,33 @@ export async function buildParcelReportFromSummary(
 
   const fallbackAdapter = new PartialHazardAdapter()
   const urszrAdapter = new FeatureFlaggedUrszrAdapter({ enabled: false })
-  const [drsvResolution, deepOpn, urszr, cutoffMeta] = await Promise.all([
-    resolveDrsvAndMkHazards({
-      geoSql,
-      parcelEid: summary.eid,
-      parcelAreaM2: summary.areaOfficialM2,
-      parcelRingD96: summary.parcelRingD96,
-      centroidD96TM: [summary.centroidD96X, summary.centroidD96Y],
-    }),
-    resolveDeepOpnForParcel({
-      geoSql,
-      municipality: summary.municipality,
-      centroidD96TM: [summary.centroidD96X, summary.centroidD96Y],
-      nrpCodes: summary.nrpSplit.map((n) => n.code),
-    }),
-    urszrAdapter.lookupByParcel(summary.eid),
-    getLegalizationCutoffMeta(),
-  ])
+  const [drsvResolution, deepOpn, urszr, cutoffMeta, zkgjiFeatures] =
+    await Promise.all([
+      resolveDrsvAndMkHazards({
+        geoSql,
+        parcelEid: summary.eid,
+        parcelAreaM2: summary.areaOfficialM2,
+        parcelRingD96: summary.parcelRingD96,
+        centroidD96TM: [summary.centroidD96X, summary.centroidD96Y],
+      }),
+      resolveDeepOpnForParcel({
+        geoSql,
+        municipality: summary.municipality,
+        centroidD96TM: [summary.centroidD96X, summary.centroidD96Y],
+        nrpCodes: summary.nrpSplit.map((n) => n.code),
+      }),
+      urszrAdapter.lookupByParcel(summary.eid),
+      getLegalizationCutoffMeta(),
+      options?.zkgjiFeatures !== undefined
+        ? Promise.resolve(options.zkgjiFeatures)
+        : (async () => {
+            try {
+              return await fetchZkgjiVectorLinesForSummary(summary)
+            } catch {
+              return []
+            }
+          })(),
+    ])
 
   const arsoRaw = await fallbackAdapter.lookupByParcel(summary.eid)
   const floodHit = drsvResolution.items.find((i) => i.domain === "flood")
@@ -595,21 +611,63 @@ export async function buildParcelReportFromSummary(
         slopeDeg: summary.slopeDeg,
         aspect: summary.aspect,
       },
-      utilities: summary.utilities
-        .map((u) => {
+      utilities: (() => {
+        const merged = new Map<
+          | "road"
+          | "water"
+          | "wastewater"
+          | "electricity"
+          | "gas"
+          | "district_heating"
+          | "telecom",
+          {
+            parcelEid: string
+            kind:
+              | "road"
+              | "water"
+              | "wastewater"
+              | "electricity"
+              | "gas"
+              | "district_heating"
+              | "telecom"
+            nearestDistanceM: number | null
+            isUnderground: boolean
+            operator: string | null
+            opuscenost: false
+          }
+        >()
+        for (const u of summary.utilities) {
           const mappedKind = mapUtilityKind(u.kind)
-          if (!mappedKind) return null
-
-          return {
+          if (!mappedKind) continue
+          merged.set(mappedKind, {
             parcelEid: summary.eid,
             kind: mappedKind,
             nearestDistanceM: u.nearestDistanceM,
             isUnderground: mappedKind !== "road",
             operator: u.operator,
             opuscenost: false as const,
+          })
+        }
+        for (const zu of extractZkgjiUtilityDistances(summary, zkgjiFeatures)) {
+          const existing = merged.get(zu.kind)
+          if (
+            !existing ||
+            existing.nearestDistanceM === null ||
+            zu.nearestDistanceM < existing.nearestDistanceM
+          ) {
+            merged.set(zu.kind, {
+              parcelEid: summary.eid,
+              kind: zu.kind,
+              nearestDistanceM: zu.nearestDistanceM,
+              isUnderground: zu.kind !== "road",
+              operator: existing?.operator ?? zu.operator,
+              opuscenost: false as const,
+            })
           }
-        })
-        .filter((item): item is NonNullable<typeof item> => item !== null),
+        }
+
+        return Array.from(merged.values())
+      })(),
       nrpCode: summary.nrpSplit[0]?.code ?? null,
       nrpLabel: summary.nrpSplit[0]?.label ?? null,
       eupCode: deepOpn.eupCode,

@@ -15,13 +15,16 @@ export interface DofSnapshotResult {
 }
 
 const GURS_DOF_WMS_URL = "https://ipi.eprostor.gov.si/wms-si-gurs-dts/wms"
-const MAX_WIDTH_PX = 1024
-const MAX_HEIGHT_PX = 768
-const DOF_TIMEOUT_MS = 2500
+const TARGET_WIDTH_PX = 1024
+const TARGET_HEIGHT_PX = 800
+
+export const PDF_MAP_ASPECT_RATIO = TARGET_WIDTH_PX / TARGET_HEIGHT_PX
+const DOF_TIMEOUT_MS = 7500
 
 export function computeParcelSnapshotBbox(
   summary: GeoParcelFound,
-  marginRatio = 0.25
+  marginRatio = 0.25,
+  targetAspect: number | null = PDF_MAP_ASPECT_RATIO
 ): ParcelBboxD96 | null {
   const rings = [
     ...(summary.linkedParcels?.length
@@ -52,17 +55,38 @@ export function computeParcelSnapshotBbox(
     return null
   }
 
-  const spanX = Math.max(10, maxX - minX)
-  const spanY = Math.max(10, maxY - minY)
-  const padX = Math.max(10, spanX * marginRatio)
-  const padY = Math.max(10, spanY * marginRatio)
+  const rawSpanX = Math.max(10, maxX - minX)
+  const rawSpanY = Math.max(10, maxY - minY)
+  const padX = Math.max(10, rawSpanX * marginRatio)
+  const padY = Math.max(10, rawSpanY * marginRatio)
+
+  let spanX = rawSpanX + padX * 2
+  let spanY = rawSpanY + padY * 2
+
+  if (targetAspect && targetAspect > 0) {
+    const currentAspect = spanX / spanY
+    if (currentAspect < targetAspect) {
+      spanX = spanY * targetAspect
+    } else if (currentAspect > targetAspect) {
+      spanY = spanX / targetAspect
+    }
+  }
+
+  const cx = (minX + maxX) / 2
+  const cy = (minY + maxY) / 2
 
   return {
-    minX: minX - padX,
-    minY: minY - padY,
-    maxX: maxX + padX,
-    maxY: maxY + padY,
+    minX: cx - spanX / 2,
+    minY: cy - spanY / 2,
+    maxX: cx + spanX / 2,
+    maxY: cy + spanY / 2,
   }
+}
+
+function isJpegBuffer(buf: Uint8Array): boolean {
+  return (
+    buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff
+  )
 }
 
 function isPngBuffer(buf: Uint8Array): boolean {
@@ -78,31 +102,19 @@ function isPngBuffer(buf: Uint8Array): boolean {
 export async function fetchDofParcelSnapshot(
   summary: GeoParcelFound
 ): Promise<DofSnapshotResult | null> {
-  const bbox = computeParcelSnapshotBbox(summary, 0.25)
+  const bbox = computeParcelSnapshotBbox(summary, 0.25, PDF_MAP_ASPECT_RATIO)
   if (!bbox) {
     return null
   }
 
   const spanX = Math.max(1, bbox.maxX - bbox.minX)
-  const spanY = Math.max(1, bbox.maxY - bbox.minY)
-  const targetRatio = MAX_WIDTH_PX / MAX_HEIGHT_PX
-
-  let width: number
-  let height: number
-
-  if (spanX / spanY >= targetRatio) {
-    width = MAX_WIDTH_PX
-    height = Math.max(
-      256,
-      Math.min(MAX_HEIGHT_PX, Math.round((MAX_WIDTH_PX * spanY) / spanX))
-    )
-  } else {
-    height = MAX_HEIGHT_PX
-    width = Math.max(
-      256,
-      Math.min(MAX_WIDTH_PX, Math.round((MAX_HEIGHT_PX * spanX) / spanY))
-    )
-  }
+  // GURS SI.GURS.ZPDZ:DOF025 returns blank white tiles when GSD < ~0.10 m/px (MinScaleDenominator).
+  // Clamp pixel width so GSD stays >= 0.12 m/px while preserving the 1.28 landscape aspect ratio.
+  const width = Math.max(
+    400,
+    Math.min(TARGET_WIDTH_PX, Math.floor(spanX / 0.12))
+  )
+  const height = Math.max(312, Math.round(width / PDF_MAP_ASPECT_RATIO))
 
   const bboxParam = [
     bbox.minX.toFixed(2),
@@ -114,35 +126,39 @@ export async function fetchDofParcelSnapshot(
   const url =
     GURS_DOF_WMS_URL +
     `?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap` +
-    `&LAYERS=SI.GURS.ZPDZ:DOF025&STYLES=&FORMAT=image/png` +
+    `&LAYERS=SI.GURS.ZPDZ:DOF025&STYLES=&FORMAT=image/jpeg` +
     `&SRS=EPSG:3794&WIDTH=${String(width)}&HEIGHT=${String(height)}` +
     `&BBOX=${encodeURIComponent(bboxParam)}`
 
-  try {
-    const res = await fetch(url, {
-      headers: {
-        "user-agent": "geopodatki.si/1.0 (+https://geopodatki.si)",
-        accept: "image/png,image/*;q=0.8",
-      },
-      signal: AbortSignal.timeout(DOF_TIMEOUT_MS),
-    })
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch(url, {
+        headers: {
+          "user-agent": "geopodatki.si/1.0 (+https://geopodatki.si)",
+          accept: "image/jpeg,image/png,image/*;q=0.8",
+        },
+        signal: AbortSignal.timeout(DOF_TIMEOUT_MS),
+      })
 
-    if (!res.ok) {
-      return null
+      if (!res.ok) {
+        continue
+      }
+
+      const ct = (res.headers.get("content-type") ?? "").toLowerCase()
+      if (!ct.includes("image/jpeg") && !ct.includes("image/png")) {
+        continue
+      }
+
+      const bytes = new Uint8Array(await res.arrayBuffer())
+      if (!isJpegBuffer(bytes) && !isPngBuffer(bytes)) {
+        continue
+      }
+
+      return { pngBytes: bytes, bbox, width, height }
+    } catch {
+      // Retry once on transient timeout/network error
     }
-
-    const ct = (res.headers.get("content-type") ?? "").toLowerCase()
-    if (!ct.includes("image/png")) {
-      return null
-    }
-
-    const bytes = new Uint8Array(await res.arrayBuffer())
-    if (!isPngBuffer(bytes)) {
-      return null
-    }
-
-    return { pngBytes: bytes, bbox, width, height }
-  } catch {
-    return null
   }
+
+  return null
 }

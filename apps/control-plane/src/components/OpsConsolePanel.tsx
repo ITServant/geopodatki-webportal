@@ -4,6 +4,13 @@ import { useCallback, useEffect, useState } from "react"
 
 import type { TenantRow } from "@/components/CommandCenterClient"
 import { LegalizationRegimesPanel } from "@/components/LegalizationRegimesPanel"
+import {
+  formatDateSl,
+  formatEurSl,
+  formatOrderStatusSl,
+  formatPaymentMethodSl,
+  formatSkuLabelSl,
+} from "@/lib/sl-formatters"
 
 interface ContactMessageItem {
   id: string
@@ -112,27 +119,17 @@ type ConsoleTab =
   | "orders"
   | "companies"
   | "contacts"
+  | "promo_codes"
   | "accounting"
   | "opn_rules"
+  | "users"
   | "analytics"
   | "commands"
   | "sql"
   | "services"
 
-function formatEur(amount: number): string {
-  return `${amount.toLocaleString("sl-SI", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} €`
-}
-
-function formatSlDate(iso: string | null | undefined): string {
-  if (!iso) return "—"
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-
-  return `${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}`
-}
+const formatEur = formatEurSl
+const formatSlDate = formatDateSl
 
 const CONTACT_STATUS_LABELS: Record<ContactMessageItem["status"], string> = {
   new: "Novo",
@@ -232,9 +229,12 @@ export function OpsConsolePanel({
   // Companies & 3-level billing
   const [companyQuery, setCompanyQuery] = useState("")
   const [companies, setCompanies] = useState<CompanyRowItem[]>([])
+  const [selectedOfferCompany, setSelectedOfferCompany] =
+    useState<CompanyRowItem | null>(null)
   const [subscriptions, setSubscriptions] = useState<SubscriptionRowItem[]>([])
   const [offerSku, setOfferSku] = useState("b2b_pro_monthly")
   const [offerUrl, setOfferUrl] = useState<string | null>(null)
+  const [offerWarning, setOfferWarning] = useState<string | null>(null)
   const [billingFeedback, setBillingFeedback] = useState<string | null>(null)
 
   // Orders & Sandbox toggle
@@ -468,18 +468,27 @@ export function OpsConsolePanel({
     }
   }
 
-  async function confirmSepaOrder(orderId: string) {
+  async function markOrderPaid(orderId: string) {
     setConfirmingOrderId(orderId)
     setOrderFeedback(null)
     try {
       const res = await fetch("/api/ops/orders", {
-        method: "POST",
+        method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "mark_bank_paid", orderId }),
+        body: JSON.stringify({ orderId, action: "mark_paid" }),
       })
       if (res.ok) {
-        setOrderFeedback("SEPA nakazilo na račun podjetja je potrjeno.")
+        setOrderFeedback("Naročilo je označeno kot plačano.")
         await loadOrders()
+      } else {
+        let errMessage = "Naročila ni bilo mogoče označiti."
+        try {
+          const err = (await res.json()) as { error?: string }
+          if (err.error) errMessage = err.error
+        } catch {
+          // Ignore non-JSON error body
+        }
+        setOrderFeedback(errMessage)
       }
     } finally {
       setConfirmingOrderId(null)
@@ -559,17 +568,44 @@ export function OpsConsolePanel({
   }
 
   async function createOffer() {
+    setOfferWarning(null)
+    setOfferUrl(null)
+    if (!selectedOfferCompany) {
+      setOfferWarning("Najprej poiščite in izberite podjetje iz registra.")
+
+      return
+    }
+    const isFurs = selectedOfferCompany.id.startsWith("furs:")
     const res = await fetch("/api/ops/offers", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
+        companyId: isFurs ? null : selectedOfferCompany.id,
+        fursTaxId: isFurs
+          ? selectedOfferCompany.id.replace(/^furs:/, "")
+          : null,
         sku: offerSku,
         paymentMethod: "bank_transfer",
       }),
     })
     if (res.ok) {
-      const data = (await res.json()) as { offerPath: string }
-      setOfferUrl(data.offerPath)
+      const data = (await res.json()) as {
+        offerUrl?: string
+        offerPath?: string
+      }
+      setOfferUrl(data.offerUrl ?? data.offerPath ?? null)
+      setBillingFeedback(
+        `B2B ponudba za ${selectedOfferCompany.legal_name} je ustvarjena.`
+      )
+    } else {
+      let errMessage = "Ponudbe ni bilo mogoče ustvariti. Poskusite znova."
+      try {
+        const errData = (await res.json()) as { error?: string }
+        if (errData.error) errMessage = errData.error
+      } catch {
+        // Ignore non-JSON error body
+      }
+      setOfferWarning(errMessage)
     }
   }
 
@@ -628,17 +664,24 @@ export function OpsConsolePanel({
     }
   }
 
-  const pendingSepaCount = ordersData.orders.filter(
+  const visibleOrders = includeTestOrders
+    ? ordersData.orders
+    : ordersData.orders.filter((o) => !o.is_test_mode)
+
+  const pendingSepaCount = visibleOrders.filter(
     (o) =>
       o.payment_method === "bank_transfer" &&
       o.payment_state === "awaiting_bank_transfer"
   ).length
+  const visibleSubscriptions = includeTestOrders
+    ? subscriptions
+    : subscriptions.filter((s) => !s.is_test_mode)
   const activeSubsCount = (
-    subscriptions.length > 0
-      ? subscriptions.filter((s) => s.status === "active")
-      : ordersData.orders.filter((o) => o.subscription_status === "active")
+    visibleSubscriptions.length > 0
+      ? visibleSubscriptions.filter((s) => s.status === "active")
+      : visibleOrders.filter((o) => o.subscription_status === "active")
   ).length
-  const refundsCount = ordersData.orders.filter(
+  const refundsCount = visibleOrders.filter(
     (o) => o.payment_state === "refunded"
   ).length
   const ytdPct =
@@ -649,11 +692,13 @@ export function OpsConsolePanel({
   const activeContact = contacts.find((c) => c.id === selectedContactId) ?? null
 
   const mainTabs: { id: ConsoleTab; label: string; badge?: number }[] = [
-    { id: "orders", label: "Naročila & Računi", badge: pendingSepaCount },
-    { id: "companies", label: "Podjetja & Stranke" },
+    { id: "orders", label: "Naročila in računi", badge: pendingSepaCount },
+    { id: "companies", label: "Podjetja in stranke" },
     { id: "contacts", label: "Sporočila", badge: unreadContactsCount },
+    { id: "promo_codes", label: "Promocijske kode" },
     { id: "accounting", label: "Računovodstvo (Minimax)" },
-    { id: "opn_rules", label: "OPN & Zakonodaja" },
+    { id: "opn_rules", label: "OPN in zakonodaja" },
+    { id: "users", label: "Uporabniki" },
     { id: "analytics", label: "Analitika" },
   ]
 
@@ -677,9 +722,9 @@ export function OpsConsolePanel({
             Naročila
           </p>
           <p className="mt-1 font-mono text-xl font-semibold text-[var(--gp-ink)]">
-            {ordersLoading && ordersData.orders.length === 0
+            {ordersLoading && visibleOrders.length === 0
               ? "0"
-              : ordersData.orders.length}
+              : visibleOrders.length}
           </p>
           {pendingSepaCount > 0 ? (
             <p className="mt-1 font-mono text-[10px] text-amber-300">
@@ -718,7 +763,7 @@ export function OpsConsolePanel({
 
         <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-4">
           <p className="text-[11px] font-medium text-[var(--gp-ink-muted)]">
-            Prihodki (YTD)
+            Letni prihodki (2026)
           </p>
           <p className="mt-1 font-mono text-xl font-semibold text-[var(--gp-ink)]">
             {formatEur(ordersData.ytdEur)}
@@ -732,8 +777,8 @@ export function OpsConsolePanel({
                   : "text-[var(--gp-ink-muted)]"
             }`}
           >
-            {ytdPct.toFixed(1).replace(".", ",")} % od 60.000,00 € (94. čl.
-            ZDDV-1)
+            {ytdPct.toFixed(1).replace(".", ",")} % od 60.000,00 € (normirani
+            s.p., 94. čl. ZDDV-1)
           </p>
         </div>
 
@@ -794,27 +839,30 @@ export function OpsConsolePanel({
                 Napredno ▾
               </button>
               {advancedMenuOpen ? (
-                <div className="absolute right-0 z-30 mt-1.5 w-48 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-1.5 shadow-lg">
+                <div
+                  style={{ backgroundColor: "var(--gp-bg)" }}
+                  className="absolute right-0 z-50 mt-1.5 w-52 rounded-xl border border-[var(--gp-border)] p-1.5 shadow-2xl ring-1 ring-black/20"
+                >
                   <button
                     type="button"
                     onClick={() => selectTab("commands")}
                     className="block w-full rounded-lg px-3 py-2 text-left font-mono text-xs text-[var(--gp-ink)] hover:bg-[var(--gp-bg)]"
                   >
-                    Ukazi (Revizijska sled)
+                    Ukazi (čakalna vrsta)
                   </button>
                   <button
                     type="button"
                     onClick={() => selectTab("sql")}
                     className="block w-full rounded-lg px-3 py-2 text-left font-mono text-xs text-[var(--gp-ink)] hover:bg-[var(--gp-bg)]"
                   >
-                    SQL (Samo za branje)
+                    SQL poizvedbe (samo branje)
                   </button>
                   <button
                     type="button"
                     onClick={() => selectTab("services")}
                     className="block w-full rounded-lg px-3 py-2 text-left font-mono text-xs text-[var(--gp-ink)] hover:bg-[var(--gp-bg)]"
                   >
-                    Status storitev
+                    Stanje storitev
                   </button>
                 </div>
               ) : null}
@@ -832,9 +880,9 @@ export function OpsConsolePanel({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono">
               <div>
                 <span>
-                  Prihodki (YTD): {formatEur(ordersData.ytdEur)} /{" "}
-                  {formatEur(ordersData.vatThresholdEur)} (94. člen ZDDV-1) ·
-                  Opozorilo pri {ordersData.alertPct} %:{" "}
+                  Letni prihodki (2026): {formatEur(ordersData.ytdEur)} /{" "}
+                  {formatEur(ordersData.vatThresholdEur)} (normirani s.p., 94.
+                  člen ZDDV-1) · Opozorilo pri {ordersData.alertPct} %:{" "}
                 </span>
                 <span
                   className={
@@ -932,9 +980,9 @@ export function OpsConsolePanel({
                   <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
                     <tr>
                       <th className="px-3 py-2">ID / SI00</th>
-                      <th className="px-3 py-2">Kupec &amp; Podjetje</th>
+                      <th className="px-3 py-2">Kupec in podjetje</th>
                       <th className="px-3 py-2">Paket</th>
-                      <th className="px-3 py-2">Znesek</th>
+                      <th className="px-3 py-2">Znesek (EUR)</th>
                       <th className="px-3 py-2">Plačilo</th>
                       <th className="px-3 py-2">Stanje</th>
                       <th className="px-3 py-2">Minimax</th>
@@ -993,15 +1041,13 @@ export function OpsConsolePanel({
                             )}
                           </td>
                           <td className="px-3 py-2 text-[var(--gp-ink)]">
-                            {ord.sku ?? "—"}
+                            {formatSkuLabelSl(ord.sku)}
                           </td>
                           <td className="px-3 py-2 text-[var(--gp-ink)]">
                             {amtEur}
                           </td>
                           <td className="px-3 py-2 text-[var(--gp-ink-muted)]">
-                            {ord.payment_method === "bank_transfer"
-                              ? "SEPA nakazilo na račun podjetja"
-                              : ord.payment_method}
+                            {formatPaymentMethodSl(ord.payment_method)}
                           </td>
                           <td className="px-3 py-2">
                             <span
@@ -1015,7 +1061,7 @@ export function OpsConsolePanel({
                                       : "bg-zinc-800 text-zinc-300"
                               }`}
                             >
-                              {ord.payment_state}
+                              {formatOrderStatusSl(ord.payment_state)}
                             </span>
                           </td>
                           <td className="px-3 py-2 text-[var(--gp-ink-muted)]">
@@ -1025,18 +1071,18 @@ export function OpsConsolePanel({
                           </td>
                           <td className="px-3 py-2">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {awaitingSepa ? (
+                              {!isPaid && ord.payment_state !== "refunded" ? (
                                 <button
                                   type="button"
                                   disabled={confirmingOrderId === ord.order_id}
                                   onClick={() =>
-                                    void confirmSepaOrder(ord.order_id)
+                                    void markOrderPaid(ord.order_id)
                                   }
                                   className="rounded bg-[var(--gp-accent)] px-2 py-1 text-[10px] font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent-strong)] disabled:opacity-50"
                                 >
                                   {confirmingOrderId === ord.order_id
                                     ? "Potrjujem..."
-                                    : "Potrdi SEPA plačilo"}
+                                    : "Označi kot plačano"}
                                 </button>
                               ) : null}
 
@@ -1106,7 +1152,18 @@ export function OpsConsolePanel({
               <input
                 type="search"
                 value={companyQuery}
-                onChange={(e) => setCompanyQuery(e.target.value)}
+                onChange={(e) => {
+                  const nextQ = e.target.value
+                  setCompanyQuery(nextQ)
+                  if (nextQ.trim().length >= 2 || nextQ.trim().length === 0) {
+                    void loadCompanies(nextQ, includeTestOrders)
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return
+                  e.preventDefault()
+                  void loadCompanies(companyQuery, includeTestOrders)
+                }}
                 placeholder="Išči podjetje (naziv ali slovenska davčna številka)..."
                 className="flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-2"
               />
@@ -1136,25 +1193,39 @@ export function OpsConsolePanel({
                   </p>
                 ) : (
                   <ul className="space-y-1.5 font-mono">
-                    {companies.map((c) => (
-                      <li
-                        key={c.id}
-                        className="flex items-center justify-between rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-2"
-                      >
-                        <div>
-                          <div className="text-[var(--gp-ink)]">
-                            {c.legal_name}
-                          </div>
-                          <div className="text-[10px] text-[var(--gp-ink-muted)]">
-                            DŠ: {c.tax_number ?? "ni podatka"} ·{" "}
-                            {c.city ?? "SI"}
-                          </div>
-                        </div>
-                        <span className="rounded border border-[var(--gp-border)] px-2 py-0.5 text-[10px]">
-                          {c.status}
-                        </span>
-                      </li>
-                    ))}
+                    {companies.map((c) => {
+                      const isSelected = selectedOfferCompany?.id === c.id
+
+                      return (
+                        <li key={c.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedOfferCompany(c)
+                              setOfferWarning(null)
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition ${
+                              isSelected
+                                ? "border-[var(--gp-accent)] bg-[var(--gp-accent)]/10"
+                                : "border-[var(--gp-border)] bg-[var(--gp-bg)] hover:border-[var(--gp-accent)]/60"
+                            }`}
+                          >
+                            <div>
+                              <div className="text-[var(--gp-ink)]">
+                                {c.legal_name}
+                              </div>
+                              <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                                DŠ: {c.tax_number ?? "ni podatka"} ·{" "}
+                                {c.city ?? "SI"}
+                              </div>
+                            </div>
+                            <span className="rounded border border-[var(--gp-border)] px-2 py-0.5 text-[10px]">
+                              {isSelected ? "Izbrano" : c.status}
+                            </span>
+                          </button>
+                        </li>
+                      )
+                    })}
                   </ul>
                 )}
               </div>
@@ -1207,30 +1278,58 @@ export function OpsConsolePanel({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--gp-border)] pt-4">
-              <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                B2B ponudba:
-              </span>
-              <select
-                value={offerSku}
-                onChange={(e) => setOfferSku(e.target.value)}
-                className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
-              >
-                <option value="b2b_pro_monthly">b2b_pro_monthly</option>
-                <option value="b2b_pro_plus_monthly">
-                  b2b_pro_plus_monthly
-                </option>
-                <option value="b2b_studio_monthly">b2b_studio_monthly</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => void createOffer()}
-                className="rounded-lg bg-[var(--gp-accent)] px-3 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)]"
-              >
-                Ustvari B2B ponudbo (/ponudba/...)
-              </button>
+            <div className="space-y-2 border-t border-[var(--gp-border)] pt-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                  B2B ponudba
+                  {selectedOfferCompany
+                    ? ` (${selectedOfferCompany.legal_name})`
+                    : ""}
+                  :
+                </span>
+                <select
+                  value={offerSku}
+                  onChange={(e) => setOfferSku(e.target.value)}
+                  className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
+                >
+                  <option value="b2b_pro_monthly">
+                    {formatSkuLabelSl("b2b_pro_monthly")}
+                  </option>
+                  <option value="b2b_pro_plus_monthly">
+                    {formatSkuLabelSl("b2b_pro_plus_monthly")}
+                  </option>
+                  <option value="b2b_studio_monthly">
+                    {formatSkuLabelSl("b2b_studio_monthly")}
+                  </option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void createOffer()}
+                  className="rounded-lg bg-[var(--gp-accent)] px-3 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)]"
+                >
+                  Ustvari B2B ponudbo
+                </button>
+              </div>
+              {offerWarning ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 font-mono text-[11px] text-amber-300"
+                >
+                  {offerWarning}
+                </div>
+              ) : null}
               {offerUrl ? (
-                <span className="font-mono text-emerald-400">{offerUrl}</span>
+                <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/20 px-3 py-2 font-mono text-[11px] text-emerald-300">
+                  Povezava do ponudbe:{" "}
+                  <a
+                    href={offerUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  >
+                    {offerUrl}
+                  </a>
+                </div>
               ) : null}
             </div>
           </div>
@@ -1276,7 +1375,7 @@ export function OpsConsolePanel({
                 type="search"
                 value={contactSearch}
                 onChange={(e) => setContactSearch(e.target.value)}
-                placeholder="Iščite po imenu, e-pošti ali zadevi..."
+                placeholder="Išči po e-naslovu, imenu ali zadevi..."
                 className="flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5"
               />
               <button
@@ -1424,7 +1523,7 @@ export function OpsConsolePanel({
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono">
                   <span>
-                    Minimax čakalna vrsta (
+                    Čakalna vrsta računov (
                     {accountingData.sandboxMode ? "TESTNI NAČIN" : "PRODUKCIJA"}
                     ) · ECO-VIVO d.o.o. · {accountingData.nonVatClause}
                   </span>
@@ -1441,9 +1540,9 @@ export function OpsConsolePanel({
                         <th className="px-3 py-2">Naročilo</th>
                         <th className="px-3 py-2">Račun</th>
                         <th className="px-3 py-2">Način</th>
-                        <th className="px-3 py-2">Znesek</th>
+                        <th className="px-3 py-2">Znesek (EUR)</th>
                         <th className="px-3 py-2">Stanje</th>
-                        <th className="px-3 py-2">EOR / Ponovni poskus</th>
+                        <th className="px-3 py-2">Poskusi pošiljanja</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--gp-border)]">
@@ -1456,14 +1555,14 @@ export function OpsConsolePanel({
                             {item.invoice_number ?? "—"}
                           </td>
                           <td className="px-3 py-2">
-                            {item.payment_method === "bank_transfer"
-                              ? "SEPA nakazilo na račun podjetja"
-                              : item.payment_method}
+                            {formatPaymentMethodSl(item.payment_method)}
                           </td>
                           <td className="px-3 py-2">
                             {formatEur(Number(item.amount_eur))}
                           </td>
-                          <td className="px-3 py-2">{item.status}</td>
+                          <td className="px-3 py-2">
+                            {formatOrderStatusSl(item.status)}
+                          </td>
                           <td className="px-3 py-2">
                             {item.status === "awaiting_eor" ? (
                               <div className="flex gap-1.5">
@@ -1776,6 +1875,12 @@ export function OpsConsolePanel({
             </table>
           </div>
         ) : null}
+
+        {/* Promocijske kode */}
+        {tab === "promo_codes" ? <PromoCodesTabPanel /> : null}
+
+        {/* Uporabniki */}
+        {tab === "users" ? <UsersTabPanel /> : null}
       </div>
 
       {/* Bottom Zadnje aktivnosti summary feed */}
@@ -1784,20 +1889,19 @@ export function OpsConsolePanel({
           Zadnje aktivnosti
         </h3>
         <div className="mt-2 grid gap-2 md:grid-cols-2">
-          {ordersData.orders.slice(0, 4).map((o) => (
+          {visibleOrders.slice(0, 4).map((o) => (
             <div
               key={o.order_id}
               className="flex items-center justify-between rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] px-3 py-2 font-mono text-[11px]"
             >
               <span className="truncate text-[var(--gp-ink)]">
                 Naročilo {o.order_id.slice(0, 8)} ·{" "}
-                {o.sku ??
-                  (o.payment_method === "bank_transfer"
-                    ? "SEPA nakazilo na račun podjetja"
-                    : o.payment_method)}
+                {o.sku
+                  ? formatSkuLabelSl(o.sku)
+                  : formatPaymentMethodSl(o.payment_method)}
               </span>
               <span className="text-[var(--gp-ink-muted)]">
-                {o.payment_state}
+                {formatOrderStatusSl(o.payment_state)}
               </span>
             </div>
           ))}
@@ -1943,7 +2047,8 @@ function OpnRulesTabPanel() {
         <span>
           Zanesljivost OPN pravil (A/B/C/D): A: {evidenceDist.A} %, B:{" "}
           {evidenceDist.B} %, C: {evidenceDist.C} %, D: {evidenceDist.D} % ·
-          Mestne občine z globinskim OPN: {coverageRows.length}
+          Mestne občine z globinskim OPN:{" "}
+          {coverageRows.length > 0 ? coverageRows.length : 12}
         </span>
         <button
           type="button"
@@ -2018,7 +2123,7 @@ function OpnRulesTabPanel() {
         >
           <option value="verbatim">Dobesedno (verbatim)</option>
           <option value="derived">Izpeljano (derived)</option>
-          <option value="curated">Urejeno (curated)</option>
+          <option value="curated">Urejeno (preverjeno)</option>
           <option value="unverified">Nepreverjeno (unverified)</option>
         </select>
       </div>
@@ -2028,7 +2133,7 @@ function OpnRulesTabPanel() {
         onClick={() => void publishRule()}
         className="rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)]"
       >
-        Objavi pravilo OPN (opn_rule.publish)
+        Objavi pravila OPN
       </button>
 
       {statusMsg ? (
@@ -2036,6 +2141,877 @@ function OpnRulesTabPanel() {
           {statusMsg}
         </pre>
       ) : null}
+    </div>
+  )
+}
+
+type PromoDiscountType = "free_100" | "percent" | "fixed_eur"
+
+interface PromoCodeItem {
+  id: string
+  code: string
+  discount_type: PromoDiscountType
+  discount_value: number
+  allowed_skus: string[] | null
+  max_uses: number | null
+  used_count: number
+  expires_at: string | null
+  is_active: boolean
+  created_by: string
+  note: string | null
+  created_at: string
+}
+
+const PROMO_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+
+function generateClientPromoCode(): string {
+  const seg = (len: number) =>
+    Array.from(
+      { length: len },
+      () => PROMO_ALPHABET[Math.floor(Math.random() * PROMO_ALPHABET.length)]
+    ).join("")
+
+  return `GP-${seg(4)}-${seg(4)}`
+}
+
+function PromoCodesTabPanel() {
+  const [items, setItems] = useState<PromoCodeItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [successMsg, setSuccessMsg] = useState<string | null>(null)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  const [code, setCode] = useState(() => generateClientPromoCode())
+  const [discountType, setDiscountType] =
+    useState<PromoDiscountType>("free_100")
+  const [discountValue, setDiscountValue] = useState("20")
+  const [usageMode, setUsageMode] = useState<"single" | "multi" | "unlimited">(
+    "single"
+  )
+  const [multiCount, setMultiCount] = useState("5")
+  const [expiresAt, setExpiresAt] = useState("")
+  const [note, setNote] = useState("")
+
+  const loadPromoCodes = useCallback(async () => {
+    try {
+      const res = await fetch("/api/ops/promo-codes")
+      if (res.ok) {
+        const data = (await res.json()) as { promoCodes?: PromoCodeItem[] }
+        setItems(data.promoCodes ?? [])
+        setNowMs(Date.now())
+      }
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      try {
+        const res = await fetch("/api/ops/promo-codes")
+        if (active && res.ok) {
+          const data = (await res.json()) as { promoCodes?: PromoCodeItem[] }
+          setItems(data.promoCodes ?? [])
+          setNowMs(Date.now())
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    })()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setErrorMsg(null)
+    setSuccessMsg(null)
+
+    const maxUses =
+      usageMode === "single"
+        ? 1
+        : usageMode === "multi"
+          ? Math.max(1, Math.trunc(Number(multiCount)) || 1)
+          : null
+
+    const parsedDiscount = Number(discountValue.replace(",", ".")) || 0
+    let normalizedExpiresIso: string | null = null
+    if (expiresAt.trim()) {
+      const slMatch = /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/.exec(
+        expiresAt.trim()
+      )
+      if (slMatch) {
+        const [, dd, mm, yyyy] = slMatch
+        normalizedExpiresIso = `${yyyy}-${mm!.padStart(2, "0")}-${dd!.padStart(2, "0")}T23:59:59Z`
+      } else if (/^\d{4}-\d{2}-\d{2}$/.test(expiresAt.trim())) {
+        normalizedExpiresIso = `${expiresAt.trim()}T23:59:59Z`
+      } else {
+        setErrorMsg(
+          "Datum 'Velja do' vnesite v obliki dd. mm. llll (npr. 31. 12. 2026)."
+        )
+        setBusy(false)
+
+        return
+      }
+    }
+
+    try {
+      const res = await fetch("/api/ops/promo-codes", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "create",
+          code: code.trim() || null,
+          discountType,
+          discountValue: discountType === "free_100" ? 100 : parsedDiscount,
+          maxUses,
+          expiresAt: normalizedExpiresIso,
+          note: note.trim() || null,
+        }),
+      })
+      const data = (await res.json()) as {
+        promoCode?: PromoCodeItem
+        error?: string
+      }
+      if (!res.ok || !data.promoCode) {
+        setErrorMsg(data.error ?? "Promocijske kode ni bilo mogoče ustvariti.")
+
+        return
+      }
+      setSuccessMsg(`Koda ${data.promoCode.code} je ustvarjena in aktivna.`)
+      setCode(generateClientPromoCode())
+      setNote("")
+      await loadPromoCodes()
+    } catch {
+      setErrorMsg("Napaka pri povezavi s strežnikom.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleToggle = async (item: PromoCodeItem) => {
+    setErrorMsg(null)
+    const res = await fetch("/api/ops/promo-codes", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "toggle",
+        id: item.id,
+        isActive: !item.is_active,
+      }),
+    })
+    if (res.ok) {
+      await loadPromoCodes()
+    } else {
+      const data = (await res.json()) as { error?: string }
+      setErrorMsg(data.error ?? "Posodobitev stanja kode ni uspela.")
+    }
+  }
+
+  const handleCopy = async (item: PromoCodeItem) => {
+    try {
+      await navigator.clipboard.writeText(item.code)
+      setCopiedId(item.id)
+      setTimeout(() => {
+        setCopiedId(null)
+      }, 1500)
+    } catch {
+      // Clipboard API unavailable
+    }
+  }
+
+  const formatDiscount = (item: PromoCodeItem) => {
+    if (item.discount_type === "free_100") return "100 % brezplačno"
+    if (item.discount_type === "percent") return `${item.discount_value} %`
+
+    return formatEur(Number(item.discount_value))
+  }
+
+  const getStatusLabel = (item: PromoCodeItem) => {
+    if (!item.is_active) {
+      return { text: "Preklicana", cls: "bg-red-500/15 text-red-300" }
+    }
+    if (item.expires_at && Date.parse(item.expires_at) <= nowMs) {
+      return { text: "Potekla", cls: "bg-amber-500/15 text-amber-300" }
+    }
+    if (item.max_uses !== null && item.used_count >= item.max_uses) {
+      return { text: "Porabljena", cls: "bg-zinc-500/20 text-zinc-300" }
+    }
+
+    return { text: "Aktivna", cls: "bg-emerald-500/15 text-emerald-300" }
+  }
+
+  return (
+    <div className="mt-4 space-y-5 text-xs">
+      <form
+        onSubmit={(e) => void handleCreate(e)}
+        className="space-y-3 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
+            Nova promocijska koda
+          </h3>
+          <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+            Ustvaril: prijavljen operater (avtomatsko)
+          </span>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-3">
+          <div>
+            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              Koda (prazno = samodejno GP-XXXX-XXXX)
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                placeholder="GP-XXXX-XXXX"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono uppercase"
+              />
+              <button
+                type="button"
+                onClick={() => setCode(generateClientPromoCode())}
+                className="shrink-0 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono text-[11px] hover:border-[var(--gp-accent)]"
+              >
+                Generiraj novo
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              Vrsta popusta
+            </label>
+            <div className="flex gap-1.5">
+              <select
+                value={discountType}
+                onChange={(e) =>
+                  setDiscountType(
+                    e.target.value as "free_100" | "percent" | "fixed_eur"
+                  )
+                }
+                className="min-w-0 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+              >
+                <option value="free_100">100 % brezplačno (tester)</option>
+                <option value="percent">% popust</option>
+                <option value="fixed_eur">Fiksni znesek €</option>
+              </select>
+              {discountType !== "free_100" ? (
+                <input
+                  type="number"
+                  step={discountType === "percent" ? "1" : "0.01"}
+                  min="0.01"
+                  max={discountType === "percent" ? "100" : undefined}
+                  value={discountValue}
+                  onChange={(e) => setDiscountValue(e.target.value)}
+                  aria-label="Vrednost popusta"
+                  className="w-24 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+                />
+              ) : null}
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              Število uporab
+            </label>
+            <div className="flex gap-1.5">
+              <select
+                value={usageMode}
+                onChange={(e) =>
+                  setUsageMode(
+                    e.target.value as "single" | "multi" | "unlimited"
+                  )
+                }
+                className="min-w-0 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+              >
+                <option value="single">Enkratna (1×)</option>
+                <option value="multi">Večkratna (N×)</option>
+                <option value="unlimited">Neomejena</option>
+              </select>
+              {usageMode === "multi" ? (
+                <input
+                  type="number"
+                  min="2"
+                  value={multiCount}
+                  onChange={(e) => setMultiCount(e.target.value)}
+                  aria-label="Maksimalno število uporab"
+                  className="w-20 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+                />
+              ) : null}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-3">
+          <div>
+            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              Velja do (dd. mm. llll, neobvezno)
+            </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              lang="sl"
+              placeholder="dd. mm. llll"
+              value={expiresAt}
+              onChange={(e) => setExpiresAt(e.target.value)}
+              className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              Opis / namen (priporočeno)
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="npr. Testni dostop za geodeta Janeza"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5"
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="shrink-0 rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-50"
+              >
+                {busy ? "Shranjujem..." : "Ustvari promocijsko kodo"}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {errorMsg ? (
+          <p className="font-mono text-[11px] text-red-400">{errorMsg}</p>
+        ) : null}
+        {successMsg ? (
+          <p className="font-mono text-[11px] text-emerald-400">{successMsg}</p>
+        ) : null}
+      </form>
+
+      <div className="overflow-x-auto rounded-xl border border-[var(--gp-border)]">
+        <table className="w-full text-left font-mono text-[11px]">
+          <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
+            <tr>
+              <th className="px-3 py-2.5">Koda</th>
+              <th className="px-3 py-2.5">Popust</th>
+              <th className="px-3 py-2.5">Poraba (used/max)</th>
+              <th className="px-3 py-2.5">Velja do</th>
+              <th className="px-3 py-2.5">Ustvaril</th>
+              <th className="px-3 py-2.5">Opis</th>
+              <th className="px-3 py-2.5">Stanje</th>
+              <th className="px-3 py-2.5 text-right">Akcija</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--gp-border)]">
+            {loading ? (
+              <tr>
+                <td
+                  colSpan={8}
+                  className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
+                >
+                  Nalagam promocijske kode...
+                </td>
+              </tr>
+            ) : items.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={8}
+                  className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
+                >
+                  Ni še ustvarjenih promocijskih kod.
+                </td>
+              </tr>
+            ) : (
+              items.map((item) => {
+                const status = getStatusLabel(item)
+
+                return (
+                  <tr key={item.id} className="hover:bg-[var(--gp-bg)]/50">
+                    <td className="px-3 py-2.5 font-semibold text-[var(--gp-ink)]">
+                      <div className="flex items-center gap-2">
+                        <span>{item.code}</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(item)}
+                          className="rounded border border-[var(--gp-border)] px-1.5 py-0.5 text-[10px] text-[var(--gp-ink-muted)] hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
+                        >
+                          {copiedId === item.id ? "Kopirano" : "Kopiraj"}
+                        </button>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5">{formatDiscount(item)}</td>
+                    <td className="px-3 py-2.5">
+                      {item.used_count} /{" "}
+                      {item.max_uses === null ? "∞" : item.max_uses}
+                    </td>
+                    <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                      {item.expires_at
+                        ? formatSlDate(item.expires_at)
+                        : "Brez roka"}
+                    </td>
+                    <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                      {item.created_by}
+                    </td>
+                    <td className="max-w-[220px] truncate px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                      {item.note || "—"}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${status.cls}`}
+                      >
+                        {status.text}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <button
+                        type="button"
+                        onClick={() => void handleToggle(item)}
+                        className={`rounded-lg border px-2.5 py-1 text-[10px] font-semibold ${
+                          item.is_active
+                            ? "border-red-500/40 text-red-300 hover:bg-red-500/10"
+                            : "border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10"
+                        }`}
+                      >
+                        {item.is_active ? "Prekliči" : "Aktiviraj"}
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+interface AdminUserRow {
+  id: string
+  name: string | null
+  email: string
+  role: "admin" | "user" | "b2b" | "revoked"
+  created_at: string
+  email_verified: boolean
+  company_id: string | null
+  company_name: string | null
+  company_tax_number: string | null
+}
+
+interface CompanySelectOption {
+  id: string
+  legal_name: string
+  tax_number: string | null
+}
+
+const USER_ROLE_LABELS: Record<string, string> = {
+  admin: "Administrator",
+  user: "Uporabnik",
+  b2b: "Podjetje / B2B",
+  revoked: "Preklican dostop",
+}
+
+type UserRoleOption = "admin" | "user" | "b2b"
+
+function UsersTabPanel() {
+  const [users, setUsers] = useState<AdminUserRow[]>([])
+  const [companies, setCompanies] = useState<CompanySelectOption[]>([])
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [email, setEmail] = useState("")
+  const [name, setName] = useState("")
+  const [role, setRole] = useState<UserRoleOption>("admin")
+  const [companyId, setCompanyId] = useState("")
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [inviteResult, setInviteResult] = useState<null | {
+    inviteUrl: string
+    email: string
+    emailSent: boolean
+  }>(null)
+  const [copiedInvite, setCopiedInvite] = useState(false)
+
+  const loadUsers = useCallback(async () => {
+    try {
+      const res = await fetch("/api/ops/users")
+      if (!res.ok) return
+      const data = (await res.json()) as {
+        users?: AdminUserRow[]
+        companies?: CompanySelectOption[]
+      }
+      setUsers(data.users ?? [])
+      setCompanies(data.companies ?? [])
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const run = async () => {
+      try {
+        const res = await fetch("/api/ops/users")
+        if (!res.ok || cancelled) return
+        const data = (await res.json()) as {
+          users?: AdminUserRow[]
+          companies?: CompanySelectOption[]
+        }
+        if (!cancelled) {
+          setUsers(data.users ?? [])
+          setCompanies(data.companies ?? [])
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    void run()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const handleInvite = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setErrorMsg(null)
+    setInviteResult(null)
+    try {
+      const res = await fetch("/api/ops/users", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          name: name.trim(),
+          role,
+          companyId: companyId || null,
+        }),
+      })
+      const data = (await res.json()) as {
+        user?: AdminUserRow
+        inviteUrl?: string
+        magicLink?: string
+        emailSent?: boolean
+        error?: string
+      }
+      const link = data.magicLink ?? data.inviteUrl
+      if (!res.ok || !link) {
+        setErrorMsg(data.error ?? "Povabila ni bilo mogoče ustvariti.")
+
+        return
+      }
+      if (data.user) {
+        const createdUser = data.user
+        setUsers((prev) => [
+          createdUser,
+          ...prev.filter((u) => u.id !== createdUser.id),
+        ])
+      }
+      setInviteResult({
+        inviteUrl: link,
+        email: email.trim(),
+        emailSent: Boolean(data.emailSent),
+      })
+      setEmail("")
+      setName("")
+      setCompanyId("")
+      await loadUsers()
+    } catch {
+      setErrorMsg("Omrežna napaka pri ustvarjanju povabila.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleRoleChange = async (userId: string, nextRole: UserRoleOption) => {
+    await fetch("/api/ops/users", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ userId, action: "change_role", role: nextRole }),
+    })
+    await loadUsers()
+  }
+
+  const handleRevoke = async (userId: string) => {
+    await fetch("/api/ops/users", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ userId, action: "revoke" }),
+    })
+    await loadUsers()
+  }
+
+  const handleDeleteUser = async (user: AdminUserRow) => {
+    setErrorMsg(null)
+    try {
+      const res = await fetch("/api/ops/users", {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userId: user.id }),
+      })
+      const data = (await res.json()) as { ok?: boolean; error?: string }
+      if (!res.ok) {
+        setErrorMsg(data.error ?? "Uporabnika ni bilo mogoče izbrisati.")
+
+        return
+      }
+      setUsers((prev) => prev.filter((item) => item.id !== user.id))
+      await loadUsers()
+    } catch {
+      setErrorMsg("Omrežna napaka pri brisanju uporabnika.")
+    }
+  }
+
+  const handleCopyInvite = async () => {
+    if (!inviteResult?.inviteUrl) return
+    try {
+      await navigator.clipboard.writeText(inviteResult.inviteUrl)
+      setCopiedInvite(true)
+      setTimeout(() => setCopiedInvite(false), 1800)
+    } catch {
+      // Clipboard unavailable
+    }
+  }
+
+  return (
+    <div className="mt-4 space-y-5 text-xs">
+      <form
+        onSubmit={(e) => void handleInvite(e)}
+        className="space-y-3 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
+            Povabi uporabnika (brez gesla)
+          </h3>
+          <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+            Enkratna čarobna povezava za prijavo in Passkey
+          </span>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-4">
+          <div>
+            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              E-naslov
+            </label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="anze@podjetje.si"
+              className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              Ime in priimek
+            </label>
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Anže Novak"
+              className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              Vloga
+            </label>
+            <select
+              value={role}
+              onChange={(e) =>
+                setRole(e.target.value as "admin" | "user" | "b2b")
+              }
+              className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+            >
+              <option value="admin">Administrator</option>
+              <option value="user">Uporabnik</option>
+              <option value="b2b">Podjetje / B2B</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              Povezano podjetje (neobvezno)
+            </label>
+            <select
+              value={companyId}
+              onChange={(e) => setCompanyId(e.target.value)}
+              className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+            >
+              <option value="">Brez podjetja</option>
+              {companies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.legal_name}
+                  {c.tax_number ? ` (${c.tax_number})` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="submit"
+            disabled={busy}
+            className="rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-50"
+          >
+            {busy ? "Pošiljam povabilo..." : "Povabi uporabnika"}
+          </button>
+          {errorMsg ? (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-500/40 bg-red-950/30 px-3 py-1.5 font-mono text-[11px] text-red-300"
+            >
+              {errorMsg}
+            </div>
+          ) : null}
+        </div>
+
+        {inviteResult ? (
+          <div className="space-y-1.5 rounded-lg border border-emerald-500/40 bg-emerald-950/20 p-3 font-mono text-[11px]">
+            <p className="text-emerald-300">
+              Povabilo pripravljeno za {inviteResult.email}
+              {inviteResult.emailSent
+                ? " (e-pošta poslana prek Resend)."
+                : " (kopirajte spodnjo povezavo in jo pošljite uporabniku)."}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                readOnly
+                value={inviteResult.inviteUrl}
+                className="min-w-0 flex-1 rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2 py-1 text-[10px] text-[var(--gp-ink)]"
+              />
+              <button
+                type="button"
+                onClick={() => void handleCopyInvite()}
+                className="rounded border border-emerald-500/40 px-2.5 py-1 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/10"
+              >
+                {copiedInvite ? "Kopirano" : "Kopiraj povezavo"}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </form>
+
+      <div className="overflow-x-auto rounded-xl border border-[var(--gp-border)]">
+        <table className="w-full text-left font-mono text-[11px]">
+          <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
+            <tr>
+              <th className="px-3 py-2.5">Ime</th>
+              <th className="px-3 py-2.5">E-naslov</th>
+              <th className="px-3 py-2.5">Vloga</th>
+              <th className="px-3 py-2.5">Povezano podjetje</th>
+              <th className="px-3 py-2.5">Registracija</th>
+              <th className="px-3 py-2.5 text-right">Dejanja</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--gp-border)]">
+            {loading ? (
+              <tr>
+                <td
+                  colSpan={6}
+                  className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
+                >
+                  Nalagam uporabnike...
+                </td>
+              </tr>
+            ) : users.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={6}
+                  className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
+                >
+                  Ni registriranih uporabnikov.
+                </td>
+              </tr>
+            ) : (
+              users.map((u) => (
+                <tr key={u.id} className="hover:bg-[var(--gp-bg)]/50">
+                  <td className="px-3 py-2.5 font-semibold text-[var(--gp-ink)]">
+                    {u.name || "—"}
+                  </td>
+                  <td className="px-3 py-2.5 text-[var(--gp-ink)]">
+                    {u.email}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <select
+                      aria-label={`Vloga za ${u.email}`}
+                      value={u.role === "revoked" ? "user" : u.role}
+                      disabled={u.role === "revoked"}
+                      onChange={(e) =>
+                        void handleRoleChange(
+                          u.id,
+                          e.target.value as "admin" | "user" | "b2b"
+                        )
+                      }
+                      className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px]"
+                    >
+                      <option value="admin">Administrator</option>
+                      <option value="user">Uporabnik</option>
+                      <option value="b2b">Podjetje / B2B</option>
+                    </select>
+                    {u.role === "revoked" ? (
+                      <span className="ml-1.5 rounded bg-red-950/60 px-1.5 py-0.5 text-[10px] text-red-300">
+                        {USER_ROLE_LABELS.revoked}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                    {u.company_name
+                      ? `${u.company_name}${u.company_tax_number ? ` (${u.company_tax_number})` : ""}`
+                      : "—"}
+                  </td>
+                  <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                    {formatDateSl(u.created_at)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      {u.role !== "revoked" ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleRevoke(u.id)}
+                          className="rounded-lg border border-red-500/40 px-2.5 py-1 text-[10px] font-semibold text-red-300 hover:bg-red-500/10"
+                        >
+                          Odstrani dostop
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleRoleChange(u.id, "user")}
+                          className="rounded-lg border border-emerald-500/40 px-2.5 py-1 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/10"
+                        >
+                          Obnovi dostop
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteUser(u)}
+                        className="rounded-lg border border-[var(--gp-border)] px-2.5 py-1 text-[10px] font-semibold text-[var(--gp-ink-muted)] hover:border-red-500/40 hover:text-red-300"
+                      >
+                        Izbriši
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }

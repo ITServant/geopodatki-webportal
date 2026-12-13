@@ -45,60 +45,226 @@ function getEnvPromoCodes(): Set<string> {
   )
 }
 
-export async function validatePromoCode(codeRaw: string): Promise<{
+export type PromoDiscountType = "percent" | "fixed_eur" | "free_100"
+
+export interface PromoValidationResult {
   valid: boolean
+  promoCodeId?: string
   code: string
+  discountType?: PromoDiscountType
+  discountValue?: number
   discountPct: number
-}> {
+  allowedSkus?: string[] | null
+  maxUnlocks?: number
+  reason?: "INVALID" | "INACTIVE" | "EXPIRED" | "EXHAUSTED" | "SKU_NOT_ALLOWED"
+  errorMessage?: string
+}
+
+export function computePromoDiscountedAmount(
+  baseAmountEur: number,
+  discountType: PromoDiscountType,
+  discountValue: number
+): number {
+  if (discountType === "free_100") return 0
+  if (discountType === "percent") {
+    const pct = Math.min(100, Math.max(0, discountValue))
+
+    return Math.max(0, Number((baseAmountEur * (1 - pct / 100)).toFixed(2)))
+  }
+
+  return Math.max(
+    0,
+    Number((baseAmountEur - Math.max(0, discountValue)).toFixed(2))
+  )
+}
+
+interface PromoCodeDbRow {
+  id: string
+  code: string
+  discount_type: PromoDiscountType
+  discount_value: number | string
+  allowed_skus: string[] | null
+  max_uses: number | null
+  used_count: number
+  max_unlocks?: number | null
+  expires_at: string | Date | null
+  is_active: boolean
+}
+
+export async function validatePromoCode(
+  codeRaw: string,
+  options?: {
+    sku?: string
+    consume?: boolean
+    client?: DrizzleSessionClient
+  }
+): Promise<PromoValidationResult> {
   const normalized = codeRaw.trim().toUpperCase()
   if (!normalized) {
-    return { valid: false, code: "", discountPct: 0 }
+    return {
+      valid: false,
+      code: "",
+      discountPct: 0,
+      reason: "INVALID",
+      errorMessage: "Vnesite veljavno promocijsko kodo.",
+    }
   }
 
-  const envCodes = getEnvPromoCodes()
-  if (envCodes.has(normalized)) {
-    return { valid: true, code: normalized, discountPct: 100 }
-  }
+  let client = options?.client
+  if (!client) {
+    const conn = process.env.DATABASE_URL_APP?.trim()
+    if (!conn) {
+      // Fallback to hardcoded beta codes only when DATABASE_URL_APP is unconfigured (e.g. unit tests)
+      const envCodes = getEnvPromoCodes()
+      if (envCodes.has(normalized)) {
+        return {
+          valid: true,
+          code: normalized,
+          discountType: "free_100",
+          discountValue: 100,
+          discountPct: 100,
+          allowedSkus: null,
+          maxUnlocks: 3,
+        }
+      }
 
-  const conn = process.env.DATABASE_URL_APP?.trim()
-  if (!conn) {
-    return { valid: false, code: normalized, discountPct: 0 }
-  }
+      return {
+        valid: false,
+        code: normalized,
+        discountPct: 0,
+        reason: "INVALID",
+        errorMessage: "Promocijska koda ni veljavna.",
+      }
+    }
 
-  try {
     const db = getAppDb(conn) as unknown as {
       $client?: DrizzleSessionClient
       session?: { client?: DrizzleSessionClient }
     }
-    const client = db.$client ?? db.session?.client
-    if (!client) return { valid: false, code: normalized, discountPct: 0 }
-
-    const res = await client.query(
-      `UPDATE ops.promo_code
-       SET used_count = used_count + 1
-       WHERE upper(code) = $1
-         AND active = true
-         AND discount_pct = 100
-         AND (expires_at IS NULL OR expires_at > now())
-         AND (max_uses IS NULL OR used_count < max_uses)
-       RETURNING code, discount_pct`,
-      [normalized]
-    )
-    const row = res.rows[0] as
-      | undefined
-      | { code: string; discount_pct: number }
-    if (row && Number(row.discount_pct) === 100) {
-      return {
-        valid: true,
-        code: row.code.toUpperCase(),
-        discountPct: Number(row.discount_pct),
-      }
-    }
-  } catch {
-    // Table may not exist yet in beta environments; fall through
+    client = db.$client ?? db.session?.client
   }
 
-  return { valid: false, code: normalized, discountPct: 0 }
+  if (!client) {
+    return {
+      valid: false,
+      code: normalized,
+      discountPct: 0,
+      reason: "INVALID",
+      errorMessage: "Baza promocijskih kod trenutno ni dosegljiva.",
+    }
+  }
+
+  try {
+    const selRes = await client.query(
+      `SELECT id, code, discount_type, discount_value::float8 AS discount_value,
+              allowed_skus, max_uses, used_count, max_unlocks, expires_at, is_active
+       FROM ops.promo_code
+       WHERE upper(code) = $1
+       LIMIT 1`,
+      [normalized]
+    )
+    const row = selRes.rows[0] as PromoCodeDbRow | undefined
+    if (!row) {
+      return {
+        valid: false,
+        code: normalized,
+        discountPct: 0,
+        reason: "INVALID",
+        errorMessage: "Promocijska koda ne obstaja.",
+      }
+    }
+    if (!row.is_active) {
+      return {
+        valid: false,
+        code: normalized,
+        discountPct: 0,
+        reason: "INACTIVE",
+        errorMessage: "Promocijska koda je preklicana.",
+      }
+    }
+    if (row.expires_at && Date.parse(String(row.expires_at)) <= Date.now()) {
+      return {
+        valid: false,
+        code: normalized,
+        discountPct: 0,
+        reason: "EXPIRED",
+        errorMessage: "Promocijska koda je potekla.",
+      }
+    }
+    if (row.max_uses !== null && row.used_count >= row.max_uses) {
+      return {
+        valid: false,
+        code: normalized,
+        discountPct: 0,
+        reason: "EXHAUSTED",
+        errorMessage: "Promocijska koda je že porabljena.",
+      }
+    }
+    if (
+      options?.sku &&
+      Array.isArray(row.allowed_skus) &&
+      row.allowed_skus.length > 0 &&
+      !row.allowed_skus.includes(options.sku)
+    ) {
+      return {
+        valid: false,
+        code: normalized,
+        discountPct: 0,
+        reason: "SKU_NOT_ALLOWED",
+        errorMessage: "Promocijska koda ne velja za izbrani paket.",
+      }
+    }
+
+    if (options?.consume) {
+      const updRes = await client.query(
+        `UPDATE ops.promo_code
+         SET used_count = used_count + 1
+         WHERE id = $1
+           AND is_active = true
+           AND (expires_at IS NULL OR expires_at > now())
+           AND (max_uses IS NULL OR used_count < max_uses)
+         RETURNING id, code, discount_type, discount_value::float8 AS discount_value, allowed_skus, max_unlocks`,
+        [row.id]
+      )
+      const updated = updRes.rows[0] as PromoCodeDbRow | undefined
+      if (!updated) {
+        return {
+          valid: false,
+          code: normalized,
+          discountPct: 0,
+          reason: "EXHAUSTED",
+          errorMessage: "Promocijska koda je že porabljena ali je potekla.",
+        }
+      }
+    }
+
+    const discountValue = Number(row.discount_value)
+    const discountPct =
+      row.discount_type === "free_100"
+        ? 100
+        : row.discount_type === "percent"
+          ? Math.min(100, Math.max(0, discountValue))
+          : 0
+
+    return {
+      valid: true,
+      promoCodeId: row.id,
+      code: row.code.toUpperCase(),
+      discountType: row.discount_type,
+      discountValue,
+      discountPct,
+      allowedSkus: row.allowed_skus,
+      maxUnlocks: row.max_unlocks ?? 3,
+    }
+  } catch {
+    return {
+      valid: false,
+      code: normalized,
+      discountPct: 0,
+      reason: "INVALID",
+      errorMessage: "Napaka pri preverjanju promocijske kode.",
+    }
+  }
 }
 
 export function createEntitlementCookieValue(

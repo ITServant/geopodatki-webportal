@@ -3,7 +3,7 @@ import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 
 import { metaRobots } from "@/lib/metadata/constants"
-import { routing } from "@/lib/navigation"
+import { isValidLocale, routing } from "@/lib/navigation"
 import type { StrapiLocalization } from "@/types/api"
 import type { NextMetadataTwitterCard, SocialMetadata } from "@/types/general"
 import type { Data } from "@/types/strapi-compat"
@@ -98,9 +98,9 @@ export const getMetaAlternates = ({
   if (Array.isArray(localizations)) {
     languages = {}
 
-    // Only available languages should be added as alternates
+    // Only available (and enabled) languages should be added as alternates
     for (const localization of localizations) {
-      if (!localization.locale) {
+      if (!localization.locale || !isValidLocale(localization.locale)) {
         continue
       }
 

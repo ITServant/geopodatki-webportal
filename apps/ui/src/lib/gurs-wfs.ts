@@ -6,7 +6,10 @@ import {
   type ParcelSummaryV1,
 } from "@itservant/mod-cadastre"
 
+import { formatMunicipalityDisplay } from "./format-si"
 import { getGeoPool } from "./geo-db"
+
+export { formatMunicipalityDisplay }
 
 export interface BuildingSummaryItem {
   stavbaEid?: string
@@ -97,6 +100,7 @@ export interface ParcelLookupResult {
 }
 
 const GURS_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs"
+const GURS_RPE_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-gurs-rpe/wfs"
 const MNVP_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-mnvp-pa/wfs"
 const GERK_REST_URL =
   "https://geohub.gov.si/ags/rest/services/TEMELJNE_VSEBINE/GH_MKGP_GERK_RABA/MapServer/1550/query"
@@ -109,6 +113,195 @@ const lookupCache = new Map<
   string,
   { expiresAt: number; data: ParcelLookupResult }
 >()
+const municipalityByKoCache = new Map<number, string>()
+
+function normSlKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replaceAll("č", "c")
+    .replaceAll("š", "s")
+    .replaceAll("ž", "z")
+    .replaceAll(/\s+/g, " ")
+}
+
+const CITY_MUNICIPALITY_NAMES = new Set([
+  "ljubljana",
+  "maribor",
+  "celje",
+  "kranj",
+  "koper",
+  "koper - capodistria",
+  "novo mesto",
+  "velenje",
+  "nova gorica",
+  "krsko",
+  "ptuj",
+  "murska sobota",
+  "slovenj gradec",
+])
+
+export const ENRICHMENT_CACHE_SCHEMA_VERSION = 2
+
+export function isValidEnrichmentCachePayload(
+  payload: ParcelLookupResult | null | undefined
+): payload is ParcelLookupResult {
+  if (!payload) return false
+  const withVer = payload as ParcelLookupResult & {
+    cacheSchemaVersion?: number
+  }
+  if (withVer.cacheSchemaVersion !== ENRICHMENT_CACHE_SCHEMA_VERSION) {
+    return false
+  }
+  const muni = payload.parcel.municipality?.trim() ?? ""
+  if (!muni || normSlKey(muni) === normSlKey(payload.parcel.koName ?? "")) {
+    return false
+  }
+  if (/^občina\s+občina/i.test(muni)) {
+    return false
+  }
+  const stripped = muni.replace(/^((mestna\s+)?občina\s+)+/i, "").trim()
+  if (
+    CITY_MUNICIPALITY_NAMES.has(normSlKey(stripped)) &&
+    !/^mestna\s+občina\s+/i.test(muni)
+  ) {
+    return false
+  }
+
+  return true
+}
+
+const ZKGJI_OPERATOR_CODE_LABELS: Record<string, string> = {
+  "TD ZKGJI": "Telekomunikacijsko omrežje",
+  "VD ZKGJI": "Javni vodovod",
+  "KN ZKGJI": "Javna kanalizacija",
+  "KD ZKGJI": "Javna kanalizacija",
+  "EL ZKGJI": "Elektrodistribucijsko omrežje",
+  "PL ZKGJI": "Plinovodno omrežje",
+  "CD ZKGJI": "Javna cesta",
+  "JC ZKGJI": "Javna cesta",
+  "TV ZKGJI": "Vročevodno omrežje",
+  ZKGJI: "Evidenca GURS ZKGJI",
+}
+
+export function formatUtilityOperatorLabel(
+  operator: string | null | undefined
+): string | null {
+  const trimmed = operator?.trim()
+  if (!trimmed) return null
+  const upper = trimmed.toUpperCase()
+  if (Object.hasOwn(ZKGJI_OPERATOR_CODE_LABELS, upper)) {
+    return ZKGJI_OPERATOR_CODE_LABELS[upper]!
+  }
+  if (/^[A-Z]{1,4}\s+ZKGJI$/i.test(trimmed)) {
+    return "Javni upravljavec (ZKGJI)"
+  }
+
+  return trimmed
+}
+
+export async function resolveAdministrativeMunicipality(opts: {
+  koId: number
+  koName: string
+  centroidD96: [number, number]
+  currentMunicipality?: string | null
+}): Promise<string> {
+  const cur = opts.currentMunicipality?.trim() ?? ""
+  const curWithoutPrefix = cur.replace(/^(mestna\s+)?občina\s+/i, "").trim()
+  const koNorm = normSlKey(opts.koName)
+  if (
+    cur &&
+    cur !== "Slovenija" &&
+    cur.toLowerCase() !== "ni podatka" &&
+    normSlKey(cur) !== koNorm &&
+    normSlKey(curWithoutPrefix) !== koNorm
+  ) {
+    return formatMunicipalityDisplay(cur)
+  }
+
+  const memHit = municipalityByKoCache.get(opts.koId)
+  if (memHit) return memHit
+
+  const [cx, cy] = opts.centroidD96
+  const pool = getGeoPool()
+  if (pool) {
+    try {
+      const eupRes = await pool.query<{
+        municipality_name: string
+        is_city_municipality: boolean
+      }>(
+        `SELECT municipality_name, is_city_municipality
+         FROM cadastre.opn_eup_zones
+         WHERE ST_Intersects(geom, ST_SetSRID(ST_Point($1, $2), 3794))
+         LIMIT 1`,
+        [cx, cy]
+      )
+      const eupRow = eupRes.rows[0]
+      if (eupRow?.municipality_name) {
+        const formatted =
+          eupRow.is_city_municipality &&
+          !/^(mestna\s+)?občina\s+/i.test(eupRow.municipality_name)
+            ? `Mestna občina ${eupRow.municipality_name.trim()}`
+            : eupRow.municipality_name.trim()
+        municipalityByKoCache.set(opts.koId, formatted)
+
+        return formatted
+      }
+    } catch {
+      // cadastre.opn_eup_zones may not cover this municipality
+    }
+
+    try {
+      const rpeRes = await pool.query<{ ob_uime: string }>(
+        `SELECT ob_uime
+         FROM gurs_rpe.obcine
+         WHERE ST_Intersects(geom, ST_SetSRID(ST_Point($1, $2), 3794))
+         LIMIT 1`,
+        [cx, cy]
+      )
+      const obName = rpeRes.rows[0]?.ob_uime?.trim()
+      if (obName) {
+        const formatted = formatMunicipalityDisplay(obName)
+        municipalityByKoCache.set(opts.koId, formatted)
+
+        return formatted
+      }
+    } catch {
+      // gurs_rpe.obcine may not exist in all environments
+    }
+  }
+
+  try {
+    const bbox = `${String(Math.round(cx - 5))},${String(Math.round(cy - 5))},${String(Math.round(cx + 5))},${String(Math.round(cy + 5))},EPSG:3794`
+    const url =
+      `${GURS_RPE_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+      `&typeNames=SI.GURS.RPE:OBCINE&bbox=${encodeURIComponent(bbox)}` +
+      `&srsName=EPSG:3794&count=3&outputFormat=application/json`
+    const rows = await fetchWfsJson<{
+      properties?: {
+        OB_UIME?: string | null
+        NAZIV?: string | null
+        OBCINA_NAZIV?: string | null
+      }
+    }>(url, 3500)
+    const props = rows[0]?.properties
+    const wfsMuni =
+      props?.OB_UIME?.trim() ||
+      props?.NAZIV?.trim() ||
+      props?.OBCINA_NAZIV?.trim() ||
+      ""
+    if (wfsMuni) {
+      const formatted = formatMunicipalityDisplay(wfsMuni)
+      municipalityByKoCache.set(opts.koId, formatted)
+
+      return formatted
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+
+  return cur || opts.koName || "Slovenija"
+}
 
 function setBoundedCache<T>(
   cacheMap: Map<string, T>,
@@ -379,12 +572,13 @@ function ringD96ToGeoJsonPolygon(
 function toBoundaryStatus(
   raw?: string | null
 ): "UREJENA" | "NEUREJENA" | "DELNO_UREJENA" | "UNKNOWN" {
-  const lower = (raw ?? "").toLowerCase()
+  const lower = (raw ?? "").toLowerCase().trim()
+  if (!lower) return "UNKNOWN"
   if (lower.includes("delno")) return "DELNO_UREJENA"
-  if (lower === "urejena" || lower.includes("urejena meja")) return "UREJENA"
   if (lower.includes("neurejena") || lower.includes("ni urejena")) {
     return "NEUREJENA"
   }
+  if (lower === "urejena" || /\burejena\b/.test(lower)) return "UREJENA"
 
   return "UNKNOWN"
 }
@@ -999,7 +1193,9 @@ async function fetchUtilitiesFromZkgji(
       bestByKind.set(kind, {
         kind,
         nearestDistanceM: dist,
-        operator: p.ID_UPRAVLJAVCA ?? p.UPRAVLJAVEC ?? null,
+        operator: formatUtilityOperatorLabel(
+          p.ID_UPRAVLJAVCA ?? p.UPRAVLJAVEC ?? null
+        ),
         opuscenost: false,
       })
     }
@@ -1389,7 +1585,14 @@ async function persistParcelToPostgis(
        ON CONFLICT (parcel_eid) DO UPDATE SET
          payload = EXCLUDED.payload,
          updated_at = now()`,
-      [p.eid, JSON.stringify({ ...result, source: "postgis" })]
+      [
+        p.eid,
+        JSON.stringify({
+          ...result,
+          source: "postgis",
+          cacheSchemaVersion: ENRICHMENT_CACHE_SCHEMA_VERSION,
+        }),
+      ]
     )
   } catch {
     // Non-fatal write-through cache failure
@@ -1401,26 +1604,38 @@ async function enrichAndBuildResult(
   queryPointD96?: [number, number],
   neighborPool: ParsedParcelFeature[] = []
 ): Promise<ParcelLookupResult> {
-  const [buildingData, enrichment, boundaryFallback] = await Promise.all([
-    fetchBuildingsAround(
-      matched.summary.centroidD96TM,
-      matched.ringD96,
-      queryPointD96,
-      matched.summary.eid
-    ),
-    fetchParcelOpenEnrichment(
-      matched.summary.eid,
-      matched.summary.areaOfficialM2,
-      matched.summary.centroidD96TM,
-      matched.ringD96
-    ),
-    matched.summary.boundaryStatus === "UNKNOWN"
-      ? fetchBoundaryStatusFallback(
-          matched.summary.centroidD96TM,
-          matched.ringD96
-        )
-      : Promise.resolve(matched.summary.boundaryStatus),
-  ])
+  const [buildingData, enrichment, boundaryFallback, resolvedMunicipality] =
+    await Promise.all([
+      fetchBuildingsAround(
+        matched.summary.centroidD96TM,
+        matched.ringD96,
+        queryPointD96,
+        matched.summary.eid
+      ),
+      fetchParcelOpenEnrichment(
+        matched.summary.eid,
+        matched.summary.areaOfficialM2,
+        matched.summary.centroidD96TM,
+        matched.ringD96
+      ),
+      matched.summary.boundaryStatus === "UNKNOWN"
+        ? fetchBoundaryStatusFallback(
+            matched.summary.centroidD96TM,
+            matched.ringD96
+          )
+        : Promise.resolve(matched.summary.boundaryStatus),
+      resolveAdministrativeMunicipality({
+        koId: matched.summary.koId,
+        koName: matched.summary.koName,
+        centroidD96: matched.summary.centroidD96TM,
+        currentMunicipality: matched.summary.municipality,
+      }),
+    ])
+
+  if (resolvedMunicipality) {
+    matched.summary.municipality = resolvedMunicipality
+    matched.geo.properties.municipality = resolvedMunicipality
+  }
 
   if (boundaryFallback !== "UNKNOWN") {
     matched.summary.boundaryStatus = boundaryFallback
@@ -1581,7 +1796,12 @@ async function queryEnrichmentCacheSafe(
       [eid]
     )
 
-    return res.rows[0]?.payload ?? null
+    const payload = res.rows[0]?.payload
+    if (!isValidEnrichmentCachePayload(payload)) {
+      return null
+    }
+
+    return payload
   } catch {
     return null
   }
@@ -1629,12 +1849,29 @@ export async function lookupParcelByKoSt(
       if (row) {
         const cachedPayload = await queryEnrichmentCacheSafe(pool, row.eid)
         if (cachedPayload) {
+          const resolvedMuni = await resolveAdministrativeMunicipality({
+            koId: row.ko_id,
+            koName: row.ko_name,
+            centroidD96: [row.centroid_d96_x, row.centroid_d96_y],
+            currentMunicipality: cachedPayload.parcel.municipality,
+          })
+          const reconciled = {
+            ...cachedPayload,
+            parcel: {
+              ...cachedPayload.parcel,
+              municipality: resolvedMuni,
+              ...(row.boundary_status &&
+                row.boundary_status !== "UNKNOWN" && {
+                  boundaryStatus: row.boundary_status,
+                }),
+            },
+          }
           setBoundedCache(lookupCache, key, {
             expiresAt: Date.now() + CACHE_TTL_MS,
-            data: cachedPayload,
+            data: reconciled,
           })
 
-          return cachedPayload
+          return reconciled
         }
 
         const [nrpRes, geomRes] = await Promise.all([
@@ -1688,12 +1925,22 @@ export async function lookupParcelByKoSt(
         // Hydrate via WFS only once when enrichment cache is missing
         const wfsDetails = await fetchWfsParcelDetailsSafe(koId, normalizedSt)
         if (wfsDetails) {
+          const reconciled =
+            row.boundary_status && row.boundary_status !== "UNKNOWN"
+              ? {
+                  ...wfsDetails,
+                  parcel: {
+                    ...wfsDetails.parcel,
+                    boundaryStatus: row.boundary_status,
+                  },
+                }
+              : wfsDetails
           setBoundedCache(lookupCache, key, {
             expiresAt: Date.now() + CACHE_TTL_MS,
-            data: wfsDetails,
+            data: reconciled,
           })
 
-          return wfsDetails
+          return reconciled
         }
 
         const today = new Date()

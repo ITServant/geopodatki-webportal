@@ -1,11 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server"
 
+import { enforceOpsApiKeyBurstLimit } from "@/lib/api-key-auth"
 import { lookupParcelByCoords, lookupParcelByKoSt } from "@/lib/gurs-wfs"
 import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
 
 const lookupRateLimiter = new BoundedRateLimiter(90, 60_000)
 
 export async function GET(req: NextRequest) {
+  const apiKeyBurstResp = await enforceOpsApiKeyBurstLimit(req)
+  if (apiKeyBurstResp) return apiKeyBurstResp
+
   const clientIp = getTrustedClientIp(req.headers)
   if (!lookupRateLimiter.check(clientIp).allowed) {
     return NextResponse.json(

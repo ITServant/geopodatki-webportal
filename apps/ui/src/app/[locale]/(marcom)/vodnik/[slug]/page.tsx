@@ -3,6 +3,7 @@ import path from "node:path"
 
 import {
   DEFAULT_LEGALIZATION_REGIMES,
+  WAVE_B_PUBLISHED_FORMULAS,
   computeLegalRulesSha256,
 } from "@itservant/mod-cadastre"
 import { ArrowLeft, ShieldCheck } from "lucide-react"
@@ -55,6 +56,12 @@ const GUIDES_LIST = [
     title: "Zakaj ne prikazujemo lastnikov parcel in kako jih preverite v eZK",
     description:
       "Pojasnilo glede varstva osebnih podatkov (GDPR in ZVOP-2), povezovanja parcel prek uradne katastrske evidence stavb ter natančna navodila za brezplačni vpogled v Elektronsko zemljiško knjigo (eZK).",
+  },
+  {
+    slug: "kompozitni-indeksi-in-odprti-podatki",
+    title: "Kompozitni indeksi (0–100) in odprti prostorski podatki",
+    description:
+      "Javno objavljene formule in uteži za Gradbeni potencial, Komunalno opremljenost in Okoljsko varnost ter pojasnilo ETN (n ≥ 5, CC BY 4.0), priključnih pasov ZKGJI, Valhalla, LiDAR in AKOS virov.",
   },
 ] as const
 
@@ -300,6 +307,51 @@ export default async function VodnikGuidePage({
             <div className="space-y-4 text-base leading-relaxed text-[var(--gp-ink-muted)]">
               {renderMdxBlocks(raw)}
             </div>
+            {slug === "kompozitni-indeksi-in-odprti-podatki" ? (
+              <section className="space-y-4 border-t border-[var(--gp-line)] pt-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold text-[var(--gp-ink)]">
+                    Objavljene formule in uteži (enoten vir resnice)
+                  </h2>
+                  <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5 font-mono text-xs text-[var(--gp-ink)]">
+                    Odprti prostorski podatki
+                  </span>
+                </div>
+                <div className="space-y-4">
+                  {WAVE_B_PUBLISHED_FORMULAS.map((spec) => (
+                    <div
+                      key={spec.key}
+                      className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-4"
+                    >
+                      <h3 className="text-base font-bold text-[var(--gp-ink)]">
+                        {spec.titleSl} (0–100)
+                      </h3>
+                      <p className="rounded-lg bg-[var(--gp-surface)] px-3 py-2 font-mono text-xs text-[var(--gp-ink)]">
+                        {spec.formulaSl}
+                      </p>
+                      <ul className="space-y-1.5 text-xs text-[var(--gp-ink-muted)]">
+                        {spec.components.map((c) => (
+                          <li
+                            key={c.key}
+                            className="flex flex-wrap justify-between gap-2"
+                          >
+                            <span>
+                              <strong className="text-[var(--gp-ink)]">
+                                {c.labelSl}
+                              </strong>{" "}
+                              ({c.source}): {c.ruleSl}
+                            </span>
+                            <span className="font-mono font-semibold text-[var(--gp-ink)]">
+                              maks. {c.maxPts} t.
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : null}
           </article>
         </div>
       </main>

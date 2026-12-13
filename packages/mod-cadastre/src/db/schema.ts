@@ -13,6 +13,7 @@ import {
   smallint,
   text,
   timestamp,
+  unique,
   uuid,
 } from "drizzle-orm/pg-core"
 
@@ -378,6 +379,10 @@ export const parcelAccessibility = cadastre.table("parcel_accessibility", {
     scale: 1,
   }),
   routerEngine: text("router_engine").notNull().default("valhalla"),
+  nearestTransitStopName: text("nearest_transit_stop_name"),
+  transitMode: text("transit_mode").$type<"bus" | "rail" | "bus_rail">(),
+  transitWalkMin: numeric("transit_walk_min", { precision: 6, scale: 1 }),
+  dailyDepartures: integer("daily_departures"),
   computedAt: timestamp("computed_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -410,6 +415,77 @@ export const parcelTelecom = cadastre.table("parcel_telecom", {
     .defaultNow()
     .notNull(),
 })
+
+export const parcelValuationRen = cadastre.table("parcel_valuation_ren", {
+  eid: text("eid").primaryKey(),
+  koId: integer("ko_id"),
+  parcelNo: text("parcel_no"),
+  valuationZone: text("valuation_zone"),
+  generalizedValueEur: numeric("generalized_value_eur", {
+    precision: 14,
+    scale: 2,
+  }),
+  valueEurM2: numeric("value_eur_m2", { precision: 10, scale: 2 }),
+  referenceYear: integer("reference_year"),
+  sourceAttribution: text("source_attribution")
+    .notNull()
+    .default("GURS REN (CC BY 4.0)"),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const parcelRoadAccess = cadastre.table("parcel_road_access", {
+  eid: text("eid").primaryKey(),
+  directPublicRoadFrontageM: numeric("direct_public_road_frontage_m", {
+    precision: 10,
+    scale: 2,
+  }),
+  roadCategory: text("road_category")
+    .$type<
+      | "drzavna_cesta"
+      | "obcinska_cesta"
+      | "nekategorizirana"
+      | "brez_neposrednega_stika"
+    >()
+    .notNull(),
+  roadName: text("road_name"),
+  nearestPublicRoadM: numeric("nearest_public_road_m", {
+    precision: 10,
+    scale: 2,
+  }),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+})
+
+export const parcelSpatialActs = cadastre.table(
+  "parcel_spatial_acts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    eid: text("eid").notNull(),
+    actType: text("act_type").$type<"OPPN" | "DPN">().notNull(),
+    actCode: text("act_code").notNull(),
+    actTitle: text("act_title").notNull(),
+    status: text("status").notNull(),
+    municipalityCode: text("municipality_code"),
+    intersectSharePct: numeric("intersect_share_pct", {
+      precision: 5,
+      scale: 2,
+    }),
+    uradniListRef: text("uradni_list_ref"),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    unique("parcel_spatial_acts_eid_type_code_uq").on(
+      t.eid,
+      t.actType,
+      t.actCode
+    ),
+  ]
+)
 
 /** PII-free public read projection backed by `cadastre.parcel_public_view` in PostgreSQL. */
 export const parcelPublicView = cadastre

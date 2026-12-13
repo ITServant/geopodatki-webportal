@@ -58,6 +58,13 @@ const VODNIK_GUIDES = [
       "Pojasnilo glede varstva osebnih podatkov (GDPR in ZVOP-2), povezovanja parcel prek uradne katastrske evidence stavb ter navodila za brezplačni vpogled v eZK.",
     updatedAt: "12. 12. 2026",
   },
+  {
+    slug: "kompozitni-indeksi-in-odprti-podatki",
+    title: "Kompozitni indeksi (0–100) in odprti prostorski podatki",
+    description:
+      "Javno objavljene formule in uteži za Gradbeni potencial, Komunalno opremljenost in Okoljsko varnost ter pojasnilo ETN (n ≥ 5, CC BY 4.0), priključnih pasov ZKGJI, Valhalla, LiDAR in AKOS virov.",
+    updatedAt: "13. 12. 2026",
+  },
 ] as const
 
 export default async function VodnikIndexPage({

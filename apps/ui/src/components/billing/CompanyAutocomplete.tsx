@@ -16,6 +16,19 @@ export interface CompanyCandidate {
   source: "ops_company" | "furs_registry" | "eu_vies"
 }
 
+async function readErrorMessage(
+  res: Response,
+  fallback: string
+): Promise<string> {
+  try {
+    const data = (await res.json()) as { error?: string }
+
+    return data.error ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
 export function CompanyAutocomplete({
   onSelect,
   placeholder = "Vnesite naziv podjetja ali 8-mestno davčno številko...",
@@ -81,10 +94,19 @@ export function CompanyAutocomplete({
             } else if (res.status === 404) {
               setResults([])
               setOpen(true)
-            } else {
-              const errData = (await res.json()) as { error?: string }
-              setErrorMsg(errData.error ?? "Iskanje ni uspelo.")
+            } else if (res.status === 503) {
+              setErrorMsg(
+                await readErrorMessage(
+                  res,
+                  "Register trenutno ni dosegljiv. Izpolnite podatke ročno spodaj."
+                )
+              )
               setResults([])
+              setOpen(true)
+            } else {
+              setErrorMsg(await readErrorMessage(res, "Iskanje ni uspelo."))
+              setResults([])
+              setOpen(true)
             }
           } else {
             const res = await fetch(
@@ -97,15 +119,28 @@ export function CompanyAutocomplete({
               }
               setResults(data.results ?? [])
               setOpen(true)
-            } else {
-              const errData = (await res.json()) as { error?: string }
-              setErrorMsg(errData.error ?? "Iskanje ni uspelo.")
+            } else if (res.status === 503) {
+              setErrorMsg(
+                await readErrorMessage(
+                  res,
+                  "Register trenutno ni dosegljiv. Izpolnite podatke ročno spodaj."
+                )
+              )
               setResults([])
+              setOpen(true)
+            } else {
+              setErrorMsg(await readErrorMessage(res, "Iskanje ni uspelo."))
+              setResults([])
+              setOpen(true)
             }
           }
         } catch (err) {
           if (err instanceof Error && err.name === "AbortError") return
-          setErrorMsg("Napaka pri iskanju podjetja.")
+          setErrorMsg(
+            "Register trenutno ni dosegljiv. Izpolnite podatke ročno spodaj."
+          )
+          setResults([])
+          setOpen(true)
         } finally {
           setLoading(false)
         }
@@ -166,12 +201,16 @@ export function CompanyAutocomplete({
         <p className="text-xs text-[var(--gp-status-warn)]">{errorMsg}</p>
       ) : null}
 
-      {open && query.trim().length >= 2 && !loading ? (
+      {open && query.trim().length >= 2 && (loading || !errorMsg) ? (
         <div className="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-lg">
-          {results.length === 0 ? (
+          {loading ? (
             <p className="px-3 py-2 text-xs text-[var(--gp-ink-muted)]">
-              Ni zadetkov. Za s.p. vnesite natančno 8-mestno davčno številko ali
-              izpolnite polja ročno spodaj.
+              Iščem v registru FURS...
+            </p>
+          ) : results.length === 0 ? (
+            <p className="px-3 py-2 text-xs text-[var(--gp-ink-muted)]">
+              Ni zadetkov v registru FURS. Za s.p. vnesite natančno 8-mestno
+              davčno številko ali izpolnite polja ročno spodaj.
             </p>
           ) : (
             results.map((item) => (

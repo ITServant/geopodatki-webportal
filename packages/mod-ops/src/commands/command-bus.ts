@@ -15,6 +15,8 @@ export const COMMAND_SET_V1 = [
   "tax_regime.switch",
   "cadastre.regime.upsert",
   "cadastre.regime.set_status",
+  "promo_code.create",
+  "promo_code.toggle",
 ] as const
 
 export type ModOpsCommandName = (typeof COMMAND_SET_V1)[number]

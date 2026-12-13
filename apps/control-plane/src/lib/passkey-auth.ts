@@ -1,6 +1,17 @@
 import { passkey } from "@better-auth/passkey"
 import { getAppDb } from "@repo/db"
 import { betterAuth, type BetterAuthPlugin } from "better-auth"
+import { magicLink } from "better-auth/plugins"
+
+let pendingInviteCapture:
+  | ((payload: { email: string; url: string }) => void)
+  | null = null
+
+export function setPendingInviteCapture(
+  fn: ((payload: { email: string; url: string }) => void) | null
+): void {
+  pendingInviteCapture = fn
+}
 
 function createAuthInstance(
   dbClient: unknown,
@@ -18,6 +29,15 @@ function createAuthInstance(
       "https://admin.geopodatki.si",
       "http://localhost:3003",
     ],
+    user: {
+      additionalFields: {
+        role: {
+          type: "string",
+          required: false,
+          defaultValue: "user",
+        },
+      },
+    },
     emailAndPassword: {
       enabled: true,
       disableSignUp: process.env.ADMIN_ALLOW_SIGNUP !== "true",
@@ -27,6 +47,34 @@ function createAuthInstance(
         rpID,
         rpName: "geopodatki Admin",
         origin: baseURL,
+      }) as unknown as BetterAuthPlugin,
+      magicLink({
+        sendMagicLink: async ({ email, url }) => {
+          if (pendingInviteCapture) {
+            pendingInviteCapture({ email, url })
+
+            return
+          }
+          const resendKey = process.env.RESEND_API_KEY?.trim()
+          if (!resendKey) return
+          const from =
+            process.env.EMAIL_FROM?.trim() ||
+            process.env.SMTP_FROM?.trim() ||
+            "geopodatki.si <podpora@geopodatki.si>"
+          await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${resendKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              from,
+              to: [email],
+              subject: "Prijava v nadzorno ploščo geopodatki.si",
+              html: `<p>Za enoklikno prijavo v nadzorno ploščo kliknite spodnjo povezavo:</p><p><a href="${url}">${url}</a></p>`,
+            }),
+          })
+        },
       }) as unknown as BetterAuthPlugin,
     ],
     advanced: {

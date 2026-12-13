@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="geopodatki Admin">
+  <style>
+    .datum-ring { stroke: #0F172A; }
+    .datum-accent-stroke { stroke: #C8431A; }
+    .datum-accent-fill { fill: #C8431A; }
+    @media (prefers-color-scheme: dark) {
+      .datum-ring { stroke: #F8FAFC; }
+      .datum-accent-stroke { stroke: #E05A2B; }
+      .datum-accent-fill { fill: #E05A2B; }
+    }
+  </style>
+  <path
+    class="datum-ring"
+    d="M 20.42 13.18 A 8.5 8.5 0 1 1 10.82 3.58"
+    stroke-width="2.8"
+    stroke-linecap="butt"
+  />
+  <path
+    class="datum-accent-stroke"
+    d="M 13.18 3.58 A 8.5 8.5 0 0 1 20.42 10.82"
+    stroke-width="2.8"
+    stroke-linecap="butt"
+  />
+  <circle class="datum-accent-fill" cx="12" cy="12" r="2.5" />
+</svg>

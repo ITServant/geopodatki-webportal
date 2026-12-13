@@ -109,6 +109,7 @@ const ElaborateEvidenceSchema = z.object({
 const ElaborateMnenjedajalecSchema = z.object({
   agency: z.enum([
     "OBCINA",
+    "MNVP",
     "ARSO",
     "ZVKD",
     "ZGS",

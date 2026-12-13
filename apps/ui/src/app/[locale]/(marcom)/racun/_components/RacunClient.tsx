@@ -667,10 +667,10 @@ export function RacunClient({
       : (activePlanOption?.monthlyEur ?? 49)
 
   return (
-    <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+    <div className="flex min-h-screen flex-col bg-[var(--gp-bg)] text-[var(--gp-ink)]">
       <MarcomHeader />
 
-      <main className="mx-auto w-full max-w-[1440px] space-y-8 px-4 py-10 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-8 px-4 py-10 sm:px-6 lg:px-8">
         {!signedIn ? (
           <section className="mx-auto max-w-lg space-y-5 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm sm:p-8">
             <div className="space-y-1.5 text-center">
@@ -1974,7 +1974,9 @@ export function RacunClient({
         )}
       </main>
 
-      <MarcomFooter />
+      <div className="pb-12">
+        <MarcomFooter />
+      </div>
     </div>
   )
 }

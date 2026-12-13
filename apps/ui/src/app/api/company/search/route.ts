@@ -23,7 +23,22 @@ export async function GET(req: NextRequest) {
     )
   }
 
-  const results = await searchCompanies(q)
+  try {
+    const results = await searchCompanies(q)
 
-  return NextResponse.json({ results })
+    return NextResponse.json({ results })
+  } catch (err) {
+    console.error(
+      "[company/search] DB lookup failed:",
+      err instanceof Error ? err.message : "unknown"
+    )
+
+    return NextResponse.json(
+      {
+        error:
+          "Register podjetij trenutno ni dosegljiv. Izpolnite podatke ročno spodaj.",
+      },
+      { status: 503 }
+    )
+  }
 }

@@ -2,19 +2,17 @@
 
 import { NON_VAT_PRICE_LABEL } from "@itservant/mod-ops"
 import {
+  ArrowRight,
   Building2,
   CheckCircle2,
   CreditCard,
   Landmark,
   Tag,
 } from "lucide-react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
-import {
-  CompanyAutocomplete,
-  type CompanyCandidate,
-} from "@/components/billing/CompanyAutocomplete"
 import { formatEur } from "@/lib/format-si"
 
 interface UnlockOption {
@@ -24,14 +22,26 @@ interface UnlockOption {
   desc: string
 }
 
-interface SavedCompany {
-  companyId: string
-  isDefault: boolean
-  legalName: string
-  taxNumber: string
-  address: string | null
-  postalCode: string | null
-  city: string | null
+type PromoDiscountType = "percent" | "fixed_eur" | "free_100"
+
+function computePromoPrice(
+  basePrice: number,
+  promo: {
+    discountType: PromoDiscountType
+    discountValue: number
+  }
+): number {
+  if (promo.discountType === "free_100") return 0
+  if (promo.discountType === "percent") {
+    const pct = Math.min(100, Math.max(0, promo.discountValue))
+
+    return Math.max(0, Number((basePrice * (1 - pct / 100)).toFixed(2)))
+  }
+
+  return Math.max(
+    0,
+    Number((basePrice - Math.max(0, promo.discountValue)).toFixed(2))
+  )
 }
 
 export function AnalizaUnlockClient({
@@ -62,25 +72,17 @@ export function AnalizaUnlockClient({
   const [paymentMethod, setPaymentMethod] = useState<"card" | "bank_transfer">(
     "card"
   )
-  const [billingMode, setBillingMode] = useState<"personal" | "company">(
-    "personal"
-  )
-  const [savedCompanies, setSavedCompanies] = useState<SavedCompany[]>([])
-  const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(
-    null
-  )
   const [buyerEmail, setBuyerEmail] = useState("")
-  const [companyName, setCompanyName] = useState("")
-  const [taxNumber, setTaxNumber] = useState("")
-  const [companyAddress, setCompanyAddress] = useState("")
-  const [companyPostalCode, setCompanyPostalCode] = useState("")
-  const [companyCity, setCompanyCity] = useState("")
-  const [saveCompanyToBook, setSaveCompanyToBook] = useState(true)
   const [zvpot1WaiverAccepted, setZvpot1WaiverAccepted] = useState(false)
   const [promoCode, setPromoCode] = useState("")
   const [promoBusy, setPromoBusy] = useState(false)
   const [promoError, setPromoError] = useState<string | null>(null)
   const [promoSuccess, setPromoSuccess] = useState<string | null>(null)
+  const [appliedCheckoutPromo, setAppliedCheckoutPromo] = useState<null | {
+    code: string
+    discountType: PromoDiscountType
+    discountValue: number
+  }>(null)
 
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [checkoutError, setCheckoutError] = useState<string | null>(null)
@@ -95,32 +97,12 @@ export function AnalizaUnlockClient({
     upn?: { reference: string; purpose: string; termDays: number }
   }>(null)
 
-  useEffect(() => {
-    let active = true
-    void (async () => {
-      try {
-        const res = await fetch("/api/account/companies")
-        if (!res.ok) return
-        const data = (await res.json()) as { companies?: SavedCompany[] }
-        if (active && data.companies && data.companies.length > 0) {
-          setSavedCompanies(data.companies)
-        }
-      } catch {
-        // Ignore unauthenticated / network errors
-      }
-    })()
-
-    return () => {
-      active = false
-    }
-  }, [])
-
   const activeOption =
     unlockOptions.find((o) => o.sku === selectedSku) ?? unlockOptions[0]
 
   const isDeltaUpgradeEligible =
     Boolean(existingSingleOrder) && activeOption?.sku === "bundle_pdf_dxf"
-  const effectivePrice =
+  const baseEffectivePrice =
     isDeltaUpgradeEligible && existingSingleOrder && activeOption
       ? Math.max(
           0,
@@ -130,23 +112,9 @@ export function AnalizaUnlockClient({
         )
       : (activeOption?.price ?? 19.9)
 
-  const applyCompanyCandidate = (c: CompanyCandidate) => {
-    setSelectedCompanyId(c.id ?? null)
-    setCompanyName(c.name)
-    setTaxNumber(c.isVatPayer ? `SI${c.taxId}` : c.taxId)
-    setCompanyAddress(c.address ?? "")
-    setCompanyPostalCode(c.postalCode ?? "")
-    setCompanyCity(c.city ?? "")
-  }
-
-  const applySavedCompany = (c: SavedCompany) => {
-    setSelectedCompanyId(c.companyId)
-    setCompanyName(c.legalName)
-    setTaxNumber(c.taxNumber)
-    setCompanyAddress(c.address ?? "")
-    setCompanyPostalCode(c.postalCode ?? "")
-    setCompanyCity(c.city ?? "")
-  }
+  const effectivePrice = appliedCheckoutPromo
+    ? computePromoPrice(baseEffectivePrice, appliedCheckoutPromo)
+    : baseEffectivePrice
 
   const handleApplyPromo = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -155,25 +123,74 @@ export function AnalizaUnlockClient({
     setPromoError(null)
     setPromoSuccess(null)
     try {
-      const res = await fetch("/api/checkout/promo", {
+      const validateRes = await fetch("/api/promo/validate", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           code: promoCode.trim(),
-          ko: koId,
-          st: parcelNumber,
+          sku: activeOption?.sku,
         }),
       })
-      const data = (await res.json()) as { message?: string; error?: string }
-      if (!res.ok) {
-        setPromoError(data.error ?? "Promocijska koda ni veljavna.")
+      const valData = (await validateRes.json()) as {
+        valid?: boolean
+        code?: string
+        discountType?: "percent" | "fixed_eur" | "free_100"
+        discountValue?: number
+        discountPct?: number
+        error?: string
+      }
+      if (!validateRes.ok || !valData.valid || !valData.code) {
+        setAppliedCheckoutPromo(null)
+        setPromoError(valData.error ?? "Promocijska koda ni veljavna.")
 
         return
       }
+
+      if (
+        valData.discountType === "free_100" ||
+        (valData.discountPct ?? 0) >= 100
+      ) {
+        const res = await fetch("/api/checkout/promo", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            code: promoCode.trim(),
+            ko: koId,
+            st: parcelNumber,
+          }),
+        })
+        const data = (await res.json()) as { message?: string; error?: string }
+        if (!res.ok) {
+          setPromoError(data.error ?? "Promocijska koda ni veljavna.")
+
+          return
+        }
+        setAppliedCheckoutPromo({
+          code: valData.code,
+          discountType: "free_100",
+          discountValue: 100,
+        })
+        setPromoSuccess(
+          data.message ??
+            "Koda sprejeta: 100 % popust za testni dostop (0,00 €)"
+        )
+        router.refresh()
+
+        return
+      }
+
+      const dType = valData.discountType ?? "percent"
+      const dVal = Number(valData.discountValue ?? 0)
+      setAppliedCheckoutPromo({
+        code: valData.code,
+        discountType: dType,
+        discountValue: dVal,
+      })
       setPromoSuccess(
-        data.message ?? "Koda sprejeta: 100 % popust za testni dostop (0,00 €)"
+        dType === "percent"
+          ? `Koda ${valData.code} sprejeta: ${String(dVal)} % popust pri zaključku naročila.`
+          : `Koda ${valData.code} sprejeta: ${formatEur(dVal)} popusta pri zaključku naročila.`
       )
-      router.refresh()
     } catch {
       setPromoError("Napaka pri preverjanju promocijske kode.")
     } finally {
@@ -187,16 +204,6 @@ export function AnalizaUnlockClient({
     if (!buyerEmail.trim() || !buyerEmail.includes("@")) {
       setCheckoutError(
         "Vnesite veljaven e-poštni naslov kupca za dostavo dokumentacije."
-      )
-
-      return
-    }
-    if (
-      billingMode === "company" &&
-      (!companyName.trim() || !taxNumber.trim())
-    ) {
-      setCheckoutError(
-        "Za račun na podjetje vnesite naziv podjetja in davčno številko."
       )
 
       return
@@ -218,36 +225,12 @@ export function AnalizaUnlockClient({
         body: JSON.stringify({
           sku: activeOption.sku,
           paymentMethod,
-          billingMode,
+          billingMode: "personal",
           parcelEid,
           buyerEmail: buyerEmail.trim(),
-          companyId:
-            billingMode === "company"
-              ? (selectedCompanyId ?? undefined)
-              : undefined,
-          companyName:
-            billingMode === "company"
-              ? companyName.trim() || undefined
-              : undefined,
-          taxNumber:
-            billingMode === "company"
-              ? taxNumber.trim() || undefined
-              : undefined,
-          companyAddress:
-            billingMode === "company"
-              ? companyAddress.trim() || undefined
-              : undefined,
-          companyPostalCode:
-            billingMode === "company"
-              ? companyPostalCode.trim() || undefined
-              : undefined,
-          companyCity:
-            billingMode === "company"
-              ? companyCity.trim() || undefined
-              : undefined,
-          saveCompanyToBook:
-            billingMode === "company" ? saveCompanyToBook : false,
+          saveCompanyToBook: false,
           zvpot1WaiverAccepted,
+          promoCode: appliedCheckoutPromo?.code ?? undefined,
           upgradeFromOrderId: isDeltaUpgradeEligible
             ? existingSingleOrder?.orderId
             : undefined,
@@ -256,9 +239,11 @@ export function AnalizaUnlockClient({
       const data = (await res.json()) as {
         orderId?: string
         paymentMethod?: string
+        paymentState?: string
         amountEur?: number
         taxClause?: string
         checkoutUrl?: string
+        unlocked?: boolean
         demoMode?: boolean
         message?: string
         upn?: { reference: string; purpose: string; termDays: number }
@@ -273,6 +258,9 @@ export function AnalizaUnlockClient({
         window.location.assign(data.checkoutUrl)
 
         return
+      }
+      if (data.unlocked || data.paymentState === "paid") {
+        router.refresh()
       }
       setCheckoutResult({
         orderId: data.orderId,
@@ -296,7 +284,7 @@ export function AnalizaUnlockClient({
       <section
         role="radiogroup"
         aria-label="Izbira paketa za analizo parcele"
-        className="grid gap-4 sm:grid-cols-3"
+        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
       >
         {unlockOptions.map((item) => {
           const selected = item.sku === selectedSku
@@ -395,8 +383,9 @@ export function AnalizaUnlockClient({
           ) : null}
         </form>
 
-        {/* Checkout */}
+        {/* Checkout (B2C single-parcel retail) */}
         <form
+          noValidate
           onSubmit={(e) => {
             void handleCheckout(e)
           }}
@@ -421,163 +410,9 @@ export function AnalizaUnlockClient({
                 onChange={(e) => {
                   setBuyerEmail(e.target.value)
                 }}
-                placeholder="ime@podjetje.si"
+                placeholder="ime@primer.si"
                 className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
               />
-            </div>
-
-            <div className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBillingMode("personal")
-                  }}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                    billingMode === "personal"
-                      ? "border-[var(--gp-accent)] bg-[var(--gp-surface)] text-[var(--gp-ink)]"
-                      : "border-[var(--gp-line-control)] text-[var(--gp-ink-muted)]"
-                  }`}
-                >
-                  Osebno (fizična oseba)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBillingMode("company")
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                    billingMode === "company"
-                      ? "border-[var(--gp-accent)] bg-[var(--gp-surface)] text-[var(--gp-ink)]"
-                      : "border-[var(--gp-line-control)] text-[var(--gp-ink-muted)]"
-                  }`}
-                >
-                  <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Na podjetje (B2B račun)
-                </button>
-              </div>
-
-              {billingMode === "company" ? (
-                <div className="space-y-2 pt-1">
-                  <p className="text-xs text-[var(--gp-ink-muted)]">
-                    Za posamezna naročila izdamo račun na podjetje. Za več
-                    parcel hkrati izberite Projektno zalogo v Ceniku.
-                  </p>
-                  {savedCompanies.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {savedCompanies.map((sc) => (
-                        <button
-                          key={sc.companyId}
-                          type="button"
-                          onClick={() => {
-                            applySavedCompany(sc)
-                          }}
-                          className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                            selectedCompanyId === sc.companyId
-                              ? "border-[var(--gp-accent)] bg-[var(--gp-surface)] text-[var(--gp-ink)]"
-                              : "border-[var(--gp-line-control)] text-[var(--gp-ink-muted)] hover:border-[var(--gp-accent)]"
-                          }`}
-                        >
-                          {sc.legalName} ({sc.taxNumber})
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  <CompanyAutocomplete
-                    onSelect={applyCompanyCandidate}
-                    label="Poiščite podjetje po nazivu ali 8-mestni davčni številki"
-                  />
-
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <div>
-                      <label
-                        htmlFor="buyer-company"
-                        className="mb-1 block text-xs font-medium text-[var(--gp-ink-muted)]"
-                      >
-                        Naziv podjetja *
-                      </label>
-                      <input
-                        id="buyer-company"
-                        type="text"
-                        value={companyName}
-                        onChange={(e) => {
-                          setSelectedCompanyId(null)
-                          setCompanyName(e.target.value)
-                        }}
-                        placeholder="npr. Geodezija d.o.o."
-                        className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-sm text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="buyer-tax"
-                        className="mb-1 block text-xs font-medium text-[var(--gp-ink-muted)]"
-                      >
-                        Davčna številka *
-                      </label>
-                      <input
-                        id="buyer-tax"
-                        type="text"
-                        value={taxNumber}
-                        onChange={(e) => {
-                          setSelectedCompanyId(null)
-                          setTaxNumber(e.target.value)
-                        }}
-                        placeholder="npr. SI12345678"
-                        className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-sm text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    <input
-                      type="text"
-                      value={companyAddress}
-                      onChange={(e) => {
-                        setCompanyAddress(e.target.value)
-                      }}
-                      placeholder="Ulica in hišna št."
-                      aria-label="Naslov podjetja"
-                      className="rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)] sm:col-span-2"
-                    />
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <input
-                        type="text"
-                        value={companyPostalCode}
-                        onChange={(e) => {
-                          setCompanyPostalCode(e.target.value)
-                        }}
-                        placeholder="Pošta"
-                        aria-label="Poštna številka"
-                        className="rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
-                      />
-                      <input
-                        type="text"
-                        value={companyCity}
-                        onChange={(e) => {
-                          setCompanyCity(e.target.value)
-                        }}
-                        placeholder="Kraj"
-                        aria-label="Kraj"
-                        className="rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
-                      />
-                    </div>
-                  </div>
-
-                  <label className="flex items-center gap-2 text-[11px] text-[var(--gp-ink-muted)]">
-                    <input
-                      type="checkbox"
-                      checked={saveCompanyToBook}
-                      onChange={(e) => {
-                        setSaveCompanyToBook(e.target.checked)
-                      }}
-                      className="h-3.5 w-3.5 rounded border-[var(--gp-line-control)] accent-[var(--gp-accent-strong)]"
-                    />
-                    <span>Shrani podjetje v moj račun za prihodnje nakupe</span>
-                  </label>
-                </div>
-              ) : null}
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -607,9 +442,14 @@ export function AnalizaUnlockClient({
               }`}
             >
               <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
-              SEPA nakazilo na račun podjetja
+              UPN / bančno nakazilo
             </button>
           </div>
+          <p className="text-[11px] leading-relaxed text-[var(--gp-ink-muted)]">
+            {paymentMethod === "card"
+              ? "Kartično plačilo (Stripe): takojšen odklep poročila in CAD datotek."
+              : "UPN / bančno nakazilo: po oddaji prejmete UPN nalog s QR kodo; dostop se odklene po knjiženju plačila."}
+          </p>
           {isDeltaUpgradeEligible && existingSingleOrder ? (
             <div className="rounded-xl border border-[var(--gp-status-ok)]/40 bg-[var(--gp-bg)] px-3 py-2 text-xs text-[var(--gp-ink)]">
               7-dnevna nadgradnja na Celoten paket: odštejemo že plačani znesek
@@ -657,7 +497,7 @@ export function AnalizaUnlockClient({
               Primer poročila (PDF)
             </a>
             <span className="text-[var(--gp-ink-muted)]">
-              Parcela 1723/699 · Ljubljana Vič
+              Parcela {parcelNumber} · k.o. {String(koId)}
             </span>
           </div>
           <button
@@ -668,7 +508,10 @@ export function AnalizaUnlockClient({
             {checkoutBusy ? "Pripravljam naročilo..." : "Nadaljujte na plačilo"}
           </button>
           {checkoutError ? (
-            <p className="text-xs font-medium text-[var(--gp-status-warn)]">
+            <p
+              role="alert"
+              className="w-full rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-center text-xs font-medium text-[var(--gp-status-warn)]"
+            >
               {checkoutError}
             </p>
           ) : null}
@@ -691,6 +534,32 @@ export function AnalizaUnlockClient({
             </div>
           ) : null}
         </form>
+      </section>
+
+      {/* B2B Callout Card */}
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-6 py-4">
+        <div className="flex items-start gap-3">
+          <Building2
+            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--gp-accent)]"
+            aria-hidden="true"
+          />
+          <p className="text-sm text-[var(--gp-ink)]">
+            <span className="font-semibold">
+              Kupujete za podjetje, arhitekturni biro ali agencijo?
+            </span>{" "}
+            <span className="text-[var(--gp-ink-muted)]">
+              Račune na podjetje, SEPA plačila in paketne popuste uredite z B2B
+              paketom.
+            </span>
+          </p>
+        </div>
+        <Link
+          href="/cenik?tab=podjetja"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
+        >
+          B2B paketi za podjetja
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </Link>
       </section>
     </div>
   )
