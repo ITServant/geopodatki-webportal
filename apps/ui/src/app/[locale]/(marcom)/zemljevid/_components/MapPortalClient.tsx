@@ -1401,11 +1401,35 @@ export function MapPortalClient({
         setSheetState("peek")
         async function resolveHouseParcel() {
           try {
-            await lookupAndHighlightParcel({
+            const lookupResult = await lookupAndHighlightParcel({
               lon,
               lat,
               preserveLabel: item.addressLabel,
             })
+            const fallbackBldgEid =
+              item.stavbaEid ||
+              (item.koId !== null && item.stStavbe
+                ? `${String(item.koId)}-${String(item.stStavbe)}`
+                : null)
+            if (
+              fallbackBldgEid &&
+              (!lookupResult || lookupResult.buildings.length === 0)
+            ) {
+              try {
+                const unitsRes = await fetch(
+                  `/api/buildings/${encodeURIComponent(fallbackBldgEid)}/units`
+                )
+                if (unitsRes.ok) {
+                  const payload =
+                    (await unitsRes.json()) as BuildingUnitsPayload
+                  if (payload.building.unitsCount >= 2) {
+                    setUnitSelectorData(payload)
+                  }
+                }
+              } catch {
+                // Non-blocking unit selector check
+              }
+            }
           } finally {
             setIsResolvingParcel(false)
           }
@@ -2760,9 +2784,14 @@ export function MapPortalClient({
           {matchedLinkedParcels.length > 1 ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-accent)]/30 bg-[var(--gp-surface)] px-3 py-2 text-xs text-[var(--gp-ink)]">
               <span>
-                Stavba stoji na{" "}
+                Stavbišče obsega{" "}
                 <span className="font-semibold">
-                  {String(matchedLinkedParcels.length)} parcelah
+                  {matchedLinkedParcels.length === 2
+                    ? "2 parceli"
+                    : matchedLinkedParcels.length === 3 ||
+                        matchedLinkedParcels.length === 4
+                      ? `${String(matchedLinkedParcels.length)} parcele`
+                      : `${String(matchedLinkedParcels.length)} parcel`}
                 </span>{" "}
                 ({matchedLinkedParcels.map((p) => p.parcelNumber).join(", ")}) ·
                 Skupaj{" "}

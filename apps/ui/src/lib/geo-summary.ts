@@ -1,5 +1,6 @@
 import {
   parseTrailingHouseNumber,
+  PhotonFallbackClient,
   PRIMER_PRIKAZA_PARCELS,
   type InscribedRectResult,
   type SummaryPdfBonitetaRow,
@@ -16,6 +17,7 @@ import {
   isValidEnrichmentCachePayload,
   lookupParcelByKoSt,
   resolveAdministrativeMunicipality,
+  searchGursWfsAddresses,
   type ParcelLookupResult,
   type ParcelRegimesInfo,
 } from "./gurs-wfs"
@@ -25,6 +27,8 @@ export interface AddressSuggestion {
   kind?: "house" | "street" | "settlement" | "parcel"
   street?: string | null
   housenumber?: string | null
+  stavbaEid?: string | null
+  stStavbe?: string | null
   eid: string | null
   koId: number | null
   koName: string | null
@@ -113,6 +117,15 @@ export async function searchAddressSuggestions(
     ? normalizeSlDiacritics(parsedAddress.cityPart).toLowerCase().trim()
     : null
 
+  const results: AddressSuggestion[] = []
+  const seenLabels = new Set<string>()
+  const pushUnique = (item: AddressSuggestion) => {
+    const key = item.addressLabel.trim().toLowerCase()
+    if (!key || seenLabels.has(key)) return
+    seenLabels.add(key)
+    results.push(item)
+  }
+
   const pool = getGeoPool()
   if (pool) {
     try {
@@ -186,14 +199,10 @@ export async function searchAddressSuggestions(
             [normalized, limit]
           )
 
-      if (res.rows.length > 0) {
-        return res.rows.map((r) => ({
-          source: "gurs" as const,
-          kind: r.house_number
-            ? ("house" as const)
-            : r.street
-              ? ("street" as const)
-              : undefined,
+      for (const r of res.rows) {
+        pushUnique({
+          source: "gurs",
+          kind: r.house_number ? "house" : r.street ? "street" : undefined,
           street: r.street,
           housenumber: r.house_number,
           eid: r.eid,
@@ -205,52 +214,122 @@ export async function searchAddressSuggestions(
             r.centroid_x !== null && r.centroid_y !== null
               ? [r.centroid_x, r.centroid_y]
               : null,
-        }))
+        })
       }
     } catch {
-      // Fallback to gurs_rpe / offline sample fixtures when Geo DB is unreachable
+      // Fallback to gurs_rpe / WFS / Photon when Geo DB is unreachable
     }
 
+    if (results.length < 3) {
+      try {
+        const rpeRes = await pool.query<{
+          label: string
+          street: string | null
+          centroid_x: number | null
+          centroid_y: number | null
+        }>(
+          `SELECT
+             u.ulica_ime || COALESCE(', ' || u.naselje_ime, '') AS label,
+             u.ulica_ime AS street,
+             ST_X(ST_Centroid(u.geom)) AS centroid_x,
+             ST_Y(ST_Centroid(u.geom)) AS centroid_y
+           FROM gurs_rpe.ulice u
+           WHERE translate(lower(u.ulica_ime), 'čšžćđ', 'cszcd') ILIKE '%' || $1 || '%'
+           ORDER BY
+             translate(lower(u.ulica_ime), 'čšžćđ', 'cszcd') LIKE $1 || '%' DESC,
+             length(u.ulica_ime) ASC
+           LIMIT $2`,
+          [streetNorm || normalized, limit]
+        )
+        for (const r of rpeRes.rows) {
+          pushUnique({
+            source: "gurs",
+            kind: "street",
+            street: r.street,
+            housenumber: null,
+            eid: null,
+            koId: null,
+            koName: null,
+            parcelNumber: null,
+            addressLabel: r.label,
+            centroid:
+              r.centroid_x !== null && r.centroid_y !== null
+                ? [r.centroid_x, r.centroid_y]
+                : null,
+          })
+        }
+      } catch {
+        // gurs_rpe.ulice table may not be present in all environments
+      }
+    }
+  }
+
+  if (results.length < 3) {
     try {
-      const rpeRes = await pool.query<{
-        label: string
-        street: string | null
-        centroid_x: number | null
-        centroid_y: number | null
-      }>(
-        `SELECT
-           u.ulica_ime || COALESCE(', ' || u.naselje_ime, '') AS label,
-           u.ulica_ime AS street,
-           ST_X(ST_Centroid(u.geom)) AS centroid_x,
-           ST_Y(ST_Centroid(u.geom)) AS centroid_y
-         FROM gurs_rpe.ulice u
-         WHERE translate(lower(u.ulica_ime), 'čšžćđ', 'cszcd') ILIKE '%' || $1 || '%'
-         ORDER BY
-           translate(lower(u.ulica_ime), 'čšžćđ', 'cszcd') LIKE $1 || '%' DESC,
-           length(u.ulica_ime) ASC
-         LIMIT $2`,
-        [normalized, limit]
-      )
-      if (rpeRes.rows.length > 0) {
-        return rpeRes.rows.map((r) => ({
-          source: "gurs" as const,
-          kind: "street" as const,
-          street: r.street,
-          housenumber: null,
+      const wfsHits = await searchGursWfsAddresses(clean, limit)
+      for (const hit of wfsHits) {
+        pushUnique({
+          source: hit.source,
+          kind: hit.kind,
+          street: hit.street,
+          housenumber: hit.housenumber,
+          stavbaEid: hit.stavbaEid,
+          stStavbe: hit.stStavbe,
           eid: null,
-          koId: null,
+          koId: hit.koId,
           koName: null,
           parcelNumber: null,
-          addressLabel: r.label,
-          centroid:
-            r.centroid_x !== null && r.centroid_y !== null
-              ? [r.centroid_x, r.centroid_y]
-              : null,
-        }))
+          addressLabel: hit.addressLabel,
+          centroid: hit.centroid,
+        })
       }
     } catch {
-      // gurs_rpe.ulice table may not be present in all environments
+      // Non-fatal GURS WFS fallback
     }
+  }
+
+  if (results.length < 3) {
+    const photonUrl = process.env.PHOTON_URL?.trim()
+    if (photonUrl) {
+      try {
+        const client = new PhotonFallbackClient({
+          baseUrl: photonUrl,
+          timeoutMs: 1500,
+        })
+        const photonHits = await client.search(clean, limit)
+        for (const hit of photonHits) {
+          const streetLine =
+            hit.street && hit.housenumber
+              ? `${hit.street} ${hit.housenumber}`
+              : hit.name
+          const line2 = [hit.postcode, hit.city]
+            .filter(Boolean)
+            .join(" ")
+            .trim()
+          const label = [streetLine, line2].filter(Boolean).join(", ")
+          if (!label) continue
+          const hasHouse = Boolean(hit.housenumber?.trim())
+          pushUnique({
+            source: "photon",
+            kind: hasHouse ? "house" : hit.street ? "street" : "settlement",
+            street: hit.street,
+            housenumber: hit.housenumber ?? houseNorm,
+            eid: null,
+            koId: null,
+            koName: null,
+            parcelNumber: null,
+            addressLabel: label,
+            centroid: [hit.lon, hit.lat],
+          })
+        }
+      } catch {
+        // Non-fatal Photon fallback
+      }
+    }
+  }
+
+  if (results.length > 0) {
+    return results.slice(0, limit)
   }
 
   return PRIMER_PRIKAZA_PARCELS.filter(

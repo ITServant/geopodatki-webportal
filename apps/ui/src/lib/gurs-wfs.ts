@@ -1,5 +1,7 @@
 import {
+  computeAggregateBuildingFzPct,
   d96tmToWgs84,
+  parseTrailingHouseNumber,
   solveRotatedMaxInscribedRect,
   wgs84ToD96tm,
   type InscribedRectResult,
@@ -141,7 +143,7 @@ const CITY_MUNICIPALITY_NAMES = new Set([
   "slovenj gradec",
 ])
 
-export const ENRICHMENT_CACHE_SCHEMA_VERSION = 2
+export const ENRICHMENT_CACHE_SCHEMA_VERSION = 3
 
 export function isValidEnrichmentCachePayload(
   payload: ParcelLookupResult | null | undefined
@@ -711,7 +713,7 @@ async function fetchDeliStavbCounts(
     })
     if (!res.ok) return null
     const data = (await res.json()) as {
-      features?: { properties?: { EID_STAVBA?: string | number | null } }[]
+      features?: { properties?: { EID_STAVBA?: GeoFeatureId | null } }[]
     }
     const counts = new Map<string, number>()
     for (const eid of uniqueEids) {
@@ -809,9 +811,9 @@ async function fetchBuildingsAround(
     const p = feat.properties
     if (!p) continue
     const geomD96 =
+      extractOuterRingD96(p.TEREN_GEOM) ??
       extractOuterRingD96(p.TLORIS_GEOM) ??
-      extractOuterRingD96(p.OBRIS_GEOM) ??
-      extractOuterRingD96(p.TEREN_GEOM)
+      extractOuterRingD96(p.OBRIS_GEOM)
     if (!geomD96) continue
 
     const bCentroid =
@@ -1660,10 +1662,10 @@ async function enrichAndBuildResult(
     (acc, r) => acc + ringAreaM2(r),
     0
   )
-  const existingFzPct =
-    totalAreaOfficialM2 > 0 && totalBuildingFootprintM2 > 0
-      ? Math.round((totalBuildingFootprintM2 / totalAreaOfficialM2) * 1000) / 10
-      : null
+  const existingFzPct = computeAggregateBuildingFzPct(
+    totalBuildingFootprintM2,
+    linkedParcels.map((item) => item.areaOfficialM2)
+  )
 
   const inscribedRect = solveRotatedMaxInscribedRect(matched.ringD96)
 
@@ -2480,4 +2482,211 @@ export async function fetchOverlaysInViewport(
   })
 
   return features
+}
+
+export interface GursWfsAddressHit {
+  source: "gurs"
+  kind: "house" | "street"
+  street: string | null
+  housenumber: string | null
+  stavbaEid: string | null
+  stStavbe: string | null
+  koId: number | null
+  addressLabel: string
+  centroid: [number, number] | null
+}
+
+interface RawGursNaslovHsFeature {
+  properties?: {
+    ULICA_NAZIV?: string | null
+    NASELJE_NAZIV?: string | null
+    OBCINA_NAZIV?: string | null
+    POSTNI_OKOLIS_SIFRA?: GeoFeatureId | null
+    POSTNI_OKOLIS_NAZIV?: string | null
+    HS_STEVILKA?: GeoFeatureId | null
+    HS_DODATEK?: string | null
+    E?: number | null
+    N?: number | null
+    KO_ID?: number | null
+    ST_STAVBE?: GeoFeatureId | null
+    EID_STAVBA?: string | null
+  }
+}
+
+interface RawGursRpeUlicaFeature {
+  properties?: {
+    NAZIV?: string | null
+    NAZIV_KRATKO?: string | null
+  }
+  geometry?: {
+    type?: string
+    coordinates?: unknown
+  }
+}
+
+function escapeCqlLiteral(raw: string): string {
+  return raw.replaceAll("'", "''").trim()
+}
+
+function mapNaslovHsFeature(
+  feat: RawGursNaslovHsFeature
+): GursWfsAddressHit | null {
+  const p = feat.properties
+  if (!p) return null
+  const street = p.ULICA_NAZIV?.trim() || p.NASELJE_NAZIV?.trim() || null
+  if (!street) return null
+  const hsNum =
+    p.HS_STEVILKA !== null && p.HS_STEVILKA !== undefined
+      ? String(p.HS_STEVILKA).trim()
+      : ""
+  const hsAdd = p.HS_DODATEK?.trim() ?? ""
+  const housenumber = hsNum ? `${hsNum}${hsAdd}` : null
+
+  const locality =
+    p.POSTNI_OKOLIS_NAZIV?.trim() ||
+    p.NASELJE_NAZIV?.trim() ||
+    p.OBCINA_NAZIV?.trim() ||
+    null
+  const postcode =
+    p.POSTNI_OKOLIS_SIFRA !== null && p.POSTNI_OKOLIS_SIFRA !== undefined
+      ? String(p.POSTNI_OKOLIS_SIFRA).trim()
+      : ""
+  const line1 = housenumber ? `${street} ${housenumber}` : street
+  const line2 = [postcode, locality].filter(Boolean).join(" ").trim()
+  const addressLabel = [line1, line2].filter(Boolean).join(", ")
+
+  const centroid =
+    typeof p.E === "number" &&
+    typeof p.N === "number" &&
+    Number.isFinite(p.E) &&
+    Number.isFinite(p.N)
+      ? d96tmToWgs84(p.E, p.N)
+      : null
+
+  return {
+    source: "gurs",
+    kind: housenumber ? "house" : "street",
+    street,
+    housenumber,
+    stavbaEid: p.EID_STAVBA ? String(p.EID_STAVBA) : null,
+    stStavbe:
+      p.ST_STAVBE !== null && p.ST_STAVBE !== undefined
+        ? String(p.ST_STAVBE)
+        : null,
+    koId: typeof p.KO_ID === "number" ? p.KO_ID : null,
+    addressLabel,
+    centroid,
+  }
+}
+
+export async function searchGursWfsAddresses(
+  query: string,
+  limit = 8
+): Promise<GursWfsAddressHit[]> {
+  const clean = query.trim()
+  if (clean.length < 2) return []
+
+  const { streetPart, houseNumber, cityPart } = parseTrailingHouseNumber(clean)
+  const streetEsc = escapeCqlLiteral(streetPart)
+  if (streetEsc.length < 2) return []
+
+  const cityFilter = cityPart
+    ? ` AND (NASELJE_NAZIV ILIKE '%${escapeCqlLiteral(cityPart)}%' OR OBCINA_NAZIV ILIKE '%${escapeCqlLiteral(cityPart)}%')`
+    : ""
+
+  if (houseNumber) {
+    const hsMatch = /^(\d+)([a-zA-Z]*)$/.exec(houseNumber)
+    if (!hsMatch) return []
+    const hsNum = hsMatch[1]!
+    const hsAdd = hsMatch[2]
+      ? ` AND HS_DODATEK ILIKE '${escapeCqlLiteral(hsMatch[2])}'`
+      : ""
+
+    const cqlStreet = `ULICA_NAZIV ILIKE '%${streetEsc}%' AND HS_STEVILKA=${hsNum}${hsAdd}${cityFilter}`
+    const urlStreet =
+      `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+      `&typeNames=SI.GURS.KN:NASLOVI_HS&CQL_FILTER=${encodeURIComponent(cqlStreet)}` +
+      `&count=${String(limit)}&outputFormat=application/json`
+
+    let rows = await fetchWfsJson<RawGursNaslovHsFeature>(urlStreet, 3500)
+    if (rows.length === 0) {
+      const cqlNaselje = `NASELJE_NAZIV ILIKE '%${streetEsc}%' AND HS_STEVILKA=${hsNum}${hsAdd}${cityFilter}`
+      const urlNaselje =
+        `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+        `&typeNames=SI.GURS.KN:NASLOVI_HS&CQL_FILTER=${encodeURIComponent(cqlNaselje)}` +
+        `&count=${String(limit)}&outputFormat=application/json`
+      rows = await fetchWfsJson<RawGursNaslovHsFeature>(urlNaselje, 3500)
+    }
+
+    return rows
+      .map(mapNaslovHsFeature)
+      .filter((item): item is GursWfsAddressHit => item !== null)
+      .slice(0, limit)
+  }
+
+  const cqlHsStreet = `ULICA_NAZIV ILIKE '%${streetEsc}%'${cityFilter}`
+  const urlHsStreet =
+    `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+    `&typeNames=SI.GURS.KN:NASLOVI_HS&CQL_FILTER=${encodeURIComponent(cqlHsStreet)}` +
+    `&count=${String(Math.min(limit * 3, 24))}&outputFormat=application/json`
+
+  const cqlRpeStreet = `NAZIV ILIKE '%${streetEsc}%'`
+  const urlRpeStreet =
+    `${GURS_RPE_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+    `&typeNames=SI.GURS.RPE:ULICE&CQL_FILTER=${encodeURIComponent(cqlRpeStreet)}` +
+    `&count=${String(limit)}&outputFormat=application/json`
+
+  const [hsRows, rpeRows] = await Promise.all([
+    fetchWfsJson<RawGursNaslovHsFeature>(urlHsStreet, 3500),
+    fetchWfsJson<RawGursRpeUlicaFeature>(urlRpeStreet, 3500),
+  ])
+
+  const out: GursWfsAddressHit[] = []
+  const seen = new Set<string>()
+  for (const row of hsRows) {
+    const mapped = mapNaslovHsFeature(row)
+    if (!mapped) continue
+    const key = mapped.addressLabel.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(mapped)
+    if (out.length >= limit) return out
+  }
+
+  for (const row of rpeRows) {
+    const naziv = row.properties?.NAZIV?.trim()
+    if (!naziv) continue
+    const key = naziv.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    const coords = row.geometry?.coordinates
+    let centroid: [number, number] | null = null
+    if (Array.isArray(coords) && Array.isArray(coords[0])) {
+      const firstRing = coords[0]
+      const firstPt: unknown = Array.isArray(firstRing[0])
+        ? firstRing[0]
+        : firstRing
+      if (
+        Array.isArray(firstPt) &&
+        typeof firstPt[0] === "number" &&
+        typeof firstPt[1] === "number"
+      ) {
+        centroid = d96tmToWgs84(firstPt[0], firstPt[1])
+      }
+    }
+    out.push({
+      source: "gurs",
+      kind: "street",
+      street: naziv,
+      housenumber: null,
+      stavbaEid: null,
+      stStavbe: null,
+      koId: null,
+      addressLabel: naziv,
+      centroid,
+    })
+    if (out.length >= limit) break
+  }
+
+  return out
 }

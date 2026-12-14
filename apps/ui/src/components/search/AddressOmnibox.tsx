@@ -10,6 +10,8 @@ export interface OmniboxSuggestion {
   kind?: "house" | "street" | "settlement" | "parcel"
   street?: string | null
   housenumber?: string | null
+  stavbaEid?: string | null
+  stStavbe?: string | null
   eid: string | null
   koId: number | null
   koName: string | null

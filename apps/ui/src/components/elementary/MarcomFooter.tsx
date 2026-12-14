@@ -78,15 +78,19 @@ export function MarcomFooter() {
                 className="font-medium text-[var(--gp-ink)] underline-offset-4 hover:text-[var(--gp-accent)] hover:underline"
               >
                 podpora@geopodatki.si
-              </a>{" "}
-              ·{" "}
+              </a>
+              <span className="mx-1.5" aria-hidden="true">
+                ·
+              </span>
               <Link
                 href="/kontakt"
                 className="font-medium text-[var(--gp-accent)] underline-offset-4 hover:underline"
               >
                 Kontakt
-              </Link>{" "}
-              ·{" "}
+              </Link>
+              <span className="mx-1.5" aria-hidden="true">
+                ·
+              </span>
               <Link
                 href="/predlogi"
                 className="font-medium text-[var(--gp-accent)] underline-offset-4 hover:underline"
