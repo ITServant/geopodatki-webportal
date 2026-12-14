@@ -309,7 +309,7 @@ export function ParcelPreviewCard({ parcels }: { parcels: ParcelSummaryV1[] }) {
           <div className="flex items-center justify-between text-[var(--gp-ink-muted)]">
             <span>GZ-1C časovni pogoj</span>
             <span className="rounded bg-[var(--gp-surface)] px-2 py-0.5 blur-[3px] select-none">
-              Razred B · Preverba možna
+              150. čl. GZ-1 / 146.a čl. GZ-1C
             </span>
           </div>
           <div className="flex items-center justify-between text-[var(--gp-ink-muted)]">

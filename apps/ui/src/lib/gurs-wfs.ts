@@ -198,6 +198,22 @@ export function formatUtilityOperatorLabel(
   if (/^[A-Z]{1,4}\s+ZKGJI$/i.test(trimmed)) {
     return "Javni upravljavec (ZKGJI)"
   }
+  // Mask colon-delimited operator IDs (e.g. T2:24352 -> T-2)
+  if (/^T-?2(?::\d+)?$/i.test(trimmed)) {
+    return "T-2"
+  }
+  if (/^TELEKOM(?:\s+SLOVENIJE)?(?::\d+)?$/i.test(trimmed)) {
+    return "Telekom Slovenije"
+  }
+  const colonMatch = /^([A-Za-z0-9čšžČŠŽ._\s-]+):\d{2,}$/.exec(trimmed)
+  if (colonMatch?.[1]) {
+    const cleanName = colonMatch[1].trim()
+    if (/^[A-Z]{2,6}[-_]?\d*$/i.test(cleanName)) {
+      return "Javni upravljavec"
+    }
+
+    return cleanName
+  }
   // Hide raw internal ZKGJI / GURS entity codes (e.g. KING..., GJI-12345, 7900, 1509)
   if (
     /^KING[A-Z0-9_-]*$/i.test(trimmed) ||

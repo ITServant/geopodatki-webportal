@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 
+import { d96tmToWgs84, fetchPvgisSolarYield } from "@itservant/mod-cadastre"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 
@@ -17,6 +18,10 @@ import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import { REPORT_V4_RENDERER_VERSION } from "@/lib/pdf-v4/report-cache"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 import { getObjectBuffer, putObjectBuffer } from "@/lib/s3-storage"
+import {
+  buildHonestS55Perks,
+  loadS55DatasetAvailability,
+} from "@/lib/s55-perks-guard"
 import { fetchSubjectBundleSingleQuery } from "@/lib/subject-bundle"
 import {
   buildReportPdfV4,
@@ -217,8 +222,44 @@ export async function GET(
         bundle = null
       }
     }
+    const availability = await loadS55DatasetAvailability(rawGeoPool)
     const perks = bundle?.perks
-    const fallbackPvgis =
+    let livePvgisFallback: null | {
+      annualKwhPerKwp: number
+      optimalSlopeDeg: number | null
+      optimalAzimuthDeg: number | null
+      horizonUsed: boolean
+    } = null
+    if (!perks?.pvgis) {
+      try {
+        const [pvgisLon, pvgisLat] = d96tmToWgs84(
+          summary.centroidD96X,
+          summary.centroidD96Y
+        )
+        const pv = await fetchPvgisSolarYield({
+          lat: pvgisLat,
+          lon: pvgisLon,
+          sql: rawGeoPool ?? undefined,
+          timeoutMs: 3000,
+        })
+        if (
+          !pv.fallbackUsed &&
+          pv.annualKwhPerKwp !== null &&
+          pv.annualKwhPerKwp > 0
+        ) {
+          livePvgisFallback = {
+            annualKwhPerKwp: pv.annualKwhPerKwp,
+            optimalSlopeDeg: pv.optimalSlopeDeg,
+            optimalAzimuthDeg: pv.optimalAzimuthDeg,
+            horizonUsed: pv.horizonUsed,
+          }
+        }
+      } catch {
+        livePvgisFallback = null
+      }
+    }
+    const lidarFallbackPvgis =
+      !livePvgisFallback &&
       parcelReport.waveB?.lidarSolar?.estimatedAnnualYieldKwh != null &&
       parcelReport.waveB?.lidarSolar?.estimatedRoofPvKwp &&
       parcelReport.waveB.lidarSolar.estimatedRoofPvKwp > 0
@@ -232,61 +273,12 @@ export async function GET(
             horizonUsed: true,
           }
         : null
-    const s55Perks = {
-      eiz: perks?.eiz?.[0]
-        ? {
-            matched: true,
-            energyClass: perks.eiz[0].energy_class,
-            heatingDemandKwhM2a: perks.eiz[0].heating_demand_kwh_m2a,
-            validUntil: perks.eiz[0].valid_until,
-            summarySl: `Energijski razred ${perks.eiz[0].energy_class}${perks.eiz[0].heating_demand_kwh_m2a != null ? ` (${perks.eiz[0].heating_demand_kwh_m2a.toFixed(1).replace(".", ",")} kWh/m²a)` : ""}${perks.eiz[0].valid_until ? `, velja do ${perks.eiz[0].valid_until}` : ""}.`,
-          }
-        : {
-            matched: false,
-            summarySl:
-              "Energetska izkaznica (MOPE EIz) v registru ni zabeležena.",
-          },
-      zces2: perks?.zces2?.length
-        ? {
-            affected: true,
-            summarySl: `Varovalni pas državnih cest (${perks.zces2.map((z) => `${z.road_category} (${String(z.corridor_width_m)} m)`).join(", ")})`,
-            operatorSl: perks.zces2.map((z) => z.operator).join(", "),
-          }
-        : summary.regimes?.roadCorridor
-          ? {
-              affected: true,
-              summarySl: `Varovalni pas ceste (${summary.regimes.roadCorridor})`,
-            }
-          : {
-              affected: false,
-              summarySl:
-                "Parcela ne sega v varovalni pas državnih cest (DRSI / DARS).",
-            },
-      pvgis: perks?.pvgis
-        ? {
-            annualKwhPerKwp: perks.pvgis.annual_kwh_per_kwp,
-            optimalSlopeDeg: perks.pvgis.optimal_slope_deg,
-            optimalAzimuthDeg: perks.pvgis.optimal_azimuth_deg,
-            horizonUsed: perks.pvgis.horizon_used,
-          }
-        : fallbackPvgis,
-      arsoNoise: perks?.arso_noise
-        ? {
-            inCoverage: perks.arso_noise.in_coverage,
-            summarySl: perks.arso_noise.contours?.length
-              ? perks.arso_noise.contours
-                  .map(
-                    (c) =>
-                      `${c.indicator} ${String(c.db_low)}–${String(c.db_high ?? c.db_low + 5)} dB (${c.noise_source})`
-                  )
-                  .join("; ")
-              : "Znotraj kartiranega območja, brez preseženih pragov hrupa",
-          }
-        : {
-            inCoverage: false,
-            summarySl: "Izven kartiranega območja strateških kart hrupa ARSO",
-          },
-    }
+    const s55Perks = buildHonestS55Perks({
+      perks,
+      availability,
+      roadCorridorFallback: summary.regimes?.roadCorridor ?? null,
+      pvgisFallback: livePvgisFallback ?? lidarFallbackPvgis,
+    })
 
     const renVal = parcelReport.waveB?.valuationRen
     const renValuation =
@@ -362,6 +354,7 @@ export async function GET(
       regimesExtraPngBytes: atlasSnapshots.regimesExtraPngBytes,
       zkgjiPngBytes: atlasSnapshots.zkgjiPngBytes,
       zkgjiFeatures: atlasSnapshots.zkgjiFeatures,
+      utilityDistances: parcelReport.utilityDistances,
       s55Perks,
       renValuation,
       etnSales,

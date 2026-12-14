@@ -485,15 +485,6 @@ export async function renderReportPdfV4(
     })
     pushText("geopodatki")
   }
-  const coverEidText = `EID: ${input.eid}`
-  const coverEidW = regular.widthOfTextAtSize(coverEidText, 8)
-  cover.drawText(coverEidText, {
-    x: PAGE_W - MARGIN - coverEidW,
-    y: cy + 1,
-    size: 8,
-    font: regular,
-    color: muted,
-  })
   cover.drawLine({
     start: { x: MARGIN, y: cy - 8 },
     end: { x: PAGE_W - MARGIN, y: cy - 8 },
@@ -518,6 +509,15 @@ export async function renderReportPdfV4(
     size: 8.5,
     font: bold,
     color: accent,
+  })
+  const coverEidText = `EID: ${input.eid}`
+  const coverEidW = regular.widthOfTextAtSize(coverEidText, 8)
+  cover.drawText(coverEidText, {
+    x: PAGE_W - MARGIN - coverEidW,
+    y: cy,
+    size: 8,
+    font: regular,
+    color: muted,
   })
   pushText(subtitleLabel)
   cy -= 22
@@ -1036,6 +1036,10 @@ export async function renderReportPdfV4(
 
       for (const r of mapItem.parcelRingsD96 ?? []) {
         if (r.length >= 3) {
+          if (mapItem.purpose === "heritage" && input.regimes.length > 0) {
+            // Visual regime halo on Karta 4 when protection regimes apply
+            strokeRing(r, rgb(0.85, 0.38, 0.08), 4.5)
+          }
           strokeRing(
             r,
             mapItem.isPhotoBase && validatedPrimaryImg

@@ -142,9 +142,7 @@ export function buildReportV4Sections(
         kind: "heading",
         datasetKey: "GURS_KN_DELI_STAVB",
         keepWithNext: true,
-        textLines: [
-          "Podatki o stanovanju in prostorih (DELI_STAVB / PROSTORI)",
-        ],
+        textLines: ["Evidentirane stavbe in deli stavb"],
       },
     ]
 
@@ -749,7 +747,10 @@ export function buildReportV4Sections(
           "Strateška karta hrupa (ARSO L_den / L_night)",
           input.s55Perks.arsoNoise.inCoverage
             ? safeStr(input.s55Perks.arsoNoise.summarySl)
-            : "Izven kartiranega območja strateških kart hrupa ARSO",
+            : safeStr(
+                input.s55Perks.arsoNoise.summarySl,
+                "Izven kartiranega območja strateških kart hrupa ARSO"
+              ),
         ],
       })
     }

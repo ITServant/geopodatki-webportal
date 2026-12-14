@@ -458,13 +458,41 @@ export async function buildParcelReportFromSummary(
   const urszrAdapter = new FeatureFlaggedUrszrAdapter({ enabled: false })
   const [drsvResolution, deepOpn, urszr, cutoffMeta, zkgjiFeatures] =
     await Promise.all([
-      resolveDrsvAndMkHazards({
-        geoSql,
-        parcelEid: summary.eid,
-        parcelAreaM2: summary.areaOfficialM2,
-        parcelRingD96: summary.parcelRingD96,
-        centroidD96TM: [summary.centroidD96X, summary.centroidD96Y],
-      }),
+      (async () => {
+        const rings =
+          summary.linkedParcels && summary.linkedParcels.length > 1
+            ? summary.linkedParcels
+                .map((lp) => lp.ringD96)
+                .filter(
+                  (r): r is [number, number][] =>
+                    Array.isArray(r) && r.length >= 3
+                )
+            : [summary.parcelRingD96]
+        const results = await Promise.all(
+          rings.map((ring) =>
+            resolveDrsvAndMkHazards({
+              geoSql,
+              parcelEid: summary.eid,
+              parcelAreaM2: summary.areaOfficialM2,
+              parcelRingD96: ring,
+              centroidD96TM: [summary.centroidD96X, summary.centroidD96Y],
+            })
+          )
+        )
+        const first = results[0]!
+        const deduped = new Map<string, (typeof first.items)[number]>()
+        for (const res of results) {
+          for (const item of res.items) {
+            const key = `${item.domain}:${item.serviceLayerKey}:${item.labelSl}`
+            if (!deduped.has(key)) deduped.set(key, item)
+          }
+        }
+
+        return {
+          ...first,
+          items: Array.from(deduped.values()),
+        }
+      })(),
       resolveDeepOpnForParcel({
         geoSql,
         municipality: summary.municipality,

@@ -3235,9 +3235,29 @@ export function MapPortalClient({
                 className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-1.5 text-center text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface)]"
               >
                 <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-                {matchedBuildings.length > 1
-                  ? `Odprite profila stavb (${String(matchedBuildings.length)})`
-                  : `Odprite profil stavbe (${String(matchedBuildings[0].stStavbe)})`}
+                {(() => {
+                  const n = matchedBuildings.length
+                  if (n === 1) {
+                    return `Odprite profil stavbe (${String(matchedBuildings[0].stStavbe)})`
+                  }
+                  const mod100 = n % 100
+                  const mod10 = n % 10
+                  if (mod100 === 2 || (mod10 === 2 && mod100 !== 12)) {
+                    return `Odprite profila stavb (${String(n)})`
+                  }
+                  if (
+                    (mod100 === 3 ||
+                      mod100 === 4 ||
+                      mod10 === 3 ||
+                      mod10 === 4) &&
+                    mod100 !== 13 &&
+                    mod100 !== 14
+                  ) {
+                    return `Odprite profile stavb (${String(n)})`
+                  }
+
+                  return `Odprite profilov stavb (${String(n)})`
+                })()}
               </Link>
             ) : null}
           </div>

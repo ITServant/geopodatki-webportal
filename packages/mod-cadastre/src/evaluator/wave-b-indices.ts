@@ -618,7 +618,8 @@ export function computeWaveBCompositeIndices(
   const rpeRoad = input.roadAccess
   const hasUtilityRoad =
     road !== undefined && !road.opuscenost && road.nearestDistanceM !== null
-  const hasRoad = hasUtilityRoad || Boolean(rpeRoad)
+  const hasUtilityRoadPresence = road !== undefined && !road.opuscenost
+  const hasRoad = hasUtilityRoadPresence || Boolean(rpeRoad)
 
   let roadPts = hasUtilityRoad
     ? road.intersects || road.nearestDistanceM === 0
@@ -630,7 +631,9 @@ export function computeWaveBCompositeIndices(
           : road.nearestDistanceM! <= 100
             ? 5
             : 0
-    : 0
+    : hasUtilityRoadPresence
+      ? 10
+      : 0
 
   if (rpeRoad) {
     if (
@@ -654,15 +657,24 @@ export function computeWaveBCompositeIndices(
   const water = byKind.get("water")
   const elec = byKind.get("electricity")
   const waste = byKind.get("wastewater")
-  const hasCore =
+  const hasCoreDist =
     (water?.nearestDistanceM !== null &&
       water?.nearestDistanceM !== undefined) ||
     (elec?.nearestDistanceM !== null && elec?.nearestDistanceM !== undefined) ||
     (waste?.nearestDistanceM !== null && waste?.nearestDistanceM !== undefined)
+  const hasCorePresence =
+    (water !== undefined && !water.opuscenost) ||
+    (elec !== undefined && !elec.opuscenost) ||
+    (waste !== undefined && !waste.opuscenost)
+  const hasCore = hasCoreDist || hasCorePresence
   const waterPts = scoreCoreUtility(water)
   const elecPts = scoreCoreUtility(elec)
   const wastePts = scoreCoreUtility(waste)
-  const corePts = waterPts + elecPts + wastePts
+  const corePts = hasCoreDist
+    ? waterPts + elecPts + wastePts
+    : hasCorePresence
+      ? 15
+      : 0
 
   const telecomUtil = byKind.get("telecom")
   const hasTelecom =
@@ -706,7 +718,9 @@ export function computeWaveBCompositeIndices(
           : `${rpeRoad.roadCategory.replaceAll("_", " ")} (${(rpeRoad.directPublicRoadFrontageM ?? 0).toFixed(1).replace(".", ",")} m stika)`
         : hasUtilityRoad
           ? `${road!.nearestDistanceM!.toFixed(1).replace(".", ",")} m`
-          : "ni podatka",
+          : hasUtilityRoadPresence
+            ? "zaznano v bližini"
+            : "ni podatka",
       weightPts: 25,
       earnedPts: roadPts,
       available: hasRoad,
@@ -715,9 +729,11 @@ export function computeWaveBCompositeIndices(
     {
       key: "core_utilities",
       labelSl: "Vodovod, elektrika, kanalizacija",
-      rawValue: hasCore
+      rawValue: hasCoreDist
         ? `voda ${String(waterPts)}/10, elektrika ${String(elecPts)}/10, kanal ${String(wastePts)}/10`
-        : "ni podatka ZKGJI",
+        : hasCorePresence
+          ? "zaznano v bližini (ZKGJI)"
+          : "ni podatka ZKGJI",
       weightPts: 30,
       earnedPts: corePts,
       available: hasCore,

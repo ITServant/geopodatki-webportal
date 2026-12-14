@@ -517,9 +517,29 @@ export default async function FreeParcelSummaryPage({
                   href={`/stavba/${String(result.koId)}/${encodeURIComponent(result.buildings[0].stStavbe)}`}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--gp-accent)] hover:underline"
                 >
-                  {result.buildings.length > 1
-                    ? `Odprite profila stavb (${String(result.buildings.length)}) →`
-                    : `Odprite profil stavbe (${result.buildings[0].stStavbe}) →`}
+                  {(() => {
+                    const n = result.buildings.length
+                    if (n === 1) {
+                      return `Odprite profil stavbe (${result.buildings[0].stStavbe}) →`
+                    }
+                    const mod100 = n % 100
+                    const mod10 = n % 10
+                    if (mod100 === 2 || (mod10 === 2 && mod100 !== 12)) {
+                      return `Odprite profila stavb (${String(n)}) →`
+                    }
+                    if (
+                      (mod100 === 3 ||
+                        mod100 === 4 ||
+                        mod10 === 3 ||
+                        mod10 === 4) &&
+                      mod100 !== 13 &&
+                      mod100 !== 14
+                    ) {
+                      return `Odprite profile stavb (${String(n)}) →`
+                    }
+
+                    return `Odprite profilov stavb (${String(n)}) →`
+                  })()}
                 </Link>
               </div>
             ) : null}
@@ -541,22 +561,35 @@ export default async function FreeParcelSummaryPage({
                 {
                   label: "Poplavna nevarnost",
                   active:
-                    Boolean(result.regimes.floodHazard) &&
-                    result.regimes.floodHazard !== "ni_poplav",
+                    spatialExtras.drsvHazards.some(
+                      (h) => h.domain === "flood" && h.severityRank >= 1
+                    ) ||
+                    (Boolean(result.regimes.floodHazard) &&
+                      result.regimes.floodHazard !== "ni_poplav"),
                 },
                 {
                   label: "Vodovarstveno območje (VVO)",
-                  active: Boolean(result.regimes.waterProtectionVvo),
+                  active:
+                    spatialExtras.drsvHazards.some(
+                      (h) => h.domain === "water_protection"
+                    ) || Boolean(result.regimes.waterProtectionVvo),
                 },
                 {
                   label: "Kulturna dediščina (eVRD)",
-                  active: Array.isArray(result.regimes.evrdHeritage)
-                    ? result.regimes.evrdHeritage.length > 0
-                    : Boolean(result.regimes.evrdHeritage),
+                  active:
+                    spatialExtras.drsvHazards.some(
+                      (h) => h.domain === "heritage"
+                    ) ||
+                    (Array.isArray(result.regimes.evrdHeritage)
+                      ? result.regimes.evrdHeritage.length > 0
+                      : Boolean(result.regimes.evrdHeritage)),
                 },
                 {
                   label: "Natura 2000",
-                  active: Boolean(result.regimes.natura2000),
+                  active:
+                    spatialExtras.drsvHazards.some(
+                      (h) => h.serviceLayerKey === "drsv_natura2000_5667"
+                    ) || Boolean(result.regimes.natura2000),
                 },
                 {
                   label: "Gozdno zemljišče",
@@ -770,8 +803,8 @@ export default async function FreeParcelSummaryPage({
               </li>
               <li>
                 Preverjanje legalizacije po{" "}
-                <TermHint term="GZ-1 / GZ-1C">GZ-1 / GZ-1C</TermHint> (člena 146
-                in 150a)
+                <TermHint term="GZ-1 / GZ-1C">GZ-1 / GZ-1C</TermHint> (150. čl.
+                GZ-1 in 146.a čl. GZ-1C)
               </li>
               <li>Geodetski izvoz DXF in GPKG v D96/TM (EPSG:3794)</li>
             </ul>

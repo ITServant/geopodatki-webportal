@@ -37,6 +37,27 @@ import type { GeoParcelFound } from "./analiza-export-gate"
 import { getGeoPool } from "./geo-db"
 import type { ReportV4Input } from "./unicode-analiza-pdf"
 
+export function formatRegimeCountSl(count: number): string {
+  const abs = Math.abs(Math.trunc(count))
+  const mod100 = abs % 100
+  const mod10 = abs % 10
+  if (mod100 === 1 || (mod10 === 1 && mod100 !== 11)) {
+    return `${String(abs)} zaznan režim`
+  }
+  if (mod100 === 2 || (mod10 === 2 && mod100 !== 12)) {
+    return `${String(abs)} zaznana režima`
+  }
+  if (
+    (mod100 === 3 || mod100 === 4 || mod10 === 3 || mod10 === 4) &&
+    mod100 !== 13 &&
+    mod100 !== 14
+  ) {
+    return `${String(abs)} zaznani režimi`
+  }
+
+  return `${String(abs)} zaznanih režimov`
+}
+
 export interface CanonicalBuildingSubject {
   kind: "found"
   subjectKey: string
@@ -854,7 +875,7 @@ export function buildReportV4InputFromBuilding(
         contentHash: `bldg-her-${b.stavbaEid}`,
         cornerPillText:
           b.regimes.length > 0
-            ? `${String(b.regimes.length)} zaznanih režimov`
+            ? formatRegimeCountSl(b.regimes.length)
             : "Brez zaznanih varstvenih režimov",
         datasetKey: "ZVKD_EVRD_RNPD",
       },
@@ -905,7 +926,7 @@ export function buildReportV4InputFromUnit(
         contentHash: `unit-her-${u.unitEid}`,
         cornerPillText:
           u.regimes.length > 0
-            ? `${String(u.regimes.length)} zaznanih režimov`
+            ? formatRegimeCountSl(u.regimes.length)
             : "Brez zaznanih varstvenih režimov",
         datasetKey: "ZVKD_EVRD_RNPD",
       },
@@ -933,6 +954,12 @@ export interface ParcelV4RenderExtras {
   regimesExtraPngBytes?: Uint8Array[]
   zkgjiPngBytes?: Uint8Array | null
   zkgjiFeatures?: { kind: string; coordsD96: [number, number][][] }[]
+  utilityDistances?: {
+    kind: string
+    nearestDistanceM: number | null
+    operator?: string | null
+    opuscenost?: boolean
+  }[]
   s55Perks?: ReportV4Input["s55Perks"]
   renValuation?: ReportV4Input["renValuation"]
   etnSales?: ReportV4Input["etnSales"]
@@ -1039,8 +1066,36 @@ export function buildReportV4InputFromParcelSummary(
     buildingRingsD96.length > 0
       ? solveRotatedMaxInscribedRect(summary.parcelRingD96, buildingRingsD96)
       : summary.inscribedRect
-  const zkgjiSource = (elaborate.utilities.length > 0 ? elaborate : summary)
+  const rawZkgjiSource = (elaborate.utilities.length > 0 ? elaborate : summary)
     .utilities
+  const zkgjiByKind = new Map<
+    string,
+    { kind: string; nearestDistanceM: number | null; operator: string | null }
+  >()
+  for (const u of rawZkgjiSource) {
+    zkgjiByKind.set(u.kind, {
+      kind: u.kind,
+      nearestDistanceM: u.nearestDistanceM,
+      operator: u.operator,
+    })
+  }
+  for (const u of extras?.utilityDistances ?? []) {
+    if (u.opuscenost) continue
+    const prev = zkgjiByKind.get(u.kind)
+    if (
+      !prev ||
+      (u.nearestDistanceM !== null &&
+        (prev.nearestDistanceM === null ||
+          u.nearestDistanceM < prev.nearestDistanceM))
+    ) {
+      zkgjiByKind.set(u.kind, {
+        kind: u.kind,
+        nearestDistanceM: u.nearestDistanceM,
+        operator: prev?.operator ?? u.operator ?? null,
+      })
+    }
+  }
+  const zkgjiSource = Array.from(zkgjiByKind.values())
 
   return {
     subjectKey: buildSubjectKey({ type: "parcel", eid: summary.eid }),
@@ -1106,10 +1161,15 @@ export function buildReportV4InputFromParcelSummary(
         contentHash: `parcel-her-${summary.eid}`,
         cornerPillText:
           unified.regimes.length > 0
-            ? `${String(unified.regimes.length)} zaznanih režimov`
+            ? formatRegimeCountSl(unified.regimes.length)
             : "Brez zaznanih varstvenih režimov",
         datasetKey: "ZVKD_EVRD_RNPD",
-        rasterBytes: extras?.regimesPngBytes ?? extras?.drsvPngBytes ?? null,
+        rasterBytes:
+          extras?.regimesPngBytes ??
+          extras?.drsvPngBytes ??
+          extras?.nrpPngBytes ??
+          extras?.dofPngBytes ??
+          null,
         extraRasterBytes: [
           ...(extras?.regimesExtraPngBytes ?? []),
           ...(extras?.drsvPngBytes && extras.regimesPngBytes

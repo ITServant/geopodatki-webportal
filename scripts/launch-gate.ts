@@ -224,6 +224,37 @@ async function checkPostgresDatabases(): Promise<CheckResult[]> {
           ? "Connected and cadastre.fn_subject_bundle present."
           : "Connected, but cadastre.fn_subject_bundle is missing.",
       })
+
+      const datasetTables = [
+        "mope_eiz",
+        "zces2_road_corridors",
+        "arso_noise_contours",
+        "etn_sales",
+        "opn_eup_zones",
+      ] as const
+      const counts: string[] = []
+      const emptyTables: string[] = []
+      for (const tbl of datasetTables) {
+        try {
+          const cntRes = await client.query<{ cnt: string }>(
+            `SELECT count(*)::text AS cnt FROM cadastre.${tbl}`
+          )
+          const cnt = Number(cntRes.rows[0]?.cnt ?? "0")
+          counts.push(`${tbl}=${String(cnt)}`)
+          if (cnt === 0) emptyTables.push(tbl)
+        } catch {
+          counts.push(`${tbl}=MISSING`)
+          emptyTables.push(tbl)
+        }
+      }
+      results.push({
+        name: "geopodatki_geo dataset row counts",
+        ok: true,
+        detail:
+          emptyTables.length > 0
+            ? `WARNING (${emptyTables.length} empty/missing: ${emptyTables.join(", ")}): ${counts.join(", ")}`
+            : `All datasets populated: ${counts.join(", ")}`,
+      })
     } catch (err) {
       results.push({
         name: "geopodatki_geo (5433) + cadastre.fn_subject_bundle",

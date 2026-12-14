@@ -3,7 +3,9 @@ import type { PDFFont, PDFPage, RGB } from "pdf-lib"
 /**
  * Strips characters unsupported by DejaVuSans or control glyphs and normalizes spaces.
  */
-export function sanitizePdfV4Text(raw: string): string {
+export function sanitizePdfV4Text(raw: string | null | undefined): string {
+  if (!raw) return ""
+
   return raw
     .replaceAll(/\r?\n/g, " ")
     .split("")

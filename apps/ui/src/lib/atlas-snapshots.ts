@@ -152,12 +152,16 @@ async function fetchPngWithTimeout(url: string): Promise<Uint8Array | null> {
   }, SNAPSHOT_TIMEOUT_MS)
 
   try {
+    const headers: Record<string, string> = {
+      "user-agent": "geopodatki.si/1.0 (+https://geopodatki.si)",
+      accept: "image/png,image/*;q=0.8",
+    }
+    if (url.includes("geohub.gov.si")) {
+      headers.referer = "https://geohub.gov.si/portal/home/"
+    }
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: {
-        "user-agent": "geopodatki.si/1.0 (+https://geopodatki.si)",
-        accept: "image/png,image/*;q=0.8",
-      },
+      headers,
     })
     if (!res.ok) return null
     const ct = (res.headers.get("content-type") ?? "").toLowerCase()
@@ -286,7 +290,10 @@ export async function fetchZkgjiVectorLinesForSummary(
 ): Promise<ZkgjiVectorFeature[]> {
   const bbox = computeParcelSnapshotBbox(summary, 0.35, PDF_MAP_ASPECT_RATIO)
   if (!bbox) return []
-  const cached = zkgjiVectorCache.get(summary.eid)
+  const cacheKey = summary.linkedParcels?.length
+    ? `${summary.eid}:${summary.parcelNumber}`
+    : summary.eid
+  const cached = zkgjiVectorCache.get(cacheKey)
   if (cached && cached.expiresAt > Date.now()) {
     return cached.features
   }
@@ -295,7 +302,7 @@ export async function fetchZkgjiVectorLinesForSummary(
     if (oldest !== undefined) zkgjiVectorCache.delete(oldest)
   }
   const features = await fetchZkgjiVectorLines(bbox)
-  zkgjiVectorCache.set(summary.eid, {
+  zkgjiVectorCache.set(cacheKey, {
     expiresAt: Date.now() + ZKGJI_CACHE_TTL_MS,
     features,
   })
