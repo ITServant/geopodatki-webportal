@@ -55,7 +55,11 @@ function splitSections(body: string): MdxSection[] {
     const trimmed = block.trim()
     if (!trimmed) continue
     if (trimmed.startsWith("## ")) {
-      current = { heading: trimmed.slice(3).trim(), paragraphs: [] }
+      const heading = trimmed
+        .slice(3)
+        .replace(/\s*\{#[a-zA-Z0-9_-]+\}\s*$/, "")
+        .trim()
+      current = { heading, paragraphs: [] }
       sections.push(current)
     } else if (current) {
       current.paragraphs.push(trimmed)

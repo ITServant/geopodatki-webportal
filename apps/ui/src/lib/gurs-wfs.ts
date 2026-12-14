@@ -1720,7 +1720,37 @@ export async function lookupParcelByCoords(
     .map(parseParcelFeature)
     .filter((item): item is NonNullable<typeof item> => item !== null)
 
-  if (parsed.length === 0) return null
+  if (parsed.length === 0) {
+    const pool = getGeoPool()
+    if (pool) {
+      try {
+        const dbMatch = await pool.query<{
+          ko_id: number
+          parcel_number: string
+        }>(
+          `SELECT p.ko_id, p.parcel_number
+           FROM cadastre.parcels p
+           WHERE p.geom IS NOT NULL
+             AND (
+               ST_Contains(p.geom, ST_SetSRID(ST_Point($1, $2), 3794))
+               OR ST_DWithin(p.geom, ST_SetSRID(ST_Point($1, $2), 3794), 90)
+             )
+           ORDER BY ST_Contains(p.geom, ST_SetSRID(ST_Point($1, $2), 3794)) DESC,
+                    ST_Distance(p.geom, ST_SetSRID(ST_Point($1, $2), 3794)) ASC
+           LIMIT 1`,
+          [x, y]
+        )
+        const hit = dbMatch.rows[0]
+        if (hit) {
+          return await lookupParcelByKoSt(hit.ko_id, hit.parcel_number)
+        }
+      } catch {
+        // Ignore PostGIS fallback error
+      }
+    }
+
+    return null
+  }
 
   let matched = parsed.find((item) => pointInRing(x, y, item.ringD96))
   if (!matched) {
@@ -1874,7 +1904,7 @@ export async function lookupParcelByKoSt(
           return reconciled
         }
 
-        const [nrpRes, geomRes] = await Promise.all([
+        const [nrpRes, geomRes, dbBldgRes] = await Promise.all([
           pool.query<{
             nrp_code: string
             nrp_label: string
@@ -1893,13 +1923,38 @@ export async function lookupParcelByKoSt(
             rect_fill_pct: number | null
             elongation: number | null
             orientation_deg: number | null
+            geojson_4326: string | null
           }>(
-            `SELECT max_inscribed_rect_w_m, max_inscribed_rect_h_m,
-                    max_inscribed_rect_area_m2, rect_fill_pct,
-                    elongation, orientation_deg
-             FROM cadastre.parcel_geometry
-             WHERE parcel_eid = $1
+            `SELECT pg.max_inscribed_rect_w_m, pg.max_inscribed_rect_h_m,
+                    pg.max_inscribed_rect_area_m2, pg.rect_fill_pct,
+                    pg.elongation, pg.orientation_deg,
+                    CASE WHEN p.geom IS NOT NULL
+                      THEN ST_AsGeoJSON(ST_Transform(p.geom, 4326))
+                      ELSE NULL
+                    END AS geojson_4326
+             FROM cadastre.parcels p
+             LEFT JOIN cadastre.parcel_geometry pg ON pg.parcel_eid = p.eid
+             WHERE p.eid = $1
              LIMIT 1`,
+            [row.eid]
+          ),
+          pool.query<{
+            stavba_eid: string
+            building_number: number | null
+            year_built: number | null
+            footprint_area_m2: number | null
+            geojson_4326: string | null
+          }>(
+            `SELECT DISTINCT b.stavba_eid, b.building_number, b.year_built,
+                    b.footprint_area_m2,
+                    CASE WHEN b.geom IS NOT NULL
+                      THEN ST_AsGeoJSON(ST_Transform(b.geom, 4326))
+                      ELSE NULL
+                    END AS geojson_4326
+             FROM cadastre.buildings b
+             LEFT JOIN cadastre.parcels p ON p.eid = $1
+             WHERE b.parcel_eid = $1
+                OR (b.geom IS NOT NULL AND p.geom IS NOT NULL AND ST_Intersects(b.geom, p.geom))`,
             [row.eid]
           ),
         ])
@@ -1943,6 +1998,180 @@ export async function lookupParcelByKoSt(
           return reconciled
         }
 
+        let parcelGeometryFromDb: GeoJsonPolygonFeature | null = null
+        if (gRow?.geojson_4326) {
+          try {
+            const geom = JSON.parse(gRow.geojson_4326) as {
+              type?: string
+              coordinates?: [number, number][][]
+            }
+            if (geom.type === "Polygon" && Array.isArray(geom.coordinates)) {
+              parcelGeometryFromDb = {
+                type: "Feature",
+                properties: {
+                  eid: row.eid,
+                  koId: row.ko_id,
+                  koName: row.ko_name,
+                  municipality: row.municipality,
+                  parcelNumber: row.parcel_number,
+                  areaOfficialM2: row.area_official_m2,
+                  boundaryStatus: row.boundary_status ?? "UNKNOWN",
+                },
+                geometry: {
+                  type: "Polygon",
+                  coordinates: geom.coordinates,
+                },
+              }
+            }
+          } catch {
+            // ignore malformed geojson
+          }
+        }
+
+        const dbBuildings: BuildingSummaryItem[] = dbBldgRes.rows.map((b) => ({
+          stavbaEid: b.stavba_eid,
+          stStavbe: b.building_number
+            ? String(b.building_number)
+            : b.stavba_eid,
+          yearBuilt: b.year_built,
+          floors: null,
+          typeLabel: null,
+          areaM2: b.footprint_area_m2,
+        }))
+
+        const dbBuildingGeometries: GeoJsonPolygonFeature[] = []
+        for (const b of dbBldgRes.rows) {
+          if (!b.geojson_4326) continue
+          try {
+            const geom = JSON.parse(b.geojson_4326) as {
+              type?: string
+              coordinates?: unknown
+            }
+            const polyCoords =
+              geom.type === "Polygon"
+                ? (geom.coordinates as [number, number][][])
+                : geom.type === "MultiPolygon" &&
+                    Array.isArray(geom.coordinates)
+                  ? (geom.coordinates[0] as [number, number][][] | undefined)
+                  : undefined
+            if (polyCoords) {
+              dbBuildingGeometries.push({
+                type: "Feature",
+                properties: {
+                  stavbaEid: b.stavba_eid,
+                  stStavbe: b.building_number
+                    ? String(b.building_number)
+                    : b.stavba_eid,
+                },
+                geometry: {
+                  type: "Polygon",
+                  coordinates: polyCoords,
+                },
+              })
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        let linkedParcelsFromDb: LinkedParcelItem[] = []
+        let totalAreaFromDb = row.area_official_m2
+        if (dbBuildings.length > 0) {
+          try {
+            const stavbaEids = dbBuildings.map((b) => b.stavbaEid)
+            const linkedRes = await pool.query<{
+              eid: string
+              ko_id: number
+              ko_name: string
+              parcel_number: string
+              area_official_m2: number
+              boundary_status:
+                | "UREJENA"
+                | "NEUREJENA"
+                | "DELNO_UREJENA"
+                | "UNKNOWN"
+                | null
+              geojson_4326: string | null
+            }>(
+              `SELECT DISTINCT p2.eid, p2.ko_id, p2.ko_name, p2.parcel_number,
+                      p2.area_official_m2, p2.boundary_status,
+                      CASE WHEN p2.geom IS NOT NULL
+                        THEN ST_AsGeoJSON(ST_Transform(p2.geom, 4326))
+                        ELSE NULL
+                      END AS geojson_4326
+               FROM cadastre.parcels p2
+               JOIN cadastre.buildings b ON b.stavba_eid = ANY($1::text[])
+               WHERE p2.eid = $2
+                  OR p2.eid = b.parcel_eid
+                  OR (b.geom IS NOT NULL AND p2.geom IS NOT NULL AND ST_Intersects(p2.geom, b.geom))`,
+              [stavbaEids, row.eid]
+            )
+            if (linkedRes.rows.length > 0) {
+              totalAreaFromDb = linkedRes.rows.reduce(
+                (acc, r) => acc + r.area_official_m2,
+                0
+              )
+              linkedParcelsFromDb = linkedRes.rows
+                .map((lp): LinkedParcelItem | null => {
+                  if (!lp.geojson_4326) return null
+                  try {
+                    const geom = JSON.parse(lp.geojson_4326) as {
+                      type?: string
+                      coordinates?: [number, number][][]
+                    }
+                    if (
+                      geom.type !== "Polygon" ||
+                      !Array.isArray(geom.coordinates)
+                    ) {
+                      return null
+                    }
+
+                    return {
+                      eid: lp.eid,
+                      koId: lp.ko_id,
+                      koName: lp.ko_name,
+                      parcelNumber: lp.parcel_number,
+                      areaOfficialM2: lp.area_official_m2,
+                      boundaryStatus: lp.boundary_status ?? "UNKNOWN",
+                      geometry: {
+                        type: "Feature" as const,
+                        properties: {
+                          eid: lp.eid,
+                          koId: lp.ko_id,
+                          koName: lp.ko_name,
+                          parcelNumber: lp.parcel_number,
+                          areaOfficialM2: lp.area_official_m2,
+                          boundaryStatus: lp.boundary_status ?? "UNKNOWN",
+                        },
+                        geometry: {
+                          type: "Polygon" as const,
+                          coordinates: geom.coordinates,
+                        },
+                      },
+                      ringD96: [] as [number, number][],
+                    }
+                  } catch {
+                    return null
+                  }
+                })
+                .filter((x): x is LinkedParcelItem => x !== null)
+            }
+          } catch {
+            // keep single-parcel fallback
+          }
+        }
+
+        const totalDbFootprint = dbBuildings.reduce(
+          (sum, b) => sum + (b.areaM2 ?? 0),
+          0
+        )
+        const aggregateDbFzPct =
+          totalAreaFromDb > 0 && totalDbFootprint > 0
+            ? Math.round((totalDbFootprint / totalAreaFromDb) * 1000) / 10
+            : row.existing_fz !== null
+              ? Math.round(row.existing_fz * 1000) / 10
+              : null
+
         const today = new Date()
         const fallbackResult: ParcelLookupResult = {
           source: "postgis",
@@ -1967,17 +2196,14 @@ export async function lookupParcelByKoSt(
               tone: classifyNrpTone(n.nrp_code, n.nrp_label),
             })),
           },
-          buildings: [],
-          parcelGeometry: null,
-          buildingGeometries: [],
+          buildings: dbBuildings,
+          parcelGeometry: parcelGeometryFromDb,
+          buildingGeometries: dbBuildingGeometries,
           neighborParcels: [],
-          linkedParcels: [],
-          totalAreaOfficialM2: row.area_official_m2,
-          totalAreaGeomM2: row.area_official_m2,
-          existingFzPct:
-            row.existing_fz !== null
-              ? Math.round(row.existing_fz * 1000) / 10
-              : null,
+          linkedParcels: linkedParcelsFromDb,
+          totalAreaOfficialM2: totalAreaFromDb,
+          totalAreaGeomM2: totalAreaFromDb,
+          existingFzPct: aggregateDbFzPct,
           inscribedRect: inscribedRectFromDb,
           dejanskaRaba: [],
           bonitete: [],

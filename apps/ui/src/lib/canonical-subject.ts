@@ -6,6 +6,7 @@ import {
   buildDatasetProvenanceEntry,
   buildSubjectKey,
   classifyPropertyArchetype,
+  computeAggregateBuildingFzPct,
   computeSortedVersionedHash,
   evaluateEtnRentalComps,
   evaluateEtnSalesComps,
@@ -354,6 +355,25 @@ export async function resolveBuildingSubject(
   )
   const parcel = pRes.rows[0]
 
+  const stavbisceRes = await pool.query<{
+    eid: string
+    area_official_m2: number
+  }>(
+    `SELECT DISTINCT p2.eid, p2.area_official_m2
+     FROM cadastre.parcels p2
+     JOIN cadastre.buildings b ON b.stavba_eid = $1
+     WHERE p2.eid = b.parcel_eid
+        OR (b.geom IS NOT NULL AND p2.geom IS NOT NULL AND ST_Intersects(p2.geom, b.geom))
+        OR (p2.ko_id = b.ko_id AND p2.parcel_number = ANY($2::text[]))`,
+    [building.stavba_eid, bundleParcelNumbers]
+  )
+  const stavbisceAreas =
+    stavbisceRes.rows.length > 0
+      ? stavbisceRes.rows.map((r) => r.area_official_m2)
+      : parcel?.area_official_m2
+        ? [parcel.area_official_m2]
+        : []
+
   const unitsCountRes = await pool.query<{ cnt: number }>(
     `SELECT count(*)::int AS cnt FROM cadastre.deli_stavb WHERE stavba_eid = $1`,
     [building.stavba_eid]
@@ -398,10 +418,10 @@ export async function resolveBuildingSubject(
   const archetype =
     classification.archetype === "UNKNOWN" ? "HISA" : classification.archetype
 
-  const existingFzPct =
-    building.footprint_area_m2 && parcel?.area_official_m2
-      ? (building.footprint_area_m2 / parcel.area_official_m2) * 100
-      : null
+  const existingFzPct = computeAggregateBuildingFzPct(
+    building.footprint_area_m2,
+    stavbisceAreas
+  )
 
   const twoRowLegalization = evaluateTwoRowLegalization({
     archetype,

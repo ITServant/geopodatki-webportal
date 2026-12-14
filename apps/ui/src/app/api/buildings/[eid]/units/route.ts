@@ -50,19 +50,29 @@ export async function GET(
     )
   }
 
+  const koStMatch = /^(\d+)-(\d+)$/.exec(cleanEid)
+  const koFilter = koStMatch ? Number(koStMatch[1]) : null
+  const stFilter = koStMatch ? Number(koStMatch[2]) : null
+
   const bRes = await pool.query<{
     stavba_eid: string
     ko_id: number
     building_number: number | null
     year_built: number | null
   }>(
-    `SELECT stavba_eid, ko_id, building_number, year_built
-     FROM cadastre.buildings
-     WHERE stavba_eid = $1
-     LIMIT 1`,
-    [cleanEid]
+    koFilter && stFilter
+      ? `SELECT stavba_eid, ko_id, building_number, year_built
+         FROM cadastre.buildings
+         WHERE stavba_eid = $1 OR (ko_id = $2 AND building_number = $3)
+         LIMIT 1`
+      : `SELECT stavba_eid, ko_id, building_number, year_built
+         FROM cadastre.buildings
+         WHERE stavba_eid = $1
+         LIMIT 1`,
+    koFilter && stFilter ? [cleanEid, koFilter, stFilter] : [cleanEid]
   )
   const bldg = bRes.rows[0]
+  const resolvedStavbaEid = bldg?.stavba_eid ?? cleanEid
 
   const uRes = await pool.query<{
     eid: string
@@ -81,14 +91,24 @@ export async function GET(
     prostori_completeness: "complete" | "partial" | "none"
     has_lumped_ancillary: boolean
   }>(
-    `SELECT eid, ko_id, stavba_id, del_stavbe_id, id_znak, part_type,
-            floor, floor_label, area_net_m2::text, area_usable_m2::text,
-            rooms_count, has_elevator, year_built,
-            prostori_completeness, has_lumped_ancillary
-     FROM cadastre.deli_stavb
-     WHERE stavba_eid = $1
-     ORDER BY floor ASC NULLS LAST, del_stavbe_id ASC`,
-    [cleanEid]
+    koFilter && stFilter
+      ? `SELECT eid, ko_id, stavba_id, del_stavbe_id, id_znak, part_type,
+                floor, floor_label, area_net_m2::text, area_usable_m2::text,
+                rooms_count, has_elevator, year_built,
+                prostori_completeness, has_lumped_ancillary
+         FROM cadastre.deli_stavb
+         WHERE stavba_eid = $1 OR (ko_id = $2 AND stavba_id = $3)
+         ORDER BY floor ASC NULLS LAST, del_stavbe_id ASC`
+      : `SELECT eid, ko_id, stavba_id, del_stavbe_id, id_znak, part_type,
+                floor, floor_label, area_net_m2::text, area_usable_m2::text,
+                rooms_count, has_elevator, year_built,
+                prostori_completeness, has_lumped_ancillary
+         FROM cadastre.deli_stavb
+         WHERE stavba_eid = $1
+         ORDER BY floor ASC NULLS LAST, del_stavbe_id ASC`,
+    koFilter && stFilter
+      ? [resolvedStavbaEid, koFilter, stFilter]
+      : [resolvedStavbaEid]
   )
 
   const unitEids = uRes.rows.map((u) => u.eid)

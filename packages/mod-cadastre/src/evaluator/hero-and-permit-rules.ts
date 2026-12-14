@@ -248,3 +248,38 @@ export function evaluateTwoRowLegalization(input: {
     claim,
   }
 }
+
+/**
+ * Compute existing building coverage (FZ %) against the aggregate area of all
+ * parcels forming the building's `stavbišče` (multi-parcel footprint basis).
+ */
+export function computeAggregateBuildingFzPct(
+  buildingFootprintM2: number | null | undefined,
+  parcelAreasM2: readonly (number | null | undefined)[]
+): number | null {
+  if (
+    buildingFootprintM2 === null ||
+    buildingFootprintM2 === undefined ||
+    !Number.isFinite(buildingFootprintM2) ||
+    buildingFootprintM2 <= 0
+  ) {
+    return null
+  }
+  const totalParcelAreaM2 = parcelAreasM2.reduce<number>((sum, area) => {
+    if (
+      area !== null &&
+      area !== undefined &&
+      Number.isFinite(area) &&
+      area > 0
+    ) {
+      return sum + area
+    }
+
+    return sum
+  }, 0)
+  if (totalParcelAreaM2 <= 0) {
+    return null
+  }
+
+  return Math.round((buildingFootprintM2 / totalParcelAreaM2) * 1000) / 10
+}

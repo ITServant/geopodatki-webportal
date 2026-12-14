@@ -78,6 +78,24 @@ export function renderInlineMarkdown(text: string): ReactNode[] {
   })
 }
 
+function parseHeadingWithAnchor(rawHeading: string): {
+  text: string
+  id: string
+} {
+  const anchorMatch = /\s*\{#([a-zA-Z0-9_-]+)\}\s*$/.exec(rawHeading)
+  const text = (
+    anchorMatch ? rawHeading.slice(0, anchorMatch.index) : rawHeading
+  ).trim()
+  const id =
+    anchorMatch?.[1] ??
+    text
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9]+/g, "-")
+      .replaceAll(/^-|-$/g, "")
+
+  return { text, id }
+}
+
 export function renderMdxBlocks(rawContent: string): ReactNode[] {
   const body = rawContent.replace(/^---[\s\S]*?---\s*/, "").trim()
   const blocks = body
@@ -88,39 +106,41 @@ export function renderMdxBlocks(rawContent: string): ReactNode[] {
   return blocks.map((block, idx) => {
     const blockKey = `blk-${String(idx)}-${block.slice(0, 20)}`
     if (block.startsWith("## ")) {
-      const headingText = block.slice(3).trim()
-      const anchorId = headingText
-        .toLowerCase()
-        .replaceAll(/[^a-z0-9]+/g, "-")
-        .replaceAll(/^-|-$/g, "")
+      const { text, id } = parseHeadingWithAnchor(block.slice(3))
 
       return (
         <h2
           key={blockKey}
-          id={anchorId}
+          id={id}
           className="pt-4 text-xl font-bold tracking-tight text-[var(--gp-ink)]"
         >
-          {renderInlineMarkdown(headingText)}
+          {renderInlineMarkdown(text)}
         </h2>
       )
     }
     if (block.startsWith("### ")) {
+      const { text, id } = parseHeadingWithAnchor(block.slice(4))
+
       return (
         <h3
           key={blockKey}
+          id={id}
           className="pt-2 text-base font-semibold text-[var(--gp-ink)]"
         >
-          {renderInlineMarkdown(block.slice(4).trim())}
+          {renderInlineMarkdown(text)}
         </h3>
       )
     }
     if (block.startsWith("#### ")) {
+      const { text, id } = parseHeadingWithAnchor(block.slice(5))
+
       return (
         <h4
           key={blockKey}
+          id={id}
           className="pt-1 text-sm font-semibold text-[var(--gp-ink)]"
         >
-          {renderInlineMarkdown(block.slice(5).trim())}
+          {renderInlineMarkdown(text)}
         </h4>
       )
     }

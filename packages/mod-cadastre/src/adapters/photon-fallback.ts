@@ -32,16 +32,24 @@ interface PhotonFeatureCollection {
 export function parseTrailingHouseNumber(query: string): {
   streetPart: string
   houseNumber: string | null
+  cityPart: string | null
 } {
   const clean = query.trim().replaceAll(/\s+/g, " ")
-  const match = /^(.*?\D)\s+(\d+(?:\s*[a-zA-Z])?)$/.exec(clean)
+  const commaIdx = clean.indexOf(",")
+  const primaryPart = (
+    commaIdx !== -1 ? clean.slice(0, commaIdx) : clean
+  ).trim()
+  const cityPart =
+    commaIdx !== -1 ? clean.slice(commaIdx + 1).trim() || null : null
+  const match = /^(.*?\D)\s+(\d+(?:\s*[a-zA-Z])?)$/.exec(primaryPart)
   if (!match) {
-    return { streetPart: clean, houseNumber: null }
+    return { streetPart: primaryPart, houseNumber: null, cityPart }
   }
 
   return {
     streetPart: match[1]!.trim(),
     houseNumber: match[2]!.replaceAll(/\s+/g, "").toLowerCase(),
+    cityPart,
   }
 }
 

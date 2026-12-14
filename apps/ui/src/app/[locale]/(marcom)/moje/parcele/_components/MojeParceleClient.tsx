@@ -36,22 +36,7 @@ const STORAGE_HIDE_KEY = "gp_workspace_hide_rejected_v1"
 const STORAGE_MERGED_GROUPS_KEY = "gp_workspace_merged_groups_v1"
 
 export function MojeParceleClient() {
-  const [items, setItems] = useState<WorkspaceParcel[]>(() =>
-    PRIMER_PRIKAZA_PARCELS.map((p, idx) => ({
-      eid: p.eid,
-      koId: p.koId,
-      koName: p.koName,
-      parcelNumber: p.parcelNumber,
-      municipality: p.municipality,
-      areaOfficialM2: p.areaOfficialM2,
-      favourite: idx === 0,
-      rejected: false,
-      askingPriceEur: idx === 0 ? "145000" : "",
-      listingUrl: "",
-      selectedForCompare: idx < 2,
-      selectedForMerge: false,
-    }))
-  )
+  const [items, setItems] = useState<WorkspaceParcel[]>([])
   const [hideRejectedOnMap, setHideRejectedOnMap] = useState(true)
   const [savedGroups, setSavedGroups] = useState<SavedMergedGroup[]>([])
   const [hydrated, setHydrated] = useState(false)
@@ -62,7 +47,7 @@ export function MojeParceleClient() {
         const savedParcels = localStorage.getItem(STORAGE_PARCELS_KEY)
         if (savedParcels) {
           const parsed = JSON.parse(savedParcels) as WorkspaceParcel[]
-          if (Array.isArray(parsed) && parsed.length > 0) {
+          if (Array.isArray(parsed)) {
             setItems(parsed)
           }
         }
@@ -99,9 +84,33 @@ export function MojeParceleClient() {
     }
   }, [items, hideRejectedOnMap, hydrated])
 
-  const compared = items.filter((i) => i.selectedForCompare).slice(0, 5)
-  const merged = items.filter((i) => i.selectedForMerge)
+  const visibleItems = items.filter(
+    (item) => !(hideRejectedOnMap && item.rejected)
+  )
+  const compared = items
+    .filter((i) => !i.rejected && i.selectedForCompare)
+    .slice(0, 5)
+  const merged = items.filter((i) => !i.rejected && i.selectedForMerge)
   const mergedTotalArea = merged.reduce((sum, p) => sum + p.areaOfficialM2, 0)
+
+  const loadSampleParcels = () => {
+    setItems(
+      PRIMER_PRIKAZA_PARCELS.map((p, idx) => ({
+        eid: p.eid,
+        koId: p.koId,
+        koName: p.koName,
+        parcelNumber: p.parcelNumber,
+        municipality: p.municipality,
+        areaOfficialM2: p.areaOfficialM2,
+        favourite: idx === 0,
+        rejected: false,
+        askingPriceEur: idx === 0 ? "145000" : "",
+        listingUrl: "",
+        selectedForCompare: idx < 2,
+        selectedForMerge: false,
+      }))
+    )
+  }
 
   const toggleField = (
     eid: string,
@@ -113,7 +122,7 @@ export function MojeParceleClient() {
         if (
           field === "selectedForCompare" &&
           !item.selectedForCompare &&
-          prev.filter((p) => p.selectedForCompare).length >= 5
+          prev.filter((p) => !p.rejected && p.selectedForCompare).length >= 5
         ) {
           return item
         }
@@ -121,8 +130,22 @@ export function MojeParceleClient() {
         switch (field) {
           case "favourite":
             return { ...item, favourite: !item.favourite }
-          case "rejected":
-            return { ...item, rejected: !item.rejected }
+          case "rejected": {
+            const nextRejected = !item.rejected
+
+            return nextRejected
+              ? {
+                  ...item,
+                  rejected: true,
+                  favourite: false,
+                  selectedForCompare: false,
+                  selectedForMerge: false,
+                }
+              : {
+                  ...item,
+                  rejected: false,
+                }
+          }
           case "selectedForCompare":
             return { ...item, selectedForCompare: !item.selectedForCompare }
           case "selectedForMerge":
@@ -160,9 +183,33 @@ export function MojeParceleClient() {
         </div>
 
         <section className="space-y-3">
-          {items
-            .filter((item) => !(hideRejectedOnMap && item.rejected))
-            .map((item) => (
+          {visibleItems.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--gp-line)] bg-[var(--gp-surface)] p-8 text-center">
+              <p className="text-sm font-semibold text-[var(--gp-ink)]">
+                Nimate še shranjenih parcel
+              </p>
+              <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+                Poiščite parcelo na zemljevidu in jo dodajte v svoj izbor za
+                primerjavo ali združitev v gradbeno parcelo.
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-3">
+                <Link
+                  href="/"
+                  className="inline-flex min-h-[38px] items-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
+                >
+                  Dodaj parcelo iz zemljevida
+                </Link>
+                <button
+                  type="button"
+                  onClick={loadSampleParcels}
+                  className="inline-flex min-h-[38px] items-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
+                >
+                  Naloži vzorčni primer
+                </button>
+              </div>
+            </div>
+          ) : (
+            visibleItems.map((item) => (
               <div
                 key={item.eid}
                 className="grid gap-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 sm:grid-cols-[1fr_auto]"
@@ -271,7 +318,8 @@ export function MojeParceleClient() {
                   </button>
                 </div>
               </div>
-            ))}
+            ))
+          )}
         </section>
 
         {savedGroups.length > 0 ? (

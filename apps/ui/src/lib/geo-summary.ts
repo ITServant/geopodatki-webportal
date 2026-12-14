@@ -1,4 +1,5 @@
 import {
+  parseTrailingHouseNumber,
   PRIMER_PRIKAZA_PARCELS,
   type InscribedRectResult,
   type SummaryPdfBonitetaRow,
@@ -99,40 +100,91 @@ export async function searchAddressSuggestions(
   const clean = query.trim()
   if (!clean) return []
   const normalized = normalizeSlDiacritics(clean).toLowerCase()
+  const parsedAddress = parseTrailingHouseNumber(clean)
+  const streetNorm = normalizeSlDiacritics(parsedAddress.streetPart)
+    .toLowerCase()
+    .trim()
+  const houseNorm = parsedAddress.houseNumber
+    ? normalizeSlDiacritics(parsedAddress.houseNumber)
+        .toLowerCase()
+        .replaceAll(/\s+/g, "")
+    : null
+  const cityNorm = parsedAddress.cityPart
+    ? normalizeSlDiacritics(parsedAddress.cityPart).toLowerCase().trim()
+    : null
 
   const pool = getGeoPool()
   if (pool) {
     try {
-      const res = await pool.query<{
-        eid: string
-        ko_id: number
-        ko_name: string | null
-        parcel_number: string
-        street: string | null
-        house_number: string | null
-        search_text: string
-        centroid_x: number | null
-        centroid_y: number | null
-      }>(
-        `SELECT
-           a.parcel_eid AS eid,
-           a.ko_id,
-           p.ko_name,
-           a.parcel_number,
-           a.street,
-           a.house_number,
-           a.search_text,
-           ST_X(a.centroid) AS centroid_x,
-           ST_Y(a.centroid) AS centroid_y
-         FROM cadastre.address_search a
-         LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid
-         WHERE a.search_normalized % $1
-            OR a.search_normalized ILIKE '%' || $1 || '%'
-            OR translate(lower(a.search_text), 'čšžćđ', 'cszcd') ILIKE '%' || $1 || '%'
-         ORDER BY similarity(a.search_normalized, $1) DESC
-         LIMIT $2`,
-        [normalized, limit]
-      )
+      const res = houseNorm
+        ? await pool.query<{
+            eid: string
+            ko_id: number
+            ko_name: string | null
+            parcel_number: string
+            street: string | null
+            house_number: string | null
+            search_text: string
+            centroid_x: number | null
+            centroid_y: number | null
+          }>(
+            `SELECT
+               a.parcel_eid AS eid,
+               a.ko_id,
+               p.ko_name,
+               a.parcel_number,
+               a.street,
+               a.house_number,
+               a.search_text,
+               ST_X(a.centroid) AS centroid_x,
+               ST_Y(a.centroid) AS centroid_y
+             FROM cadastre.address_search a
+             LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid
+             WHERE (
+               translate(lower(COALESCE(a.street, '')), 'čšžćđ', 'cszcd') ILIKE '%' || $1 || '%'
+               AND lower(replace(COALESCE(a.house_number, ''), ' ', '')) = $2
+               AND ($3::text IS NULL OR a.search_normalized ILIKE '%' || $3 || '%')
+             )
+                OR a.search_normalized % $4
+                OR a.search_normalized ILIKE '%' || $4 || '%'
+                OR translate(lower(a.search_text), 'čšžćđ', 'cszcd') ILIKE '%' || $4 || '%'
+             ORDER BY
+               (lower(replace(COALESCE(a.house_number, ''), ' ', '')) = $2) DESC,
+               (translate(lower(COALESCE(a.street, '')), 'čšžćđ', 'cszcd') LIKE $1 || '%') DESC,
+               similarity(a.search_normalized, $4) DESC
+             LIMIT $5`,
+            [streetNorm, houseNorm, cityNorm, normalized, limit]
+          )
+        : await pool.query<{
+            eid: string
+            ko_id: number
+            ko_name: string | null
+            parcel_number: string
+            street: string | null
+            house_number: string | null
+            search_text: string
+            centroid_x: number | null
+            centroid_y: number | null
+          }>(
+            `SELECT
+               a.parcel_eid AS eid,
+               a.ko_id,
+               p.ko_name,
+               a.parcel_number,
+               a.street,
+               a.house_number,
+               a.search_text,
+               ST_X(a.centroid) AS centroid_x,
+               ST_Y(a.centroid) AS centroid_y
+             FROM cadastre.address_search a
+             LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid
+             WHERE a.search_normalized % $1
+                OR a.search_normalized ILIKE '%' || $1 || '%'
+                OR translate(lower(a.search_text), 'čšžćđ', 'cszcd') ILIKE '%' || $1 || '%'
+             ORDER BY similarity(a.search_normalized, $1) DESC
+             LIMIT $2`,
+            [normalized, limit]
+          )
 
       if (res.rows.length > 0) {
         return res.rows.map((r) => ({

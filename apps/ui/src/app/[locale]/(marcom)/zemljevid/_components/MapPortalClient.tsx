@@ -1199,8 +1199,10 @@ export function MapPortalClient({
         setMatchedParcel(data.parcel)
         setMatchedBuildings(data.buildings)
         const firstBldg = data.buildings[0]
-        if (firstBldg?.stStavbe) {
-          const bldgEid = `${String(data.parcel.koId)}-${String(firstBldg.stStavbe)}`
+        if (firstBldg?.stStavbe || firstBldg?.stavbaEid) {
+          const bldgEid =
+            firstBldg.stavbaEid ||
+            `${String(data.parcel.koId)}-${String(firstBldg.stStavbe)}`
           try {
             const unitsRes = await fetch(
               `/api/buildings/${encodeURIComponent(bldgEid)}/units`,
@@ -2160,6 +2162,32 @@ export function MapPortalClient({
                 (r) => r.buildingGeometries
               )
 
+              const totalMergeAreaM2 = items.reduce(
+                (acc, item) => acc + item.area,
+                0
+              )
+              const dedupedBuildingFootprints = new Map<string, number>()
+              for (const res of found) {
+                for (const b of res.buildings) {
+                  if (b.areaM2 && b.areaM2 > 0) {
+                    const key =
+                      b.stavbaEid || `${String(res.parcel.koId)}-${b.stStavbe}`
+                    if (!dedupedBuildingFootprints.has(key)) {
+                      dedupedBuildingFootprints.set(key, b.areaM2)
+                    }
+                  }
+                }
+              }
+              const aggregateBuildingFootprintM2 = Array.from(
+                dedupedBuildingFootprints.values()
+              ).reduce((sum, a) => sum + a, 0)
+              const aggregateFzPct =
+                totalMergeAreaM2 > 0 && aggregateBuildingFootprintM2 > 0
+                  ? Math.round(
+                      (aggregateBuildingFootprintM2 / totalMergeAreaM2) * 1000
+                    ) / 10
+                  : (primaryRes.existingFzPct ?? null)
+
               setMergedParcels(items)
               setMatchedParcel(primaryRes.parcel)
               setMatchedBuildings(primaryRes.buildings)
@@ -2167,10 +2195,8 @@ export function MapPortalClient({
               setMatchedInscribedRect(primaryRes.inscribedRect ?? null)
               setMatchedDejanskaRaba(primaryRes.dejanskaRaba ?? [])
               setMatchedUtilities(primaryRes.utilities ?? [])
-              setMatchedTotalAreaM2(
-                items.reduce((acc, item) => acc + item.area, 0)
-              )
-              setMatchedExistingFzPct(primaryRes.existingFzPct ?? null)
+              setMatchedTotalAreaM2(totalMergeAreaM2)
+              setMatchedExistingFzPct(aggregateFzPct)
               setSearchInputQuery(
                 `${primaryRes.parcel.koName} (${String(primaryRes.parcel.koId)}), parcela ${primaryRes.parcel.parcelNumber}`
               )

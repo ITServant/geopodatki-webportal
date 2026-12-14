@@ -269,6 +269,7 @@ export {
 } from "./classifier/archetype-classifier.js"
 export {
   buildArchetypeHeroKpis,
+  computeAggregateBuildingFzPct,
   evaluateTwoRowLegalization,
   type ClaimMetadata,
   type HeroKpiInput,
