@@ -1,6 +1,6 @@
 # Architecture and Growth Playbook (Stages 1-4)
 
-Self-contained technical and commercial reference for the modular multi-brand platform (`ros-platform` and extracted `@itservant/*` kernel/module packages).
+Self-contained technical and commercial reference for the modular multi-brand platform and extracted `@itservant/*` kernel/module packages.
 
 ---
 
@@ -151,9 +151,9 @@ Self-contained technical and commercial reference for the modular multi-brand pl
 - `scripts/sign-manifest.mjs`, `scripts/coolify-pre-deploy-migrate.mjs`, `scripts/sync-kernel.mjs`, `kernel.manifest.json`, `scripts/check-debrand.mjs`, `scripts/check-module-dag.mjs`
 - `apps/control-plane/` (standalone hub deployment for `https://webapps.sluga.me`)
 
-### Leave in Client Repository (`ros-platform`)
+### Leave in Downstream Client Repositories
 
-- `apps/web/`, `apps/rental/`, `apps/portal/`, `apps/cms/` (ReadyOnSet / U-Crane Rentals copy, Strapi content types, seed scripts, and Playwright E2E specs)
+- `apps/web/`, `apps/rental/`, `apps/portal/`, `apps/cms/` (client copy, content types, seed scripts, and Playwright E2E specs)
 - `packages/brands/`, `packages/shared-data/`, `packages/mod-rental/`, `packages/mod-reservations/`, `packages/mod-accounting-vasco/` (client/sector-specific domain rules and branding)
 - `packages/db/drizzle/0003_rental_quotes_and_intake_expiry.sql`, `0004_realization_vrsta_dela.sql`, and `packages/db/src/staging-seed.ts`
 
@@ -168,6 +168,6 @@ Self-contained technical and commercial reference for the modular multi-brand pl
 
 ### Canary Rollout Sequence (Radar-First Onboarding + Kernel-on-Purchase)
 
-1. **`zadnjeslovo.si` (Radar-Only Onboarding — Zero Kernel/Outbox):** Register `Umami website_id` in `control_plane.tenants` at `https://webapps.sluga.me` and join `https://analytics.sluga.me` stats with zero kernel/outbox deployment.
-2. **`gostilnamacek.si` (Full-Stack Canary 1 — Non-peak Tuesday morning):** Deploy Foundation (`mod-consent`, `mod-forms`, `mod-reservations`, `mod-telemetry`, `mod-crm` gated), verify `reservations.confirmed` outbox projection, p99 write latency, `k = 5` distinct-human anonymity flooring, and heartbeat ingestion at `https://webapps.sluga.me`.
-3. **`readyonset.si` + `ucranerentals.com` (Production Dual-Brand):** Run `0005`–`0008` + `mod-crm` + `mod-telemetry` migrations under `legacy_unmanaged`, confirm zero `showAdminAdvisoryBanner` noise, verify 24h worker telemetry + outbox drain, then transition brands to signed managed manifests via `scripts/sign-manifest.mjs`.
+1. **Tenant A (Radar-Only Onboarding — Zero Kernel/Outbox):** Register `Umami website_id` in `control_plane.tenants` at `https://webapps.sluga.me` and join `https://analytics.sluga.me` stats with zero kernel/outbox deployment.
+2. **Tenant B (Full-Stack Canary 1 — Non-peak Tuesday morning):** Deploy Foundation (`mod-consent`, `mod-forms`, `mod-reservations`, `mod-telemetry`, `mod-crm` gated), verify `reservations.confirmed` outbox projection, p99 write latency, `k = 5` distinct-human anonymity flooring, and heartbeat ingestion at `https://webapps.sluga.me`.
+3. **Tenant C (Production Dual-Brand):** Run `0005`–`0008` + `mod-crm` + `mod-telemetry` migrations under `legacy_unmanaged`, confirm zero `showAdminAdvisoryBanner` noise, verify 24h worker telemetry + outbox drain, then transition brands to signed managed manifests via `scripts/sign-manifest.mjs`.

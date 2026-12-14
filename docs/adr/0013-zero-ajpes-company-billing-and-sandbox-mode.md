@@ -71,7 +71,7 @@ A single deployment supports switching between Stripe Sandbox and Live mode via 
 - **Operator & Customer Visibility:**
   - When `PAYMENT_MODE=test`, a crisp amber **`TESTNI NAČIN (Stripe Sandbox)`** banner is displayed on `/cenik`, checkout, and in the `admin.geopodatki.si` hero header.
 - **Mandatory Stripe Setup Check:**
-  - Configure a dedicated Webhook Endpoint URL **`https://geopodatki.si/api/checkout/webhook`** with distinct `whsec_` secrets for Test vs. Live (never reuse webhook secrets from other domains such as `zadnjeslovo.si`).
+  - Configure a dedicated Webhook Endpoint URL **`https://geopodatki.si/api/checkout/webhook`** with distinct `whsec_` secrets for Test vs. Live (never reuse webhook secrets from other client domains).
   - Before enabling `PAYMENT_MODE=live`, verify the live Stripe account legal entity matches **`ECO-VIVO d.o.o.`** and payout IBAN matches **`LT06 3250 0862 0796 3485`**.
 
 ---

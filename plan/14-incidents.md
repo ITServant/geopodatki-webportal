@@ -59,7 +59,7 @@ This document records high-severity production failures harvested across downstr
   2. Verified zero breaking changes to existing contracts; Gate S5 (Public API Surface) and Gate S4 (Module DAG) pass 100%.
   3. Changeset generated via `.changeset` with `patch` impact.
   4. CI dry-run publishing executed with immutable tag.
-  5. Downstream clients (`auk-gostilnamacek`, `berart-emirati`) consume updated upstream packages with zero friction.
+  5. Downstream clients (`client-a`, `client-b`) consume updated upstream packages with zero friction.
 - **Latency Verification**: Total turnaround time from harvesting to downstream verification: < 2 hours (well under the 24-hour SLO requirement).
 
 ### Rehearsal Drill: Compromised Signing Key Rotation Ceremony (P3-007)

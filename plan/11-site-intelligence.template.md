@@ -4,7 +4,7 @@
 
 ## 1. Business Profile & Conversion Objective
 
-- **Tenant Name**: [e.g. Gostilna Maček / Berart Emirati]
+- **Tenant Name**: [e.g. Client A / Client B]
 - **Industry / Sector**: [e.g. Hospitality & Takeaway / Luxury Real Estate Advisory]
 - **Primary Conversion Event**: [e.g. Completed Online Order / Qualified Advisory Inquiry]
 - **Secondary Conversion Events**: [e.g. Table Reservation, Newsletter Subscription]

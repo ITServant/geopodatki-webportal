@@ -36,7 +36,7 @@ The 40 golden invoice fixtures in `packages/mod-commerce/src/__tests__/pricing-e
 ## 3. Statutory Determinations
 
 1. **Delivery Fees (Ancillary Treatment)**:
-   - For hospitality and retail B2C in Slovenia (`auk-gostilnamacek`), delivery fees must follow the principal goods (`follows_principal`).
+   - For hospitality and retail B2C in Slovenia (`client-a`), delivery fees must follow the principal goods (`follows_principal`).
    - For tenants with standard fixed service VAT rates, `taxAllocation: "fixed_rate"` is explicitly supported and enforced by schema.
 2. **Rounding Method**:
    - `half_away_from_zero` integer division via BigInt in `divRoundHalfAwayFromZero` complies with standard EU commercial rounding practices.

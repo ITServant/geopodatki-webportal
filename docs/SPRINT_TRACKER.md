@@ -184,7 +184,7 @@
   - [ ] Archive unaltered Minimax PDF in RustFS + PostgreSQL (10-year retention), deliver via Resend (`racuni@geopodatki.si`, `Reply-To: podpora@geopodatki.si`), and surface 48-hour missing-`EOR` FURS outage alert banner in `admin.geopodatki.si`.
 - [ ] **S47.5 Live Integrations & Sequential Coolify Rollout:**
   - [ ] Verify Resend SPF, DKIM, DMARC for `racuni@geopodatki.si`, `podpora@geopodatki.si`, and `info@geopodatki.si`.
-  - [ ] Verify dedicated Stripe Webhook Endpoint `https://geopodatki.si/api/checkout/webhook` (distinct Test vs. Live `whsec_`, never reuse `zadnjeslovo.si`), disable non-Slovenian APMs (`MB WAY`, `Bancontact`, `Satispay`, `EPS`), and verify live Stripe entity matches `ECO-VIVO d.o.o.` (`LT06 3250 0862 0796 3485`).
+  - [ ] Verify dedicated Stripe Webhook Endpoint `https://geopodatki.si/api/checkout/webhook` (distinct Test vs. Live `whsec_`, never reuse other client domain secrets), disable non-Slovenian APMs (`MB WAY`, `Bancontact`, `Satispay`, `EPS`), and verify live Stripe entity matches `ECO-VIVO d.o.o.` (`LT06 3250 0862 0796 3485`).
   - [ ] Execute **sequential single-container rollout** on `worker-vm226-ros`: `worker` → verify healthy → `admin` (`control-plane`) → verify healthy → `ui`.
 - **Acceptance Gate (`S47`):** `search-gate.test.ts` green, Lighthouse/BeaverCheck security checks green, nightly FURS CSV + Day-3/Day-10 SEPA worker tests green, Minimax idempotency + mock `AddIssuedInvoice`/`issueAndGeneratepdf`/`copytocreditnote` + missing-`EOR` 48h alert tests green, live `/api/health/ready` `200 OK` across all 3 containers, and end-to-end live checkout + email verification.
 

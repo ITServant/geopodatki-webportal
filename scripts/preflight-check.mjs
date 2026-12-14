@@ -13,15 +13,7 @@ const { existsSync, readFileSync } = require("node:fs")
 
 const CI = process.env.CI === "true"
 
-const STRAPI_SECRETS = [
-  "ADMIN_JWT_SECRET",
-  "JWT_SECRET",
-  "APP_KEYS",
-  "API_TOKEN_SALT",
-  "TRANSFER_TOKEN_SALT",
-]
-
-const NEXTJS_REQUIRED = ["NEXT_PUBLIC_STRAPI_URL"]
+const NEXTJS_REQUIRED = []
 const NEXTJS_RECOMMENDED = ["BETTER_AUTH_SECRET", "SENTRY_AUTH_TOKEN"]
 
 const PROVIDER_MAP = {
@@ -32,11 +24,7 @@ const PROVIDER_MAP = {
   sendgrid: ["SENDGRID_API_KEY"],
 }
 
-const ENV_EXAMPLE_FILES = [
-  ".env.example",
-  "apps/ui/.env.local.example",
-  "apps/strapi/.env.example",
-]
+const ENV_EXAMPLE_FILES = [".env.example", "apps/ui/.env.local.example"]
 
 // ─────────────────────────────────────────────
 // Helpers
@@ -92,22 +80,6 @@ function extractRequiredMajor(range) {
 // ─────────────────────────────────────────────
 // Section checkers
 // ─────────────────────────────────────────────
-
-function checkStrapiSecrets() {
-  let errors = 0
-
-  console.warn("📦 Strapi Configuration:")
-  for (const secret of STRAPI_SECRETS) {
-    if (!process.env[secret]) {
-      console.error(`  ❌ Missing required secret: ${secret}`)
-      errors++
-    } else {
-      console.warn(`  ✓ ${secret} is present`)
-    }
-  }
-
-  return errors
-}
 
 function checkNextJsEnv() {
   let errors = 0
@@ -320,8 +292,6 @@ function checkEnvExampleFiles() {
 async function runPreflight() {
   console.warn("🔍 Running deployment pre-flight checks…\n")
 
-  const strapiErrors = checkStrapiSecrets()
-
   const { errors: nextErrors, warnings: nextWarnings } = checkNextJsEnv()
 
   const dbWarnings = await checkDatabaseConnectivity()
@@ -337,7 +307,7 @@ async function runPreflight() {
 
   const envWarnings = checkEnvExampleFiles()
 
-  const errors = strapiErrors + nextErrors + engineErrors
+  const errors = nextErrors + engineErrors
   const warnings =
     nextWarnings +
     dbWarnings +

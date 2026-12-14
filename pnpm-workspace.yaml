@@ -31,7 +31,6 @@ allowBuilds:
 minimumReleaseAge: 4320
 resolutionMode: highest
 minimumReleaseAgeExclude:
-  - "@notum-cz/strapi-plugin-smart-populate@1.0.1"
   - "nodemailer@9.0.1"
   - "@itservant/*"
   - "@repo/*"
@@ -82,7 +81,6 @@ peerDependencyRules:
     styled-components: ">=6.0.0 <7"
     typescript: ">=5.4.0 <7"
     zod: ">=3.25.67 <5"
-    "@strapi/strapi": ">=5.39.0 <6"
     "react-router-dom": ">=6.30.3 <7"
     "codemirror": ">=5.65.0 <7"
     "happy-dom": ">=20.6.0 <21"

@@ -32,9 +32,6 @@ node scripts/check-migrations.mjs
 echo "-> [Gate S9] PII Redaction Behavioural Canary Suite"
 pnpm --filter @repo/logging test
 
-echo "-> [Gate S10] Strapi Meta-Schema Hash Gate"
-node scripts/check-strapi-meta.mjs
-
 echo "-> [Gate S11] Database Migration Ledger Runner Tests"
 pnpm --filter @repo/db test
 

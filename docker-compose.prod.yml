@@ -4,82 +4,17 @@
 # Database: CENTRALIZED on coolify-db (192.168.200.238) - PostgreSQL 16 via Coolify.
 # Domains entered as http:// (Cloudflare terminates TLS). ACME disabled.
 #
-# Builds UI and Strapi from monorepo Dockerfiles. All values from environment.
+# Builds UI, Control Plane, and Worker from monorepo Dockerfiles. All values from environment.
 #   docker compose -f docker-compose.prod.yml up -d --build
 #
-# Before first deploy: rename package.json, set env vars in Coolify UI.
-#   - COMPOSE_PROJECT_NAME=<tenant>  (must not be "nextjs-stack-template")
-#   - DATABASE_NAME / USERNAME / PASSWORD per Coolify PG resource on coolify-db
-#   - APP_KEYS / API_TOKEN_SALT / ADMIN_JWT_SECRET / JWT_SECRET
-#   - TRANSFER_TOKEN_SALT / ENCRYPTION_KEY
-#   - APP_URL / CLIENT_URL / APP_PUBLIC_URL / BETTER_AUTH_URL (https:// staging hostnames)
-#
-# Keep :- for: STRAPI_REVALIDATE_SECRET, STRAPI_CDN_PURGE_SECRET,
-# AUTO_SEED_ENABLED, AUTO_SEED_MODE, STRAPI_REST_*_API_KEY, BETTER_AUTH_SECRET,
-# NEXT_PUBLIC_*, SENTRY_DSN
+# Before first deploy: set env vars in Coolify UI.
+#   - COMPOSE_PROJECT_NAME=geopodatki
+#   - DATABASE_URL_APP / DATABASE_URL_GEO per Coolify PG resource on coolify-db
+#   - APP_PUBLIC_URL / BETTER_AUTH_SECRET / NEXT_PUBLIC_*, SENTRY_DSN
 
-name: ${COMPOSE_PROJECT_NAME:-nextjs-stack-template}
+name: ${COMPOSE_PROJECT_NAME:-geopodatki}
 
 services:
-  strapi:
-    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-stack-template}-strapi
-    build:
-      context: .
-      dockerfile: apps/strapi/Dockerfile
-    restart: unless-stopped
-    environment:
-      PORT: 1337
-      HOST: 0.0.0.0
-      APP_KEYS: ${APP_KEYS:?Set APP_KEYS in Coolify env}
-      API_TOKEN_SALT: ${API_TOKEN_SALT:?Set API_TOKEN_SALT in Coolify env}
-      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?Set ADMIN_JWT_SECRET in Coolify env}
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in Coolify env}
-      TRANSFER_TOKEN_SALT: ${TRANSFER_TOKEN_SALT:?Set TRANSFER_TOKEN_SALT in Coolify env}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in Coolify env}
-      APP_URL: ${APP_URL:-http://localhost:1337}
-      CLIENT_URL: ${CLIENT_URL:-http://localhost:3000}
-      STRAPI_REVALIDATE_SECRET: ${STRAPI_REVALIDATE_SECRET:-}
-      STRAPI_CDN_PURGE_SECRET: ${STRAPI_CDN_PURGE_SECRET:-}
-      AUTO_SEED_ENABLED: ${AUTO_SEED_ENABLED:-false}
-      AUTO_SEED_MODE: ${AUTO_SEED_MODE:-skip}
-      DATABASE_CLIENT: postgres
-      DATABASE_HOST: 192.168.200.238
-      DATABASE_PORT: 5432
-      DATABASE_NAME: ${DATABASE_NAME:?Set DATABASE_NAME in Coolify env}
-      DATABASE_USERNAME: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in Coolify env}
-      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in Coolify env}
-      DATABASE_SSL: "false"
-      DATABASE_POOL_MAX: "5"
-      DATABASE_SCHEMA: public
-      SENTRY_DSN: ${SENTRY_DSN:-}
-      STRAPI_ADMIN_INITIAL_EMAIL: ${STRAPI_ADMIN_INITIAL_EMAIL:-}
-      STRAPI_ADMIN_INITIAL_USERNAME: ${STRAPI_ADMIN_INITIAL_USERNAME:-}
-      STRAPI_ADMIN_INITIAL_PASSWORD: ${STRAPI_ADMIN_INITIAL_PASSWORD:-}
-      STRAPI_ADMIN_INITIAL_FIRSTNAME: ${STRAPI_ADMIN_INITIAL_FIRSTNAME:-Admin}
-      STRAPI_ADMIN_INITIAL_LASTNAME: ${STRAPI_ADMIN_INITIAL_LASTNAME:-User}
-      PUBLIC_URL: ${PUBLIC_URL:-}
-      # Universal Media Object Storage (TrueNAS RustFS S3)
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
-      S3_ENDPOINT: ${S3_ENDPOINT:-http://192.168.200.200:9000}
-      S3_BUCKET: ${S3_BUCKET:-stack-template-media}
-      S3_REGION: ${S3_REGION:-us-east-1}
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:1337/_health || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 90s
-    expose: ["1337"]
-    deploy:
-      resources:
-        limits: { cpus: "2.0", memory: 4g }
-    logging:
-      driver: json-file
-      options: { max-size: "10m", max-file: "3" }
-    volumes:
-      - strapi_uploads:/app/apps/strapi/public/uploads
-
   ui:
     container_name: ${COMPOSE_PROJECT_NAME:-geopodatki}-ui
     build:
@@ -100,10 +35,6 @@ services:
       PORT: 3000
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://geopodatki.si}
       APP_TRUSTED_ORIGINS: ${APP_TRUSTED_ORIGINS:-https://geopodatki.si}
-      STRAPI_ENABLED: ${STRAPI_ENABLED:-false}
-      STRAPI_URL: ${STRAPI_URL:-}
-      STRAPI_REST_READONLY_API_KEY: ${STRAPI_REST_READONLY_API_KEY:-}
-      STRAPI_REST_CUSTOM_API_KEY: ${STRAPI_REST_CUSTOM_API_KEY:-}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in Coolify env}
       PROMO_SIGNING_SECRET: ${PROMO_SIGNING_SECRET:?Set PROMO_SIGNING_SECRET in Coolify env}
       STRICT_BETA_PROMO: ${STRICT_BETA_PROMO:-true}
@@ -223,6 +154,5 @@ services:
       options: { max-size: "10m", max-file: "3" }
 
 volumes:
-  strapi_uploads:
   dof025_cache:
   worker_artifacts:
