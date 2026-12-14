@@ -658,7 +658,7 @@ function parseParcelFeature(
   return { summary, ringD96, geo }
 }
 
-async function fetchWfsJson<T>(url: string, timeoutMs = 3000): Promise<T[]> {
+async function fetchWfsJson<T>(url: string, timeoutMs = 4000): Promise<T[]> {
   try {
     const res = await fetch(url, {
       headers: { "user-agent": "geopodatki.si/1.0 (+https://geopodatki.si)" },
@@ -1780,13 +1780,13 @@ export async function lookupParcelByCoords(
     }
   }
 
-  const bbox = `${String(x - 120)},${String(y - 120)},${String(x + 120)},${String(y + 120)},EPSG:3794`
+  const bbox = `${String(x - 60)},${String(y - 60)},${String(x + 60)},${String(y + 60)},EPSG:3794`
   const url =
     `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
     `&typeNames=SI.GURS.KN:PARCELE&bbox=${encodeURIComponent(bbox)}` +
-    `&srsName=EPSG:3794&count=45&outputFormat=application/json`
+    `&srsName=EPSG:3794&count=15&outputFormat=application/json`
 
-  const rawParcels = await fetchWfsJson<RawWfsParcelFeature>(url, 3000)
+  const rawParcels = await fetchWfsJson<RawWfsParcelFeature>(url, 4000)
   const parsed = rawParcels
     .map(parseParcelFeature)
     .filter((item): item is NonNullable<typeof item> => item !== null)
@@ -1853,13 +1853,76 @@ export async function lookupParcelByStavba(opts: {
     }
   }
 
+  // Resolve building D96/TM centroid via GURS WFS STAVBE, then query PARCELE by BBOX
+  const cqlParts: string[] = []
+  if (opts.stavbaEid?.trim()) {
+    cqlParts.push(`EID='${opts.stavbaEid.trim().replaceAll("'", "''")}'`)
+  } else if (
+    opts.koId !== null &&
+    opts.koId !== undefined &&
+    Number.isSafeInteger(opts.koId) &&
+    opts.stStavbe?.trim()
+  ) {
+    cqlParts.push(
+      `KO_ID=${String(opts.koId)} AND ST_STAVBE='${opts.stStavbe.trim().replaceAll("'", "''")}'`
+    )
+  }
+
+  if (cqlParts.length > 0) {
+    const stavbeUrl =
+      `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+      `&typeNames=SI.GURS.KN:STAVBE&CQL_FILTER=${encodeURIComponent(cqlParts[0]!)}` +
+      `&srsName=EPSG:3794&count=1&outputFormat=application/json`
+    const stavbeRows = await fetchWfsJson<RawWfsBuildingFeature>(
+      stavbeUrl,
+      4000
+    )
+    const bProps = stavbeRows[0]?.properties
+    let bx = bProps?.E_CEN
+    let by = bProps?.N_CEN
+    if (
+      (typeof bx !== "number" || typeof by !== "number") &&
+      (bProps?.TLORIS_GEOM || bProps?.OBRIS_GEOM)
+    ) {
+      const ring = extractOuterRingD96(bProps.TLORIS_GEOM ?? bProps.OBRIS_GEOM)
+      if (ring && ring.length > 0) {
+        bx = ring.reduce((s, p) => s + p[0], 0) / ring.length
+        by = ring.reduce((s, p) => s + p[1], 0) / ring.length
+      }
+    }
+    if (
+      typeof bx === "number" &&
+      typeof by === "number" &&
+      Number.isFinite(bx) &&
+      Number.isFinite(by)
+    ) {
+      const bbox = `${String(bx - 60)},${String(by - 60)},${String(bx + 60)},${String(by + 60)},EPSG:3794`
+      const parcelsUrl =
+        `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+        `&typeNames=SI.GURS.KN:PARCELE&bbox=${encodeURIComponent(bbox)}` +
+        `&srsName=EPSG:3794&count=25&outputFormat=application/json`
+      const rawParcels = await fetchWfsJson<RawWfsParcelFeature>(
+        parcelsUrl,
+        4000
+      )
+      const parsed = rawParcels
+        .map(parseParcelFeature)
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+      const matched =
+        parsed.find((item) => pointInRing(bx!, by!, item.ringD96)) ?? parsed[0]
+      if (matched) {
+        return enrichAndBuildResult(matched, [bx, by], parsed)
+      }
+    }
+  }
+
   if (opts.stavbaEid?.trim()) {
     const escapedEid = opts.stavbaEid.trim().replaceAll("'", "''")
     const spUrl =
       `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
       `&typeNames=SI.GURS.KN:STAVBE_PARCELE&CQL_FILTER=${encodeURIComponent(`EID_STAVBA='${escapedEid}'`)}` +
       `&count=5&outputFormat=application/json`
-    const rows = await fetchWfsJson<RawStavbeParcelFeature>(spUrl, 3000)
+    const rows = await fetchWfsJson<RawStavbeParcelFeature>(spUrl, 4000)
     const row = rows.find((r) => r.properties?.KO_ID && r.properties.ST_PARCELE)
     if (row?.properties?.KO_ID && row.properties.ST_PARCELE) {
       return lookupParcelByKoSt(row.properties.KO_ID, row.properties.ST_PARCELE)

@@ -1783,7 +1783,7 @@ export function MapPortalClient({
     return () => {
       map.off("styledata", syncDrsvLayers)
     }
-  }, [activeDrsvOverlays, mapRuntime])
+  }, [activeDrsvOverlays, mapRuntime, mapMode])
 
   useEffect(() => {
     const container = mapContainerRef.current

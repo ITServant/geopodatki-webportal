@@ -6,15 +6,33 @@ import type { NextRequest } from "next/server"
 const DEFAULT_TILES_BASE = "http://192.168.200.200:9000/geopodatki-tiles"
 
 function resolveTilesBase(): string | null {
-  const internal = process.env.TILES_INTERNAL_URL?.trim()
-  if (internal) return internal.replace(/\/$/, "")
-  const pub = process.env.NEXT_PUBLIC_TILES_BASE_URL?.trim()
-  if (pub) return pub.replace(/\/$/, "")
+  const candidates = [
+    process.env.TILES_INTERNAL_URL?.trim(),
+    process.env.PMTILES_URL?.trim(),
+    process.env.NEXT_PUBLIC_TILES_BASE_URL?.trim(),
+  ]
+  for (const raw of candidates) {
+    if (raw) {
+      return raw.replace(/\/$/, "")
+    }
+  }
   if (process.env.NODE_ENV === "production") {
     return null
   }
 
   return DEFAULT_TILES_BASE
+}
+
+function buildTargetTileUrl(baseUrl: string, relPath: string): string {
+  if (baseUrl.endsWith(".pmtiles")) {
+    if (relPath === path.basename(baseUrl)) {
+      return baseUrl
+    }
+
+    return `${baseUrl.slice(0, baseUrl.lastIndexOf("/"))}/${relPath}`
+  }
+
+  return `${baseUrl}/${relPath}`
 }
 
 function sanitizeSegments(segments: string[]): string | null {
@@ -103,7 +121,7 @@ async function proxyTileRequest(
     })
   }
 
-  const targetUrl = `${baseUrl}/${relPath}`
+  const targetUrl = buildTargetTileUrl(baseUrl, relPath)
   const headers = new Headers()
   if (range) {
     headers.set("range", range)

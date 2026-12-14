@@ -28,6 +28,7 @@ const nextConfig = {
   },
   transpilePackages: ["@repo/design-system", "@itservant/mod-admin-ui"],
   serverExternalPackages: [
+    "sharp",
     "pino",
     "pino-pretty",
     "@azure/monitor-opentelemetry",
