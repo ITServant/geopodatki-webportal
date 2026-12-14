@@ -121,25 +121,25 @@ describe("mod-ops Phase 1.5 core", () => {
   it("exposes single-source non-VAT rate cards and monotonic B2B quotas with zero rollover", () => {
     expect(NON_VAT_PRICE_LABEL).toBe("Cena je končna. Nismo zavezanci za DDV.")
     expect(CONSUMER_RATE_CARD.map((p) => p.amountEur)).toEqual([
-      0, 9.9, 14.9, 19.9, 39,
+      0, 9.9, 14.9, 19.9, 19.9, 39,
     ])
     expect(CREDIT_PACK_RATE_CARD.map((p) => p.amountEur)).toEqual([79, 139])
-    expect(BUSINESS_RATE_CARD.map((p) => p.amountEur)).toEqual([49, 99, 199])
+    expect(BUSINESS_RATE_CARD.map((p) => p.amountEur)).toEqual([49, 99, 189])
     expect(PREPAID_PRO_SEPA_OPTION.amountEur).toBe(249)
     expect(PREPAID_PRO_SEPA_OPTION.noteSl).toContain(
       "SEPA nakazila na račun podjetja"
     )
     expect(PREPAID_PRO_SEPA_OPTION.noteSl).not.toMatch(/revolut/i)
-    expect(ENTITLEMENT_MATRIX.pro.monthlyReports).toBe(5)
-    expect(ENTITLEMENT_MATRIX.pro_plus.monthlyReports).toBe(15)
-    expect(ENTITLEMENT_MATRIX.studio.monthlyReports).toBe(40)
+    expect(ENTITLEMENT_MATRIX.pro.monthlyReports).toBe(7)
+    expect(ENTITLEMENT_MATRIX.pro_plus.monthlyReports).toBe(25)
+    expect(ENTITLEMENT_MATRIX.studio.monthlyReports).toBe(70)
     expect(ENTITLEMENT_MATRIX.pro.monthlyDxfIncluded).toBe(60)
     expect(ENTITLEMENT_MATRIX.pro_plus.monthlyDxfIncluded).toBe(200)
     expect(ENTITLEMENT_MATRIX.studio.monthlyDxfIncluded).toBe(500)
     expect(ENTITLEMENT_MATRIX.pro.rollover).toBe(false)
   })
 
-  it("enforces atomic B2B quotas (5/15/40, 60/200/500 DXF + 0.60 EUR overage) and scoped API key checks", async () => {
+  it("enforces atomic B2B quotas (7/25/70, 60/200/500 DXF + 0.60 EUR overage) and scoped API key checks", async () => {
     expect(B2B_QUOTA_TIERS.b2b_pro_monthly.rolloverAllowed).toBe(false)
     const rawKey = "gp_live_demo_secret_key"
     const record = {
@@ -176,7 +176,7 @@ describe("mod-ops Phase 1.5 core", () => {
     expect(okQuota).toEqual({
       allowed: true,
       used: 5,
-      limit: 5,
+      limit: 7,
       periodKey: "2026-12",
     })
 

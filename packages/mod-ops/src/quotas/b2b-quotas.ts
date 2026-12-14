@@ -21,7 +21,7 @@ export interface B2bQuotaLimits {
 
 export const B2B_QUOTA_TIERS: Record<B2bQuotaSku, B2bQuotaLimits> = {
   b2b_pro_monthly: {
-    monthlyReports: 5,
+    monthlyReports: 7,
     monthlyDxfIncluded: 60,
     dxfOverageUnitEur: 0.6,
     deepOpnIncluded: false,
@@ -30,7 +30,7 @@ export const B2B_QUOTA_TIERS: Record<B2bQuotaSku, B2bQuotaLimits> = {
     rolloverAllowed: false,
   },
   b2b_pro_plus_monthly: {
-    monthlyReports: 15,
+    monthlyReports: 25,
     monthlyDxfIncluded: 200,
     dxfOverageUnitEur: 0.6,
     deepOpnIncluded: true,
@@ -39,7 +39,7 @@ export const B2B_QUOTA_TIERS: Record<B2bQuotaSku, B2bQuotaLimits> = {
     rolloverAllowed: false,
   },
   b2b_studio_monthly: {
-    monthlyReports: 40,
+    monthlyReports: 70,
     monthlyDxfIncluded: 500,
     dxfOverageUnitEur: 0.6,
     deepOpnIncluded: true,
@@ -48,7 +48,7 @@ export const B2B_QUOTA_TIERS: Record<B2bQuotaSku, B2bQuotaLimits> = {
     rolloverAllowed: false,
   },
   b2b_pro_annual: {
-    monthlyReports: 5,
+    monthlyReports: 7,
     monthlyDxfIncluded: 60,
     dxfOverageUnitEur: 0.6,
     deepOpnIncluded: false,
@@ -57,7 +57,7 @@ export const B2B_QUOTA_TIERS: Record<B2bQuotaSku, B2bQuotaLimits> = {
     rolloverAllowed: false,
   },
   b2b_pro_plus_annual: {
-    monthlyReports: 15,
+    monthlyReports: 25,
     monthlyDxfIncluded: 200,
     dxfOverageUnitEur: 0.6,
     deepOpnIncluded: true,
@@ -66,7 +66,7 @@ export const B2B_QUOTA_TIERS: Record<B2bQuotaSku, B2bQuotaLimits> = {
     rolloverAllowed: false,
   },
   b2b_studio_annual: {
-    monthlyReports: 40,
+    monthlyReports: 70,
     monthlyDxfIncluded: 500,
     dxfOverageUnitEur: 0.6,
     deepOpnIncluded: true,
@@ -75,7 +75,7 @@ export const B2B_QUOTA_TIERS: Record<B2bQuotaSku, B2bQuotaLimits> = {
     rolloverAllowed: false,
   },
   b2b_pro_prepaid_6m: {
-    monthlyReports: 5,
+    monthlyReports: 7,
     monthlyDxfIncluded: 60,
     dxfOverageUnitEur: 0.6,
     deepOpnIncluded: false,

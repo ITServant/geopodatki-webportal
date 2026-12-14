@@ -1,6 +1,10 @@
 import {
   buildParcelReport,
   FeatureFlaggedUrszrAdapter,
+  getAllowedSkusForArtifactAndArchetype,
+  isArtifactAllowedForArchetype,
+  SKU_ARCHETYPE_MATRIX,
+  type EntitlementArtifact,
   type GeoSqlClient,
   type ParcelReportV1,
   PartialHazardAdapter,
@@ -132,60 +136,28 @@ export async function recordB2bParcelUnlock(
   }
 }
 
-export type EntitlementArtifact =
-  | "dxf"
-  | "gpkg"
-  | "pdf_report"
-  | "analiza_web"
-  | "deep_opn"
+export type { EntitlementArtifact }
 
 export const SKU_ENTITLEMENTS: Record<string, readonly EntitlementArtifact[]> =
-  {
-    dxf_only: ["dxf", "gpkg"],
-    pdf_report: ["pdf_report", "analiza_web"],
-    bundle_pdf_dxf: ["pdf_report", "analiza_web", "dxf", "gpkg"],
-    bundle_deep_opn: ["pdf_report", "analiza_web", "dxf", "gpkg", "deep_opn"],
-    topup_pro_single: ["pdf_report", "analiza_web", "dxf", "gpkg"],
-    topup_pro_plus_single: ["pdf_report", "analiza_web", "dxf", "gpkg"],
-    topup_studio_single: [
-      "pdf_report",
-      "analiza_web",
-      "dxf",
-      "gpkg",
-      "deep_opn",
-    ],
-    b2b_pro_monthly: ["pdf_report", "analiza_web", "dxf", "gpkg"],
-    b2b_pro_plus_monthly: ["pdf_report", "analiza_web", "dxf", "gpkg"],
-    b2b_studio_monthly: [
-      "pdf_report",
-      "analiza_web",
-      "dxf",
-      "gpkg",
-      "deep_opn",
-    ],
-    b2b_pro_annual: ["pdf_report", "analiza_web", "dxf", "gpkg"],
-    b2b_pro_plus_annual: ["pdf_report", "analiza_web", "dxf", "gpkg"],
-    b2b_studio_annual: ["pdf_report", "analiza_web", "dxf", "gpkg", "deep_opn"],
-    b2b_pro_prepaid_6m: ["pdf_report", "analiza_web", "dxf", "gpkg"],
-  }
+  Object.fromEntries(
+    Object.entries(SKU_ARCHETYPE_MATRIX).map(([sku, entry]) => [
+      sku,
+      entry.allowedArtifacts,
+    ])
+  )
 
 export function getAllowedSkusForArtifact(
-  artifact: EntitlementArtifact
+  artifact: EntitlementArtifact,
+  archetype?: PropertyArchetype | null
 ): string[] {
-  return Object.entries(SKU_ENTITLEMENTS)
-    .filter(([, artifacts]) => artifacts.includes(artifact))
-    .map(([sku]) => sku)
+  return getAllowedSkusForArtifactAndArchetype(artifact, archetype)
 }
 
 export function archetypeAllows(
   artifact: EntitlementArtifact,
   archetype?: PropertyArchetype | null
 ): boolean {
-  if (archetype === "STANOVANJE") {
-    return artifact === "pdf_report" || artifact === "analiza_web"
-  }
-
-  return true
+  return isArtifactAllowedForArchetype(artifact, archetype)
 }
 
 export interface EntitlementPrincipal {
@@ -223,7 +195,7 @@ export async function assertEntitlement(
     }
   }
 
-  const allowedSkus = getAllowedSkusForArtifact(artifact)
+  const allowedSkus = getAllowedSkusForArtifact(artifact, archetype)
   const check = await checkAnalizaEntitlement({
     orderId: principal.orderId,
     parcelEid,
@@ -311,7 +283,7 @@ export async function checkAnalizaEntitlement(input: {
              OR (
                o.parcel_eid IS NULL
                AND pv.sku NOT IN (
-                 'pdf_report', 'dxf_only', 'bundle_pdf_dxf', 'bundle_deep_opn',
+                 'pdf_report', 'pdf_report_investor', 'dxf_only', 'bundle_pdf_dxf', 'bundle_deep_opn',
                  'topup_pro_single', 'topup_pro_plus_single', 'topup_studio_single'
                )
              )

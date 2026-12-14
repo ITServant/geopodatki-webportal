@@ -441,7 +441,7 @@ export const SLOVAR_TERMS: readonly SlovarTerm[] = [
     title: "Domneva GD/UD po 150. členu GZ-1 in legalizacija po GZ-1C",
     category: "Zakonodaja in postopki",
     summary:
-      "Dva medsebojno izključujoča režima za starejše stavbe pred letom 2006 brez digitalnega zapisa dovoljenja: domneva izdanega GD/UD (150. čl. GZ-1) ali legalizacija objekta daljšega obstoja (146.a čl. GZ-1C).",
+      "Dva medsebojno izključujoča režima za starejše stavbe brez digitalnega zapisa dovoljenja: domneva izdanega GD/UD (150. čl. GZ-1: pred 31. 12. 1967 oz. enostanovanjske stavbe pred 1. 1. 2003) ali legalizacija objekta daljšega obstoja (146.a čl. GZ-1C: pred 1. 1. 2005).",
   },
   {
     id: "gradbena-parcela-egraditev",

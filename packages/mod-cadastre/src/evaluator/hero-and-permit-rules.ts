@@ -234,14 +234,14 @@ export function evaluateTwoRowLegalization(input: {
         regimeCode: "GZ1_150_DOMNEVA",
         titleSl: "Domneva GD/UD po 150. čl. GZ-1",
         conditionSl:
-          "Možno za objekte, zgrajene pred zakonskimi mejniki (npr. pred 31. 12. 1967 oz. pred 1. 1. 1998/2005 ob neprekinjenem obstoju brez kasnejših nedovoljenih posegov).",
+          "Velja za objekte, zgrajene pred 31. 12. 1967, ter enostanovanjske stavbe, zgrajene pred 1. 1. 2003 (neprekinjen obstoj brez kasnejših nedovoljenih posegov).",
         mutuallyExclusive: true,
       },
       {
         regimeCode: "GZ1C_146A_LEGALIZACIJA",
         titleSl: "Legalizacija po GZ-1C (146.a čl.)",
         conditionSl:
-          "Možno le, če objekt nima veljavnega GD/UD in ne izpolnjuje pogojev za domnevo po 150. čl. GZ-1 (objekti daljšega obstoja pred 1. 1. 2005).",
+          "Velja le, če objekt nima veljavnega GD/UD in ne izpolnjuje pogojev za domnevo po 150. čl. GZ-1 (objekti daljšega obstoja pred 1. 1. 2005).",
         mutuallyExclusive: true,
       },
     ],

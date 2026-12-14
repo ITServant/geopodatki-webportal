@@ -56,6 +56,17 @@ import {
   type MnvpSpatialActInput,
   type PublicRoadFrontageInput,
 } from "./s50-open-datasets-ingest.js"
+import {
+  guardOpnEupGeometryHashes,
+  ingestDeliStavbAndProstori,
+  ingestEvrdRnpdProtectionRegimes,
+  ingestGursEtnTransactions,
+  precomputeGursDmrUrbanTerrain,
+  type DeliStavbUnitInput,
+  type EtnTransactionInput as S51EtnTransactionInput,
+  type ProtectionRegimeInput,
+  type UrbanDmrSampleInput,
+} from "./s51-etl-ingest.js"
 import { runSepaProformaLifecycle } from "./sepa-proforma-lifecycle.js"
 import {
   ingestAkosTelecomCoverage,
@@ -112,6 +123,11 @@ export function createWorkerRunner(
       "s50.road_frontage_compute",
       "s50.gtfs_transit_ingest",
       "s50.oppn_dpn_ingest",
+      "s51.evrd_rnpd_ingest",
+      "s51.deli_stavb_prostori_ingest",
+      "s51.etn_transactions_ingest",
+      "s51.dmr_urban_terrain",
+      "s51.opn_eup_hash_guard",
     ],
     idleIntervalMs: 5000,
     busyIntervalMs: 250,
@@ -514,6 +530,106 @@ export function createWorkerRunner(
         geoSql,
         records: payload?.records,
         mnvpWfsUrl: payload?.mnvpWfsUrl,
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "s51.evrd_rnpd_ingest",
+    async (
+      payload: {
+        records?: readonly ProtectionRegimeInput[]
+        evrdUrl?: string
+        backfillExisting?: boolean
+      },
+      _ctx: JobHandlerContext
+    ) => {
+      await ingestEvrdRnpdProtectionRegimes({
+        geoSql,
+        records: payload?.records,
+        evrdUrl: payload?.evrdUrl,
+        backfillExisting: payload?.backfillExisting,
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "s51.deli_stavb_prostori_ingest",
+    async (
+      payload: {
+        units?: readonly DeliStavbUnitInput[]
+        koIds?: readonly number[]
+        wfsBaseUrl?: string
+      },
+      _ctx: JobHandlerContext
+    ) => {
+      await ingestDeliStavbAndProstori({
+        geoSql,
+        units: payload?.units,
+        koIds: payload?.koIds,
+        wfsBaseUrl: payload?.wfsBaseUrl,
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "s51.etn_transactions_ingest",
+    async (
+      payload: {
+        records?: readonly S51EtnTransactionInput[]
+        salesCsvText?: string
+        rentalsCsvText?: string
+        salesUrl?: string
+        rentalsUrl?: string
+        maxAgeMonths?: number
+      },
+      _ctx: JobHandlerContext
+    ) => {
+      await ingestGursEtnTransactions({
+        geoSql,
+        records: payload?.records,
+        salesCsvText: payload?.salesCsvText,
+        rentalsCsvText: payload?.rentalsCsvText,
+        salesUrl: payload?.salesUrl,
+        rentalsUrl: payload?.rentalsUrl,
+        maxAgeMonths: payload?.maxAgeMonths,
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "s51.dmr_urban_terrain",
+    async (
+      payload: {
+        samples?: readonly UrbanDmrSampleInput[]
+        municipalityCodes?: readonly string[]
+      },
+      _ctx: JobHandlerContext
+    ) => {
+      await precomputeGursDmrUrbanTerrain({
+        geoSql,
+        samples: payload?.samples,
+        municipalityCodes: payload?.municipalityCodes,
+        logger,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "s51.opn_eup_hash_guard",
+    async (
+      payload: {
+        municipalityCodes?: readonly string[]
+      },
+      _ctx: JobHandlerContext
+    ) => {
+      await guardOpnEupGeometryHashes({
+        geoSql,
+        municipalityCodes: payload?.municipalityCodes,
         logger,
       })
     }

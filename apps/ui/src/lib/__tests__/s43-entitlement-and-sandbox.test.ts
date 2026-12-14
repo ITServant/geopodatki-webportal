@@ -22,8 +22,13 @@ describe("S43.3 Artifact Entitlements, GEODET-TEST Isolation & Sandbox Guard", (
 
   it("maps SKU_ENTITLEMENTS strictly per ADR-0009", () => {
     expect(SKU_ENTITLEMENTS.dxf_only).toEqual(["dxf", "gpkg"])
-    expect(SKU_ENTITLEMENTS.pdf_report).toEqual(["pdf_report", "analiza_web"])
+    expect(SKU_ENTITLEMENTS.pdf_report).toEqual([
+      "summary_free",
+      "pdf_report",
+      "analiza_web",
+    ])
     expect(SKU_ENTITLEMENTS.bundle_pdf_dxf).toEqual([
+      "summary_free",
       "pdf_report",
       "analiza_web",
       "dxf",

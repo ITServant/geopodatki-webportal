@@ -1,4 +1,11 @@
-export type ProtectionRegimeSource = "ZVKD" | "DRSV" | "ARSO" | "ZGS" | "MKGP"
+export type ProtectionRegimeSource =
+  | "ZVKD"
+  | "DRSV"
+  | "ARSO"
+  | "ZGS"
+  | "MKGP"
+  | "DRSI"
+  | "DARS"
 export type ProtectionRegimeSeverity = "info" | "caution" | "blocking"
 
 export interface ProtectionRegimeRecord {
@@ -35,6 +42,8 @@ const AUTHORITY_LABELS: Record<ProtectionRegimeSource, string> = {
   ARSO: "Agencija RS za okolje / ZRSVN (ARSO)",
   ZGS: "Zavod za gozdove Slovenije (ZGS)",
   MKGP: "Ministrstvo za kmetijstvo, gozdarstvo in prehrano (MKGP)",
+  DRSI: "Direkcija RS za infrastrukturo (DRSI — ZCes-2)",
+  DARS: "Družba za avtoceste v RS (DARS — ZCes-2)",
 }
 
 const SEVERITY_RANK: Record<ProtectionRegimeSeverity, number> = {

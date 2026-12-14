@@ -335,3 +335,52 @@ export {
   type PreemptionEvaluationResult,
   type PreemptionRightHit,
 } from "./evaluator/preemption-rights.js"
+export {
+  ALL_ARCHETYPES,
+  ALL_ENTITLEMENT_ARTIFACTS,
+  ForbiddenArchetype,
+  LAND_AND_BUILDING_ARCHETYPES,
+  SKU_ARCHETYPE_MATRIX,
+  assertSkuAllowedForArchetype,
+  assertSkuArtifactArchetypeAllowed,
+  getAllowedSkusForArtifactAndArchetype,
+  isArtifactAllowedForArchetype,
+  isSkuAllowedForArchetype,
+  type CanonicalSku,
+  type EntitlementArtifact,
+  type SkuMatrixEntry,
+} from "./entitlements/package-matrix.js"
+export {
+  PVGIS_API_BASE_URL,
+  PVGIS_TIMEOUT_MS,
+  fetchPvgisSolarYield,
+  roundPvgisCoordKey,
+  type PvgisSolarYieldResult,
+} from "./adapters/pvgis-client.js"
+export {
+  ARSO_OUTSIDE_COVERAGE_LABEL_SL,
+  ZCES2_CORRIDOR_WIDTHS_M,
+  evaluateArsoNoise,
+  evaluateMopeEiz,
+  evaluateZces2Corridors,
+  type ArsoNoiseContourHit,
+  type ArsoNoiseEvaluation,
+  type EnergyClass,
+  type MopeEizEvaluation,
+  type MopeEizRecord,
+  type Zces2CorridorHit,
+  type Zces2EvaluationResult,
+  type Zces2RoadCategory,
+} from "./adapters/s55-perks.js"
+export {
+  classifyHisaPermitRegime,
+  classifySeismicEra,
+  classifyUtilityAccessibility,
+  computeS55DerivedMetrics,
+  getDecadeHeatingBenchmarkKwhM2a,
+  type HisaPermitRegimeCode,
+  type HisaPermitRegimeResult,
+  type S55DerivedMetricsInput,
+  type S55DerivedMetricsResult,
+  type UtilityAccessibilityClass,
+} from "./evaluator/s55-derived-metrics.js"

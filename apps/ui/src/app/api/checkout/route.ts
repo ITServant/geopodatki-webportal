@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto"
 
-import { isCityMunicipalityName } from "@itservant/mod-cadastre"
+import {
+  assertSkuAllowedForArchetype,
+  ForbiddenArchetype,
+  isCityMunicipalityName,
+  SKU_ARCHETYPE_MATRIX,
+  type CanonicalSku,
+} from "@itservant/mod-cadastre"
 import {
   ANNUAL_BUSINESS_RATE_CARD,
   BUSINESS_RATE_CARD,
@@ -36,6 +42,7 @@ import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
 const checkoutRateLimiter = new BoundedRateLimiter(20, 60_000)
 const SINGLE_PARCEL_SKUS = new Set([
   "pdf_report",
+  "pdf_report_investor",
   "dxf_only",
   "bundle_pdf_dxf",
   "bundle_deep_opn",
@@ -71,6 +78,10 @@ const CheckoutRequestSchema = z.object({
   zvpot1WaiverAccepted: z.boolean().optional(),
   upgradeFromOrderId: z.string().uuid().optional().nullable(),
   parcelEid: z.string().max(64).optional().nullable(),
+  archetype: z
+    .enum(["PARCELA", "HISA", "STANOVANJE", "KMETIJSKO", "POSLOVNO"])
+    .optional()
+    .nullable(),
   municipality: z.string().max(160).optional().nullable(),
   promoCode: z.string().max(64).optional().nullable(),
   acquisition: z
@@ -157,6 +168,7 @@ export async function POST(req: NextRequest) {
     zvpot1WaiverAccepted,
     upgradeFromOrderId,
     parcelEid,
+    archetype,
     municipality,
     promoCode,
     acquisition,
@@ -175,6 +187,18 @@ export async function POST(req: NextRequest) {
       { error: "Neznan plačljivi artikel." },
       { status: 404 }
     )
+  }
+
+  try {
+    assertSkuAllowedForArchetype(sku, archetype ?? null)
+  } catch (err) {
+    if (err instanceof ForbiddenArchetype) {
+      return NextResponse.json(
+        { error: err.message, code: err.code },
+        { status: 403 }
+      )
+    }
+    throw err
   }
 
   if (SINGLE_PARCEL_SKUS.has(sku) && !parcelEid?.trim()) {
@@ -380,13 +404,16 @@ export async function POST(req: NextRequest) {
         )
       }
 
+      const priceLookupSku =
+        SKU_ARCHETYPE_MATRIX[sku as CanonicalSku]?.priceLookupSku ?? sku
+      const lookupSkus = Array.from(new Set([sku, priceLookupSku]))
       const pvRes = await client.query(
         `SELECT id, amount::float8 AS amount_eur, tax_regime
          FROM pricing.price_version
-         WHERE sku = $1 AND effective_from <= now()
-         ORDER BY effective_from DESC
+         WHERE sku = ANY($1) AND effective_from <= now()
+         ORDER BY (sku = $2) DESC, effective_from DESC
          LIMIT 1`,
-        [sku]
+        [lookupSkus, sku]
       )
       const row = pvRes.rows[0] as
         | undefined

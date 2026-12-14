@@ -14,13 +14,17 @@ import { cache } from "react"
 
 import { getGeoPool } from "./geo-db"
 import {
-  isValidEnrichmentCachePayload,
   lookupParcelByKoSt,
   resolveAdministrativeMunicipality,
   searchGursWfsAddresses,
   type ParcelLookupResult,
   type ParcelRegimesInfo,
 } from "./gurs-wfs"
+import {
+  fetchSubjectBundleSingleQuery,
+  recordSubjectLookupMiss,
+  resolveSubjectKeyPhase1,
+} from "./subject-bundle"
 
 export interface AddressSuggestion {
   source: "gurs" | "photon"
@@ -447,30 +451,6 @@ function mapLookupToSummary(live: ParcelLookupResult): FreeParcelSummaryResult {
   }
 }
 
-async function queryEnrichmentCacheSafe(
-  pool: NonNullable<ReturnType<typeof getGeoPool>>,
-  eid: string
-): Promise<ParcelLookupResult | null> {
-  try {
-    const res = await pool.query<{ payload: ParcelLookupResult }>(
-      `SELECT payload
-       FROM cadastre.parcel_enrichment_cache
-       WHERE parcel_eid = $1
-       LIMIT 1`,
-      [eid]
-    )
-
-    const payload = res.rows[0]?.payload
-    if (!isValidEnrichmentCachePayload(payload)) {
-      return null
-    }
-
-    return payload
-  } catch {
-    return null
-  }
-}
-
 async function fetchFreeParcelSummaryUncached(
   koId: number,
   parcelNumber: string
@@ -488,23 +468,17 @@ async function fetchFreeParcelSummaryUncached(
   const pool = getGeoPool()
   if (pool) {
     try {
-      const redirectRes = await pool.query<{
-        new_ko_id: number
-        new_parcel_number: string
-      }>(
-        `SELECT new_ko_id, new_parcel_number
-         FROM cadastre_meta.parcel_redirect
-         WHERE old_ko_id = $1 AND old_parcel_number = $2
-         ORDER BY valid_from DESC
-         LIMIT 1`,
-        [koId, normalizedParcel]
-      )
-      const redirectRow = redirectRes.rows[0]
-      if (redirectRow) {
+      // Phase 1: Resolve subject + parent EID (with redirect + negative cache check)
+      const phase1 = await resolveSubjectKeyPhase1(pool, {
+        type: "parcel",
+        koId,
+        parcelNumber: normalizedParcel,
+      })
+      if (phase1.kind === "redirect") {
         const redir: FreeParcelSummaryResult = {
           kind: "redirect",
-          newKoId: redirectRow.new_ko_id,
-          newParcelNumber: redirectRow.new_parcel_number,
+          newKoId: phase1.newKoId,
+          newParcelNumber: phase1.newParcelNumber,
         }
         summaryCache.set(cacheKey, {
           expiresAt: Date.now() + SUMMARY_CACHE_TTL_MS,
@@ -514,199 +488,100 @@ async function fetchFreeParcelSummaryUncached(
         return redir
       }
 
-      const parcelRes = await pool.query<{
-        eid: string
-        ko_id: number
-        ko_name: string
-        parcel_number: string
-        municipality: string
-        area_official_m2: number
-        area_geom_m2: number
-        boundary_status:
-          | "UREJENA"
-          | "NEUREJENA"
-          | "DELNO_UREJENA"
-          | "UNKNOWN"
-          | null
-        centroid_d96_x: number
-        centroid_d96_y: number
-        existing_fz: number | null
-        elev_m: number | null
-        slope_deg: number | null
-      }>(
-        `SELECT
-           eid, ko_id, ko_name, parcel_number, municipality,
-           area_official_m2, area_geom_m2, boundary_status,
-           centroid_d96_x, centroid_d96_y, existing_fz, elev_m, slope_deg
-         FROM cadastre.parcel_public_view
-         WHERE ko_id = $1 AND parcel_number = $2
-         LIMIT 1`,
-        [koId, normalizedParcel]
-      )
+      if (phase1.kind === "resolved") {
+        // Phase 2: Single-roundtrip PostGIS JSONB bundle query (with advisory lock deduplication)
+        const bundle = await fetchSubjectBundleSingleQuery(
+          pool,
+          phase1.subjectType,
+          phase1.subjectEid
+        )
+        if (bundle?.found && bundle.parcel) {
+          const p = bundle.parcel
+          const gRow = bundle.terrain
+          const inscribedRect: InscribedRectResult | null =
+            gRow &&
+            gRow.max_inscribed_rect_w_m !== null &&
+            gRow.max_inscribed_rect_h_m !== null &&
+            gRow.max_inscribed_rect_area_m2 !== null
+              ? {
+                  polygon4326: [],
+                  polygonD96: [],
+                  widthM: gRow.max_inscribed_rect_w_m,
+                  heightM: gRow.max_inscribed_rect_h_m,
+                  areaM2: gRow.max_inscribed_rect_area_m2,
+                  rectFillPct: gRow.rect_fill_pct ?? 0,
+                  elongation: gRow.elongation ?? 1,
+                  orientationDeg: gRow.orientation_deg ?? 0,
+                }
+              : null
 
-      const p = parcelRes.rows[0]
-      if (p) {
-        const [nrpRes, utilRes, geomRes, cachedEnrich] = await Promise.all([
-          pool.query<{
-            nrp_code: string
-            nrp_label: string
-            share_pct: number
-          }>(
-            `SELECT nrp_code, nrp_label, share_pct
-             FROM cadastre.zoning_nrp
-             WHERE parcel_eid = $1
-             ORDER BY share_pct DESC`,
-            [p.eid]
-          ),
-          pool.query<{
-            kind: string
-            nearest_distance_m: number | null
-            operator: string | null
-          }>(
-            `SELECT kind, nearest_distance_m, operator
-             FROM cadastre.parcel_utility_proximity
-             WHERE parcel_eid = $1 AND opuscenost = false
-             ORDER BY nearest_distance_m ASC NULLS LAST`,
-            [p.eid]
-          ),
-          pool.query<{
-            max_inscribed_rect_w_m: number | null
-            max_inscribed_rect_h_m: number | null
-            max_inscribed_rect_area_m2: number | null
-            rect_fill_pct: number | null
-            elongation: number | null
-            orientation_deg: number | null
-          }>(
-            `SELECT max_inscribed_rect_w_m, max_inscribed_rect_h_m,
-                    max_inscribed_rect_area_m2, rect_fill_pct,
-                    elongation, orientation_deg
-             FROM cadastre.parcel_geometry
-             WHERE parcel_eid = $1
-             LIMIT 1`,
-            [p.eid]
-          ),
-          queryEnrichmentCacheSafe(pool, p.eid),
-        ])
+          const areaDeltaPct =
+            p.area_official_m2 > 0
+              ? ((p.area_geom_m2 - p.area_official_m2) / p.area_official_m2) *
+                100
+              : 0
 
-        if (cachedEnrich) {
-          const summaryFromCache = mapLookupToSummary(cachedEnrich)
-          setSummaryCache(cacheKey, summaryFromCache)
+          const resolvedMunicipality = await resolveAdministrativeMunicipality({
+            koId: p.ko_id,
+            koName: p.ko_name,
+            centroidD96: [p.centroid_d96_x, p.centroid_d96_y],
+            currentMunicipality: p.municipality,
+          })
 
-          return summaryFromCache
-        }
-
-        let buildingRows: {
-          stavba_eid: string
-          year_built: number | null
-          footprint_area_m2: number | null
-          parts_count: number
-        }[] = []
-        try {
-          const buildingsRes = await pool.query<{
-            stavba_eid: string
-            year_built: number | null
-            footprint_area_m2: number | null
-            parts_count: number
-          }>(
-            `SELECT
-               b.stavba_eid,
-               b.year_built,
-               b.footprint_area_m2,
-               COALESCE((SELECT COUNT(*)::int FROM cadastre.building_parts bp WHERE bp.stavba_eid = b.stavba_eid), 0) AS parts_count
-             FROM cadastre.buildings b
-             WHERE b.parcel_eid = $1`,
-            [p.eid]
-          )
-          buildingRows = buildingsRes.rows
-        } catch {
-          buildingRows = []
-        }
-
-        if (buildingRows.length === 0) {
-          const liveFallback = await lookupParcelByKoSt(koId, normalizedParcel)
-          if (liveFallback) {
-            const mappedLive = mapLookupToSummary(liveFallback)
-            setSummaryCache(cacheKey, mappedLive)
-
-            return mappedLive
+          const dbSummary: FreeParcelSummaryResult = {
+            kind: "found",
+            eid: p.eid,
+            koId: p.ko_id,
+            koName: p.ko_name,
+            parcelNumber: p.parcel_number,
+            municipality: resolvedMunicipality,
+            areaOfficialM2: p.area_official_m2,
+            areaGeomM2: p.area_geom_m2,
+            areaDeltaPct,
+            boundaryStatus:
+              (p.boundary_status as
+                | "UREJENA"
+                | "NEUREJENA"
+                | "DELNO_UREJENA"
+                | "UNKNOWN"
+                | null) ?? "UNKNOWN",
+            centroidD96X: p.centroid_d96_x,
+            centroidD96Y: p.centroid_d96_y,
+            existingFz: p.existing_fz,
+            elevM: p.elev_m,
+            slopeDeg: p.slope_deg,
+            aspect: null,
+            nrpSplit: (bundle.nrp ?? []).map((r) => ({
+              code: r.nrp_code,
+              label: r.nrp_label,
+              pct: r.share_pct,
+            })),
+            utilities: (bundle.utilities ?? []).map((u) => ({
+              kind: u.kind,
+              nearestDistanceM: u.nearest_distance_m,
+              operator: u.operator,
+            })),
+            inscribedRect,
+            buildings: (bundle.buildings ?? []).map((b, idx) => ({
+              stavbaEid: b.stavba_eid,
+              stStavbe: String(b.building_number ?? idx + 1),
+              yearBuilt: b.year_built,
+              floors: null,
+              areaM2:
+                b.footprint_area_m2 !== null
+                  ? Math.round(b.footprint_area_m2)
+                  : null,
+              typeLabel: null,
+              partsCount: b.parts_count,
+            })),
+            cacheTag: `parcel:${p.eid}`,
           }
+          setSummaryCache(cacheKey, dbSummary)
+
+          return dbSummary
         }
-
-        const gRow = geomRes.rows[0]
-        const inscribedRect: InscribedRectResult | null =
-          gRow &&
-          gRow.max_inscribed_rect_w_m !== null &&
-          gRow.max_inscribed_rect_h_m !== null &&
-          gRow.max_inscribed_rect_area_m2 !== null
-            ? {
-                polygon4326: [],
-                polygonD96: [],
-                widthM: gRow.max_inscribed_rect_w_m,
-                heightM: gRow.max_inscribed_rect_h_m,
-                areaM2: gRow.max_inscribed_rect_area_m2,
-                rectFillPct: gRow.rect_fill_pct ?? 0,
-                elongation: gRow.elongation ?? 1,
-                orientationDeg: gRow.orientation_deg ?? 0,
-              }
-            : null
-
-        const areaDeltaPct =
-          p.area_official_m2 > 0
-            ? ((p.area_geom_m2 - p.area_official_m2) / p.area_official_m2) * 100
-            : 0
-
-        const resolvedMunicipality = await resolveAdministrativeMunicipality({
-          koId: p.ko_id,
-          koName: p.ko_name,
-          centroidD96: [p.centroid_d96_x, p.centroid_d96_y],
-          currentMunicipality: p.municipality,
-        })
-
-        const dbSummary: FreeParcelSummaryResult = {
-          kind: "found",
-          eid: p.eid,
-          koId: p.ko_id,
-          koName: p.ko_name,
-          parcelNumber: p.parcel_number,
-          municipality: resolvedMunicipality,
-          areaOfficialM2: p.area_official_m2,
-          areaGeomM2: p.area_geom_m2,
-          areaDeltaPct,
-          boundaryStatus: p.boundary_status ?? "UNKNOWN",
-          centroidD96X: p.centroid_d96_x,
-          centroidD96Y: p.centroid_d96_y,
-          existingFz: p.existing_fz,
-          elevM: p.elev_m,
-          slopeDeg: p.slope_deg,
-          aspect: null,
-          nrpSplit: nrpRes.rows.map((r) => ({
-            code: r.nrp_code,
-            label: r.nrp_label,
-            pct: r.share_pct,
-          })),
-          utilities: utilRes.rows.map((u) => ({
-            kind: u.kind,
-            nearestDistanceM: u.nearest_distance_m,
-            operator: u.operator,
-          })),
-          inscribedRect,
-          buildings: buildingRows.map((b, idx) => ({
-            stavbaEid: b.stavba_eid,
-            stStavbe: String(idx + 1),
-            yearBuilt: b.year_built,
-            floors: null,
-            areaM2:
-              b.footprint_area_m2 !== null
-                ? Math.round(b.footprint_area_m2)
-                : null,
-            typeLabel: null,
-            partsCount: b.parts_count,
-          })),
-          cacheTag: `parcel:${p.eid}`,
-        }
-        setSummaryCache(cacheKey, dbSummary)
-
-        return dbSummary
+      } else if (phase1.kind === "miss") {
+        await recordSubjectLookupMiss(pool, phase1.subjectKey)
       }
     } catch {
       // Fallback to offline sample fixtures / live WFS when Geo DB is unreachable or misses
