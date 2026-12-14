@@ -1772,7 +1772,7 @@ export function MapPortalClient({
         if (useVectorPmtiles && !map.getSource("hazards-pmtiles")) {
           map.addSource("hazards-pmtiles", {
             type: "vector",
-            url: "pmtiles:///api/tiles/hazards.pmtiles",
+            url: `pmtiles://${window.location.origin}/api/tiles/hazards.pmtiles`,
           })
         }
 
