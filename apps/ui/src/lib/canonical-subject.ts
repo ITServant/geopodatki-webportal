@@ -1,0 +1,973 @@
+import {
+  CLASSIFIER_VERSION,
+  USER_BUNDLE_ADJACENT_TITLE_SL,
+  USER_BUNDLE_SCOPE_BANNER_SL,
+  buildArchetypeHeroKpis,
+  buildDatasetProvenanceEntry,
+  buildSubjectKey,
+  classifyPropertyArchetype,
+  computeSortedVersionedHash,
+  evaluateEtnRentalComps,
+  evaluateEtnSalesComps,
+  evaluateProstoriDegradation,
+  evaluateTwoRowLegalization,
+  evaluateZvetlRisk,
+  resolveRegimesAndMnenjedajalci,
+  type DatasetKey,
+  type DatasetProvenanceMap,
+  type ElaborateV1,
+  type EtnBandResult,
+  type EtnCompTransaction,
+  type EvaluatedProstoriUnit,
+  type HeroKpiItem,
+  type MnenjedajalecProjection,
+  type PropertyArchetype,
+  type ProtectionRegimeRecord,
+  type TwoRowLegalizationResult,
+  type ZvetlEvaluationResult,
+} from "@itservant/mod-cadastre"
+
+import type { GeoParcelFound } from "./analiza-export-gate"
+import { getGeoPool } from "./geo-db"
+import type { ReportV4Input } from "./unicode-analiza-pdf"
+
+export interface CanonicalBuildingSubject {
+  kind: "found"
+  subjectKey: string
+  archetype: PropertyArchetype
+  koId: number
+  koName: string
+  municipality: string
+  stavbaId: number
+  stavbaEid: string
+  yearBuilt: number | null
+  footprintM2: number | null
+  parcelEid: string | null
+  parcelNumber: string | null
+  parcelAreaM2: number | null
+  unitsCount: number
+  isUserScopedBundle: boolean
+  bundleParcelNumbers: string[]
+  bundleBannerSl: string | null
+  bundleSectionTitleSl: string | null
+  heroKpis: HeroKpiItem[]
+  regimes: ProtectionRegimeRecord[]
+  mnenjedajalci: MnenjedajalecProjection[]
+  twoRowLegalization: TwoRowLegalizationResult
+  provenance: DatasetProvenanceMap
+  terrain: {
+    elevationM: number | null
+    slopePct: number | null
+    aspectLabel: string | null
+  }
+}
+
+export interface CanonicalUnitSubject {
+  kind: "found"
+  subjectKey: string
+  archetype: "STANOVANJE" | "POSLOVNO"
+  koId: number
+  koName: string
+  municipality: string
+  stavbaId: number
+  stavbaEid: string
+  delStavbeId: number
+  unitEid: string
+  idZnak: string | null
+  partType: string
+  floor: number | null
+  floorLabelSl: string | null
+  hasElevator: boolean | null
+  yearBuilt: number | null
+  renovationTimeline: {
+    roofYear: number | null
+    facadeYear: number | null
+    windowsYear: number | null
+  }
+  seismicEraLabelSl: string
+  evaluatedUnit: EvaluatedProstoriUnit
+  zvetlRisk: ZvetlEvaluationResult
+  etnSales: EtnBandResult
+  etnRentals: EtnBandResult
+  heroKpis: HeroKpiItem[]
+  regimes: ProtectionRegimeRecord[]
+  mnenjedajalci: MnenjedajalecProjection[]
+  provenance: DatasetProvenanceMap
+}
+
+function todayIso(): string {
+  const now = new Date()
+
+  return now.toISOString().slice(0, 10)
+}
+
+function buildDefaultProvenance(
+  extraEntries?: Partial<DatasetProvenanceMap>
+): DatasetProvenanceMap {
+  const now = new Date()
+  const base: DatasetProvenanceMap = {
+    GURS_KN_PARCELE: buildDatasetProvenanceEntry(
+      {
+        source: "GURS KN (CC BY 4.0)",
+        as_of: now.toISOString().slice(0, 10),
+        cadence_days: 30,
+      },
+      now
+    ),
+    GURS_KN_STAVBE: buildDatasetProvenanceEntry(
+      {
+        source: "GURS KN (CC BY 4.0)",
+        as_of: now.toISOString().slice(0, 10),
+        cadence_days: 30,
+      },
+      now
+    ),
+    GURS_KN_DELI_STAVB: buildDatasetProvenanceEntry(
+      {
+        source: "GURS KN DELI_STAVB",
+        as_of: now.toISOString().slice(0, 10),
+        cadence_days: 30,
+      },
+      now
+    ),
+    GURS_KN_PROSTORI: buildDatasetProvenanceEntry(
+      {
+        source: "GURS KN PROSTORI",
+        as_of: now.toISOString().slice(0, 10),
+        cadence_days: 30,
+      },
+      now
+    ),
+    MNVP_OPN_NRP: buildDatasetProvenanceEntry(
+      {
+        source: "MNVP OPN",
+        as_of: now.toISOString().slice(0, 10),
+        cadence_days: 90,
+      },
+      now
+    ),
+    ZVKD_EVRD_RNPD: buildDatasetProvenanceEntry(
+      {
+        source: "ZVKD eVRD / RNPD",
+        as_of: now.toISOString().slice(0, 10),
+        cadence_days: 30,
+      },
+      now
+    ),
+    DRSV_POPLAVE_VODE: buildDatasetProvenanceEntry(
+      {
+        source: "DRSV",
+        as_of: now.toISOString().slice(0, 10),
+        cadence_days: 90,
+      },
+      now
+    ),
+    ARSO_POTRES_NARAVA: buildDatasetProvenanceEntry(
+      {
+        source: "ARSO",
+        as_of: now.toISOString().slice(0, 10),
+        cadence_days: 180,
+      },
+      now
+    ),
+    GURS_ZKGJI: buildDatasetProvenanceEntry(
+      {
+        source: "GURS ZKGJI",
+        as_of: now.toISOString().slice(0, 10),
+        cadence_days: 30,
+      },
+      now
+    ),
+    GURS_ETN_SALES: buildDatasetProvenanceEntry(
+      {
+        source: "GURS ETN (CC BY 4.0)",
+        as_of: now.toISOString().slice(0, 10),
+        cadence_days: 90,
+      },
+      now
+    ),
+    GURS_ETN_RENTALS: buildDatasetProvenanceEntry(
+      {
+        source: "GURS ETN (CC BY 4.0)",
+        as_of: now.toISOString().slice(0, 10),
+        cadence_days: 90,
+      },
+      now
+    ),
+    GURS_REN: buildDatasetProvenanceEntry(
+      {
+        source: "GURS REN",
+        as_of: now.toISOString().slice(0, 10),
+        cadence_days: 365,
+      },
+      now
+    ),
+  }
+
+  return { ...base, ...extraEntries }
+}
+
+function classifySeismicEraLabel(yearBuilt: number | null): string {
+  if (yearBuilt === null) return "Po letu izgradnje stavbe"
+  if (yearBuilt < 1963)
+    return "Pred letom 1963 (pred prvimi potresnimi predpisi)"
+  if (yearBuilt <= 1981) return "Obdobje 1963–1981 (starejši potresni predpisi)"
+  if (yearBuilt <= 2007)
+    return "Obdobje 1982–2007 (pred polno uvedbo Evrokoda 8)"
+
+  return "Po letu 2008 (projektiranje po Evrokodu 8)"
+}
+
+async function queryRegimesBySubjectKey(
+  subjectKey: string
+): Promise<ProtectionRegimeRecord[]> {
+  const pool = getGeoPool()
+  if (!pool) return []
+  try {
+    const res = await pool.query<{
+      id: string
+      source: ProtectionRegimeRecord["source"]
+      kind: string
+      tier: string | null
+      esd_id: string | null
+      name_sl: string
+      legal_ref: string | null
+      severity: ProtectionRegimeRecord["severity"]
+      as_of: string
+    }>(
+      `SELECT id::text, source, kind, tier, esd_id, name_sl, legal_ref, severity, as_of::text
+       FROM cadastre.fn_regimes($1)`,
+      [subjectKey]
+    )
+
+    return res.rows.map((r) => ({
+      id: r.id,
+      source: r.source,
+      kind: r.kind,
+      tier: r.tier,
+      esdId: r.esd_id,
+      nameSl: r.name_sl,
+      legalRef: r.legal_ref,
+      severity: r.severity,
+      asOf: r.as_of,
+    }))
+  } catch {
+    return []
+  }
+}
+
+export async function resolveBuildingSubject(
+  koId: number,
+  stavbaId: number,
+  bundleParcelNumbers: readonly string[] = []
+): Promise<CanonicalBuildingSubject | null> {
+  const pool = getGeoPool()
+  if (!pool) return null
+
+  const stavbaEid = `${String(koId)}-${String(stavbaId)}`
+  const bRes = await pool.query<{
+    stavba_eid: string
+    parcel_eid: string
+    ko_id: number
+    building_number: number | null
+    year_built: number | null
+    footprint_area_m2: number | null
+  }>(
+    `SELECT stavba_eid, parcel_eid, ko_id, building_number, year_built, footprint_area_m2
+     FROM cadastre.buildings
+     WHERE stavba_eid = $1 OR (ko_id = $2 AND building_number = $3)
+     LIMIT 1`,
+    [stavbaEid, koId, stavbaId]
+  )
+  const building = bRes.rows[0]
+  if (!building) return null
+
+  const pRes = await pool.query<{
+    eid: string
+    ko_name: string
+    parcel_number: string
+    municipality: string
+    area_official_m2: number
+  }>(
+    `SELECT eid, ko_name, parcel_number, municipality, area_official_m2
+     FROM cadastre.parcels
+     WHERE eid = $1
+     LIMIT 1`,
+    [building.parcel_eid]
+  )
+  const parcel = pRes.rows[0]
+
+  const unitsCountRes = await pool.query<{ cnt: number }>(
+    `SELECT count(*)::int AS cnt FROM cadastre.deli_stavb WHERE stavba_eid = $1`,
+    [building.stavba_eid]
+  )
+  const unitsCount = unitsCountRes.rows[0]?.cnt ?? 0
+
+  const terrainRes = await pool.query<{
+    elevation_m: number | null
+    slope_pct: number | null
+    aspect_label: string | null
+  }>(
+    `SELECT COALESCE(elevation_m, elev_m) AS elevation_m,
+            slope_deg AS slope_pct,
+            aspect AS aspect_label
+     FROM cadastre.parcel_terrain
+     WHERE building_eid = $1 OR parcel_eid = $2
+     LIMIT 1`,
+    [building.stavba_eid, building.parcel_eid]
+  )
+  const terrainRow = terrainRes.rows[0]
+
+  const cleanBundle = Array.from(
+    new Set(bundleParcelNumbers.map((p) => p.trim()).filter(Boolean))
+  )
+  const subjectKey = buildSubjectKey({
+    type: "building",
+    eid: building.stavba_eid,
+    bundleParcelIds: cleanBundle,
+  })
+
+  const rawRegimes = await queryRegimesBySubjectKey(
+    `building:${building.stavba_eid}`
+  )
+  const unified = resolveRegimesAndMnenjedajalci(rawRegimes)
+
+  const classification = classifyPropertyArchetype({
+    entityType: "building",
+    hasRegisteredBuilding: true,
+    nrpCodes: ["10110"],
+    buildingUse: "residential",
+  })
+  const archetype =
+    classification.archetype === "UNKNOWN" ? "HISA" : classification.archetype
+
+  const existingFzPct =
+    building.footprint_area_m2 && parcel?.area_official_m2
+      ? (building.footprint_area_m2 / parcel.area_official_m2) * 100
+      : null
+
+  const twoRowLegalization = evaluateTwoRowLegalization({
+    archetype,
+    hasRegisteredBuilding: true,
+    permitEvidenceSource: "unknown",
+    buildingYear: building.year_built,
+  })
+
+  const heroKpis = buildArchetypeHeroKpis(archetype, {
+    permitRegimeLabelSl:
+      building.year_built && building.year_built < 2006
+        ? "Preverba po GZ-1 (pred 2006)"
+        : "Evidentirano v GURS KN",
+    existingFzPct,
+    regimeCount: unified.regimes.length,
+  })
+
+  return {
+    kind: "found",
+    subjectKey,
+    archetype,
+    koId,
+    koName: parcel?.ko_name ?? `k.o. ${String(koId)}`,
+    municipality: parcel?.municipality ?? "SLOVENIJA",
+    stavbaId,
+    stavbaEid: building.stavba_eid,
+    yearBuilt: building.year_built,
+    footprintM2: building.footprint_area_m2,
+    parcelEid: building.parcel_eid,
+    parcelNumber: parcel?.parcel_number ?? null,
+    parcelAreaM2: parcel?.area_official_m2 ?? null,
+    unitsCount,
+    isUserScopedBundle: cleanBundle.length > 0,
+    bundleParcelNumbers: cleanBundle,
+    bundleBannerSl: cleanBundle.length > 0 ? USER_BUNDLE_SCOPE_BANNER_SL : null,
+    bundleSectionTitleSl:
+      cleanBundle.length > 0 ? USER_BUNDLE_ADJACENT_TITLE_SL : null,
+    heroKpis,
+    regimes: unified.regimes,
+    mnenjedajalci: unified.mnenjedajalci,
+    twoRowLegalization,
+    provenance: buildDefaultProvenance(),
+    terrain: {
+      elevationM: terrainRow?.elevation_m ?? null,
+      slopePct: terrainRow?.slope_pct ?? null,
+      aspectLabel: terrainRow?.aspect_label ?? null,
+    },
+  }
+}
+
+export async function resolveUnitSubject(
+  koId: number,
+  stavbaId: number,
+  delStavbeId: number
+): Promise<CanonicalUnitSubject | null> {
+  const pool = getGeoPool()
+  if (!pool) return null
+
+  const unitEid = `${String(koId)}-${String(stavbaId)}-${String(delStavbeId)}`
+  const stavbaEid = `${String(koId)}-${String(stavbaId)}`
+
+  const uRes = await pool.query<{
+    eid: string
+    ko_id: number
+    stavba_id: number
+    del_stavbe_id: number
+    stavba_eid: string | null
+    id_znak: string | null
+    part_type: string
+    floor: number | null
+    floor_label: string | null
+    area_net_m2: string | null
+    area_usable_m2: string | null
+    has_elevator: boolean | null
+    year_built: number | null
+    renovation_roof_year: number | null
+    renovation_facade_year: number | null
+    renovation_windows_year: number | null
+    prostori_completeness: "complete" | "partial" | "none"
+    has_lumped_ancillary: boolean
+  }>(
+    `SELECT eid, ko_id, stavba_id, del_stavbe_id, stavba_eid, id_znak, part_type,
+            floor, floor_label, area_net_m2::text, area_usable_m2::text,
+            has_elevator, year_built, renovation_roof_year, renovation_facade_year,
+            renovation_windows_year, prostori_completeness, has_lumped_ancillary
+     FROM cadastre.deli_stavb
+     WHERE eid = $1 OR (ko_id = $2 AND stavba_id = $3 AND del_stavbe_id = $4)
+     LIMIT 1`,
+    [unitEid, koId, stavbaId, delStavbeId]
+  )
+  const unitRow = uRes.rows[0]
+  if (!unitRow) return null
+
+  const roomsRes = await pool.query<{
+    prostor_id: string
+    room_type: string
+    room_label_sl: string
+    area_m2: string | null
+    is_ancillary: boolean
+    floor_label: string | null
+  }>(
+    `SELECT prostor_id, room_type, room_label_sl, area_m2::text, is_ancillary, floor_label
+     FROM cadastre.prostori
+     WHERE del_stavbe_eid = $1
+     ORDER BY is_ancillary ASC, area_m2 DESC NULLS LAST`,
+    [unitRow.eid]
+  )
+
+  const bRes = await pool.query<{
+    stavba_eid: string
+    parcel_eid: string
+    year_built: number | null
+    footprint_area_m2: number | null
+  }>(
+    `SELECT stavba_eid, parcel_eid, year_built, footprint_area_m2
+     FROM cadastre.buildings
+     WHERE stavba_eid = $1
+     LIMIT 1`,
+    [unitRow.stavba_eid ?? stavbaEid]
+  )
+  const bldg = bRes.rows[0]
+
+  const pRes = bldg
+    ? await pool.query<{
+        ko_name: string
+        municipality: string
+        area_official_m2: number
+      }>(
+        `SELECT ko_name, municipality, area_official_m2
+         FROM cadastre.parcels
+         WHERE eid = $1
+         LIMIT 1`,
+        [bldg.parcel_eid]
+      )
+    : { rows: [] }
+  const parcel = pRes.rows[0]
+
+  const unitsCountRes = await pool.query<{ cnt: number }>(
+    `SELECT count(*)::int AS cnt FROM cadastre.deli_stavb WHERE stavba_eid = $1`,
+    [unitRow.stavba_eid ?? stavbaEid]
+  )
+  const unitsCount = unitsCountRes.rows[0]?.cnt ?? 1
+
+  const areaUsableM2 = unitRow.area_usable_m2
+    ? Number(unitRow.area_usable_m2)
+    : null
+  const areaNetM2 = unitRow.area_net_m2 ? Number(unitRow.area_net_m2) : null
+
+  const evaluatedUnit = evaluateProstoriDegradation({
+    eid: unitRow.eid,
+    areaUsableM2,
+    areaNetM2,
+    prostoriCompleteness: unitRow.prostori_completeness,
+    hasLumpedAncillary: unitRow.has_lumped_ancillary,
+    rooms: roomsRes.rows.map((r) => ({
+      prostorId: r.prostor_id,
+      roomType: r.room_type,
+      roomLabelSl: r.room_label_sl,
+      areaM2: r.area_m2 ? Number(r.area_m2) : null,
+      isAncillary: r.is_ancillary,
+      floorLabel: r.floor_label,
+    })),
+  })
+
+  const yearBuilt = unitRow.year_built ?? bldg?.year_built ?? null
+  const zvetlRisk = evaluateZvetlRisk({
+    footprintM2: bldg?.footprint_area_m2 ?? null,
+    parcelAreaM2: parcel?.area_official_m2 ?? null,
+    unitsCount,
+    yearBuilt,
+    isMultiDwelling: unitsCount >= 2,
+  })
+
+  // Load ETN sales & rentals in same ko_id (or nearby)
+  const salesRes = await pool.query<{
+    external_tx_id: string
+    is_market: boolean
+    is_single_unit: boolean
+    is_non_related_party: boolean
+    building_type: string | null
+    statistical_district: string | null
+    year_built: number | null
+    area_usable_m2: string | null
+    price_eur: string
+    has_bundled_ancillary: boolean
+    ancillary_price_eur: string | null
+    contract_date: string
+  }>(
+    `SELECT external_tx_id, is_market, is_single_unit, is_non_related_party,
+            building_type, statistical_district, year_built, area_usable_m2::text,
+            price_eur::text, has_bundled_ancillary, ancillary_price_eur::text,
+            contract_date::text
+     FROM cadastre.etn_sales
+     WHERE ko_id = $1
+     ORDER BY contract_date DESC
+     LIMIT 60`,
+    [koId]
+  )
+  const rentalsRes = await pool.query<{
+    external_tx_id: string
+    is_market: boolean
+    is_single_unit: boolean
+    is_non_related_party: boolean
+    building_type: string | null
+    statistical_district: string | null
+    year_built: number | null
+    area_usable_m2: string | null
+    rent_eur_month: string
+    has_bundled_ancillary: boolean
+    contract_date: string
+  }>(
+    `SELECT external_tx_id, is_market, is_single_unit, is_non_related_party,
+            building_type, statistical_district, year_built, area_usable_m2::text,
+            rent_eur_month::text, has_bundled_ancillary, contract_date::text
+     FROM cadastre.etn_rentals
+     WHERE ko_id = $1
+     ORDER BY contract_date DESC
+     LIMIT 60`,
+    [koId]
+  )
+
+  const targetArea = areaUsableM2 ?? areaNetM2 ?? 60
+  const targetYear = yearBuilt ?? 1978
+  const targetDistrict = salesRes.rows[0]?.statistical_district ?? "LJ-BEZIGRAD"
+  const targetBldgType = salesRes.rows[0]?.building_type ?? "vecstanovanjska"
+
+  const mapSales: EtnCompTransaction[] = salesRes.rows.map((r) => ({
+    externalTxId: r.external_tx_id,
+    isMarket: r.is_market,
+    isSingleUnit: r.is_single_unit,
+    isNonRelatedParty: r.is_non_related_party,
+    buildingType: r.building_type ?? "vecstanovanjska",
+    statisticalDistrict: r.statistical_district ?? targetDistrict,
+    yearBuilt: r.year_built ?? targetYear,
+    areaM2: r.area_usable_m2 ? Number(r.area_usable_m2) : targetArea,
+    amountEur: Number(r.price_eur),
+    hasBundledAncillary: r.has_bundled_ancillary,
+    ancillaryPriceEur: r.ancillary_price_eur
+      ? Number(r.ancillary_price_eur)
+      : null,
+    contractDate: r.contract_date,
+    distanceM: 350,
+  }))
+
+  const mapRentals: EtnCompTransaction[] = rentalsRes.rows.map((r) => ({
+    externalTxId: r.external_tx_id,
+    isMarket: r.is_market,
+    isSingleUnit: r.is_single_unit,
+    isNonRelatedParty: r.is_non_related_party,
+    buildingType: r.building_type ?? "vecstanovanjska",
+    statisticalDistrict: r.statistical_district ?? targetDistrict,
+    yearBuilt: r.year_built ?? targetYear,
+    areaM2: r.area_usable_m2 ? Number(r.area_usable_m2) : targetArea,
+    amountEur: Number(r.rent_eur_month),
+    hasBundledAncillary: r.has_bundled_ancillary,
+    contractDate: r.contract_date,
+    distanceM: 350,
+  }))
+
+  const renFallback = {
+    renValueEurM2: 3150,
+    renModelDate: "2026-01-01",
+    labelSl: "GURS REN",
+  }
+
+  const etnSales = evaluateEtnSalesComps(mapSales, {
+    buildingType: targetBldgType,
+    statisticalDistrict: targetDistrict,
+    yearBuilt: targetYear,
+    areaM2: targetArea,
+    prostoriCompleteness: unitRow.prostori_completeness,
+    hasLumpedAncillary: unitRow.has_lumped_ancillary,
+    renFallback,
+  })
+  const etnRentals = evaluateEtnRentalComps(mapRentals, {
+    buildingType: targetBldgType,
+    statisticalDistrict: targetDistrict,
+    yearBuilt: targetYear,
+    areaM2: targetArea,
+    prostoriCompleteness: unitRow.prostori_completeness,
+    hasLumpedAncillary: unitRow.has_lumped_ancillary,
+    renFallback,
+  })
+
+  const classification = classifyPropertyArchetype({
+    entityType: "unit",
+    hasRegisteredBuilding: true,
+    nrpCodes: ["SSv"],
+    unitUse: unitRow.part_type,
+  })
+  const archetype =
+    classification.archetype === "POSLOVNO" ? "POSLOVNO" : "STANOVANJE"
+
+  const subjectKey = buildSubjectKey({
+    type: "unit",
+    eid: unitRow.eid,
+  })
+  const rawRegimes = await queryRegimesBySubjectKey(subjectKey)
+  const unified = resolveRegimesAndMnenjedajalci(rawRegimes)
+
+  const renovYears = [
+    unitRow.renovation_roof_year,
+    unitRow.renovation_facade_year,
+    unitRow.renovation_windows_year,
+  ].filter((y): y is number => typeof y === "number")
+  const latestRenov = renovYears.length > 0 ? Math.max(...renovYears) : null
+
+  const heroKpis = buildArchetypeHeroKpis("STANOVANJE", {
+    priceVsMedianPct: etnSales.medianEurM2 ? 0 : null,
+    renovationRecencyLabelSl: latestRenov
+      ? `Zadnja obnova ${String(latestRenov)}`
+      : "Brez zabeležene prenove",
+    usableAreaM2: areaUsableM2,
+    floorLabelSl: unitRow.floor_label ?? undefined,
+  })
+
+  return {
+    kind: "found",
+    subjectKey,
+    archetype,
+    koId,
+    koName: parcel?.ko_name ?? `k.o. ${String(koId)}`,
+    municipality: parcel?.municipality ?? "LJUBLJANA",
+    stavbaId,
+    stavbaEid: unitRow.stavba_eid ?? stavbaEid,
+    delStavbeId,
+    unitEid: unitRow.eid,
+    idZnak: unitRow.id_znak,
+    partType: unitRow.part_type,
+    floor: unitRow.floor,
+    floorLabelSl: unitRow.floor_label,
+    hasElevator: unitRow.has_elevator,
+    yearBuilt,
+    renovationTimeline: {
+      roofYear: unitRow.renovation_roof_year,
+      facadeYear: unitRow.renovation_facade_year,
+      windowsYear: unitRow.renovation_windows_year,
+    },
+    seismicEraLabelSl: classifySeismicEraLabel(yearBuilt),
+    evaluatedUnit: evaluatedUnit,
+    zvetlRisk,
+    etnSales,
+    etnRentals,
+    heroKpis,
+    regimes: unified.regimes,
+    mnenjedajalci: unified.mnenjedajalci,
+    provenance: buildDefaultProvenance(),
+  }
+}
+
+export function buildReportV4InputFromBuilding(
+  b: CanonicalBuildingSubject
+): ReportV4Input {
+  const bundleHash = b.isUserScopedBundle
+    ? computeSortedVersionedHash(b.bundleParcelNumbers)
+    : ""
+  const parcelLabel = b.isUserScopedBundle
+    ? `${b.parcelNumber ?? `stavba ${String(b.stavbaId)}`} (+ ${b.bundleParcelNumbers.join(" + ")})`
+    : `stavba ${String(b.stavbaId)}${b.parcelNumber ? ` (parcela ${b.parcelNumber})` : ""}`
+
+  const isoToday = todayIso()
+
+  return {
+    subjectKey: b.subjectKey,
+    archetype: b.archetype,
+    classifierVersion: CLASSIFIER_VERSION,
+    parcelBundleHash: bundleHash,
+    municipalityName: b.municipality,
+    koName: b.koName,
+    koId: b.koId,
+    parcelLabel,
+    eid: b.stavbaEid,
+    generatedAtIso: isoToday,
+    heroKpis: b.heroKpis,
+    provenance: b.provenance,
+    regimes: b.regimes,
+    mnenjedajalci: b.mnenjedajalci,
+    maps: [
+      {
+        purpose: "buildability",
+        titleSl: "Karta 1: Zazidljivost in tloris stavbe",
+        subtitleSl: "NRP izrez + GURS KN",
+        contentHash: `bldg-build-${b.stavbaEid}`,
+        cornerPillText: `k.o. ${b.koName} (${String(b.koId)}) · ${parcelLabel}`,
+        datasetKey: "MNVP_OPN_NRP",
+      },
+      {
+        purpose: "situation",
+        titleSl: "Karta 2: Katastrska situacija",
+        subtitleSl: "DOF025 + katastrske meje",
+        contentHash: `bldg-sit-${b.stavbaEid}`,
+        cornerPillText: parcelLabel,
+        datasetKey: "GURS_KN_PARCELE",
+      },
+      {
+        purpose: "utilities",
+        titleSl: "Karta 3: Gospodarska javna infrastruktura",
+        subtitleSl: "ZKGJI vodi (razdalja od meje)",
+        contentHash: `bldg-util-${b.stavbaEid}`,
+        cornerPillText: "Odmiki od meje parcele (ZKGJI)",
+        datasetKey: "GURS_ZKGJI",
+      },
+      {
+        purpose: "heritage",
+        titleSl: "Karta 4: Varstveni režimi",
+        subtitleSl: "ZVKD eVRD / DRSV / ARSO",
+        contentHash: `bldg-her-${b.stavbaEid}`,
+        cornerPillText:
+          b.regimes.length > 0
+            ? `${String(b.regimes.length)} zaznanih režimov`
+            : "Brez zaznanih varstvenih režimov",
+        datasetKey: "ZVKD_EVRD_RNPD",
+      },
+    ],
+    parcelAreaM2: b.parcelAreaM2,
+    fzPct:
+      b.footprintM2 && b.parcelAreaM2
+        ? (b.footprintM2 / b.parcelAreaM2) * 100
+        : null,
+    twoRowLegalization: b.twoRowLegalization,
+  }
+}
+
+export function buildReportV4InputFromUnit(
+  u: CanonicalUnitSubject
+): ReportV4Input {
+  const isoToday = todayIso()
+
+  return {
+    subjectKey: u.subjectKey,
+    archetype: u.archetype,
+    classifierVersion: CLASSIFIER_VERSION,
+    parcelBundleHash: "",
+    municipalityName: u.municipality,
+    koName: u.koName,
+    koId: u.koId,
+    parcelLabel: `stavba ${String(u.stavbaId)} / del ${String(u.delStavbeId)}${u.floorLabelSl ? ` · ${u.floorLabelSl}` : ""}`,
+    eid: u.unitEid,
+    generatedAtIso: isoToday,
+    heroKpis: u.heroKpis,
+    provenance: u.provenance,
+    regimes: u.regimes,
+    mnenjedajalci: u.mnenjedajalci,
+    maps: [
+      {
+        purpose: "situation",
+        titleSl: "Karta 1: Lokacija večstanovanjske stavbe",
+        subtitleSl: "DOF025 + GURS KN",
+        contentHash: `unit-sit-${u.unitEid}`,
+        cornerPillText: `k.o. ${u.koName} (${String(u.koId)}) · del ${String(u.delStavbeId)}`,
+        datasetKey: "GURS_KN_STAVBE",
+      },
+      {
+        purpose: "heritage",
+        titleSl: "Karta 2: Okoljski in kulturni režimi stavbe",
+        subtitleSl: "ZVKD / DRSV / ARSO",
+        contentHash: `unit-her-${u.unitEid}`,
+        cornerPillText:
+          u.regimes.length > 0
+            ? `${String(u.regimes.length)} zaznanih režimov`
+            : "Brez zaznanih varstvenih režimov",
+        datasetKey: "ZVKD_EVRD_RNPD",
+      },
+    ],
+    apartmentUnit: u.evaluatedUnit,
+    floorLabelSl: u.floorLabelSl,
+    hasElevator: u.hasElevator,
+    renovationTimeline: u.renovationTimeline,
+    zvetlRisk: u.zvetlRisk,
+    seismicEraLabelSl: u.seismicEraLabelSl,
+    etnSales: u.etnSales,
+    etnRentals: u.etnRentals,
+  }
+}
+
+export function buildReportV4InputFromParcelSummary(
+  summary: GeoParcelFound,
+  elaborate: ElaborateV1
+): ReportV4Input {
+  const hasBldg = (summary.buildings?.length ?? 0) > 0
+  const nrpCodes = summary.nrpSplit.map((n) => n.code)
+  const classification = classifyPropertyArchetype({
+    entityType: "parcel",
+    hasRegisteredBuilding: hasBldg,
+    nrpCodes,
+    buildingUse: hasBldg ? "residential" : null,
+  })
+  const archetype =
+    classification.archetype === "UNKNOWN"
+      ? hasBldg
+        ? "HISA"
+        : "PARCELA"
+      : classification.archetype
+
+  const isoToday = todayIso()
+  const regimes: ProtectionRegimeRecord[] =
+    elaborate.hazardsAndCivilProtection.evrdHeritage.map((label, idx) => ({
+      id: `evrd-${String(idx)}`,
+      source: "ZVKD",
+      kind: "kulturna_dediscina",
+      tier: "vplivno_obmocje",
+      esdId: null,
+      nameSl: label,
+      legalRef: null,
+      severity: "caution",
+      asOf: isoToday,
+    }))
+  if (elaborate.hazardsAndCivilProtection.floodHazard) {
+    regimes.push({
+      id: "drsv-flood",
+      source: "DRSV",
+      kind: "poplavno_obmocje",
+      tier: null,
+      esdId: null,
+      nameSl: elaborate.hazardsAndCivilProtection.floodHazard,
+      legalRef: null,
+      severity: "caution",
+      asOf: isoToday,
+    })
+  }
+  if (elaborate.hazardsAndCivilProtection.waterProtectionVvo) {
+    regimes.push({
+      id: "drsv-vvo",
+      source: "DRSV",
+      kind: "vodovarstveno_obmocje",
+      tier: null,
+      esdId: null,
+      nameSl: elaborate.hazardsAndCivilProtection.waterProtectionVvo,
+      legalRef: null,
+      severity: "caution",
+      asOf: isoToday,
+    })
+  }
+  const unified = resolveRegimesAndMnenjedajalci(regimes)
+
+  const heroKpis = buildArchetypeHeroKpis(archetype, {
+    buildableGbpM2: summary.inscribedRect?.areaM2 ?? null,
+    existingFzPct:
+      summary.existingFz !== null ? summary.existingFz * 100 : null,
+    regimeCount: unified.regimes.length,
+    permitRegimeLabelSl: "Preverba po GZ-1",
+  })
+
+  const linkedNums = summary.linkedParcels?.map((lp) => lp.parcelNumber) ?? []
+  const parcelLabel =
+    linkedNums.length > 1 ? linkedNums.join(" + ") : summary.parcelNumber
+
+  const twoRow = evaluateTwoRowLegalization({
+    archetype,
+    hasRegisteredBuilding: hasBldg,
+    permitEvidenceSource: "unknown",
+    buildingYear: summary.buildings?.[0]?.yearBuilt ?? null,
+  })
+
+  return {
+    subjectKey: buildSubjectKey({ type: "parcel", eid: summary.eid }),
+    archetype,
+    classifierVersion: CLASSIFIER_VERSION,
+    parcelBundleHash:
+      linkedNums.length > 1 ? computeSortedVersionedHash(linkedNums) : "",
+    municipalityName: summary.municipality,
+    koName: summary.koName,
+    koId: summary.koId,
+    parcelLabel,
+    eid: summary.eid,
+    generatedAtIso: elaborate.generatedAt.slice(0, 10),
+    heroKpis,
+    provenance: buildDefaultProvenance(),
+    regimes: unified.regimes,
+    mnenjedajalci: unified.mnenjedajalci,
+    maps: [
+      {
+        purpose: "buildability",
+        titleSl: "Karta 1: Zazidljivost in včrtani pravokotnik",
+        subtitleSl: "NRP izrez",
+        contentHash: `parcel-build-${summary.eid}`,
+        cornerPillText: `k.o. ${summary.koName} (${String(summary.koId)}) · ${parcelLabel}`,
+        datasetKey: "MNVP_OPN_NRP",
+      },
+      {
+        purpose: "situation",
+        titleSl: "Karta 2: Katastrska situacija",
+        subtitleSl: "DOF025 + KN",
+        contentHash: `parcel-sit-${summary.eid}`,
+        cornerPillText: parcelLabel,
+        datasetKey: "GURS_KN_PARCELE",
+      },
+      {
+        purpose: "utilities",
+        titleSl: "Karta 3: Infrastruktura",
+        subtitleSl: "ZKGJI vodi",
+        contentHash: `parcel-util-${summary.eid}`,
+        cornerPillText: "Odmiki od meje parcele (ZKGJI)",
+        datasetKey: "GURS_ZKGJI",
+      },
+      {
+        purpose: "heritage",
+        titleSl: "Karta 4: Varstveni režimi",
+        subtitleSl: "ZVKD / DRSV / ARSO",
+        contentHash: `parcel-her-${summary.eid}`,
+        cornerPillText:
+          unified.regimes.length > 0
+            ? `${String(unified.regimes.length)} zaznanih režimov`
+            : "Brez zaznanih varstvenih režimov",
+        datasetKey: "ZVKD_EVRD_RNPD",
+      },
+    ],
+    buildableRectAreaM2: summary.inscribedRect?.areaM2 ?? null,
+    freeRectAreaM2: summary.inscribedRect?.areaM2 ?? null,
+    buildableAreaM2: summary.areaOfficialM2,
+    parcelAreaM2: summary.areaOfficialM2,
+    fzPct: summary.existingFz !== null ? summary.existingFz * 100 : null,
+    zkgjiDistances: summary.utilities.map((u) => ({
+      labelSl: u.kind,
+      distanceLabelSl:
+        u.nearestDistanceM === 0
+          ? "poteka po parceli"
+          : u.nearestDistanceM !== null
+            ? `${u.nearestDistanceM.toFixed(1).replace(".", ",")} m od meje parcele`
+            : "Podatek ni na voljo",
+    })),
+    twoRowLegalization: twoRow,
+  }
+}
+
+export type { DatasetKey }

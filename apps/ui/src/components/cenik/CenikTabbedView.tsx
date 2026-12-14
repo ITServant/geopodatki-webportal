@@ -6,6 +6,7 @@ import {
   type PriceVersionDisplay,
 } from "@itservant/mod-ops"
 import { Check } from "lucide-react"
+import { useSearchParams } from "next/navigation"
 import { useState } from "react"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
@@ -37,6 +38,19 @@ export function CenikTabbedView({
   const sortedBusinessPlans = [...businessPlans].sort(
     (a, b) => a.amountEur - b.amountEur
   )
+  const searchParams = useSearchParams()
+  const archetypeParam = searchParams.get("archetype")?.toUpperCase() ?? ""
+  const isApartmentCheckout = archetypeParam === "STANOVANJE"
+
+  const visibleConsumerItems = sortedConsumerItems.filter((item) => {
+    if (item.sku === "summary_free") return false
+    if (isApartmentCheckout) {
+      return item.sku === "pdf_report"
+    }
+
+    return true
+  })
+
   const [activeTab, setActiveTab] = useState<CenikTab>(initialTab)
   const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">(
     "monthly"
@@ -150,79 +164,89 @@ export function CenikTabbedView({
             <div
               role="radiogroup"
               aria-label="Plačljivi paketi za zasebnike"
-              className="grid grid-cols-1 gap-6 pt-3 md:grid-cols-2 lg:grid-cols-4"
+              className={`grid grid-cols-1 gap-6 pt-3 ${
+                isApartmentCheckout
+                  ? "mx-auto max-w-md"
+                  : "md:grid-cols-2 lg:grid-cols-4"
+              }`}
             >
-              {sortedConsumerItems
-                .filter((item) => item.sku !== "summary_free")
-                .map((item) => {
-                  const selected = selectedConsumerSku === item.sku
+              {visibleConsumerItems.map((item) => {
+                const selected = selectedConsumerSku === item.sku
+                const isPdfReport = item.sku === "pdf_report"
+                const featuresToShow = isPdfReport
+                  ? [
+                      "Pokriva parcele, hiše in stanovanja (etažna lastnina)",
+                      "ETN primerljivi posli, ZVKD kulturna dediščina, ZVEtL, EI in GZ-1/GZ-1C",
+                      ...item.featuresSl,
+                    ]
+                  : item.featuresSl
 
-                  return (
-                    <div
-                      key={item.sku}
-                      role="radio"
-                      aria-checked={selected}
-                      tabIndex={0}
-                      onClick={() => {
-                        setSelectedConsumerSku(item.sku)
+                return (
+                  <div
+                    key={item.sku}
+                    role="radio"
+                    aria-checked={selected}
+                    tabIndex={0}
+                    onClick={() => {
+                      setSelectedConsumerSku(item.sku)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" && e.key !== " ") return
+                      e.preventDefault()
+                      setSelectedConsumerSku(item.sku)
+                    }}
+                    className={`gp-price relative flex cursor-pointer flex-col justify-between rounded-2xl border bg-[var(--gp-surface)] p-6 shadow-sm transition ${
+                      selected
+                        ? "border-[var(--gp-accent-strong)] ring-2 ring-[var(--gp-accent-strong)]/25"
+                        : item.highlighted
+                          ? "border-[var(--gp-accent)] ring-1 ring-[var(--gp-accent)]/30 hover:border-[var(--gp-accent-strong)]"
+                          : "border-[var(--gp-line)] hover:border-[var(--gp-accent)]"
+                    }`}
+                  >
+                    {item.highlighted ? (
+                      <span className="absolute -top-3 left-5 rounded-full bg-[var(--gp-accent)] px-3 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--gp-accent-contrast)] shadow-sm">
+                        {item.highlightBadgeSl ?? "Najbolj priljubljeno"}
+                      </span>
+                    ) : null}
+                    <div>
+                      <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+                        {item.nameSl}
+                      </h2>
+                      <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
+                        {formatEur(item.amountEur)}{" "}
+                        <span className="text-sm font-normal text-[var(--gp-ink-muted)]">
+                          {isApartmentCheckout ? "/ stanovanje" : "/ parcelo"}
+                        </span>
+                      </p>
+                      <ul className="mt-4 list-none space-y-2 text-sm text-[var(--gp-ink-muted)]">
+                        {featuresToShow.map((feat) => (
+                          <li key={feat} className="flex items-start gap-2">
+                            <Check
+                              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-status-ok)]"
+                              aria-hidden="true"
+                            />
+                            <span>{feat}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <Link
+                      href={`/?sku=${item.sku}`}
+                      onClick={(e) => {
+                        e.stopPropagation()
                       }}
-                      onKeyDown={(e) => {
-                        if (e.key !== "Enter" && e.key !== " ") return
-                        e.preventDefault()
-                        setSelectedConsumerSku(item.sku)
-                      }}
-                      className={`gp-price relative flex cursor-pointer flex-col justify-between rounded-2xl border bg-[var(--gp-surface)] p-6 shadow-sm transition ${
-                        selected
-                          ? "border-[var(--gp-accent-strong)] ring-2 ring-[var(--gp-accent-strong)]/25"
-                          : item.highlighted
-                            ? "border-[var(--gp-accent)] ring-1 ring-[var(--gp-accent)]/30 hover:border-[var(--gp-accent-strong)]"
-                            : "border-[var(--gp-line)] hover:border-[var(--gp-accent)]"
+                      className={`mt-6 inline-flex justify-center rounded-full px-4 py-2 text-sm font-semibold transition ${
+                        item.highlighted
+                          ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
+                          : "border border-stone-300 bg-white text-stone-900 hover:bg-stone-50"
                       }`}
                     >
-                      {item.highlighted ? (
-                        <span className="absolute -top-3 left-5 rounded-full bg-[var(--gp-accent)] px-3 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--gp-accent-contrast)] shadow-sm">
-                          {item.highlightBadgeSl ?? "Najbolj priljubljeno"}
-                        </span>
-                      ) : null}
-                      <div>
-                        <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
-                          {item.nameSl}
-                        </h2>
-                        <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
-                          {formatEur(item.amountEur)}{" "}
-                          <span className="text-sm font-normal text-[var(--gp-ink-muted)]">
-                            / parcelo
-                          </span>
-                        </p>
-                        <ul className="mt-4 list-none space-y-2 text-sm text-[var(--gp-ink-muted)]">
-                          {item.featuresSl.map((feat) => (
-                            <li key={feat} className="flex items-start gap-2">
-                              <Check
-                                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-status-ok)]"
-                                aria-hidden="true"
-                              />
-                              <span>{feat}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      <Link
-                        href={`/?sku=${item.sku}`}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                        }}
-                        className={`mt-6 inline-flex justify-center rounded-full px-4 py-2 text-sm font-semibold transition ${
-                          item.highlighted
-                            ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
-                            : "border border-stone-300 bg-white text-stone-900 hover:bg-stone-50"
-                        }`}
-                      >
-                        Izberite na zemljevidu
-                      </Link>
-                    </div>
-                  )
-                })}
+                      Izberite na zemljevidu
+                    </Link>
+                  </div>
+                )
+              })}
             </div>
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs text-[var(--gp-ink-muted)]">

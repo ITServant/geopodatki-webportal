@@ -1,0 +1,252 @@
+import type { Metadata } from "next"
+import { notFound } from "next/navigation"
+import type { Locale } from "next-intl"
+import { setRequestLocale } from "next-intl/server"
+
+import { MarcomFooter } from "@/components/elementary/MarcomFooter"
+import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import { resolveBuildingSubject } from "@/lib/canonical-subject"
+import { formatAreaM2, formatDecimalSI } from "@/lib/format-si"
+import { Link } from "@/lib/navigation"
+
+export const dynamic = "force-dynamic"
+
+interface PageProps {
+  params: Promise<{ locale: Locale; ko: string; stavba: string }>
+  searchParams?: Promise<{ parcels?: string }>
+}
+
+export async function generateMetadata({
+  params,
+}: PageProps): Promise<Metadata> {
+  const { ko, stavba } = await params
+
+  return {
+    title: `Stavba ${stavba}, k.o. ${ko} | geopodatki.si`,
+    description: `Katastrski in prostorski povzetek za stavbo ${stavba} v k.o. ${ko}: varstveni režimi, ZVKD/DRSV, GZ-1/GZ-1C status in poročilo.`,
+  }
+}
+
+export default async function CanonicalBuildingPage({
+  params,
+  searchParams,
+}: PageProps) {
+  const { locale, ko, stavba } = await params
+  const resolvedSearch = searchParams ? await searchParams : {}
+  const parcelsRaw = resolvedSearch.parcels?.trim() ?? ""
+  const bundleParcels = parcelsRaw
+    ? parcelsRaw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : []
+  setRequestLocale(locale)
+
+  const koId = Number(ko)
+  const stavbaId = Number(stavba)
+  if (
+    !Number.isSafeInteger(koId) ||
+    koId <= 0 ||
+    !Number.isSafeInteger(stavbaId) ||
+    stavbaId <= 0
+  ) {
+    notFound()
+  }
+
+  const subject = await resolveBuildingSubject(koId, stavbaId, bundleParcels)
+  if (!subject) {
+    notFound()
+  }
+
+  const pdfHref = `/stavba/${String(koId)}/${String(stavbaId)}/dokument.pdf${parcelsRaw ? `?parcels=${encodeURIComponent(parcelsRaw)}` : ""}`
+  const cenikHref = `/cenik?archetype=${subject.archetype}&subject=${encodeURIComponent(subject.subjectKey)}`
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[var(--gp-paper)] text-[var(--gp-ink)]">
+      <MarcomHeader />
+      <main className="mx-auto w-full max-w-[1160px] flex-1 px-4 py-8 sm:px-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--gp-ink-muted)]">
+          <Link
+            href="/zemljevid"
+            className="font-medium text-[var(--gp-accent-strong)] hover:underline"
+          >
+            ← Nazaj na zemljevid
+          </Link>
+          <span className="font-mono">{subject.subjectKey}</span>
+        </div>
+
+        <section className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-paper-elevated)] p-6 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold tracking-wider text-[var(--gp-accent-strong)] uppercase">
+                Stavba · {subject.archetype}
+              </p>
+              <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+                Stavba št. {String(subject.stavbaId)}, k.o. {subject.koName} (
+                {String(subject.koId)})
+              </h1>
+              <p className="mt-1 text-sm text-[var(--gp-ink-muted)]">
+                Občina {subject.municipality}
+                {subject.parcelNumber
+                  ? ` · Katastrska parcela stavbe: ${subject.parcelNumber}`
+                  : ""}
+                {subject.yearBuilt
+                  ? ` · Leto izgradnje: ${String(subject.yearBuilt)}`
+                  : ""}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={pdfHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center rounded-lg bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-white hover:opacity-95"
+              >
+                Prenesi PDF poročilo (v4)
+              </a>
+              <Link
+                href={cenikHref}
+                className="inline-flex items-center rounded-lg border border-[var(--gp-border)] bg-[var(--gp-paper)] px-4 py-2 text-sm font-medium hover:bg-black/5"
+              >
+                Paketi in cenik
+              </Link>
+            </div>
+          </div>
+
+          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+            {subject.heroKpis.map((kpi) => (
+              <div
+                key={kpi.key}
+                className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-paper)] p-4"
+              >
+                <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
+                  {kpi.labelSl}
+                </p>
+                <p className="mt-1 text-xl font-bold">{kpi.valueFormatted}</p>
+              </div>
+            ))}
+          </div>
+
+          {subject.isUserScopedBundle && subject.bundleBannerSl && (
+            <div className="mt-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+              <p className="font-semibold">{subject.bundleBannerSl}</p>
+              <p className="mt-1">
+                {subject.bundleSectionTitleSl}:{" "}
+                {subject.bundleParcelNumbers.join(", ")}
+              </p>
+            </div>
+          )}
+        </section>
+
+        <section className="mt-6 grid gap-6 md:grid-cols-2">
+          <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-paper-elevated)] p-5">
+            <h2 className="text-lg font-semibold">
+              Katastrski podatki in teren
+            </h2>
+            <dl className="mt-3 space-y-2 text-sm">
+              <div className="flex justify-between border-b border-[var(--gp-border)] pb-1.5">
+                <dt className="text-[var(--gp-ink-muted)]">
+                  Tlorisna površina stavbe
+                </dt>
+                <dd className="font-medium">
+                  {subject.footprintM2 !== null
+                    ? formatAreaM2(subject.footprintM2)
+                    : "—"}
+                </dd>
+              </div>
+              <div className="flex justify-between border-b border-[var(--gp-border)] pb-1.5">
+                <dt className="text-[var(--gp-ink-muted)]">
+                  Površina parcele stavbe
+                </dt>
+                <dd className="font-medium">
+                  {subject.parcelAreaM2 !== null
+                    ? formatAreaM2(subject.parcelAreaM2)
+                    : "—"}
+                </dd>
+              </div>
+              <div className="flex justify-between border-b border-[var(--gp-border)] pb-1.5">
+                <dt className="text-[var(--gp-ink-muted)]">
+                  Število delov stavbe
+                </dt>
+                <dd className="font-medium">{String(subject.unitsCount)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[var(--gp-ink-muted)]">
+                  Nadmorska višina / naklon (DMR)
+                </dt>
+                <dd className="font-medium">
+                  {subject.terrain.elevationM !== null
+                    ? `${formatDecimalSI(subject.terrain.elevationM, 1)} m`
+                    : "—"}
+                  {subject.terrain.slopePct !== null
+                    ? ` · ${formatDecimalSI(subject.terrain.slopePct, 1)} %`
+                    : ""}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-paper-elevated)] p-5">
+            <h2 className="text-lg font-semibold">
+              Varstveni režimi in mnenjedajalci (
+              {String(subject.regimes.length)})
+            </h2>
+            {subject.regimes.length === 0 ? (
+              <p className="mt-3 text-sm text-[var(--gp-ink-muted)]">
+                Na obravnavani stavbi ni zaznanih varstvenih režimov.
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-2 text-sm">
+                {subject.regimes.map((r) => (
+                  <li
+                    key={r.id}
+                    className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-paper)] p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold">
+                        {r.source}
+                        {r.tier ? ` · ${r.tier}` : ""}
+                        {r.esdId ? ` (EŠD ${r.esdId})` : ""}
+                      </span>
+                      <span className="rounded bg-black/5 px-2 py-0.5 text-xs">
+                        {r.severity}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[var(--gp-ink-muted)]">
+                      {r.nameSl}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        {subject.twoRowLegalization.applicable && (
+          <section className="mt-6 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-paper-elevated)] p-5">
+            <h2 className="text-lg font-semibold">
+              Preverba gradbenega in uporabnega dovoljenja (stavba pred 2006)
+            </h2>
+            <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+              {subject.twoRowLegalization.claim.disclaimer}
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {subject.twoRowLegalization.rows.map((row) => (
+                <div
+                  key={row.regimeCode}
+                  className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-paper)] p-4"
+                >
+                  <h3 className="text-sm font-semibold">{row.titleSl}</h3>
+                  <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+                    {row.conditionSl}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </main>
+      <MarcomFooter />
+    </div>
+  )
+}

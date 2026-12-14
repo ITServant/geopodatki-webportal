@@ -19,7 +19,7 @@ API ingress and B2B endpoints enforce burst rate limits of `60` / `120` / `300` 
 
 Two production stress-test cases exposed structural gaps in the parcel-centric v1.0 evaluator and PDF renderer:
 
-#### Case A — `k.o. Krakovsko predmestje 1720` (5 Merged Parcels: `19/5 + 19/6 + 19/3 + 19/4 + 19/1`)
+#### Case A — `Mestni trg 1, Ljubljana` (`k.o. 9999` synthetic 5-parcel cluster: `101/1 + 101/2 + 101/3 + 101/4 + 101/5`)
 
 An urban historic-zone residential property in Ljubljana consisting of a legally rebuilt 2003 house spanning 5 merged cadastre parcels within a ZVKD cultural heritage monument zone and mixed land-use zoning (`58 %` `10110` residential, `42 %` `10530` protected historic gardens). Stress testing exposed **7 concrete defects**:
 
@@ -31,7 +31,7 @@ An urban historic-zone residential property in Ljubljana consisting of a legally
 6. **Missing MOL OPN EUP Clauses:** Municipal spatial plan (OPN) _Enota urejanja prostora_ (EUP) rules for Ljubljana (`MOL`) were absent from the zoning narrative.
 7. **5-Parcel Header/Footer Truncation:** Long merged-parcel lists overflowed the PDF header/footer layout, truncating page numbering to `"Stran  od 10"`.
 
-#### Case B — `Poljanski nasip 30, Ljubljana — 6. nadstropje` (Multi-Unit Apartment Block)
+#### Case B — `Dunajska cesta 100, Ljubljana` (Multi-Unit Apartment Block)
 
 A condominium unit (_etažna lastnina_, `SI.GURS.KN:DELI_STAVB`) in a multi-story apartment building. Over `50 %` of Slovenian residential real estate transactions are apartments, yet the parcel-first pipeline surfaced irrelevant land-development noise (`Včrtani pravokotnik`, `FZ`, `ZKGJI` connection cost, `DXF` parcel sketch, `GZ-1C` single-house legalization) while omitting the metrics apartment buyers and appraisers actually need:
 
@@ -119,8 +119,8 @@ All design shifts between v1.0 and v1.1 are recorded as formal Architectural Dec
 - **External Architecture Review Critique:** Query parameters canonicalize poorly for search engines, collide in caches, and conflate legally distinct cadastre entities (`Parcel` vs. `Building` vs. `BuildingUnit`). Additionally, Slovenian _Register prostorskih enot_ (RPE) stops at _hišna številka_ and apartment doors rarely display GURS `del stavbe` numbers.
 - **Adopted Resolution:**
   1. Adopt a universal join key `subject_key = '{type}:{eid}'`:
-     - `parcel:1720-19/5`
-     - `building:1720-198`
+     - `parcel:9999-101/1`
+     - `building:9999-100`
      - `unit:1728-452-18`
      - Internal `property:<hash>` for vacant multi-parcel clusters.
        Persist `subject_key` across entitlements, Stripe metadata, `cadastre.report_cache`, `ops.order_ext`, RustFS PDF paths, and API responses.
@@ -234,8 +234,8 @@ All design shifts between v1.0 and v1.1 are recorded as formal Architectural Dec
   Pure domain engine in `packages/mod-cadastre`: universal `subject_key`, `classifyPropertyArchetype()` + `200`-subject golden test suite (`100 %` agreement, `UNKNOWN` operator fallback), `ADR-01` (remove GZ-1C hero KPI, two-row `< 2006` permit/legalization block), `ADR-02` (single-chain buildable clipping `free <= full`, boundary `ST_Distance`), `ADR-03` (`fn_regimes` ZVKD unification), `ADR-08` (lean dataset-level `provenance` + per-claim metadata + freshness guard), `PROSTORI` completeness degradation, 4-condition `ZVEtL`, and 3-tier ETN confidence (`high` / `medium` / `low`). Composable 3-pass PDF v4 (`Block` + `Section` + `ReportTemplate`, `Appendix A`, 5-parcel header/footer fix, `INV-01`..`INV-09`, content-addressed `cadastre.report_cache`, immutable `DOF025` tiles) — built once.
 - **Sprint `S53` — Canonical UI Routes, 2-Step Unit Selector & Entitlement Gate:**
   `apps/ui` canonical routes (`/stavba/{ko}/{stavba}`, `/stanovanje/{ko}/{stavba}/{del}`, `301` redirects from legacy merged URLs and `/predogled` aliases), `GET /api/buildings/{eid}/units` + 2-step floor/area selector (`nadstropje`, `uporabna` vs. `neto m²`, `PROSTORI` room breakdown, `prostori_completeness`, area filter, `ID znak` escape hatch), explicit user-confirmed parcel bundle (`building:{eid}+parcels:<hash>`), archetype-aware `/povzetek` / `/analiza` / `/cenik`, and SKU × Archetype double entitlement gate (`ADR-07`).
-- **Sprint `S54` — Content Rollout, Admin `Šifranti`, Sandbox E2E, Coolify Deploy & Go-Live:**
-  Update `/slovar` (7 new entries) + publish 2 flagship `/vodnik` guides, add Admin `:3003` _Šifranti in pregled_ (`cadastre.nrp_class`, `OPN EUP` `needs_review` alerts, archetype analytics), run full end-to-end sandbox verification across all 5 archetypes, execute sequential Coolify deploy, and switch `PAYMENT_MODE=live` + `sk_live_...` + `MINIMAX_ENABLED=true`.
+- **Sprint `S54` — Content Rollout, `/predlogi` + `/kontakt` Refinement, Admin `Šifranti`, Sandbox E2E, Coolify Deploy & Go-Live:**
+  Update `/slovar` (7 new entries) + publish 2 flagship `/vodnik` guides, refine `/predlogi` and `/kontakt` conversion/feedback flows, add Admin `:3003` _Šifranti in pregled_ (`cadastre.nrp_class`, `OPN EUP` `needs_review` alerts, archetype analytics), run full end-to-end sandbox verification across all 5 archetypes, execute sequential Coolify deploy, and switch `PAYMENT_MODE=live` + `sk_live_...` + `MINIMAX_ENABLED=true`.
 
 ---
 

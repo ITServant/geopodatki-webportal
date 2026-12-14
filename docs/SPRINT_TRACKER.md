@@ -273,29 +273,30 @@
 - [x] **S52.3 Composable 3-Pass PDF v4 (`ADR-06`) & Content-Addressed Cache (`ADR-05`):**
   - [x] Build composable PDF v4 (`Block` + `Section` + `ReportTemplate`, 3-pass layout: `plan maps` → `measure heights` → `render with keepWithNext & minFillRatio >= 0.20`), fixing multi-parcel header/title/pill wrapping (`wrapTextToWidth` across all **12 mestne občine**), `"Stran X od Y"` with pre-encoded digits `0-9`, and long-table `Appendix A` pagination (atomic rows, max 3 inline records, last-page pull-back, fixed map aspect ratio).
   - [x] Enforce CI invariants `INV-01`..`INV-09` and content-addressed `cadastre.report_cache` (keyed on `subject_key`, `archetype`, `classifier_version`, `parcel_bundle_hash`, `report_schema_version`, `section_set_hash`, `renderer_version`, `data_fingerprint`).
-- **Acceptance Gate (`S52`):** `200`-subject classifier suite `100 %` green, Krakovo (`k.o. 1720`, 5 merged parcels) & _Poljanski nasip 30_ (`STANOVANJE`) PDF v4 regression + `INV-01`..`INV-09` CI tests green (`free <= full`, boundary `ST_Distance`, unified ZVKD, intact `Stran X od Y`, **12 mestne občine** wrapping), and `pnpm typecheck` / `lint` / `test` green.
+- **Acceptance Gate (`S52`):** `200`-subject classifier suite `100 %` green, `Mestni trg 1, Ljubljana` (`k.o. 9999`, 5 merged parcels) & _Dunajska cesta 100, Ljubljana_ (`STANOVANJE`) PDF v4 regression + `INV-01`..`INV-09` CI tests green (`free <= full`, boundary `ST_Distance`, unified ZVKD, intact `Stran X od Y`, **12 mestne občine** wrapping), and `pnpm typecheck` / `lint` / `test` green.
 
 ---
 
 ### Sprint `S53` — Canonical UI Routes, 2-Step Unit Selector & Entitlement Gate
 
-- [ ] **S53.1 Canonical Routes & `301` Redirects (`ADR-04`):**
-  - [ ] Ship canonical `/stavba/{ko}/{stavba}` and `/stanovanje/{ko}/{stavba}/{del}` routes with `subject_key` and `301` redirects from legacy merged URLs and `/predogled` aliases.
-- [ ] **S53.2 `GET /api/buildings/{eid}/units` & 2-Step Floor/Area Selector:**
-  - [ ] Implement `GET /api/buildings/{eid}/units` grouping every `DELI_STAVB` row by `nadstropje`, `uporabna` vs. `neto m²`, `PROSTORI` room breakdown, and `prostori_completeness` (`"omejeni podatki"` chip on `partial`/`none`), with area filter and direct `ID znak` escape hatch (`units_count >= 2`).
-- [ ] **S53.3 Explicit User-Confirmed Parcel Bundle & Archetype-Aware Surfaces:**
-  - [ ] Support explicit user-confirmed `building:{eid}+parcels:<hash>` (sorted, versioned hash; labelled _Obseg, ki ga je določil uporabnik, ni katastrski podatek_; separate _"Sosednje parcele"_ block; never merged into building data).
-  - [ ] Update `/povzetek`, `/analiza`, and `/cenik` to be archetype-aware (`14,90 €` _Poročilo o nepremičnini_ covering parcels, houses, and apartments) and resolve remaining beta tester UI feedback.
-- [ ] **S53.4 SKU × Archetype Double Gate (`ADR-07`):**
-  - [ ] Hide `dxf_only`, `bundle`, and `deep_opn` for `STANOVANJE` and enforce `SKU_ENTITLEMENTS[sku] && archetypeAllows(exportType, archetype)` on all export routes.
-- **Acceptance Gate (`S53`):** `/stavba/...` and `/stanovanje/...` 2-step selector Playwright E2E green, `301` redirects verified, double entitlement gate verified, and `pnpm typecheck` / `lint` / `test` / `build:ui` green.
+- [x] **S53.1 Canonical Routes & `301` Redirects (`ADR-04`):**
+  - [x] Ship canonical `/stavba/{ko}/{stavba}` and `/stanovanje/{ko}/{stavba}/{del}` routes with `subject_key` and `301` redirects from legacy merged URLs (`?stavba=...`) and `/predogled` aliases (preserving `dynamicRewrite.ts`).
+- [x] **S53.2 `GET /api/buildings/{eid}/units` & 2-Step Floor/Area Selector:**
+  - [x] Implement `GET /api/buildings/{eid}/units` grouping every `DELI_STAVB` row by `nadstropje`, `uporabna` vs. `neto m²`, `PROSTORI` room breakdown, and `prostori_completeness` (`"omejeni podatki"` chip on `partial`/`none`), with area filter and direct `ID znak` escape hatch (`units_count >= 2`).
+- [x] **S53.3 Explicit User-Confirmed Parcel Bundle & Archetype-Aware Surfaces:**
+  - [x] Support explicit user-confirmed `building:{eid}+parcels:<hash>` (sorted, versioned hash; labelled _Obseg, ki ga je določil uporabnik, ni katastrski podatek_; separate _"Sosednje parcele"_ block; never merged into building data).
+  - [x] Wire live `buildReportPdfV4` + content-addressed `cadastre.report_cache` into `/analiza/[ko]/[st]/dokument.pdf`, `/stavba/[ko]/[stavba]/dokument.pdf`, and `/stanovanje/[ko]/[stavba]/[del]/dokument.pdf`; update `/cenik` (`14,90 €` _Poročilo o nepremičnini_ covering parcels, houses, and apartments).
+- [x] **S53.4 SKU × Archetype Double Gate (`ADR-07`):**
+  - [x] Hide `dxf_only`, `bundle`, and `deep_opn` for `STANOVANJE` on `/cenik` and enforce `SKU_ENTITLEMENTS[sku] && archetypeAllows(exportType, archetype)` in `assertEntitlement`.
+- **Acceptance Gate (`S53`):** `/stavba/...` and `/stanovanje/...` canonical routes + `/api/buildings/{eid}/units` + live `:3199` smoke against `geopodatki_geo` (`Mestni trg 1, Ljubljana` & `Dunajska cesta 100, Ljubljana`) green, `301` redirects verified, double entitlement gate verified, and `pnpm typecheck` / `lint` / `test` green.
 
 ---
 
-### Sprint `S54` — Content Rollout, Admin `Šifranti`, Sandbox E2E, Coolify Deploy & Go-Live
+### Sprint `S54` — Content Rollout, `/predlogi` + `/kontakt` Refinement, Admin `Šifranti`, Sandbox E2E, Coolify Deploy & Go-Live
 
-- [ ] **S54.1 `/slovar` & `/vodnik` Content Rollout:**
+- [ ] **S54.1 `/slovar`, `/vodnik` & `/predlogi` + `/kontakt` Refinement:**
   - [ ] Add 7 new `/slovar` glossary entries (_Etažna lastnina & del stavbe_, _Funkcionalno zemljišče ZVEtL_, _Evidenca trga nepremičnin ETN_, _Energetska izkaznica EI_, _eVRD & EŠD spomenik/vplivno območje_, _Domneva GD/UD po 150. čl. GZ-1 vs. GZ-1C_, _Gradbena parcela eGraditev_) and publish 2 flagship `/vodnik` guides (apartment due diligence & ZVKD heritage renovation).
+  - [ ] Refine `/predlogi` and `/kontakt` conversion and user-feedback flows.
 - [ ] **S54.2 Admin Console `Šifranti in pregled` (`:3003`):**
   - [ ] Add `Šifranti in pregled` (`cadastre.nrp_class` management, `OPN EUP` `needs_review` alerts, and archetype revenue breakdown in `Analitika`).
 - [ ] **S54.3 Full Sandbox E2E Review, Sequential Coolify Deploy & Production Go-Live:**

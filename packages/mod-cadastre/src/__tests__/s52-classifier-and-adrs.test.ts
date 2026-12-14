@@ -47,9 +47,10 @@ function buildGolden200Subjects(): GoldenSubjectFixture[] {
   const subjects: GoldenSubjectFixture[] = [
     // Explicit flagship cases
     {
-      id: "LJ-KRAKOVO-5PARCEL",
+      id: "LJ-MESTNI-TRG-5PARCEL",
       municipality: "Ljubljana",
-      label: "k.o. Krakovsko predmestje 1720 (19/5+19/6+19/3+19/4+19/1)",
+      label:
+        "Mestni trg 1, Ljubljana (k.o. 9999: 101/1+101/2+101/3+101/4+101/5)",
       input: {
         entityType: "building",
         hasRegisteredBuilding: true,
@@ -59,9 +60,9 @@ function buildGolden200Subjects(): GoldenSubjectFixture[] {
       expected: "HISA",
     },
     {
-      id: "LJ-POLJANSKI-30-6F",
+      id: "LJ-DUNAJSKA-100-APT",
       municipality: "Ljubljana",
-      label: "Poljanski nasip 30, Ljubljana — 6. nadstropje",
+      label: "Dunajska cesta 100, Ljubljana — 2. nadstropje",
       input: {
         entityType: "unit",
         hasRegisteredBuilding: true,
@@ -328,11 +329,11 @@ const GOLDEN_200_SUBJECTS = buildGolden200Subjects()
 
 describe("S52.1 Universal subject_key, 5-Archetype Classifier & ADR-01..08", () => {
   it("builds and parses canonical subject_key variants including user-scoped bundle", () => {
-    expect(buildSubjectKey({ type: "parcel", eid: "1720-19/5" })).toBe(
-      "parcel:1720-19/5"
+    expect(buildSubjectKey({ type: "parcel", eid: "9999-101/1" })).toBe(
+      "parcel:9999-101/1"
     )
-    expect(buildSubjectKey({ type: "building", eid: "1720-198" })).toBe(
-      "building:1720-198"
+    expect(buildSubjectKey({ type: "building", eid: "9999-100" })).toBe(
+      "building:9999-100"
     )
     expect(buildSubjectKey({ type: "unit", eid: "1728-452-18" })).toBe(
       "unit:1728-452-18"
@@ -340,24 +341,24 @@ describe("S52.1 Universal subject_key, 5-Archetype Classifier & ADR-01..08", () 
 
     const propKey1 = buildSubjectKey({
       type: "property",
-      parcelIds: ["19/5", "19/1", "19/6"],
+      parcelIds: ["101/1", "101/5", "101/2"],
     })
     const propKey2 = buildSubjectKey({
       type: "property",
-      parcelIds: ["19/1", "19/6", "19/5"],
+      parcelIds: ["101/5", "101/2", "101/1"],
     })
     expect(propKey1).toMatch(/^property:v1_[0-9a-f]{16}$/)
     expect(propKey1).toBe(propKey2)
 
     const bundled = buildSubjectKey({
       type: "building",
-      eid: "1720-198",
-      bundleParcelIds: ["19/6", "19/5"],
+      eid: "9999-100",
+      bundleParcelIds: ["101/2", "101/1"],
     })
-    expect(bundled).toMatch(/^building:1720-198\+parcels:v1_[0-9a-f]{16}$/)
+    expect(bundled).toMatch(/^building:9999-100\+parcels:v1_[0-9a-f]{16}$/)
     const parsed = parseSubjectKey(bundled)
     expect(parsed.type).toBe("building")
-    expect(parsed.eid).toBe("1720-198")
+    expect(parsed.eid).toBe("9999-100")
     expect(parsed.isUserScopedBundle).toBe(true)
   })
 
@@ -504,7 +505,7 @@ describe("S52.1 Universal subject_key, 5-Archetype Classifier & ADR-01..08", () 
         kind: "kulturni_spomenik",
         tier: "spomenik",
         esdId: "391",
-        nameSl: "Ljubljana - Mestno jedro (Krakovo)",
+        nameSl: "Ljubljana - Mestno jedro (Mestni trg 1)",
         legalRef: "UL RS 45/2014",
         severity: "blocking",
         asOf: "2026-11-01",

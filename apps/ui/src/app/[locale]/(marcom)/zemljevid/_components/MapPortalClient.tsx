@@ -42,6 +42,10 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import {
+  BuildingUnitSelectorModal,
+  type BuildingUnitsPayload,
+} from "@/components/map/BuildingUnitSelectorModal"
+import {
   AddressOmnibox,
   type OmniboxSuggestion,
 } from "@/components/search/AddressOmnibox"
@@ -782,6 +786,8 @@ export function MapPortalClient({
   const [matchedBuildings, setMatchedBuildings] = useState<
     BuildingSummaryItem[] | null
   >(null)
+  const [unitSelectorData, setUnitSelectorData] =
+    useState<BuildingUnitsPayload | null>(null)
   const [matchedLinkedParcels, setMatchedLinkedParcels] = useState<
     LinkedParcelItem[]
   >([])
@@ -1192,6 +1198,24 @@ export function MapPortalClient({
         const data = (await res.json()) as ParcelLookupResult
         setMatchedParcel(data.parcel)
         setMatchedBuildings(data.buildings)
+        const firstBldg = data.buildings[0]
+        if (firstBldg?.stStavbe) {
+          const bldgEid = `${String(data.parcel.koId)}-${String(firstBldg.stStavbe)}`
+          try {
+            const unitsRes = await fetch(
+              `/api/buildings/${encodeURIComponent(bldgEid)}/units`,
+              { signal: lookupAbortRef.current.signal }
+            )
+            if (unitsRes.ok) {
+              const payload = (await unitsRes.json()) as BuildingUnitsPayload
+              if (payload.building.unitsCount >= 2) {
+                setUnitSelectorData(payload)
+              }
+            }
+          } catch {
+            // Non-blocking unit selector check
+          }
+        }
         setMatchedLinkedParcels(data.linkedParcels ?? [])
         setMatchedInscribedRect(data.inscribedRect ?? null)
         setMatchedDejanskaRaba(data.dejanskaRaba ?? [])
@@ -3045,6 +3069,15 @@ export function MapPortalClient({
                 ? "Pripravljam dokument ..."
                 : "Prenesite PDF (brezplačno, brez prijave)"}
             </button>
+            {matchedBuildings?.[0]?.stStavbe ? (
+              <Link
+                href={`/stavba/${String(matchedParcel.koId)}/${String(matchedBuildings[0].stStavbe)}`}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-1.5 text-center text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface)]"
+              >
+                <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Odprite profil stavbe ({String(matchedBuildings[0].stStavbe)})
+              </Link>
+            ) : null}
           </div>
 
           {/* Curiosity-Gap Value Card (no blur boxes) */}
@@ -3882,6 +3915,12 @@ export function MapPortalClient({
           ) : null}
         </main>
       </div>
+      {unitSelectorData ? (
+        <BuildingUnitSelectorModal
+          data={unitSelectorData}
+          onClose={() => setUnitSelectorData(null)}
+        />
+      ) : null}
     </div>
   )
 }

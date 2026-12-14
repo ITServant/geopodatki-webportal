@@ -27,7 +27,38 @@ const ROUTE_LEAF_SEGMENTS = new Set([
 const LEGACY_PDF_DASH_RE =
   /^(\/(?:sl|de|en))?\/povzetek\/(\d+)\/([^/]+)-pdf\/?$/
 
+const PREDOGLED_ALIAS_RE = /^(\/(?:sl|de|en))?\/predogled(?:\/(.*))?\/?$/
+
+const POVZETEK_BUILDING_PARAM_RE =
+  /^(\/(?:sl|de|en))?\/povzetek\/(\d+)\/([^/]+)\/?$/
+
 function normalizeSubparcelSlash(req: NextRequest): NextResponse | null {
+  const predogledMatch = PREDOGLED_ALIAS_RE.exec(req.nextUrl.pathname)
+  if (predogledMatch) {
+    const [, localePrefix = "", rest = ""] = predogledMatch
+    const url = req.nextUrl.clone()
+    url.pathname = rest
+      ? `${localePrefix}/povzetek/${rest}`
+      : `${localePrefix}/zemljevid`
+
+    return NextResponse.redirect(url, 301)
+  }
+
+  const stavbaParam = req.nextUrl.searchParams.get("stavba")?.trim()
+  if (stavbaParam) {
+    const povMatch = POVZETEK_BUILDING_PARAM_RE.exec(req.nextUrl.pathname)
+    if (povMatch) {
+      const [, localePrefix = "", ko] = povMatch
+      if (ko) {
+        const url = req.nextUrl.clone()
+        url.pathname = `${localePrefix}/stavba/${ko}/${encodeURIComponent(stavbaParam)}`
+        url.searchParams.delete("stavba")
+
+        return NextResponse.redirect(url, 301)
+      }
+    }
+  }
+
   const legacyPdfMatch = LEGACY_PDF_DASH_RE.exec(req.nextUrl.pathname)
   if (legacyPdfMatch) {
     const [, localePrefix = "", ko, st] = legacyPdfMatch

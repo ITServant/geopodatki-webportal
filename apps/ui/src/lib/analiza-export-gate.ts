@@ -4,6 +4,7 @@ import {
   type GeoSqlClient,
   type ParcelReportV1,
   PartialHazardAdapter,
+  type PropertyArchetype,
   resolveDeepOpnForParcel,
   resolveDrsvAndMkHazards,
   type ElaborateV1,
@@ -176,6 +177,17 @@ export function getAllowedSkusForArtifact(
     .map(([sku]) => sku)
 }
 
+export function archetypeAllows(
+  artifact: EntitlementArtifact,
+  archetype?: PropertyArchetype | null
+): boolean {
+  if (archetype === "STANOVANJE") {
+    return artifact === "pdf_report" || artifact === "analiza_web"
+  }
+
+  return true
+}
+
 export interface EntitlementPrincipal {
   orderId: string | null
   parcelKey?: string
@@ -187,7 +199,10 @@ export interface EntitlementPrincipal {
 export interface AssertEntitlementResult {
   allowed: boolean
   status: 200 | 402 | 403
-  reason?: "PAYMENT_REQUIRED" | "MISSING_ARTIFACT_ENTITLEMENT"
+  reason?:
+    | "PAYMENT_REQUIRED"
+    | "MISSING_ARTIFACT_ENTITLEMENT"
+    | "ARCHETYPE_FORBIDDEN_ARTIFACT"
   upgradePromptSl?: string
   updatedPromoCookie?: string
 }
@@ -195,8 +210,19 @@ export interface AssertEntitlementResult {
 export async function assertEntitlement(
   principal: EntitlementPrincipal,
   artifact: EntitlementArtifact,
-  parcelEid: string
+  parcelEid: string,
+  archetype?: PropertyArchetype | null
 ): Promise<AssertEntitlementResult> {
+  if (!archetypeAllows(artifact, archetype)) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "ARCHETYPE_FORBIDDEN_ARTIFACT",
+      upgradePromptSl:
+        "Izvoz DXF, GPKG ali globinskega OPN za etažno lastnino (stanovanje) ni na voljo.",
+    }
+  }
+
   const allowedSkus = getAllowedSkusForArtifact(artifact)
   const check = await checkAnalizaEntitlement({
     orderId: principal.orderId,

@@ -9,14 +9,17 @@ import {
 } from "@/lib/analiza-export-gate"
 import { fetchAtlasLayerSnapshots } from "@/lib/atlas-snapshots"
 import { getSessionSSR } from "@/lib/auth"
+import { buildReportV4InputFromParcelSummary } from "@/lib/canonical-subject"
 import { fetchDofParcelSnapshot } from "@/lib/dof-parcel-snapshot"
+import { getGeoPool } from "@/lib/geo-db"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 import { getObjectBuffer, putObjectBuffer } from "@/lib/s3-storage"
 import {
-  buildUnicodeAnalizaPdf,
+  buildReportPdfV4,
   type PartnerBrandPdfConfig,
+  type ReportCacheSqlClient,
 } from "@/lib/unicode-analiza-pdf"
 
 function safeDecode(raw: string): string {
@@ -179,9 +182,9 @@ export async function GET(
     .digest("hex")
 
   const cacheKey = createHash("sha256")
-    .update(`${contentSeed}:${partnerInfo.brandHash}:v3`)
+    .update(`${contentSeed}:${partnerInfo.brandHash}:v4`)
     .digest("hex")
-  const s3CacheKey = `pdf/v3/${cacheKey}.pdf`
+  const s3CacheKey = `pdf/v4/${cacheKey}.pdf`
 
   let pdfBytes: Uint8Array | null = null
   try {
@@ -194,18 +197,9 @@ export async function GET(
   }
 
   if (!pdfBytes) {
-    const built = await buildUnicodeAnalizaPdf(summary, elaborate, {
-      brand: partnerInfo.brand,
-      parcelReport,
-      dofPngBytes: dofSnapshot?.pngBytes ?? null,
-      dofBbox: dofSnapshot?.bbox ?? null,
-      atlasSnapshots,
-      drsvHazards: spatialExtras.drsvHazards,
-      opnDecreeArticles: spatialExtras.opnArticles,
-      opnEupCode: spatialExtras.opnEupCode,
-      opnEupName: spatialExtras.opnEupName,
-      opnParameters: spatialExtras.opnParameters,
-    })
+    const geoPool = getGeoPool() as unknown as ReportCacheSqlClient | null
+    const v4Input = buildReportV4InputFromParcelSummary(summary, elaborate)
+    const built = await buildReportPdfV4(v4Input, { cacheDb: geoPool })
     pdfBytes = built.pdfBytes
     try {
       await putObjectBuffer(s3CacheKey, pdfBytes, "application/pdf")

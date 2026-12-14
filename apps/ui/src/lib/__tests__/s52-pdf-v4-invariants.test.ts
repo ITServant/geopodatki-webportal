@@ -82,7 +82,7 @@ function assertInvariants04To09(
 }
 
 describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
-  it("Case A (Krakovo 5-parcel): verifies INV-01..INV-09, Appendix A, wrapped headers/titles, and Stran 8 od N", async () => {
+  it("Case A (Mestni trg 1 / k.o. 9999 5-parcel): verifies INV-01..INV-09, Appendix A, wrapped headers/titles, and Stran 8 od N", async () => {
     const parcel: [number, number][] = [
       [461400, 100200],
       [461440, 100200],
@@ -141,7 +141,7 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
         kind: "kulturni_spomenik",
         tier: "spomenik",
         esdId: "391",
-        nameSl: "Ljubljana - Krakovo",
+        nameSl: "Ljubljana - Mestni trg 1",
         legalRef: "UL RS 45/2014",
         severity: "blocking",
         asOf: "2026-11-20",
@@ -204,16 +204,16 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
     const input: ReportV4Input = {
       subjectKey: buildSubjectKey({
         type: "building",
-        eid: "1720-198",
-        bundleParcelIds: ["19/5", "19/6", "19/3", "19/4", "19/1"],
+        eid: "9999-100",
+        bundleParcelIds: ["101/1", "101/2", "101/3", "101/4", "101/5"],
       }),
       archetype: "HISA",
       classifierVersion: CLASSIFIER_VERSION,
-      parcelBundleHash: "v1_krakovo5",
+      parcelBundleHash: "v1_mestnitrg5",
       municipalityName: "Mestna občina Ljubljana",
-      koName: "KRAKOVSKO PREDMESTJE",
-      koId: 1720,
-      parcelLabel: "19/5 + 19/6 + 19/3 + 19/4 + 19/1",
+      koName: "LJUBLJANA CENTER",
+      koId: 9999,
+      parcelLabel: "101/1 + 101/2 + 101/3 + 101/4 + 101/5",
       eid: "100234567890",
       generatedAtIso: "2026-12-14",
       heroKpis: buildArchetypeHeroKpis("HISA", {
@@ -231,7 +231,7 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
           subtitleSl: "NRP izrez",
           contentHash: "map-b-1",
           cornerPillText:
-            "k.o. KRAKOVSKO PREDMESTJE (1720) · 19/5 + 19/6 + 19/3 + 19/4 + 19/1",
+            "k.o. LJUBLJANA CENTER (9999) · 101/1 + 101/2 + 101/3 + 101/4 + 101/5",
           datasetKey: "MNVP_OPN_NRP",
         },
         {
@@ -239,7 +239,7 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
           titleSl: "Karta 2: Situacija",
           subtitleSl: "DOF025 + KN",
           contentHash: "map-s-2",
-          cornerPillText: "19/5 + 19/6 + 19/3 + 19/4 + 19/1",
+          cornerPillText: "101/1 + 101/2 + 101/3 + 101/4 + 101/5",
           datasetKey: "GURS_KN_PARCELE",
         },
         {
@@ -316,7 +316,7 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
           titleSl: "Karta 5: Širša situacija",
           subtitleSl: "Katastrski načrt",
           contentHash: "map-s-5",
-          cornerPillText: "19/5 + 19/6 + 19/3 + 19/4 + 19/1",
+          cornerPillText: "101/1 + 101/2 + 101/3 + 101/4 + 101/5",
           datasetKey: "GURS_KN_PARCELE",
         },
       ],
@@ -331,7 +331,7 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
     expect(second.cacheHit).toBe(true)
   })
 
-  it("Case B (Poljanski nasip 30 — STANOVANJE): renders apartment sections & omits land/FZ/ZKGJI/DXF", async () => {
+  it("Case B (Dunajska cesta 100 — STANOVANJE): renders apartment sections & omits land/FZ/ZKGJI/DXF", async () => {
     const provenance = makeFullProvenance()
     const aptUnit = evaluateProstoriDegradation({
       eid: "1728-452-18",
@@ -370,14 +370,14 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
       municipalityName: "Mestna občina Ljubljana",
       koName: "TABOR",
       koId: 1728,
-      parcelLabel: "Poljanski nasip 30 · 6. nadstropje",
+      parcelLabel: "Dunajska cesta 100 · 2. nadstropje",
       eid: "1728-452-18",
       generatedAtIso: "2026-12-14",
       heroKpis: buildArchetypeHeroKpis("STANOVANJE", {
         priceVsMedianPct: 3.5,
         renovationRecencyLabelSl: "Streha 2019",
         usableAreaM2: 68.4,
-        floorLabelSl: "6. nadstropje",
+        floorLabelSl: "2. nadstropje",
       }),
       provenance,
       regimes: [],
@@ -388,7 +388,7 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
           titleSl: "Karta 1: Lokacija stavbe",
           subtitleSl: "DOF025",
           contentHash: "apt-map-1",
-          cornerPillText: "Poljanski nasip 30 · 6. nadstropje",
+          cornerPillText: "Dunajska cesta 100 · 2. nadstropje",
           datasetKey: "GURS_KN_STAVBE",
         },
         {
@@ -401,7 +401,7 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
         },
       ],
       apartmentUnit: aptUnit,
-      floorLabelSl: "6. nadstropje",
+      floorLabelSl: "2. nadstropje",
       hasElevator: true,
       renovationTimeline: {
         roofYear: 2019,
@@ -415,7 +415,7 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
 
     const built = await buildReportPdfV4(input)
     assertInvariants04To09(built, provenance)
-    expect(built.extractedText).toContain("6. nadstropje")
+    expect(built.extractedText).toContain("2. nadstropje")
     expect(built.extractedText).toContain("Možna zahteva po ZVEtL")
     expect(built.extractedText).not.toContain("Včrtani pravokotnik")
     expect(built.extractedText).not.toContain("Faktor zazidanosti")
@@ -434,7 +434,7 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
 
     const maxWidth = 595.28 - 42 * 2
     const twelveCities = [
-      "Mestna občina Ljubljana · k.o. KRAKOVSKO PREDMESTJE (1720) — 19/5 + 19/6 + 19/3 + 19/4 + 19/1",
+      "Mestna občina Ljubljana · k.o. LJUBLJANA CENTER (9999) — 101/1 + 101/2 + 101/3 + 101/4 + 101/5",
       "Mestna občina Maribor · k.o. MARIBOR GRAD (657) — 102/1 + 102/2 + 102/3 + 102/4",
       "Mestna občina Celje · k.o. CELJE (1077) — 44/1 + 44/2 + 44/3 + 44/4 + 44/5",
       "Mestna občina Kranj · k.o. KRANJ (2100) — 12/1 + 12/2 + 12/3",
@@ -442,7 +442,7 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
       "Mestna občina Velenje · k.o. VELENJE (964) — 88/1 + 88/2 + 88/3",
       "Mestna občina Novo mesto · k.o. NOVO MESTO (1456) — 55/1 + 55/2 + 55/3",
       "Mestna občina Ptuj · k.o. PTUJ (402) — 71/1 + 71/2 + 71/3",
-      "Mestna občina Nova Gorica · k.o. NOVA GORICA (2305) — 19/1 + 19/2 + 19/3",
+      "Mestna občina Nova Gorica · k.o. NOVA GORICA (2305) — 29/1 + 29/2 + 29/3",
       "Mestna občina Murska Sobota · k.o. MURSKA SOBOTA (105) — 64/1 + 64/2",
       "Mestna občina Slovenj Gradec · k.o. SLOVENJ GRADEC (842) — 23/1 + 23/2",
       "Mestna občina Krško · k.o. KRŠKO (1314) — 90/1 + 90/2 + 90/3",
