@@ -9,6 +9,7 @@ import { PreemptionRightsCard } from "@/components/report/PreemptionRightsCard"
 import { resolveBuildingSubject } from "@/lib/canonical-subject"
 import { formatAreaM2, formatDecimalSI } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
+import { safeJsonLd } from "@/lib/safe-json-ld"
 
 export const dynamic = "force-dynamic"
 
@@ -25,6 +26,9 @@ export async function generateMetadata({
   return {
     title: `Stavba ${stavba}, k.o. ${ko} — kataster stavb, režimi in poročilo | geopodatki.si`,
     description: `Katastrski in prostorski povzetek za stavbo ${stavba} v katastrski občini ${ko}: varstveni režimi, kulturna dediščina eVRD, vodni režimi DRSV, gradbena dovoljenja, zakonite predkupne pravice in poročilo.`,
+    alternates: {
+      canonical: `https://geopodatki.si/stavba/${ko}/${stavba}`,
+    },
   }
 }
 
@@ -61,9 +65,55 @@ export default async function CanonicalBuildingPage({
 
   const pdfHref = `/stavba/${String(koId)}/${String(stavbaId)}/dokument.pdf${parcelsRaw ? `?parcels=${encodeURIComponent(parcelsRaw)}` : ""}`
   const cenikHref = `/cenik?archetype=${subject.archetype}&subject=${encodeURIComponent(subject.subjectKey)}`
+  const canonicalUrl = `https://geopodatki.si/stavba/${String(koId)}/${String(stavbaId)}`
+
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Dataset",
+        name: `Stavba št. ${String(subject.stavbaId)}, k.o. ${subject.koName} (${String(subject.koId)})`,
+        description: `Katastrski in prostorski podatki za stavbo ${String(subject.stavbaId)} v občini ${subject.municipality}: režimi ZVKD/DRSV, energetska izkaznica EIz, PVGIS v5.3, ZCes-2 in zakonita predkupna pravica.`,
+        url: canonicalUrl,
+        license: "https://creativecommons.org/licenses/by/4.0/",
+        creator: {
+          "@type": "Organization",
+          name: "ECO-VIVO d.o.o.",
+          url: "https://geopodatki.si",
+        },
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: "Zemljevid",
+            item: "https://geopodatki.si/",
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: `k.o. ${subject.koName} (${String(subject.koId)})`,
+            item: `https://geopodatki.si/k.o./${String(subject.koId)}`,
+          },
+          {
+            "@type": "ListItem",
+            position: 3,
+            name: `Stavba ${String(subject.stavbaId)}`,
+            item: canonicalUrl,
+          },
+        ],
+      },
+    ],
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--gp-paper)] text-[var(--gp-ink)]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
+      />
       <MarcomHeader />
       <main className="mx-auto w-full max-w-[1160px] flex-1 px-4 py-8 sm:px-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--gp-ink-muted)]">
@@ -112,6 +162,20 @@ export default async function CanonicalBuildingPage({
                 Paketi in cenik
               </Link>
             </div>
+          </div>
+
+          <div
+            aria-label="Kratek povzetek"
+            className="mt-4 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-paper)] px-4 py-3 text-sm text-[var(--gp-ink)]"
+          >
+            <strong>Povzetek:</strong> Stavba št. {String(subject.stavbaId)}{" "}
+            (k.o. {subject.koName}, {subject.municipality}) je razvrščena v
+            arhetip <span className="font-semibold">{subject.archetype}</span>
+            {subject.yearBuilt
+              ? `, zgrajena leta ${String(subject.yearBuilt)}`
+              : ""}
+            . Podatki združujejo GURS kataster stavb, režime ZVKD/DRSV/ARSO,
+            energetsko izkaznico EIz in občinske odloke o predkupni pravici.
           </div>
 
           <div className="mt-6 grid gap-4 sm:grid-cols-3">

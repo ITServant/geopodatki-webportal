@@ -9,13 +9,20 @@ export const dynamic = "force-dynamic"
 const ALLOW_ROUTES = [
   "/",
   "/zemljevid",
+  "/cenik",
   "/pravno",
   "/povzetek/*",
+  "/stavba/*",
+  "/stanovanje/*",
+  "/obcine/*",
   "/obcina/*",
   "/k.o./*",
   "/vodnik/*",
+  "/slovar",
   "/izracun",
   "/iskalnik",
+  "/llms.txt",
+  "/llms-full.txt",
 ]
 
 const DISALLOW_ROUTES = [

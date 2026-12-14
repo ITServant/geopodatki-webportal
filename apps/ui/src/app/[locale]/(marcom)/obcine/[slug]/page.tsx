@@ -34,6 +34,9 @@ export async function generateMetadata({
   return {
     title: `${titlePrefix} ${muni.obcinaName} — OPN, predkupna pravica in cene ETN | geopodatki.si`,
     description: `Občinski prostorski akti OPN/OPPN, zakonita predkupna pravica (${muni.uradniListRef ?? "ZUreP-3"}), katastrske občine in tržne cene ETN za občino ${muni.obcinaName}.`,
+    alternates: {
+      canonical: `https://geopodatki.si/obcine/${muni.slug}`,
+    },
   }
 }
 

@@ -121,7 +121,8 @@ describe("design system CI gates", () => {
       "src/app/[locale]/(marcom)/_components/WaitlistForm.tsx",
       "src/app/robots.ts",
       "src/app/sitemap.ts",
-      "public/llms.txt",
+      "src/app/llms.txt/route.ts",
+      "src/app/llms-full.txt/route.ts",
     ]
 
     for (const rel of filesToCheck) {

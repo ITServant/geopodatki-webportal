@@ -20,6 +20,7 @@ const nextConfig = {
   allowedDevOrigins: ["localhost", "127.0.0.1"],
   experimental: {
     turbopackFileSystemCacheForDev: true,
+    optimizePackageImports: ["lucide-react", "@radix-ui/react-icons"],
   },
   reactCompiler: true,
   typescript: {

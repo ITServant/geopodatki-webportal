@@ -28,28 +28,30 @@ import {
   X,
   Zap,
 } from "lucide-react"
-import {
-  addProtocol,
-  type GeoJSONSource,
+import type {
+  GeoJSONSource,
   Map as MapLibreMap,
-  type MapMouseEvent,
+  MapMouseEvent,
   Marker as MapLibreMarker,
-  setWorkerUrl,
 } from "maplibre-gl"
+import dynamic from "next/dynamic"
 import { useSearchParams } from "next/navigation"
-import { Protocol } from "pmtiles"
-import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
-import {
-  BuildingUnitSelectorModal,
-  type BuildingUnitsPayload,
-} from "@/components/map/BuildingUnitSelectorModal"
+import type { BuildingUnitsPayload } from "@/components/map/BuildingUnitSelectorModal"
 import {
   AddressOmnibox,
   type OmniboxSuggestion,
 } from "@/components/search/AddressOmnibox"
 import { TermHint } from "@/components/ui/TermHint"
+import { authClient } from "@/lib/auth-client"
 import {
   formatAreaM2,
   formatBuildingsCountSl,
@@ -80,6 +82,34 @@ import {
   toWgs84,
 } from "./map-style"
 import { MapLayerLegend } from "./MapLayerLegend"
+import type { MapLibreRuntime } from "./MapLibreLoader"
+
+const MapLibreLoader = dynamic(
+  async () => (await import("./MapLibreLoader")).MapLibreLoader,
+  { ssr: false }
+)
+
+const BuildingUnitSelectorModal = dynamic(
+  async () =>
+    (await import("@/components/map/BuildingUnitSelectorModal"))
+      .BuildingUnitSelectorModal,
+  { ssr: false }
+)
+
+function subscribeDesktopMedia(cb: () => void) {
+  const mq = window.matchMedia("(min-width: 768px)")
+  mq.addEventListener("change", cb)
+
+  return () => mq.removeEventListener("change", cb)
+}
+
+function getDesktopMediaSnapshot() {
+  return window.matchMedia("(min-width: 768px)").matches
+}
+
+function getDesktopMediaServerSnapshot() {
+  return false
+}
 
 interface PendingLocation {
   label: string
@@ -264,12 +294,12 @@ const DRSV_OVERLAYS: {
 
 let pmtilesRegistered = false
 
-function ensurePmtilesProtocol(): void {
+function ensurePmtilesProtocol(runtime: MapLibreRuntime): void {
   if (pmtilesRegistered || typeof window === "undefined") return
   try {
-    setWorkerUrl("/maplibre-gl-worker.mjs")
-    const protocol = new Protocol()
-    addProtocol("pmtiles", protocol.tile)
+    runtime.setWorkerUrl("/maplibre-gl-worker.mjs")
+    const protocol = new runtime.Protocol()
+    runtime.addProtocol("pmtiles", protocol.tile)
     pmtilesRegistered = true
   } catch {
     // Protocol already registered in HMR
@@ -654,10 +684,25 @@ export function MapPortalClient({
   readonly dxfPriceEur?: number
 }) {
   const searchParams = useSearchParams()
+  const { data: authSession } = authClient.useSession()
+  const isDesktop = useSyncExternalStore(
+    subscribeDesktopMedia,
+    getDesktopMediaSnapshot,
+    getDesktopMediaServerSnapshot
+  )
+  const [userRequestedMap, setUserRequestedMap] = useState(false)
+  const shouldMountMap = isDesktop || userRequestedMap
+  const [mapRuntime, setMapRuntime] = useState<MapLibreRuntime | null>(null)
+  const mapRuntimeRef = useRef<MapLibreRuntime | null>(null)
   const mapContainerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const hoveredIdRef = useRef<number | string | null>(null)
   const selectedIdsRef = useRef<Set<number | string>>(new Set())
+
+  const handleMapRuntimeReady = useCallback((runtime: MapLibreRuntime) => {
+    mapRuntimeRef.current = runtime
+    setMapRuntime(runtime)
+  }, [])
 
   const initialQuery = searchParams.get("q") ?? ""
   const initialKo = Number(searchParams.get("ko") ?? "")
@@ -914,6 +959,7 @@ export function MapPortalClient({
   )
 
   useEffect(() => {
+    if (!authSession?.user) return
     let active = true
     async function syncSavedParcels() {
       try {
@@ -972,7 +1018,7 @@ export function MapPortalClient({
       active = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [authSession?.user])
 
   const recordRecentParcel = useCallback((parcel: ParcelSummaryV1) => {
     const entry: DrawerParcelItem = {
@@ -1695,16 +1741,16 @@ export function MapPortalClient({
 
   useEffect(() => {
     const container = mapContainerRef.current
-    if (!container || mapRef.current) return
+    if (!container || mapRef.current || !mapRuntime) return
 
-    ensurePmtilesProtocol()
+    ensurePmtilesProtocol(mapRuntime)
 
     const tilesBaseUrl = process.env.NEXT_PUBLIC_TILES_BASE_URL?.trim()
     const glyphsUrl = process.env.NEXT_PUBLIC_MAP_GLYPHS_URL?.trim()
     const tokens = readMapThemeTokens()
 
     const init = initialMountRef.current
-    const map = new MapLibreMap({
+    const map = new mapRuntime.Map({
       container,
       style: buildOpenMapTilesStyle(tilesBaseUrl, glyphsUrl, tokens),
       ...(init.hasExplicitCoords
@@ -2301,6 +2347,7 @@ export function MapPortalClient({
   }, [
     flyToCoordinates,
     lookupAndHighlightParcel,
+    mapRuntime,
     selectSampleParcel,
     syncSelectedFeatureStates,
   ])
@@ -2315,6 +2362,7 @@ export function MapPortalClient({
 
     if (
       !map ||
+      !mapRuntimeRef.current ||
       matchedParcel !== null ||
       pendingLocation !== null ||
       isResolvingParcel
@@ -2359,13 +2407,17 @@ export function MapPortalClient({
         setHoveredPilotEid((prev) => (prev === ex.parcel.eid ? null : prev))
       })
 
-      const marker = new MapLibreMarker({ element: btn, anchor: "center" })
+      const marker = new mapRuntimeRef.current.Marker({
+        element: btn,
+        anchor: "center",
+      })
       marker.setLngLat([lon, lat]).addTo(map)
       markers.set(ex.parcel.eid, { marker, el: btn })
     }
   }, [
     handleSelectPilotExample,
     isResolvingParcel,
+    mapRuntime,
     matchedParcel,
     pendingLocation,
   ])
@@ -3653,11 +3705,35 @@ export function MapPortalClient({
 
         {/* Map Canvas */}
         <main className="relative min-h-0 flex-1">
+          {shouldMountMap && <MapLibreLoader onReady={handleMapRuntimeReady} />}
           <div
             ref={mapContainerRef}
+            role="region"
             className="absolute inset-0 h-full w-full"
             aria-label="Interaktivni katastrski zemljevid Slovenije"
           />
+          {!shouldMountMap && (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-[var(--gp-bg)] px-6 text-center md:hidden">
+              <div className="max-w-sm space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 shadow-sm">
+                <h1 className="text-lg font-bold tracking-tight text-[var(--gp-ink)]">
+                  Katastrski zemljevid Slovenije
+                </h1>
+                <p className="text-sm leading-relaxed text-[var(--gp-ink-muted)]">
+                  Takojšen vpogled v parcele, stavbe, stanovanja, namensko rabo
+                  OPN/OPPN, varstvene režime, zakonite predkupne pravice in
+                  tržne cene ETN.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setUserRequestedMap(true)}
+                  className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[var(--gp-accent-strong)] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[var(--gp-accent)]"
+                >
+                  <Layers className="h-4 w-4" aria-hidden="true" />
+                  Prikaži interaktivni zemljevid
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Top Map Overlay Stack (responsive flex-col prevents 110-125% zoom collisions) */}
           <div className="pointer-events-none absolute top-3 right-3 left-3 z-20 flex flex-col gap-2">

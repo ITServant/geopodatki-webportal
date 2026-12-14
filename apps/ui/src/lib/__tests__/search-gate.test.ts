@@ -21,23 +21,32 @@ describe("S47.1 vm209 Search Cutover & Permanent Regression Gate", () => {
   it("routes primary geocoder queries to GEOCODER_INTERNAL_URL (vm209) without calling public fallbacks", async () => {
     process.env.GEOCODER_INTERNAL_URL = "http://192.168.200.209:2322"
 
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        features: [
-          {
-            geometry: { coordinates: [14.4825, 46.0412] },
-            properties: {
-              street: "Tržaška cesta",
-              housenumber: "42",
-              postcode: "1000",
-              city: "Ljubljana",
-              type: "house",
-            },
-          },
-        ],
-      }),
-    } as Response)
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) => {
+        const url = String(input)
+        if (url.startsWith("http://192.168.200.209:2322")) {
+          return {
+            ok: true,
+            json: async () => ({
+              features: [
+                {
+                  geometry: { coordinates: [14.4825, 46.0412] },
+                  properties: {
+                    street: "Tržaška cesta",
+                    housenumber: "42",
+                    postcode: "1000",
+                    city: "Ljubljana",
+                    type: "house",
+                  },
+                },
+              ],
+            }),
+          } as Response
+        }
+
+        return new Response("Not Found", { status: 404 })
+      })
 
     const res = await suggestGet(
       new NextRequest(
@@ -47,11 +56,20 @@ describe("S47.1 vm209 Search Cutover & Permanent Regression Gate", () => {
     )
 
     expect(res.status).toBe(200)
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
-    const calledUrl = String(fetchSpy.mock.calls[0]?.[0] ?? "")
-    expect(calledUrl).toContain("http://192.168.200.209:2322/api?")
+    const internalCalls = fetchSpy.mock.calls.filter(([u]) =>
+      String(u).startsWith("http://192.168.200.209:2322/api?")
+    )
+    expect(internalCalls).toHaveLength(1)
+    const calledUrl = String(internalCalls[0]?.[0] ?? "")
     expect(calledUrl).toContain("lat=46.04")
     expect(calledUrl).toContain("lon=14.48")
+    expect(
+      fetchSpy.mock.calls.some(
+        ([u]) =>
+          String(u).includes("photon.komoot.io") ||
+          String(u).includes("nominatim.openstreetmap.org")
+      )
+    ).toBe(false)
 
     const body = (await res.json()) as {
       suggestions: {
@@ -70,52 +88,59 @@ describe("S47.1 vm209 Search Cutover & Permanent Regression Gate", () => {
   it("ranks exact house-number + suffix matches ahead of base numbers and street hits", async () => {
     process.env.GEOCODER_INTERNAL_URL = "http://192.168.200.209:2322"
 
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        features: [
-          {
-            geometry: { coordinates: [14.51, 46.06] },
-            properties: {
-              street: "Celovška cesta",
-              postcode: "1000",
-              city: "Ljubljana",
-              type: "street",
-            },
-          },
-          {
-            geometry: { coordinates: [14.502, 46.062] },
-            properties: {
-              street: "Celovška cesta",
-              housenumber: "14",
-              postcode: "1000",
-              city: "Ljubljana",
-              type: "house",
-            },
-          },
-          {
-            geometry: { coordinates: [14.501, 46.061] },
-            properties: {
-              street: "Celovška cesta",
-              housenumber: "12",
-              postcode: "1000",
-              city: "Ljubljana",
-              type: "house",
-            },
-          },
-          {
-            geometry: { coordinates: [14.5015, 46.0615] },
-            properties: {
-              street: "Celovška cesta",
-              housenumber: "12a",
-              postcode: "1000",
-              city: "Ljubljana",
-              type: "house",
-            },
-          },
-        ],
-      }),
-    } as Response)
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.startsWith("http://192.168.200.209:2322")) {
+        return {
+          ok: true,
+          json: async () => ({
+            features: [
+              {
+                geometry: { coordinates: [14.51, 46.06] },
+                properties: {
+                  street: "Celovška cesta",
+                  postcode: "1000",
+                  city: "Ljubljana",
+                  type: "street",
+                },
+              },
+              {
+                geometry: { coordinates: [14.502, 46.062] },
+                properties: {
+                  street: "Celovška cesta",
+                  housenumber: "14",
+                  postcode: "1000",
+                  city: "Ljubljana",
+                  type: "house",
+                },
+              },
+              {
+                geometry: { coordinates: [14.501, 46.061] },
+                properties: {
+                  street: "Celovška cesta",
+                  housenumber: "12",
+                  postcode: "1000",
+                  city: "Ljubljana",
+                  type: "house",
+                },
+              },
+              {
+                geometry: { coordinates: [14.5015, 46.0615] },
+                properties: {
+                  street: "Celovška cesta",
+                  housenumber: "12a",
+                  postcode: "1000",
+                  city: "Ljubljana",
+                  type: "house",
+                },
+              },
+            ],
+          }),
+        } as Response
+      }
+
+      return new Response("Not Found", { status: 404 })
+    })
 
     const res = await suggestGet(
       new NextRequest(
@@ -139,34 +164,41 @@ describe("S47.1 vm209 Search Cutover & Permanent Regression Gate", () => {
   it("enforces zero-teleport radius guards when lat, lon, and maxDistKm are provided", async () => {
     process.env.GEOCODER_INTERNAL_URL = "http://192.168.200.209:2322"
 
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        features: [
-          {
-            geometry: { coordinates: [14.5058, 46.0569] },
-            properties: {
-              street: "Prešernova cesta",
-              housenumber: "10",
-              postcode: "1000",
-              city: "Ljubljana",
-              type: "house",
-            },
-          },
-          {
-            // Maribor (~100 km away) must be filtered out by maxDistKm=5
-            geometry: { coordinates: [15.6459, 46.5547] },
-            properties: {
-              street: "Prešernova ulica",
-              housenumber: "10",
-              postcode: "2000",
-              city: "Maribor",
-              type: "house",
-            },
-          },
-        ],
-      }),
-    } as Response)
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.startsWith("http://192.168.200.209:2322")) {
+        return {
+          ok: true,
+          json: async () => ({
+            features: [
+              {
+                geometry: { coordinates: [14.5058, 46.0569] },
+                properties: {
+                  street: "Prešernova cesta",
+                  housenumber: "10",
+                  postcode: "1000",
+                  city: "Ljubljana",
+                  type: "house",
+                },
+              },
+              {
+                // Maribor (~100 km away) must be filtered out by maxDistKm=5
+                geometry: { coordinates: [15.6459, 46.5547] },
+                properties: {
+                  street: "Prešernova ulica",
+                  housenumber: "10",
+                  postcode: "2000",
+                  city: "Maribor",
+                  type: "house",
+                },
+              },
+            ],
+          }),
+        } as Response
+      }
+
+      return new Response("Not Found", { status: 404 })
+    })
 
     const res = await suggestGet(
       new NextRequest(
