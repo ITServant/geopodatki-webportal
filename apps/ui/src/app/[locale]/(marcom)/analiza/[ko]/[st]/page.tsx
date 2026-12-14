@@ -319,7 +319,7 @@ export default async function AnalizaPage({
                   {formatDateSI(analysis.legalizationReadiness.filingHorizon)}
                 </span>
               </div>
-              <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
                   <p className="text-xs text-[var(--gp-ink-muted)]">
                     Objekt daljšega obstoja pred 31. 12. 1967 (GZ-1, 150. člen)
@@ -336,22 +336,15 @@ export default async function AnalizaPage({
                 </div>
                 <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
                   <p className="text-xs text-[var(--gp-ink-muted)]">
-                    Test obstoja pred 1. 1. 2005
+                    Legalizacija po GZ-1C (146.a člen, pred 1. 1. 2005)
                   </p>
                   <p className="mt-1 font-semibold text-[var(--gp-ink)]">
-                    {LEGAL_STATUS_SL[
-                      analysis.legalizationReadiness.existenceTest2005
-                    ] ?? analysis.legalizationReadiness.existenceTest2005}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
-                  <p className="text-xs text-[var(--gp-ink-muted)]">
-                    Domneva gradbenega dovoljenja (2006)
-                  </p>
-                  <p className="mt-1 font-semibold text-[var(--gp-ink)]">
-                    {LEGAL_STATUS_SL[
-                      analysis.legalizationReadiness.permitPresumption2006
-                    ] ?? analysis.legalizationReadiness.permitPresumption2006}
+                    {analysis.legalizationReadiness.existenceBefore1968 ===
+                    "PASS_LIKELY"
+                      ? "Ni potrebno (izpolnjuje pogoje za domnevo po 150. čl. GZ-1)"
+                      : (LEGAL_STATUS_SL[
+                          analysis.legalizationReadiness.existenceTest2005
+                        ] ?? analysis.legalizationReadiness.existenceTest2005)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
@@ -629,39 +622,123 @@ export default async function AnalizaPage({
                 <h2 className="text-base font-bold">
                   Naravne nevarnosti in DRSV / GeoZS
                 </h2>
-                {spatialExtras.drsvHazards.length === 0 ? (
-                  <p className="text-xs text-[var(--gp-ink-muted)]">
-                    Na obravnavani parceli ni zaznanih aktivnih prekrivanj s
-                    sloji DRSV, ARSO ali GeoZS.
-                  </p>
-                ) : (
-                  <ul className="space-y-2 text-xs">
-                    {spatialExtras.drsvHazards.map((h) => (
-                      <li
-                        key={`${h.serviceLayerKey}-${h.sourceObjectId}`}
-                        className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-[var(--gp-ink)]">
-                            {h.labelSl}
-                          </span>
-                          <span className="gp-num font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                            {h.intersectAreaM2 !== null
-                              ? `${formatDecimalSI(h.intersectAreaM2, 1)} m² (${formatDecimalSI(h.intersectSharePct ?? 0, 1)} %)`
-                              : h.nearestDistanceM !== null
-                                ? `oddaljenost ${formatDecimalSI(h.nearestDistanceM, 1)} m`
-                                : `stopnja ${String(h.severityRank)}`}
-                          </span>
-                        </div>
-                        {h.detailSl ? (
-                          <p className="mt-1 text-[var(--gp-ink-muted)]">
-                            {h.detailSl}
-                          </p>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                {(() => {
+                  const regimeFallbacks: {
+                    key: string
+                    label: string
+                    detail: string | null
+                  }[] = []
+                  if (
+                    spatialExtras.drsvHazards.length === 0 &&
+                    summary.regimes
+                  ) {
+                    if (summary.regimes.floodHazard) {
+                      regimeFallbacks.push({
+                        key: "fb-flood",
+                        label: summary.regimes.floodHazard,
+                        detail: "Podatek iz katastrskih / DRSV evidenc",
+                      })
+                    }
+                    if (summary.regimes.waterProtectionVvo) {
+                      regimeFallbacks.push({
+                        key: "fb-vvo",
+                        label: `Vodovarstveno območje (${summary.regimes.waterProtectionVvo})`,
+                        detail: null,
+                      })
+                    }
+                    if (summary.regimes.roadCorridor) {
+                      regimeFallbacks.push({
+                        key: "fb-road",
+                        label: `Varovalni pas ceste (${summary.regimes.roadCorridor})`,
+                        detail: null,
+                      })
+                    }
+                    if (summary.regimes.zgsForestZone) {
+                      regimeFallbacks.push({
+                        key: "fb-forest",
+                        label: `Gozdni prostor (${summary.regimes.zgsForestZone})`,
+                        detail: null,
+                      })
+                    }
+                    if (summary.regimes.natura2000) {
+                      regimeFallbacks.push({
+                        key: "fb-natura",
+                        label: "Natura 2000",
+                        detail: null,
+                      })
+                    }
+                    for (const [
+                      idx,
+                      h,
+                    ] of summary.regimes.evrdHeritage.entries()) {
+                      regimeFallbacks.push({
+                        key: `fb-evrd-${String(idx)}`,
+                        label: `Kulturna dediščina (${h})`,
+                        detail: null,
+                      })
+                    }
+                  }
+
+                  if (spatialExtras.drsvHazards.length > 0) {
+                    return (
+                      <ul className="space-y-2 text-xs">
+                        {spatialExtras.drsvHazards.map((h) => (
+                          <li
+                            key={`${h.serviceLayerKey}-${h.sourceObjectId}`}
+                            className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-[var(--gp-ink)]">
+                                {h.labelSl}
+                              </span>
+                              <span className="gp-num font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                                {h.intersectAreaM2 !== null
+                                  ? `${formatDecimalSI(h.intersectAreaM2, 1)} m² (${formatDecimalSI(h.intersectSharePct ?? 0, 1)} %)`
+                                  : h.nearestDistanceM !== null
+                                    ? `oddaljenost ${formatDecimalSI(h.nearestDistanceM, 1)} m`
+                                    : `stopnja ${String(h.severityRank)}`}
+                              </span>
+                            </div>
+                            {h.detailSl ? (
+                              <p className="mt-1 text-[var(--gp-ink-muted)]">
+                                {h.detailSl}
+                              </p>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )
+                  }
+
+                  if (regimeFallbacks.length > 0) {
+                    return (
+                      <ul className="space-y-2 text-xs">
+                        {regimeFallbacks.map((fb) => (
+                          <li
+                            key={fb.key}
+                            className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5"
+                          >
+                            <span className="font-semibold text-[var(--gp-ink)]">
+                              {fb.label}
+                            </span>
+                            {fb.detail ? (
+                              <p className="mt-1 text-[var(--gp-ink-muted)]">
+                                {fb.detail}
+                              </p>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )
+                  }
+
+                  return (
+                    <p className="text-xs text-[var(--gp-ink-muted)]">
+                      Na obravnavani parceli ni zaznanih aktivnih prekrivanj s
+                      sloji DRSV, ARSO ali GeoZS.
+                    </p>
+                  )
+                })()}
               </div>
 
               <div className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
@@ -1085,7 +1162,7 @@ export default async function AnalizaPage({
 
                   <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs">
                     <p className="font-semibold text-[var(--gp-ink)]">
-                      Dostopnost (Valhalla / OSRM)
+                      Dostopnost (Cestno in peš omrežje GURS RPE)
                     </p>
                     {parcelReport.waveB.accessibility ? (
                       <div className="gp-num mt-1 space-y-1 text-[var(--gp-ink-muted)]">

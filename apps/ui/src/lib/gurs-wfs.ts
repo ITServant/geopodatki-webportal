@@ -198,10 +198,11 @@ export function formatUtilityOperatorLabel(
   if (/^[A-Z]{1,4}\s+ZKGJI$/i.test(trimmed)) {
     return "Javni upravljavec (ZKGJI)"
   }
-  // Hide raw internal ZKGJI / GURS entity codes (e.g. KING..., GJI-12345)
+  // Hide raw internal ZKGJI / GURS entity codes (e.g. KING..., GJI-12345, 7900, 1509)
   if (
     /^KING[A-Z0-9_-]*$/i.test(trimmed) ||
-    /^[A-Z]{2,6}[-_]?\d{3,}$/i.test(trimmed)
+    /^[A-Z]{2,6}[-_]?\d{3,}$/i.test(trimmed) ||
+    /^\d{3,}$/.test(trimmed)
   ) {
     return "Javni upravljavec"
   }
@@ -657,7 +658,7 @@ function parseParcelFeature(
   return { summary, ringD96, geo }
 }
 
-async function fetchWfsJson<T>(url: string, timeoutMs = 7000): Promise<T[]> {
+async function fetchWfsJson<T>(url: string, timeoutMs = 3000): Promise<T[]> {
   try {
     const res = await fetch(url, {
       headers: { "user-agent": "geopodatki.si/1.0 (+https://geopodatki.si)" },
@@ -1718,46 +1719,79 @@ export async function lookupParcelByCoords(
   }
 
   const [x, y] = wgs84ToD96tm(lon, lat)
+  const pool = getGeoPool()
+  if (pool) {
+    try {
+      const dbMatch = await pool.query<{
+        ko_id: number
+        parcel_number: string
+      }>(
+        `SELECT p.ko_id, p.parcel_number
+         FROM cadastre.parcels p
+         WHERE p.geom IS NOT NULL
+           AND (
+             ST_Contains(p.geom, ST_SetSRID(ST_Point($1, $2), 3794))
+             OR ST_DWithin(p.geom, ST_SetSRID(ST_Point($1, $2), 3794), 15)
+           )
+         ORDER BY ST_Contains(p.geom, ST_SetSRID(ST_Point($1, $2), 3794)) DESC,
+                  ST_Distance(p.geom, ST_SetSRID(ST_Point($1, $2), 3794)) ASC
+         LIMIT 1`,
+        [x, y]
+      )
+      const hit = dbMatch.rows[0]
+      if (hit) {
+        const res = await lookupParcelByKoSt(hit.ko_id, hit.parcel_number)
+        if (res) {
+          setBoundedCache(lookupCache, key, {
+            expiresAt: Date.now() + CACHE_TTL_MS,
+            data: res,
+          })
+
+          return res
+        }
+      }
+      const bldgMatch = await pool.query<{
+        ko_id: number
+        parcel_number: string
+      }>(
+        `SELECT p.ko_id, p.parcel_number
+         FROM cadastre.buildings b
+         JOIN cadastre.parcels p ON p.eid = b.parcel_eid
+         WHERE b.geom IS NOT NULL
+           AND ST_DWithin(b.geom, ST_SetSRID(ST_Point($1, $2), 3794), 20)
+         ORDER BY ST_Distance(b.geom, ST_SetSRID(ST_Point($1, $2), 3794)) ASC
+         LIMIT 1`,
+        [x, y]
+      )
+      const bHit = bldgMatch.rows[0]
+      if (bHit) {
+        const res = await lookupParcelByKoSt(bHit.ko_id, bHit.parcel_number)
+        if (res) {
+          setBoundedCache(lookupCache, key, {
+            expiresAt: Date.now() + CACHE_TTL_MS,
+            data: res,
+          })
+
+          return res
+        }
+      }
+    } catch {
+      // Fall through to live GURS WFS
+    }
+  }
+
   const bbox = `${String(x - 120)},${String(y - 120)},${String(x + 120)},${String(y + 120)},EPSG:3794`
   const url =
     `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
     `&typeNames=SI.GURS.KN:PARCELE&bbox=${encodeURIComponent(bbox)}` +
     `&srsName=EPSG:3794&count=45&outputFormat=application/json`
 
-  const rawParcels = await fetchWfsJson<RawWfsParcelFeature>(url)
+  const rawParcels = await fetchWfsJson<RawWfsParcelFeature>(url, 3000)
   const parsed = rawParcels
     .map(parseParcelFeature)
     .filter((item): item is NonNullable<typeof item> => item !== null)
 
   if (parsed.length === 0) {
-    const pool = getGeoPool()
-    if (pool) {
-      try {
-        const dbMatch = await pool.query<{
-          ko_id: number
-          parcel_number: string
-        }>(
-          `SELECT p.ko_id, p.parcel_number
-           FROM cadastre.parcels p
-           WHERE p.geom IS NOT NULL
-             AND (
-               ST_Contains(p.geom, ST_SetSRID(ST_Point($1, $2), 3794))
-               OR ST_DWithin(p.geom, ST_SetSRID(ST_Point($1, $2), 3794), 90)
-             )
-           ORDER BY ST_Contains(p.geom, ST_SetSRID(ST_Point($1, $2), 3794)) DESC,
-                    ST_Distance(p.geom, ST_SetSRID(ST_Point($1, $2), 3794)) ASC
-           LIMIT 1`,
-          [x, y]
-        )
-        const hit = dbMatch.rows[0]
-        if (hit) {
-          return await lookupParcelByKoSt(hit.ko_id, hit.parcel_number)
-        }
-      } catch {
-        // Ignore PostGIS fallback error
-      }
-    }
-
     return null
   }
 
@@ -1784,6 +1818,55 @@ export async function lookupParcelByCoords(
   })
 
   return result
+}
+
+export async function lookupParcelByStavba(opts: {
+  stavbaEid?: string | null
+  koId?: number | null
+  stStavbe?: string | null
+}): Promise<ParcelLookupResult | null> {
+  const pool = getGeoPool()
+  if (pool) {
+    try {
+      const stavbaEid = opts.stavbaEid?.trim()
+      const koId = opts.koId
+      const stNum = opts.stStavbe ? Number(opts.stStavbe) : null
+      const res = await pool.query<{ ko_id: number; parcel_number: string }>(
+        `SELECT p.ko_id, p.parcel_number
+         FROM cadastre.buildings b
+         JOIN cadastre.parcels p ON p.eid = b.parcel_eid
+         WHERE ($1::text IS NOT NULL AND b.stavba_eid = $1)
+            OR ($2::int IS NOT NULL AND $3::int IS NOT NULL AND b.ko_id = $2 AND b.building_number = $3)
+         LIMIT 1`,
+        [
+          stavbaEid || null,
+          Number.isSafeInteger(koId) ? koId : null,
+          stNum !== null && Number.isSafeInteger(stNum) ? stNum : null,
+        ]
+      )
+      const hit = res.rows[0]
+      if (hit) {
+        return await lookupParcelByKoSt(hit.ko_id, hit.parcel_number)
+      }
+    } catch {
+      // Fall through to WFS
+    }
+  }
+
+  if (opts.stavbaEid?.trim()) {
+    const escapedEid = opts.stavbaEid.trim().replaceAll("'", "''")
+    const spUrl =
+      `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+      `&typeNames=SI.GURS.KN:STAVBE_PARCELE&CQL_FILTER=${encodeURIComponent(`EID_STAVBA='${escapedEid}'`)}` +
+      `&count=5&outputFormat=application/json`
+    const rows = await fetchWfsJson<RawStavbeParcelFeature>(spUrl, 3000)
+    const row = rows.find((r) => r.properties?.KO_ID && r.properties.ST_PARCELE)
+    if (row?.properties?.KO_ID && row.properties.ST_PARCELE) {
+      return lookupParcelByKoSt(row.properties.KO_ID, row.properties.ST_PARCELE)
+    }
+  }
+
+  return null
 }
 
 async function fetchWfsParcelDetailsSafe(

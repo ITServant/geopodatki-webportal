@@ -2,7 +2,8 @@ import type { ReactNode } from "react"
 
 import { Link } from "@/lib/navigation"
 
-const INLINE_TOKEN_RE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g
+const INLINE_TOKEN_RE =
+  /(\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g
 
 function renderCodeSpans(text: string, keyPrefix: string): ReactNode[] {
   const parts = text.split(/(`[^`]+`)/g)
@@ -33,6 +34,13 @@ export function renderInlineMarkdown(text: string): ReactNode[] {
         <strong key={key} className="font-semibold text-[var(--gp-ink)]">
           {renderCodeSpans(token.slice(2, -2), key)}
         </strong>
+      )
+    }
+    if (token.startsWith("*") && token.endsWith("*") && token.length > 2) {
+      return (
+        <em key={key} className="italic">
+          {renderCodeSpans(token.slice(1, -1), key)}
+        </em>
       )
     }
     if (token.startsWith("`") && token.endsWith("`")) {

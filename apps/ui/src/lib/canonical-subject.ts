@@ -16,6 +16,7 @@ import {
   evaluateZvetlRisk,
   findMunicipalityBySlugOrName,
   resolveRegimesAndMnenjedajalci,
+  solveRotatedMaxInscribedRect,
   type DatasetKey,
   type DatasetProvenanceMap,
   type ElaborateV1,
@@ -1032,6 +1033,14 @@ export function buildReportV4InputFromParcelSummary(
     summary.inscribedRect.polygonD96.length >= 3
       ? summary.inscribedRect.polygonD96
       : null
+  const freeInscribedRect =
+    summary.parcelRingD96 &&
+    summary.parcelRingD96.length >= 3 &&
+    buildingRingsD96.length > 0
+      ? solveRotatedMaxInscribedRect(summary.parcelRingD96, buildingRingsD96)
+      : summary.inscribedRect
+  const zkgjiSource = (elaborate.utilities.length > 0 ? elaborate : summary)
+    .utilities
 
   return {
     subjectKey: buildSubjectKey({ type: "parcel", eid: summary.eid }),
@@ -1114,7 +1123,8 @@ export function buildReportV4InputFromParcelSummary(
       },
     ],
     buildableRectAreaM2: summary.inscribedRect?.areaM2 ?? null,
-    freeRectAreaM2: summary.inscribedRect?.areaM2 ?? null,
+    freeRectAreaM2:
+      freeInscribedRect?.areaM2 ?? summary.inscribedRect?.areaM2 ?? null,
     buildableAreaM2: summary.areaOfficialM2,
     parcelAreaM2: summary.areaOfficialM2,
     nrpSplit: summary.nrpSplit.map((n) => ({
@@ -1123,7 +1133,7 @@ export function buildReportV4InputFromParcelSummary(
       pct: n.pct,
     })),
     fzPct: summary.existingFz !== null ? summary.existingFz * 100 : null,
-    zkgjiDistances: summary.utilities.map((u) => ({
+    zkgjiDistances: zkgjiSource.map((u) => ({
       labelSl: u.kind,
       distanceLabelSl:
         u.nearestDistanceM === 0

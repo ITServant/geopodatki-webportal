@@ -18,9 +18,9 @@ Na **geopodatki.si** ne uporabljamo netransparentnih »črnih škatel« ali nepr
 Ocenjuje prostorsko in tehnično primernost parcele za gradnjo:
 - **Namenska raba prostora (NRP) — do 35 točk:** 35 točk za stavbna zemljišča (`S`, `C`, `I`, `B`, `P`), 12 točk za mešano ali pogojno rabo, 0 točk za kmetijska (`K1`/`K2`), gozdna (`G`) ali vodna (`V`) zemljišča.
 - **Rezerva faktorja zazidanosti (FZ) — do 25 točk:** sorazmerno preostali rezervi zazidanosti glede na dovoljeni FZ. Če občinski OPN FZ še ni digitaliziran, se točke ne dodelijo (zmanjša se pokritost podatkov).
-- **Uporabni gradbeni ovoj (po odmikih) — do 20 točk:** `clamp(površina_ovoja_m2 / 120, 0, 1) × 20`.
-- **Naklon terena (ARSO LiDAR / DMR) — do 10 točk:** `10 × (1 − delež_naklona_nad_15_% / 100)`.
-- **Urejenost katastrske meje (GURS KN) — do 10 točk:** 10 točk (`UREJENA`), 5 točk (`DELNO_UREJENA`), 2 točki (`NEUREJENA`).
+- **Uporabni gradbeni ovoj (po odmikih) — do 20 točk:** sorazmerno razpoložljivi površini gradbenega ovoja glede na referenčni tloris `120 m²` (polnih 20 točk pri `≥ 120 m²`).
+- **Naklon terena (ARSO LiDAR / DMR) — do 10 točk:** 10 točk ob odsotnosti strmih pobočij (`> 15 %` naklona), sorazmerno manj glede na delež strmine.
+- **Urejenost katastrske meje (GURS KN) — do 10 točk:** 10 točk za urejeno mejo, 5 točk za delno urejeno mejo, 2 točki za neurejeno mejo.
 
 ### Komunalna opremljenost in dostopnost (`0–100`)
 Ocenjuje bližino gospodarske javne infrastrukture in časovno dostopnost javnih storitev:
@@ -31,9 +31,9 @@ Ocenjuje bližino gospodarske javne infrastrukture in časovno dostopnost javnih
 
 ### Okoljska varnost (`0–100`, 100 = brez zaznanih omejitev)
 Začne pri `100` točkah in odšteva deterministične odbitke na podlagi strukturiranih kod in stopenj nevarnosti uradnih registrov:
-- **Poplavna nevarnost (DRSV):** `−40` točk (`HQ10` / stopnja 4), `−25` točk (`HQ100` / stopnja 3), `−10` točk (`HQ500` / stopnja 2).
-- **Plazljivost (GeoZS) in strm naklon (`> 25 %`):** `−25` točk (stopnja 4 ali `> 50 %` površine z naklonom `> 25 %`), `−15` točk (stopnja 3 ali `20–50 %`), `−5` točk (stopnja 2).
-- **Vodovarstvena območja (DRSV VVO):** `−15` točk (`VVO I` / stopnja 4), `−8` točk (`VVO II/III`).
+- **Poplavna nevarnost (DRSV):** `−40` točk za pogoste poplave (10-letni povratni čas), `−25` točk za srednje (100-letne), `−10` točk za redke (500-letne).
+- **Plazljivost (GeoZS) in strm naklon (`> 25 %`):** `−25` točk za zelo visoko plazljivost ali `> 50 %` površine z naklonom `> 25 %`, `−15` točk za srednjo ali `20–50 %`, `−5` točk za nizko.
+- **Vodovarstvena območja (DRSV VVO):** `−15` točk za najožje vodovarstveno območje (`VVO I`), `−8` točk za širša varstvena območja (`VVO II/III`).
 - **Natura 2000 in kulturna dediščina (eVRD):** `−5` točk za Natura 2000, `−5` točk za dediščino.
 - **Radonsko tveganje (UVPS / ARSO):** `−10` točk (visoko), `−5` točk (srednje).
 

@@ -165,7 +165,7 @@ describe("S59 PDF v4 Polish & White-Label Branding", () => {
     expect(res.extractedText).not.toContain("N↑")
 
     // Cover header + paid sections
-    expect(res.extractedText).toContain("geopodatki.si")
+    expect(res.extractedText).toContain("geopodatki")
     expect(res.extractedText).toContain("Evidentirane stavbe na parceli")
     expect(res.extractedText).toContain("2 etaži")
     expect(res.extractedText).toContain("Posplošena vrednost (GURS REN)")

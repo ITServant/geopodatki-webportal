@@ -197,6 +197,19 @@ export function evaluateBuildingAgainstRegimes(
     }
   )
 
+  const gz1Passes = regimeEvaluations.some(
+    (ev) => ev.act === "GZ-1" && ev.outcome === "PASS_LIKELY"
+  )
+  if (gz1Passes) {
+    for (const ev of regimeEvaluations) {
+      if (ev.act === "GZ-1C" && ev.outcome === "PASS_LIKELY") {
+        ev.outcome = "NOT_APPLICABLE"
+        ev.explanationSl =
+          "Ni potrebno (izpolnjuje pogoje za domnevo po 150. čl. GZ-1)"
+      }
+    }
+  }
+
   return {
     stavbaEid: building.stavbaEid,
     stStavbe: building.stStavbe ?? null,

@@ -1218,10 +1218,28 @@ export function MapPortalClient({
   const lookupAndHighlightParcel = useCallback(
     async (
       query:
-        | { ko: number; st: string; preserveLabel?: string }
-        | { lon: number; lat: number; preserveLabel?: string }
+        | {
+            ko: number
+            st: string
+            preserveLabel?: string
+            suppressNotFoundError?: boolean
+          }
+        | {
+            lon: number
+            lat: number
+            preserveLabel?: string
+            suppressNotFoundError?: boolean
+          }
+        | {
+            stavbaEid?: string
+            ko?: number
+            stStavbe?: string
+            preserveLabel?: string
+            suppressNotFoundError?: boolean
+          }
     ): Promise<ParcelLookupResult | null> => {
       const startedAt = Date.now()
+      let resolvedOk = false
       setIsResolvingParcel(true)
       const seq = ++lookupSeqRef.current
       if (lookupAbortRef.current) {
@@ -1231,17 +1249,31 @@ export function MapPortalClient({
 
       try {
         const params = new URLSearchParams()
-        if ("ko" in query) {
+        if ("st" in query) {
           params.set("ko", String(query.ko))
           params.set("st", query.st)
-        } else {
+        } else if ("lon" in query) {
           params.set("lon", String(query.lon))
           params.set("lat", String(query.lat))
+        } else {
+          if (query.stavbaEid) params.set("stavbaEid", query.stavbaEid)
+          if (query.ko !== undefined) params.set("ko", String(query.ko))
+          if (query.stStavbe) params.set("stStavbe", query.stStavbe)
         }
         const res = await fetch(`/api/parcels/lookup?${params.toString()}`, {
           signal: lookupAbortRef.current.signal,
         })
-        if (!res.ok || seq !== lookupSeqRef.current) return null
+        if (!res.ok) {
+          if (seq === lookupSeqRef.current && !query.suppressNotFoundError) {
+            setHouseSearchError(
+              "Na izbrani točki parcela ni bila najdena — kliknite parcelo na zemljevidu."
+            )
+          }
+
+          return null
+        }
+        if (seq !== lookupSeqRef.current) return null
+        resolvedOk = true
         const data = (await res.json()) as ParcelLookupResult
         setMatchedParcel(data.parcel)
         setMatchedBuildings(data.buildings)
@@ -1317,9 +1349,11 @@ export function MapPortalClient({
       } catch {
         return null
       } finally {
-        const elapsed = Date.now() - startedAt
-        if (elapsed < 350) {
-          await new Promise((r) => setTimeout(r, 350 - elapsed))
+        if (resolvedOk) {
+          const elapsed = Date.now() - startedAt
+          if (elapsed < 350) {
+            await new Promise((r) => setTimeout(r, 350 - elapsed))
+          }
         }
         if (seq === lookupSeqRef.current) {
           setIsResolvingParcel(false)
@@ -1447,12 +1481,24 @@ export function MapPortalClient({
         })
         setSheetState("peek")
         async function resolveHouseParcel() {
+          const hasStavbaFallback = Boolean(
+            item.stavbaEid || (item.koId !== null && item.stStavbe)
+          )
           try {
-            const lookupResult = await lookupAndHighlightParcel({
+            let lookupResult = await lookupAndHighlightParcel({
               lon,
               lat,
               preserveLabel: item.addressLabel,
+              suppressNotFoundError: hasStavbaFallback,
             })
+            if (!lookupResult && hasStavbaFallback) {
+              lookupResult = await lookupAndHighlightParcel({
+                stavbaEid: item.stavbaEid ?? undefined,
+                ko: item.koId ?? undefined,
+                stStavbe: item.stStavbe ?? undefined,
+                preserveLabel: item.addressLabel,
+              })
+            }
             const fallbackBldgEid =
               item.stavbaEid ||
               (item.koId !== null && item.stStavbe
@@ -1737,7 +1783,7 @@ export function MapPortalClient({
     return () => {
       map.off("styledata", syncDrsvLayers)
     }
-  }, [activeDrsvOverlays])
+  }, [activeDrsvOverlays, mapRuntime])
 
   useEffect(() => {
     const container = mapContainerRef.current

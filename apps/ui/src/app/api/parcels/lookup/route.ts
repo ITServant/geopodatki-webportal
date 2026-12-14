@@ -1,7 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server"
 
 import { enforceOpsApiKeyBurstLimit } from "@/lib/api-key-auth"
-import { lookupParcelByCoords, lookupParcelByKoSt } from "@/lib/gurs-wfs"
+import {
+  lookupParcelByCoords,
+  lookupParcelByKoSt,
+  lookupParcelByStavba,
+} from "@/lib/gurs-wfs"
 import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
 
 const lookupRateLimiter = new BoundedRateLimiter(90, 60_000)
@@ -33,6 +37,28 @@ export async function GET(req: NextRequest) {
     if (!result) {
       return NextResponse.json(
         { error: "Parcela ni bila najdena." },
+        { status: 404 }
+      )
+    }
+
+    return NextResponse.json(result, {
+      headers: { "Cache-Control": "public, max-age=3600" },
+    })
+  }
+
+  const stavbaEidParam = req.nextUrl.searchParams.get("stavbaEid")
+  const stStavbeParam = req.nextUrl.searchParams.get("stStavbe")
+
+  if (stavbaEidParam || (koParam && stStavbeParam)) {
+    const koId = koParam ? Number(koParam) : null
+    const result = await lookupParcelByStavba({
+      stavbaEid: stavbaEidParam,
+      koId: koId && Number.isSafeInteger(koId) ? koId : null,
+      stStavbe: stStavbeParam,
+    })
+    if (!result) {
+      return NextResponse.json(
+        { error: "Parcela za izbrano stavbo ni bila najdena." },
         { status: 404 }
       )
     }

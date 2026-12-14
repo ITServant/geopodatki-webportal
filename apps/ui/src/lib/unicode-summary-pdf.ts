@@ -722,8 +722,35 @@ export async function buildUnicodeSummaryPdf(
   )
 
   // Bottom upgrade callout box to /analiza/[ko]/[slug] placed cleanly below details
-  const ctaH = 62
-  const ctaY = Math.max(52, Math.min(260, bodyY - ctaH - 12))
+  const ctaPaddingX = 12
+  const ctaInnerW = contentW - ctaPaddingX * 2
+  const ctaTitleLines = wrapTextToWidth(
+    "Potrebujete polno prostorsko poročilo, pravno preverbo dovoljenj (GZ-1 / GZ-1C), DRSV in CAD izvoz (DXF)?",
+    bold,
+    8.6,
+    ctaInnerW
+  )
+  const ctaUrlLines = wrapTextToWidth(
+    `Odprite celotno analizo za parcelo ${input.parcelNumber}: ${ctaUrl}`,
+    bold,
+    7.8,
+    ctaInnerW
+  )
+  const ctaSubLines = wrapTextToWidth(
+    "Vključuje DOF025 ortofoto, vektorsko skico D96/TM, člene OPN ter seznam mnenjedajalcev. Cena je končna. Nismo zavezanci za DDV.",
+    regular,
+    7.5,
+    ctaInnerW
+  )
+  const ctaH =
+    14 +
+    ctaTitleLines.length * 11 +
+    4 +
+    ctaUrlLines.length * 10.5 +
+    4 +
+    ctaSubLines.length * 10 +
+    6
+  const ctaY = Math.max(46, Math.min(260, bodyY - ctaH - 10))
   page1.drawRectangle({
     x: margin,
     y: ctaY,
@@ -733,36 +760,39 @@ export async function buildUnicodeSummaryPdf(
     borderColor: GP_PDF_PALETTE.accent,
     borderWidth: 1,
   })
-  page1.drawText(
-    "Potrebujete polno prostorsko poročilo, pravno preverbo dovoljenj (GZ-1 / GZ-1C), DRSV in CAD izvoz (DXF)?",
-    {
-      x: margin + 12,
-      y: ctaY + ctaH - 17,
+  let ctaLineY = ctaY + ctaH - 15
+  for (const line of ctaTitleLines) {
+    page1.drawText(line, {
+      x: margin + ctaPaddingX,
+      y: ctaLineY,
       size: 8.6,
       font: bold,
       color: GP_PDF_PALETTE.accent,
-    }
-  )
-  page1.drawText(
-    `Odprite celotno analizo za parcelo ${input.parcelNumber}: ${ctaUrl}`,
-    {
-      x: margin + 12,
-      y: ctaY + ctaH - 32,
+    })
+    ctaLineY -= 11
+  }
+  ctaLineY -= 3
+  for (const line of ctaUrlLines) {
+    page1.drawText(line, {
+      x: margin + ctaPaddingX,
+      y: ctaLineY,
       size: 7.8,
       font: bold,
       color: GP_PDF_PALETTE.ink,
-    }
-  )
-  page1.drawText(
-    "Vključuje DOF025 ortofoto, vektorsko skico D96/TM, člene OPN ter seznam mnenjedajalcev. Cena je končna. Nismo zavezanci za DDV.",
-    {
-      x: margin + 12,
-      y: ctaY + 12,
+    })
+    ctaLineY -= 10.5
+  }
+  ctaLineY -= 3
+  for (const line of ctaSubLines) {
+    page1.drawText(line, {
+      x: margin + ctaPaddingX,
+      y: ctaLineY,
       size: 7.5,
       font: regular,
       color: GP_PDF_PALETTE.slate,
-    }
-  )
+    })
+    ctaLineY -= 10
+  }
 
   // Footer
   const footerText = activeBranding

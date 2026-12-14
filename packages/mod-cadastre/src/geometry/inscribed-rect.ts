@@ -163,6 +163,56 @@ interface RectCandidate {
   area: number
 }
 
+function subtractSpans(
+  spans: [number, number][],
+  exclSpans: [number, number][]
+): [number, number][] {
+  if (exclSpans.length === 0) return spans
+  let current = spans
+  for (const [e1, e2] of exclSpans) {
+    const next: [number, number][] = []
+    for (const [s1, s2] of current) {
+      if (e2 <= s1 || e1 >= s2) {
+        next.push([s1, s2])
+      } else {
+        if (e1 - s1 > 0.2) next.push([s1, e1])
+        if (s2 - e2 > 0.2) next.push([e2, s2])
+      }
+    }
+    current = next
+  }
+
+  return current
+}
+
+function rectIntersectsExclusion(
+  u1: number,
+  v1: number,
+  u2: number,
+  v2: number,
+  rotExcl: [number, number][]
+): boolean {
+  if (rotExcl.length < 3) return false
+  for (const [px, py] of rotExcl) {
+    if (px > u1 + 0.05 && px < u2 - 0.05 && py > v1 + 0.05 && py < v2 - 0.05) {
+      return true
+    }
+  }
+  const samples: [number, number][] = [
+    [(u1 + u2) / 2, (v1 + v2) / 2],
+    [u1 + 0.05, v1 + 0.05],
+    [u2 - 0.05, v1 + 0.05],
+    [u2 - 0.05, v2 - 0.05],
+    [u1 + 0.05, v2 - 0.05],
+    [(u1 + u2) / 2, v1 + 0.05],
+    [(u1 + u2) / 2, v2 - 0.05],
+    [u1 + 0.05, (v1 + v2) / 2],
+    [u2 - 0.05, (v1 + v2) / 2],
+  ]
+
+  return samples.some(([u, v]) => pointInRing(u, v, rotExcl))
+}
+
 function expandSpanRows(
   startRow: number,
   startU: number,
@@ -170,6 +220,7 @@ function expandSpanRows(
   rowVs: number[],
   rowSpans: [number, number][][],
   rotRing: [number, number][],
+  rotExcludes: [number, number][][],
   currentBest: RectCandidate | null
 ): RectCandidate | null {
   let best = currentBest
@@ -188,7 +239,11 @@ function expandSpanRows(
     const candidateArea = w * h
     if (
       (!best || candidateArea > best.area) &&
-      rectInsidePolygon(curL, rowVs[startRow]!, curR, rowVs[j]!, rotRing)
+      rectInsidePolygon(curL, rowVs[startRow]!, curR, rowVs[j]!, rotRing) &&
+      rotExcludes.every(
+        (ex) =>
+          !rectIntersectsExclusion(curL, rowVs[startRow]!, curR, rowVs[j]!, ex)
+      )
     ) {
       best = {
         u1: curL,
@@ -205,14 +260,15 @@ function expandSpanRows(
 
 function findBestRectForAngle(
   ring: [number, number][],
-  theta: number
+  theta: number,
+  excludeRings: [number, number][][] = []
 ): RectCandidate | null {
   const cos = Math.cos(-theta)
   const sin = Math.sin(-theta)
-  const rotRing: [number, number][] = ring.map(([x, y]) => [
-    x * cos - y * sin,
-    x * sin + y * cos,
-  ])
+  const rotateRing = (r: [number, number][]): [number, number][] =>
+    r.map(([x, y]) => [x * cos - y * sin, x * sin + y * cos])
+  const rotRing = rotateRing(ring)
+  const rotExcludes = excludeRings.map(rotateRing)
 
   let minV = Infinity
   let maxV = -Infinity
@@ -229,13 +285,26 @@ function findBestRectForAngle(
   for (let r = 1; r < rows; r++) {
     const v = minV + (spanV * r) / rows
     rowVs.push(v)
-    rowSpans.push(horizontalSpanAtV(v, rotRing))
+    let spans = horizontalSpanAtV(v, rotRing)
+    for (const rotExcl of rotExcludes) {
+      spans = subtractSpans(spans, horizontalSpanAtV(v, rotExcl))
+    }
+    rowSpans.push(spans)
   }
 
   let best: RectCandidate | null = null
   for (let i = 0; i < rowVs.length; i++) {
     for (const [startU, endU] of rowSpans[i]!) {
-      best = expandSpanRows(i, startU, endU, rowVs, rowSpans, rotRing, best)
+      best = expandSpanRows(
+        i,
+        startU,
+        endU,
+        rowVs,
+        rowSpans,
+        rotRing,
+        rotExcludes,
+        best
+      )
     }
   }
 
@@ -247,7 +316,8 @@ function findBestRectForAngle(
  * Tests edge-aligned and baseline orientations (`< 5 ms` per parcel).
  */
 export function solveRotatedMaxInscribedRect(
-  rawRingD96: [number, number][]
+  rawRingD96: [number, number][],
+  excludeRingsD96: [number, number][][] = []
 ): InscribedRectResult | null {
   if (rawRingD96.length < 3) return null
   const first = rawRingD96[0]!
@@ -258,6 +328,16 @@ export function solveRotatedMaxInscribedRect(
       : rawRingD96
   if (ring.length < 3) return null
 
+  const cleanExcludes = excludeRingsD96
+    .map((ex) => {
+      if (ex.length < 3) return []
+      const f = ex[0]!
+      const l = ex.at(-1)!
+
+      return f[0] === l[0] && f[1] === l[1] ? ex.slice(0, -1) : ex
+    })
+    .filter((ex) => ex.length >= 3)
+
   const polyArea = polygonAreaM2(ring)
   if (polyArea <= 1) return null
 
@@ -265,7 +345,7 @@ export function solveRotatedMaxInscribedRect(
   let bestGlobal: (RectCandidate & { theta: number }) | null = null
 
   for (const theta of angles) {
-    const candidate = findBestRectForAngle(ring, theta)
+    const candidate = findBestRectForAngle(ring, theta, cleanExcludes)
     if (candidate && (!bestGlobal || candidate.area > bestGlobal.area)) {
       bestGlobal = { theta, ...candidate }
     }

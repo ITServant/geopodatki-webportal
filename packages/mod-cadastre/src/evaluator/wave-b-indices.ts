@@ -69,7 +69,7 @@ export const WAVE_B_PUBLISHED_FORMULAS: readonly WaveBPublishedFormulaSpec[] = [
         labelSl: "Uporabni gradbeni ovoj (po odmikih)",
         maxPts: 20,
         ruleSl:
-          "clamp(površina_ovoja_m2 / 120, 0, 1) × 20 točk (referenčni tloris 120 m²).",
+          "Sorazmerno razpoložljivi površini gradbenega ovoja glede na referenčni tloris 120 m² (do 20 točk).",
         source: "Katastrska geometrija",
       },
       {
@@ -77,7 +77,7 @@ export const WAVE_B_PUBLISHED_FORMULAS: readonly WaveBPublishedFormulaSpec[] = [
         labelSl: "Naklon terena (LiDAR / DMR)",
         maxPts: 10,
         ruleSl:
-          "10 × (1 − delež_naklona_nad_15_pct / 100); ob odsotnosti LiDAR se uporabi povprečni naklon DMR.",
+          "10 točk ob odsotnosti strmih pobočij (> 15 % naklona), sorazmerno manj glede na delež strmine.",
         source: "ARSO LiDAR / DMR",
       },
       {
@@ -85,7 +85,7 @@ export const WAVE_B_PUBLISHED_FORMULAS: readonly WaveBPublishedFormulaSpec[] = [
         labelSl: "Urejenost katastrske meje",
         maxPts: 10,
         ruleSl:
-          "10 točk za urejeno mejo (UREJENA), 5 točk za delno urejeno, 2 točki za neurejeno mejo.",
+          "10 točk za urejeno mejo, 5 točk za delno urejeno mejo in 2 točki za neurejeno mejo.",
         source: "GURS KN",
       },
     ],
@@ -126,7 +126,7 @@ export const WAVE_B_PUBLISHED_FORMULAS: readonly WaveBPublishedFormulaSpec[] = [
         maxPts: 30,
         ruleSl:
           "4 × 7,5 točk za hojo do OŠ in vrtca ter vožnjo do AC priključka in ZD (polnih 7,5 pri ≤ 15 min, linearno padanje do 0 pri 45 min).",
-        source: "Valhalla / OSRM",
+        source: "Cestno in peš omrežje (GURS RPE)",
       },
     ],
   },
@@ -141,7 +141,7 @@ export const WAVE_B_PUBLISHED_FORMULAS: readonly WaveBPublishedFormulaSpec[] = [
         labelSl: "Poplavna nevarnost (DRSV)",
         maxPts: 40,
         ruleSl:
-          "−40 točk za visoko poplavno nevarnost (HQ10 / stopnja 4), −25 za srednjo (HQ100 / stopnja 3), −10 za redko (HQ500 / stopnja 2).",
+          "−40 točk za pogoste poplave (10-letni povratni čas), −25 za srednje (100-letne) in −10 za redke (500-letne).",
         source: "DRSV Poplave",
       },
       {
@@ -149,7 +149,7 @@ export const WAVE_B_PUBLISHED_FORMULAS: readonly WaveBPublishedFormulaSpec[] = [
         labelSl: "Plazljivost in strm naklon (>25 %)",
         maxPts: 25,
         ruleSl:
-          "−25 točk za visoko plazljivost (stopnja 4) ali > 50 % površine z naklonom > 25 %, −15 za srednjo (stopnja 3) ali 20–50 %, −5 za nizko (stopnja 2).",
+          "−25 točk za zelo visoko plazljivost ali > 50 % površine z naklonom > 25 %, −15 za srednjo ali 20–50 %, −5 za nizko.",
         source: "GeoZS / ARSO LiDAR",
       },
       {
@@ -157,7 +157,7 @@ export const WAVE_B_PUBLISHED_FORMULAS: readonly WaveBPublishedFormulaSpec[] = [
         labelSl: "Vodovarstvena območja (VVO)",
         maxPts: 15,
         ruleSl:
-          "−15 točk za najožji režim (VVO I / stopnja 4), −8 točk za VVO II/III ali širše območje.",
+          "−15 točk za najožje vodovarstveno območje (VVO I), −8 točk za širša varstvena območja (VVO II/III).",
         source: "DRSV VVO",
       },
       {
@@ -505,7 +505,7 @@ export function computeWaveBCompositeIndices(
       dm.fzHeadroomM2 <= 0
         ? 0
         : round1(clamp(dm.fzHeadroomM2 / refMax, 0, 1) * 25)
-    fzRaw = `${dm.fzHeadroomM2.toFixed(1)} m² rezerve`
+    fzRaw = `${dm.fzHeadroomM2.toFixed(1).replace(".", ",")} m² rezerve`
   }
 
   const hasEnv =
@@ -519,7 +519,7 @@ export function computeWaveBCompositeIndices(
     dm.buildableEnvelopeAreaM2 !== null
   ) {
     envPts = round1(clamp(dm.buildableEnvelopeAreaM2 / 120, 0, 1) * 20)
-    envRaw = `${dm.buildableEnvelopeAreaM2.toFixed(1)} m²`
+    envRaw = `${dm.buildableEnvelopeAreaM2.toFixed(1).replace(".", ",")} m²`
   }
 
   const hasLidar =
@@ -751,7 +751,7 @@ export function computeWaveBCompositeIndices(
         ? hasTransit
           ? `${acc.routerEngine} + NAP GTFS`
           : acc.routerEngine
-        : "Valhalla / OSRM",
+        : "Cestno in peš omrežje (GURS RPE)",
     },
   ]
   const komunalnaAvailableWeight = komunalnaInputs

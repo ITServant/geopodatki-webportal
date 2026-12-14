@@ -225,7 +225,7 @@ export async function resolveDeepOpnForParcel(input: {
                 topic, title_sl, verbatim_text, parameters_json, citation_locator,
                 uradni_list_ref, source_url, confidence
          FROM cadastre.opn_decree_articles
-         WHERE municipality_code = $1
+         WHERE (municipality_code = $1 OR ltrim(municipality_code, '0') = ltrim($1, '0'))
            AND (eup_code IS NULL OR eup_code = $2)
            AND (nrp_code IS NULL OR nrp_code = ANY($3))
            AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)
@@ -248,7 +248,7 @@ export async function resolveDeepOpnForParcel(input: {
         `SELECT rule_id, eup_code, nrp_code, parameter, value, source_act,
                 citation_text, citation_locator, confidence, source_url
          FROM cadastre_meta.opn_rule
-         WHERE municipality_id = $1
+         WHERE (municipality_id = $1 OR ltrim(municipality_id, '0') = ltrim($1, '0'))
            AND (eup_code IS NULL OR eup_code = $2)
            AND nrp_code = ANY($3)
          ORDER BY eup_code NULLS LAST, parameter ASC
@@ -264,7 +264,7 @@ export async function resolveDeepOpnForParcel(input: {
                 topic, title_sl, verbatim_text, parameters_json, citation_locator,
                 uradni_list_ref, source_url, confidence
          FROM cadastre.opn_decree_articles
-         WHERE municipality_code = $1
+         WHERE (municipality_code = $1 OR ltrim(municipality_code, '0') = ltrim($1, '0'))
            AND eup_code IS NULL
            AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)
          ORDER BY nrp_code NULLS LAST, article_no ASC

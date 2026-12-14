@@ -14,6 +14,7 @@ import { fetchDofParcelSnapshot } from "@/lib/dof-parcel-snapshot"
 import { getGeoPool } from "@/lib/geo-db"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
+import { REPORT_V4_RENDERER_VERSION } from "@/lib/pdf-v4/report-cache"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 import { getObjectBuffer, putObjectBuffer } from "@/lib/s3-storage"
 import { fetchSubjectBundleSingleQuery } from "@/lib/subject-bundle"
@@ -183,9 +184,11 @@ export async function GET(
     .digest("hex")
 
   const cacheKey = createHash("sha256")
-    .update(`${contentSeed}:${partnerInfo.brandHash}:v4`)
+    .update(
+      `${contentSeed}:${partnerInfo.brandHash}:${REPORT_V4_RENDERER_VERSION}`
+    )
     .digest("hex")
-  const s3CacheKey = `pdf/v4/${cacheKey}.pdf`
+  const s3CacheKey = `pdf/v4/${REPORT_V4_RENDERER_VERSION}/${cacheKey}.pdf`
 
   let pdfBytes: Uint8Array | null = null
   try {
@@ -215,59 +218,75 @@ export async function GET(
       }
     }
     const perks = bundle?.perks
-    const s55Perks = perks
-      ? {
-          eiz: perks.eiz?.[0]
-            ? {
-                matched: true,
-                energyClass: perks.eiz[0].energy_class,
-                heatingDemandKwhM2a: perks.eiz[0].heating_demand_kwh_m2a,
-                validUntil: perks.eiz[0].valid_until,
-                summarySl: `Energijski razred ${perks.eiz[0].energy_class}${perks.eiz[0].heating_demand_kwh_m2a != null ? ` (${perks.eiz[0].heating_demand_kwh_m2a.toFixed(1).replace(".", ",")} kWh/m²a)` : ""}${perks.eiz[0].valid_until ? `, velja do ${perks.eiz[0].valid_until}` : ""}.`,
-              }
-            : {
-                matched: false,
-                summarySl:
-                  "Energetska izkaznica (MOPE EIz) v registru ni zabeležena.",
-              },
-          zces2: perks.zces2?.length
-            ? {
-                affected: true,
-                summarySl: `Varovalni pas državnih cest (${perks.zces2.map((z) => `${z.road_category} (${String(z.corridor_width_m)} m)`).join(", ")})`,
-                operatorSl: perks.zces2.map((z) => z.operator).join(", "),
-              }
-            : {
-                affected: false,
-                summarySl:
-                  "Parcela ne sega v varovalni pas državnih cest (DRSI / DARS).",
-              },
-          pvgis: perks.pvgis
-            ? {
-                annualKwhPerKwp: perks.pvgis.annual_kwh_per_kwp,
-                optimalSlopeDeg: perks.pvgis.optimal_slope_deg,
-                optimalAzimuthDeg: perks.pvgis.optimal_azimuth_deg,
-                horizonUsed: perks.pvgis.horizon_used,
-              }
-            : null,
-          arsoNoise: perks.arso_noise
-            ? {
-                inCoverage: perks.arso_noise.in_coverage,
-                summarySl: perks.arso_noise.contours?.length
-                  ? perks.arso_noise.contours
-                      .map(
-                        (c) =>
-                          `${c.indicator} ${String(c.db_low)}–${String(c.db_high ?? c.db_low + 5)} dB (${c.noise_source})`
-                      )
-                      .join("; ")
-                  : "Znotraj kartiranega območja, brez preseženih pragov hrupa",
-              }
-            : {
-                inCoverage: false,
-                summarySl:
-                  "Izven kartiranega območja strateških kart hrupa ARSO",
-              },
-        }
-      : null
+    const fallbackPvgis =
+      parcelReport.waveB?.lidarSolar?.estimatedAnnualYieldKwh != null &&
+      parcelReport.waveB?.lidarSolar?.estimatedRoofPvKwp &&
+      parcelReport.waveB.lidarSolar.estimatedRoofPvKwp > 0
+        ? {
+            annualKwhPerKwp: Math.round(
+              parcelReport.waveB.lidarSolar.estimatedAnnualYieldKwh /
+                parcelReport.waveB.lidarSolar.estimatedRoofPvKwp
+            ),
+            optimalSlopeDeg: 35,
+            optimalAzimuthDeg: 0,
+            horizonUsed: true,
+          }
+        : null
+    const s55Perks = {
+      eiz: perks?.eiz?.[0]
+        ? {
+            matched: true,
+            energyClass: perks.eiz[0].energy_class,
+            heatingDemandKwhM2a: perks.eiz[0].heating_demand_kwh_m2a,
+            validUntil: perks.eiz[0].valid_until,
+            summarySl: `Energijski razred ${perks.eiz[0].energy_class}${perks.eiz[0].heating_demand_kwh_m2a != null ? ` (${perks.eiz[0].heating_demand_kwh_m2a.toFixed(1).replace(".", ",")} kWh/m²a)` : ""}${perks.eiz[0].valid_until ? `, velja do ${perks.eiz[0].valid_until}` : ""}.`,
+          }
+        : {
+            matched: false,
+            summarySl:
+              "Energetska izkaznica (MOPE EIz) v registru ni zabeležena.",
+          },
+      zces2: perks?.zces2?.length
+        ? {
+            affected: true,
+            summarySl: `Varovalni pas državnih cest (${perks.zces2.map((z) => `${z.road_category} (${String(z.corridor_width_m)} m)`).join(", ")})`,
+            operatorSl: perks.zces2.map((z) => z.operator).join(", "),
+          }
+        : summary.regimes?.roadCorridor
+          ? {
+              affected: true,
+              summarySl: `Varovalni pas ceste (${summary.regimes.roadCorridor})`,
+            }
+          : {
+              affected: false,
+              summarySl:
+                "Parcela ne sega v varovalni pas državnih cest (DRSI / DARS).",
+            },
+      pvgis: perks?.pvgis
+        ? {
+            annualKwhPerKwp: perks.pvgis.annual_kwh_per_kwp,
+            optimalSlopeDeg: perks.pvgis.optimal_slope_deg,
+            optimalAzimuthDeg: perks.pvgis.optimal_azimuth_deg,
+            horizonUsed: perks.pvgis.horizon_used,
+          }
+        : fallbackPvgis,
+      arsoNoise: perks?.arso_noise
+        ? {
+            inCoverage: perks.arso_noise.in_coverage,
+            summarySl: perks.arso_noise.contours?.length
+              ? perks.arso_noise.contours
+                  .map(
+                    (c) =>
+                      `${c.indicator} ${String(c.db_low)}–${String(c.db_high ?? c.db_low + 5)} dB (${c.noise_source})`
+                  )
+                  .join("; ")
+              : "Znotraj kartiranega območja, brez preseženih pragov hrupa",
+          }
+        : {
+            inCoverage: false,
+            summarySl: "Izven kartiranega območja strateških kart hrupa ARSO",
+          },
+    }
 
     const renVal = parcelReport.waveB?.valuationRen
     const renValuation =
@@ -281,6 +300,47 @@ export async function GET(
             labelSl: renVal.labelSl ?? null,
           }
         : null
+    const etnWave = parcelReport.waveB?.etnMarketMedian
+    const etnDisclaimer =
+      "Informativni podatek iz Evidence trga nepremičnin (GURS ETN, CC BY 4.0); ne predstavlja uradne cenitve po ZUPPS."
+    const etnSales = etnWave
+      ? {
+          pipeline: "sales" as const,
+          suppressed: etnWave.suppressedDueToSmallSample,
+          suppressionReasonSl: etnWave.suppressedDueToSmallSample
+            ? `Premajhen vzorec realiziranih poslov (n = ${String(etnWave.sampleCount)} < 5)`
+            : null,
+          medianEurM2: etnWave.medianEurM2,
+          p25EurM2: etnWave.p25EurM2,
+          p75EurM2: etnWave.p75EurM2,
+          sampleCount: etnWave.sampleCount,
+          excludedCount: 0,
+          radiusUsedM: 500 as const,
+          windowMonths: 36 as const,
+          confidence: (etnWave.suppressedDueToSmallSample ? "low" : "high") as
+            | "low"
+            | "high",
+          badgeSl: etnWave.suppressedDueToSmallSample
+            ? "Skrito (n < 5)"
+            : `ETN (${String(etnWave.sampleCount)} poslov)`,
+          disclaimerSl: etnDisclaimer,
+          renFallback: renValuation
+            ? {
+                renValueEurM2: renValuation.valueEurM2,
+                renModelDate: renValuation.modelDate ?? "2026",
+                labelSl: renValuation.labelSl ?? "GURS REN",
+              }
+            : null,
+          claim: {
+            basis: "GURS ETN (3-letno okno)",
+            confidence: (etnWave.suppressedDueToSmallSample
+              ? "low"
+              : "high") as "low" | "high",
+            sourceAttribution: etnWave.sourceLicense,
+            disclaimer: etnDisclaimer,
+          },
+        }
+      : null
     const whiteLabelBranding =
       partnerInfo.brand.mode !== "standard" && partnerInfo.brand.displayName
         ? {
@@ -304,6 +364,7 @@ export async function GET(
       zkgjiFeatures: atlasSnapshots.zkgjiFeatures,
       s55Perks,
       renValuation,
+      etnSales,
       branding: whiteLabelBranding,
     })
     const built = await buildReportPdfV4(v4Input, { cacheDb: geoPool })

@@ -4,12 +4,18 @@ import type { DatasetKey } from "@itservant/mod-cadastre"
 import fontkit from "@pdf-lib/fontkit"
 import {
   PDFDocument,
+  clip,
+  endPath,
+  popGraphicsState,
+  pushGraphicsState,
+  rectangle,
   rgb,
   type PDFFont,
   type PDFImage,
   type PDFPage,
 } from "pdf-lib"
 
+import { drawGeopodatkiVectorLogo } from "../pdf-brand-logo"
 import {
   assertMapContainerDimensions,
   assertRasterNonBlank,
@@ -446,31 +452,39 @@ export async function renderReportPdfV4(
 
   // Page 1 Top Brand Header
   let coverHeaderX = MARGIN
-  if (brandLogoImg) {
-    const dims = brandLogoImg.scale(1)
-    const maxH = 18
-    const scale = Math.min(
-      maxH / Math.max(1, dims.height),
-      90 / Math.max(1, dims.width)
-    )
-    const lw = dims.width * scale
-    const lh = dims.height * scale
-    cover.drawImage(brandLogoImg, {
+  if (activeBranding) {
+    if (brandLogoImg) {
+      const dims = brandLogoImg.scale(1)
+      const maxH = 18
+      const scale = Math.min(
+        maxH / Math.max(1, dims.height),
+        90 / Math.max(1, dims.width)
+      )
+      const lw = dims.width * scale
+      const lh = dims.height * scale
+      cover.drawImage(brandLogoImg, {
+        x: coverHeaderX,
+        y: cy - lh + 9,
+        width: lw,
+        height: lh,
+      })
+      coverHeaderX += lw + 8
+    }
+    cover.drawText(sanitizePdfV4Text(brandHeaderName), {
       x: coverHeaderX,
-      y: cy - lh + 9,
-      width: lw,
-      height: lh,
+      y: cy,
+      size: 10,
+      font: bold,
+      color: ink,
     })
-    coverHeaderX += lw + 8
+    pushText(brandHeaderName)
+  } else {
+    drawGeopodatkiVectorLogo(cover, coverHeaderX, cy - 1, {
+      fontSize: 13,
+      boldFont: bold,
+    })
+    pushText("geopodatki")
   }
-  cover.drawText(sanitizePdfV4Text(brandHeaderName), {
-    x: coverHeaderX,
-    y: cy,
-    size: 10,
-    font: bold,
-    color: ink,
-  })
-  pushText(brandHeaderName)
   const coverEidText = `EID: ${input.eid}`
   const coverEidW = regular.widthOfTextAtSize(coverEidText, 8)
   cover.drawText(coverEidText, {
@@ -966,6 +980,12 @@ export async function renderReportPdfV4(
     }
 
     if (activeBbox) {
+      mapPage.pushOperators(
+        pushGraphicsState(),
+        rectangle(MARGIN, cardY, CONTENT_W, cardH),
+        clip(),
+        endPath()
+      )
       const mapPt = ([px, py]: [number, number]): [number, number] => [
         offsetX + (px - activeBbox.minX) * mapScale,
         offsetY + (py - activeBbox.minY) * mapScale,
@@ -1003,19 +1023,12 @@ export async function renderReportPdfV4(
             for (let i = 0; i < line.length - 1; i++) {
               const [sx, sy] = mapPt(line[i]!)
               const [ex, ey] = mapPt(line[i + 1]!)
-              if (
-                sx >= MARGIN &&
-                sx <= MARGIN + CONTENT_W &&
-                sy >= cardY &&
-                sy <= cardY + cardH
-              ) {
-                mapPage.drawLine({
-                  start: { x: sx, y: sy },
-                  end: { x: ex, y: ey },
-                  thickness: 1.3,
-                  color: c,
-                })
-              }
+              mapPage.drawLine({
+                start: { x: sx, y: sy },
+                end: { x: ex, y: ey },
+                thickness: 1.3,
+                color: c,
+              })
             }
           }
         }
@@ -1038,64 +1051,112 @@ export async function renderReportPdfV4(
       if (mapItem.inscribedRectD96 && mapItem.inscribedRectD96.length >= 3) {
         strokeRing(mapItem.inscribedRectD96, rgb(0.09, 0.52, 0.3), 1.5)
       }
+      mapPage.pushOperators(popGraphicsState())
     }
 
-    // Only draw vector fallback scale bar & north arrow when no raster image is present;
-    // when a raster map image is embedded, its frame already contains the banner, scale bar, and north arrow.
-    if (!validatedPrimaryImg) {
-      const scaleExtent: MapExtentBbox = activeBbox ?? {
-        minX: 0,
-        minY: 0,
-        maxX: 100,
-        maxY: 80,
-      }
-      const scaleInfo = computeScaleBarForExtent(scaleExtent, drawW)
-      const sbX = MARGIN + 12
-      const sbY = cardY + 14
+    // Corner title pill inside map frame
+    if (mapItem.cornerPillText) {
+      const pillText = sanitizePdfV4Text(mapItem.cornerPillText)
+      const pillW = Math.min(
+        CONTENT_W - 60,
+        bold.widthOfTextAtSize(pillText, 7.5) + 14
+      )
       mapPage.drawRectangle({
-        x: sbX - 4,
-        y: sbY - 5,
-        width: scaleInfo.barWidthPt + 12,
-        height: 20,
+        x: MARGIN + 10,
+        y: cardY + cardH - 24,
+        width: pillW,
+        height: 16,
         color: rgb(1, 1, 1),
         borderColor: border,
         borderWidth: 0.5,
-        opacity: 0.9,
+        opacity: 0.92,
       })
-      mapPage.drawLine({
-        start: { x: sbX, y: sbY },
-        end: { x: sbX + scaleInfo.barWidthPt, y: sbY },
-        thickness: 1.5,
-        color: ink,
-      })
-      mapPage.drawText(scaleInfo.labelSl, {
-        x: sbX,
-        y: sbY + 4,
-        size: 7.2,
-        font: bold,
-        color: ink,
-      })
-
-      const naX = MARGIN + CONTENT_W - 22
-      const naY = cardY + 18
-      mapPage.drawRectangle({
-        x: naX - 10,
-        y: naY - 6,
-        width: 20,
-        height: 24,
-        color: rgb(1, 1, 1),
-        borderColor: border,
-        borderWidth: 0.5,
-        opacity: 0.9,
-      })
-      mapPage.drawText("N↑", {
-        x: naX - 6,
-        y: naY + 2,
-        size: 8.5,
+      mapPage.drawText(pillText, {
+        x: MARGIN + 17,
+        y: cardY + cardH - 19,
+        size: 7.5,
         font: bold,
         color: ink,
       })
     }
+
+    // Per-map dynamic scale bar & north arrow on every map page
+    const scaleExtent: MapExtentBbox = activeBbox ?? {
+      minX: 0,
+      minY: 0,
+      maxX: 100,
+      maxY: 80,
+    }
+    const scaleInfo = computeScaleBarForExtent(scaleExtent, drawW)
+    const sbX = MARGIN + 12
+    const sbY = cardY + 14
+    mapPage.drawRectangle({
+      x: sbX - 4,
+      y: sbY - 5,
+      width: scaleInfo.barWidthPt + 12,
+      height: 20,
+      color: rgb(1, 1, 1),
+      borderColor: border,
+      borderWidth: 0.5,
+      opacity: 0.92,
+    })
+    mapPage.drawLine({
+      start: { x: sbX, y: sbY },
+      end: { x: sbX + scaleInfo.barWidthPt, y: sbY },
+      thickness: 1.5,
+      color: ink,
+    })
+    mapPage.drawText(scaleInfo.labelSl, {
+      x: sbX,
+      y: sbY + 4,
+      size: 7.2,
+      font: bold,
+      color: ink,
+    })
+
+    const naX = MARGIN + CONTENT_W - 22
+    const naY = cardY + 18
+    mapPage.drawRectangle({
+      x: naX - 10,
+      y: naY - 6,
+      width: 20,
+      height: 24,
+      color: rgb(1, 1, 1),
+      borderColor: border,
+      borderWidth: 0.5,
+      opacity: 0.92,
+    })
+    mapPage.drawText("N↑", {
+      x: naX - 6,
+      y: naY + 2,
+      size: 8.5,
+      font: bold,
+      color: ink,
+    })
+
+    // Compact color legend below every map card
+    const legendByPurpose: Record<string, string> = {
+      buildability:
+        "Legenda: meja parcele (temno zelena) · obstoječe stavbe (temno siva) · včrtani okvir (zelena) · NRP podlaga (MNVP)",
+      situation:
+        "Legenda: ortofoto DOF025 (GURS) · meja parcele (rumena) · stavbe (temno siva) · včrtani okvir (zelena)",
+      utilities:
+        "Legenda ZKGJI: vodovod (modra) · kanalizacija (rjava) · elektrika (rdeča) · plinovod (rumena) · TK (vijolična) · ceste (siva)",
+      heritage:
+        "Legenda režimov: meja parcele · varstveni režimi eVRD / ZVKD, poplavna in VVO območja (DRSV), potresna/okoljska območja (ARSO)",
+    }
+    const legendText =
+      legendByPurpose[mapItem.purpose] ??
+      "Legenda: meja parcele · evidentirane stavbe · prostorski sloji (D96/TM)"
+    const legendLines = wrapTextToWidth(legendText, regular, 7.6, CONTENT_W)
+    drawWrappedLines(mapPage, legendLines, {
+      x: MARGIN,
+      topY: cardY - 14,
+      font: regular,
+      size: 7.6,
+      lineHeight: 10.5,
+      color: muted,
+    })
 
     pushText(`${mapItem.titleSl} ${mapItem.subtitleSl}`)
     pageFillRatios.push(0.75)
@@ -1115,25 +1176,34 @@ export async function renderReportPdfV4(
       const eidText = `EID: ${input.eid}`
       const eidW = regular.widthOfTextAtSize(eidText, 7.5)
       let runningHeaderX = MARGIN
-      if (brandLogoImg) {
-        const dims = brandLogoImg.scale(1)
-        const maxH = 12
-        const scale = Math.min(
-          maxH / Math.max(1, dims.height),
-          54 / Math.max(1, dims.width)
-        )
-        const lw = dims.width * scale
-        const lh = dims.height * scale
-        p.drawImage(brandLogoImg, {
-          x: runningHeaderX,
-          y: PAGE_H - 25 - (lh - 9) / 2,
-          width: lw,
-          height: lh,
+      let headerLeft = `${brandHeaderName} · k. o. ${input.koName} / parcela ${input.parcelLabel}`
+      if (activeBranding) {
+        if (brandLogoImg) {
+          const dims = brandLogoImg.scale(1)
+          const maxH = 12
+          const scale = Math.min(
+            maxH / Math.max(1, dims.height),
+            54 / Math.max(1, dims.width)
+          )
+          const lw = dims.width * scale
+          const lh = dims.height * scale
+          p.drawImage(brandLogoImg, {
+            x: runningHeaderX,
+            y: PAGE_H - 25 - (lh - 9) / 2,
+            width: lw,
+            height: lh,
+          })
+          runningHeaderX += lw + 6
+        }
+      } else {
+        const logoW = drawGeopodatkiVectorLogo(p, runningHeaderX, PAGE_H - 24, {
+          fontSize: 9.2,
+          boldFont: bold,
         })
-        runningHeaderX += lw + 6
+        runningHeaderX += logoW + 4
+        headerLeft = `· k. o. ${input.koName} / parcela ${input.parcelLabel}`
       }
       const headerLeftMaxW = PAGE_W - MARGIN - runningHeaderX - eidW - 14
-      const headerLeft = `${brandHeaderName} · k. o. ${input.koName} / parcela ${input.parcelLabel}`
       const headerLines = wrapTextToWidth(
         headerLeft,
         bold,

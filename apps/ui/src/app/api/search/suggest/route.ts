@@ -468,15 +468,27 @@ export async function GET(req: NextRequest) {
   }
 
   if (photonItems.length > 0) {
-    const seen = new Set(suggestions.map((s) => s.addressLabel.toLowerCase()))
+    const normalizeKey = (label: string) =>
+      label.toLowerCase().replaceAll(",", " ").replaceAll(/\s+/g, " ").trim()
+    const seen = new Set(suggestions.map((s) => normalizeKey(s.addressLabel)))
     const dedupedPhoton = photonItems.filter((item) => {
-      const key = item.addressLabel.toLowerCase()
+      const key = normalizeKey(item.addressLabel)
       if (seen.has(key)) return false
       seen.add(key)
 
       return true
     })
     const { houseNumber } = parseTrailingHouseNumber(q)
+    const exactGursHits = houseNumber
+      ? suggestions.filter(
+          (item) =>
+            item.housenumber?.replaceAll(/\s+/g, "").toLowerCase() ===
+            houseNumber
+        )
+      : []
+    const otherGursHits = suggestions.filter(
+      (item) => !exactGursHits.includes(item)
+    )
     const exactHouseHits = houseNumber
       ? dedupedPhoton.filter(
           (item) =>
@@ -489,9 +501,10 @@ export async function GET(req: NextRequest) {
     )
     const otherPhoton = dedupedPhoton.filter((item) => item.kind !== "house")
     suggestions = [
+      ...exactGursHits,
+      ...otherGursHits,
       ...exactHouseHits,
       ...otherHouseHits,
-      ...suggestions,
       ...otherPhoton,
     ]
   }
