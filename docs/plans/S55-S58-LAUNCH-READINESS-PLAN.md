@@ -1,6 +1,6 @@
 # S55–S58 Launch Readiness Plan (`geopodatki.si`)
 
-**Status:** Planning & Audit Complete (Ready for Second Reviewer Merge before S55 Execution)  
+**Status:** `S55`–`S58b` Complete (Ready for `S58c` Cleanup & Live Flip; Satispay, Bancontact, MB WAY, and EPS require manual Stripe Dashboard toggle before public traffic)  
 **Scope:** Data Completeness, Zero-ETL Derived Metrics, Pricing & Entitlements, Transactional Emails (Resend), PDF/GPKG & Auth Hardening, UI/UX Polish, GEO/SEO & Pre-Launch Gate  
 **Operator:** ECO-VIVO d.o.o. (_Nismo zavezanci za DDV. Cena je končna._)
 

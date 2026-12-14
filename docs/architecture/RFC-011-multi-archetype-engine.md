@@ -1,8 +1,8 @@
 # RFC-011: Multi-Archetype Property Intelligence Engine, Canonical Spatial Data Model & Composable PDF v4 Pipeline
 
-> **Status:** Implemented (`S51`–`S54`)  
-> **Target Sprints:** `S51`–`S54`  
-> **Scope:** Property Archetype Classification (`STANOVANJE`, `HISA`, `PARCELA`, `KMETIJSKO`, `POSLOVNO`), Canonical Protection Regimes & NRP Clipping, Type-Explicit URLs & `subject_key`, Snapshot-First Urban Data Moat, Composable PDF v4 Two-Pass Engine (`INV-01`..`INV-09`), and SKU × Archetype Packaging  
+> **Status:** Implemented (`S51`–`S58b`)  
+> **Target Sprints:** `S51`–`S58b`  
+> **Scope:** Property Archetype Classification (`STANOVANJE`, `HISA`, `PARCELA`, `KMETIJSKO`, `POSLOVNO`), Canonical Protection Regimes & NRP Clipping, Type-Explicit URLs & `subject_key`, Snapshot-First Urban Data Moat, Composable PDF v4 Two-Pass Engine (`INV-01`..`INV-09`), SKU × Archetype Packaging, S55 Datasets (`EIz`, `ZCes-2`, `PVGIS v5.3`, ARSO Noise), S56 Render/Auth/Email Hardening, S58a Mobile MapLibre Split & GEO Routing, and S58b Launch Gate (`scripts/launch-gate.ts`)  
 > **Related ADRs:** [ADR-0008](../adr/0008-single-parcel-report-pipeline.md), [ADR-0009](../adr/0009-artifact-entitlements-and-curiosity-gap-pricing.md), [ADR-0010](../adr/0010-adaptive-legalization-regime-engine.md), [ADR-0011](../adr/0011-derived-spatial-intelligence-waves.md), [ADR-0012](../adr/0012-minimax-api-furs-fiscalization.md), [ADR-0013](../adr/0013-zero-ajpes-company-billing-and-sandbox-mode.md)
 
 ---

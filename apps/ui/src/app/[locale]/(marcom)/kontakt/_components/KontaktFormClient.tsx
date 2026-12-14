@@ -284,7 +284,7 @@ export function KontaktFormClient({
                   maxLength={40}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="041 000 000"
+                  placeholder="Telefonska številka"
                   className="mt-1.5 w-full rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] focus:border-[var(--gp-accent)] focus:outline-none"
                 />
               </div>
@@ -303,7 +303,7 @@ export function KontaktFormClient({
                   maxLength={160}
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="Arhitekturni biro d.o.o."
+                  placeholder="Ime podjetja ali organizacije"
                   className="mt-1.5 w-full rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] focus:border-[var(--gp-accent)] focus:outline-none"
                 />
               </div>

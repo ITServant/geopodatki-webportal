@@ -84,9 +84,9 @@ export const SPATIAL_TERM_GLOSSARY: Record<SpatialTermKey, TermGlossaryEntry> =
         "Meja, katere lomne točke so bile v geodetskem postopku določene z zahtevano natančnostjo in vpisane v kataster. Neurejena meja pomeni, da je pred gradnjo pogosto potrebna ureditev meje.",
     },
     "GZ-1 / GZ-1C": {
-      title: "Gradbeni zakon (GZ-1, GZ-1B in Predlog GZ-1C)",
+      title: "Gradbeni zakon (GZ-1, GZ-1B in GZ-1C)",
       summary:
-        "Krovni zakon za graditev objektov v Sloveniji, ki ureja gradbena dovoljenja, mnenjedajalce ter postopke legalizacije starejših objektov (150. člen GZ-1, novela GZ-1B ter Predlog GZ-1C / 146.a člen).",
+        "Krovni zakon za graditev objektov v Sloveniji, ki ureja gradbena dovoljenja, mnenjedajalce ter postopke legalizacije starejših objektov (150. člen GZ-1, novela GZ-1B ter GZ-1C / 146.a člen).",
     },
   }
 

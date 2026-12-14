@@ -13,7 +13,7 @@ Operater platforme je **ECO VIVO d.o.o.** Vse cene so v režimu **`non_vat`** (_
 - **Naslovno iskanje in dvostopenjski izbor stanovanja:** Iskanje po naslovih in hišnih številkah prek GURS WFS (`NASLOVI_HS` / `ULICE`) in PostGIS ter dvostopenjski izbor _Nadstropje → Del stavbe_ (`DELI_STAVB` + `PROSTORI` z oznakami popolnosti podatkov).
 - **Zakonite predkupne pravice (212 občin):** Samodejna presoja zakonite predkupne pravice (`ZUreP-3`, `ZKZ`, `ZG`, `ZVKD-1`, `ZON`, `ZV-1`) za vseh 212 slovenskih občin ter namenske SEO strani `/obcine` in `/obcine/[slug]`.
 - **Globinski OPN za 12 mestnih občin:** Ljubljana, Maribor, Celje, Kranj, Koper, Novo mesto, Velenje, Nova Gorica, Krško, Ptuj, Murska Sobota in Slovenj Gradec z verificiranimi določili odloka (`cadastre.opn_decree_articles`), referencami na Uradni list RS in dinamično ceno `39,00 €`.
-- **Kompozitni indeksi (`0–100`) in izvedeni izračuni:** Deterministični indeksi (_Gradbeni potencial_, _Komunalna opremljenost in dostopnost_, _Okoljska varnost_), izključitvene omejitve (_knock-out_), preostali dovoljeni tloris/BTP, GURS ETN 3-letne mediane (`n ≥ 5`) z nadomestno referenco **GURS REN** (`CC BY 4.0`), pasovi stroškov priključkov (ZKGJI), sončni potencial (`kWp`/`kWh/leto`), optika AKOS FTTH, neposredni stik z javno cesto (GURS RPE), dostopnost JPP (NAP GTFS) in prostorski akti **OPPN / DPN** (MNVP eProstor).
+- **Kompozitni indeksi (`0–100`) in izvedeni izračuni:** Deterministični indeksi (_Gradbeni potencial_, _Komunalna opremljenost in dostopnost_, _Okoljska varnost_), izključitvene omejitve (_knock-out_), preostali dovoljeni tloris/BTP, GURS ETN 3-letne mediane (`n ≥ 5`) z nadomestno referenco **GURS REN** (`CC BY 4.0`), pasovi stroškov priključkov (ZKGJI), sončni potencial (`PVGIS v5.3`, `kWp`/`kWh/leto`), energetska izkaznica (`EIz`), cestni koridorji (`ZCes-2`), strateške karte hrupa (`ARSO`), optika AKOS FTTH in prostorski akti **OPPN / DPN** (MNVP eProstor).
 - **Profesionalni izvozi in poročila:** Sestavljivi 3-prehodni generator **PDF v4** (`apps/ui/src/lib/pdf-v4/`, z ortofotom `DOF025`, vektorsko skico, tabelami DRSV/ZVKD/OPN, predkupnimi pravicami, svežino virov in možnostjo `co_brand` / `white_label` podobe), vektorski `DXF` (`EPSG:3794`) in `GeoPackage` (`.gpkg`).
 - **Zasebnost po zasnovi (GDPR / ZVOP-2):** Portal ne obdeluje in ne objavlja imen, priimkov ali EMŠO lastnikov parcel; za uradni vpogled v lastništvo usmerja na Elektronsko zemljiško knjigo (eZK).
 
@@ -45,7 +45,7 @@ Operater platforme je **ECO VIVO d.o.o.** Vse cene so v režimu **`non_vat`** (_
 - `/obcine` in `/obcine/[slug]` — SEO središča za vseh 212 slovenskih občin (OPN/OPPN akti, odloki o predkupni pravici `ZUreP-3` in mediane ETN).
 - `/cenik`, `/cenik/zasebniki`, `/cenik/podjetja` — Nakup posameznih paketov, B2B naročnine in SEPA predplačila.
 - `/racun` — Samopostrežni uporabniški račun: Better Auth + Passkey, stanje kvote, nalaganje logotipa partnerja (`Pro+` / `Studio`), Stripe Billing Portal, odpoved ob koncu obdobja, upravljanje ključev `X-API-Key` in 1-klik GDPR izbris računa.
-- `/vodnik` in `/vodnik/[slug]` — 8 strokovnih vodnikov (nakup stanovanja, kulturna dediščina ZVKD/eVRD, eZK, branje povzetka, legalizacija objektov, urejena meja, priprava na legalizacijo, DRSV/GeoZS/OPN pred nakupom) ter razširjeni `/slovar`.
+- `/vodnik` in `/vodnik/[slug]` — 9 strokovnih vodnikov (poplave/GeoZS/OPN, branje povzetka, urejena meja, priprava na legalizacijo, pravni okvir GZ-1/GZ-1B/GZ-1C, eZK/GDPR, kompozitni indeksi in odprti podatki, nakup stanovanja v bloku, kulturna dediščina ZVKD/eVRD) ter razširjeni `/slovar`.
 - `/predlogi` in `/kontakt` — Oddaja pripomb k podatkom in predlogov ter kontaktni obrazec s projektnim kontekstom (`koId`, `parcelNumber`).
 - `/pravno/*` — `impressum`, `pogoji`, `zasebnost`, `piskotki`, `viri` (vse licence `CC BY 4.0`).
 - `/api-docs`, `/llms.txt`, `/llms-full.txt`, `/sitemap.xml`, `/robots.txt`.
@@ -76,17 +76,17 @@ Operater platforme je **ECO VIVO d.o.o.** Vse cene so v režimu **`non_vat`** (_
 
 ## 5. Cenovna matrika, kvote in blagovna podoba
 
-| Paket / SKU                            | Cena (`non_vat`)                    | Vsebina / Kvota                                                                                     |
-| -------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `summary_free`                         | `0,00 €`                            | Brezplačni povzetek parcele in 1-stranski PDF                                                       |
-| `dxf_only`                             | `9,90 €`                            | Vektorski `DXF` (`D96/TM`) in `GPKG`                                                                |
-| `pdf_report`                           | `14,90 €`                           | PDF Dossier v2 + spletna analiza (standardne občine)                                                |
-| `bundle_pdf_dxf`                       | `19,90 €`                           | PDF Dossier v2 + DRSV + `DXF` + `GPKG` (199 občin)                                                  |
-| `bundle_deep_opn`                      | `39,00 €`                           | Dinamična cena za 12 mestnih občin z globinskim OPN                                                 |
-| **Pro** (`b2b_pro_*`)                  | `49,00 €/mes.` (`470,40 €/leto`)    | 10 paketov/mes., 100 DXF/dan, 1.000 API/mes., top-up `19,00 €`                                      |
-| **Pro+** (`b2b_pro_plus_*`)            | `99,00 €/mes.` (`950,40 €/leto`)    | 30 paketov/mes., 100 DXF/dan, 5.000 API/mes., **so-blagovna podoba (`co_brand`)**, top-up `14,00 €` |
-| **Studio** (`b2b_studio_*`)            | `199,00 €/mes.` (`1.910,40 €/leto`) | 80 paketov/mes., 100 DXF/dan, 20.000 API/mes., **bela oznaka (`white_label`)**, top-up `9,00 €`     |
-| **Pro 6M SEPA** (`b2b_pro_prepaid_6m`) | `249,00 €`                          | 60 paketov skupaj (10/mes.) v 6 mesecih preko SEPA nakazila                                         |
+| Paket / SKU                            | Cena (`non_vat`)                    | Vsebina / Kvota                                                                                           |
+| -------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `summary_free`                         | `0,00 €`                            | Brezplačni povzetek parcele in 1-stranski PDF                                                             |
+| `dxf_only`                             | `9,90 €`                            | Vektorski `DXF` (`D96/TM`) in `GPKG`                                                                      |
+| `pdf_report`                           | `14,90 €`                           | PDF Dossier v2 + spletna analiza (standardne občine)                                                      |
+| `bundle_pdf_dxf`                       | `19,90 €`                           | PDF Dossier v2 + DRSV + `DXF` + `GPKG` (199 občin)                                                        |
+| `bundle_deep_opn`                      | `39,00 €`                           | Dinamična cena za 12 mestnih občin z globinskim OPN                                                       |
+| **Pro** (`b2b_pro_*`)                  | `49,00 €/mes.` (`470,40 €/leto`)    | 10 paketov/mes., 100 DXF/dan, 1.000 API/mes., top-up `19,00 €`                                            |
+| **Pro+** (`b2b_pro_plus_*`)            | `99,00 €/mes.` (`950,40 €/leto`)    | 30 paketov/mes., 100 DXF/dan, 5.000 API/mes., **z lastno blagovno podobo (`co_brand`)**, top-up `14,00 €` |
+| **Studio** (`b2b_studio_*`)            | `199,00 €/mes.` (`1.910,40 €/leto`) | 80 paketov/mes., 100 DXF/dan, 20.000 API/mes., **bela oznaka (`white_label`)**, top-up `9,00 €`           |
+| **Pro 6M SEPA** (`b2b_pro_prepaid_6m`) | `249,00 €`                          | 60 paketov skupaj (10/mes.) v 6 mesecih preko SEPA nakazila                                               |
 
 ---
 
@@ -100,6 +100,7 @@ pnpm typecheck           # TypeScript preverjanje po vseh paketih
 pnpm lint                # ESLint preverjanje
 pnpm test                # Vitest testi
 pnpm build               # Produkcijska gradnja
+pnpm launch:gate -- --mode=pre-flip   # Predprodukcijski nadzor pred vklopom plačil
 node scripts/geopodatki-pre-deploy-migrate.mjs   # Predprodukcijske SQL migracije
 ```
 

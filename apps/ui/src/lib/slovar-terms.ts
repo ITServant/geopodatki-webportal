@@ -233,7 +233,7 @@ export const SLOVAR_TERMS: readonly SlovarTerm[] = [
     title: "Gradbeni zakon — dovoljenje za objekt daljšega obstoja (150. člen)",
     category: "Zakonodaja in postopki",
     summary:
-      "Veljavna določba Gradbenega zakona (GZ-1), ki ureja pridobitev dovoljenja za objekte daljšega obstoja, zgrajene pred 1. 1. 2005, ob predložitvi dokazil ter plačilu komunalnega prispevka in degradacije.",
+      "Veljavna določba Gradbenega zakona (GZ-1), ki ureja domnevo izdanega gradbenega in uporabnega dovoljenja za starejše stavbe (zgrajene pred 31. 12. 1967 oziroma enostanovanjske stavbe pred 1. 1. 2003 pod zakonskimi pogoji).",
     relatedLink: {
       href: "/vodnik/legalizacija-gz-1c",
       label: "Pravni okvir legalizacije",
@@ -248,12 +248,12 @@ export const SLOVAR_TERMS: readonly SlovarTerm[] = [
       "Novela Gradbenega zakona, uveljavljena 1. 11. 2025, ki dopolnjuje dokazna in postopkovna pravila pri ugotavljanju obstoja starejših objektov.",
   },
   {
-    id: "predlog-gz1c",
-    term: "Predlog GZ-1C",
-    title: "Predlog novele GZ-1C (146.a člen, 3. 12. 2026)",
+    id: "gz1c",
+    term: "GZ-1C (146.a člen)",
+    title: "Novela Gradbenega zakona GZ-1C (146.a člen)",
     category: "Zakonodaja in postopki",
     summary:
-      "Predlagana sprememba zakonodaje z dne 3. 12. 2026 za objekte pred 1. 1. 1995. Ker gre za predlog zakona, še ni uveljavljen; predhodni 146. člen GZ-1 je bil razveljavljen z odločbo Ustavnega sodišča RS.",
+      "Veljavna novela Gradbenega zakona (146.a člen), ki ureja izdajo dovoljenja za objekt daljšega obstoja za stavbe in dele stavb, zgrajene pred 1. 1. 2005, ob predložitvi objektivnih dokazil ter plačilu komunalnega prispevka in degradacije. Predhodni 146. člen GZ-1 je bil razveljavljen z odločbo Ustavnega sodišča RS.",
   },
   {
     id: "mnenjedajalci",
@@ -337,7 +337,7 @@ export const SLOVAR_TERMS: readonly SlovarTerm[] = [
     title: "Preostali dovoljeni tloris / BTP",
     category: "Prostorsko načrtovanje (OPN)",
     summary:
-      "Razlika med največjim dovoljenim tlorisom (površina parcele × FZ max) oziroma BTP (površina parcele × FI max) po OPN in seštevkom obstoječih evidentiranih stavb (GURS STAVBE).",
+      "Razlika med največjim dovoljenim tlorisom (površina parcele × FZ max) oziroma BTP (površina parcele × FI max) po OPN in seštevkom obstoječih evidentiranih stavb v katastru stavb.",
   },
   {
     id: "indikativna-trzna-vrednost-etn",
@@ -398,7 +398,7 @@ export const SLOVAR_TERMS: readonly SlovarTerm[] = [
   {
     id: "etazna-lastnina-del-stavbe",
     term: "Etažna lastnina / del stavbe",
-    title: "Etažna lastnina in del stavbe (DELI_STAVB)",
+    title: "Etažna lastnina in del stavbe",
     category: "Kataster in geodezija",
     summary:
       "Lastnina posameznega dela stavbe (stanovanja ali poslovnega prostora) ter solastnina skupnih delov. V GURS katastru nepremičnin se vsak del stavbe vodi z lastno številko dela stavbe in ID znakom.",
@@ -457,6 +457,6 @@ export const SLOVAR_TERMS: readonly SlovarTerm[] = [
     title: "Zakonita predkupna pravica (ZUreP-3, ZKZ, ZG, ZVKD-1)",
     category: "Zakonodaja in postopki",
     summary:
-      "Zakonska obveznost prodajalca, da pred prodajo nepremičnino ponudi upravičencu: občini (ZUreP-3), kmetom/Skladu KZG (ZKZ 23. čl.), RS/ZGS (ZG 47. čl.), Ministrstvu za kulturo (ZVKD-1 62. čl.), RS/MOP (ZON 87. čl.) ali RS za vodna zemljišča (ZV-1 16. čl.).",
+      "Zakonska obveznost prodajalca, da pred prodajo nepremičnino ponudi upravičencu: občini (ZUreP-3), kmetom/Skladu KZG (ZKZ 23. čl.), RS/ZGS (ZG 47. čl.), Ministrstvu za kulturo (ZVKD-1 62. čl.), RS/MNVP (ZON 87. čl.) ali RS za vodna zemljišča (ZV-1 16. čl.).",
   },
 ]

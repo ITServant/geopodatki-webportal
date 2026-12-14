@@ -115,15 +115,15 @@ export function PredlogiFormClient({
                 htmlFor="predlog-predmet"
                 className="block text-xs font-semibold text-[var(--gp-ink)]"
               >
-                Referenca predmeta (neobvezno, npr. parcel:1726-100/1 ali
-                naslov)
+                Referenca predmeta (neobvezno, npr. k.o. Vič (1723), parcela 699
+                ali naslov)
               </label>
               <input
                 id="predlog-predmet"
                 type="text"
                 value={subjectRef}
                 onChange={(e) => setSubjectRef(e.target.value)}
-                placeholder="npr. parcel:1726-100/1 ali k.o. / številka parcele"
+                placeholder="npr. k.o. Vič (1723), parcela 699"
                 className="mt-1 w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm"
               />
             </div>
@@ -185,10 +185,10 @@ export function PredlogiFormClient({
           Kaj najpogosteje izboljšamo?
         </h2>
         <ul className="space-y-2 text-xs text-[var(--gp-ink-muted)]">
-          <li>• Dopolnitve občinskih OPN / OPPN členov in odlokov</li>
-          <li>• Povezave na manjkajoče sloje ZVKD, DRSV ali ZKGJI</li>
-          <li>• Izboljšave prikaza etažne lastnine in ETN primerjav</li>
-          <li>• Podatki o občinskih predkupnih pravicah</li>
+          <li>Dopolnitve občinskih OPN / OPPN členov in odlokov</li>
+          <li>Povezave na manjkajoče sloje ZVKD, DRSV ali ZKGJI</li>
+          <li>Izboljšave prikaza etažne lastnine in ETN primerjav</li>
+          <li>Podatki o občinskih predkupnih pravicah</li>
         </ul>
       </aside>
     </div>

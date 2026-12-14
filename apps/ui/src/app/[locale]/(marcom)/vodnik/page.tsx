@@ -65,7 +65,7 @@ const VODNIK_GUIDES = [
     slug: "kompozitni-indeksi-in-odprti-podatki",
     title: "Kompozitni indeksi (0–100) in odprti prostorski podatki",
     description:
-      "Javno objavljene formule in uteži za Gradbeni potencial, Komunalno opremljenost in Okoljsko varnost ter pojasnilo ETN (n ≥ 5, CC BY 4.0), priključnih pasov ZKGJI, Valhalla, LiDAR in AKOS virov.",
+      "Javno objavljene formule in uteži za Gradbeni potencial, Komunalno opremljenost in Okoljsko varnost ter pojasnilo ETN (n ≥ 5, CC BY 4.0), priključnih pasov ZKGJI, ZCes-2, PVGIS v5.3, ARSO hrupa, EIz in LiDAR virov.",
     updatedAt: "13. 12. 2026",
   },
   {
@@ -73,7 +73,7 @@ const VODNIK_GUIDES = [
     title:
       "Kaj preveriti pred nakupom stanovanja v bloku (ETN, ZVEtL, prenova in potresna varnost)",
     description:
-      "Praktični vodnik za kupce etažne lastnine: uporabna površina DELI_STAVB in PROSTORI, 4 pogoji za ZVEtL, obnove ovoja, potresne ere in 3-stopenjski ETN razponi.",
+      "Praktični vodnik za kupce etažne lastnine: uporabna površina stanovanja in prostorov, 4 pogoji za ZVEtL, obnove ovoja, EIz, hrup ARSO, potresne ere in 3-stopenjski ETN razponi.",
     updatedAt: "14. 12. 2026",
   },
   {
@@ -132,7 +132,7 @@ export default async function VodnikIndexPage({
           <p className="text-base text-[var(--gp-ink-muted)]">
             Praktična pojasnila glede preverjanja parcele pred nakupom, katastra
             nepremičnin, urejenosti meje, varstva osebnih podatkov ter postopkov
-            po Gradbenem zakonu (GZ-1, GZ-1B in Predlog GZ-1C).
+            po Gradbenem zakonu (GZ-1, GZ-1B in GZ-1C / 146.a člen).
           </p>
         </div>
 

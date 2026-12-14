@@ -43,7 +43,7 @@ export default async function KontaktPage({
               href="/predlogi"
               className="font-semibold text-[var(--gp-accent)] underline-offset-4 hover:underline"
             >
-              Oddajte predlog na /predlogi →
+              Oddajte predlog v razdelku Predlogi in pripombe →
             </Link>
           </p>
         </div>

@@ -46,6 +46,7 @@
     "format:check": "prettier --check --cache --ignore-unknown \"**/(*.{md,css,scss}|*.package.json)\"",
     "generate:block": "node scripts/create-block.js",
     "generate:types": "turbo run generate:types --filter=@repo/strapi",
+    "launch:gate": "node --experimental-strip-types scripts/launch-gate.ts",
     "preinstall": "npx only-allow pnpm",
     "postinstall": "pnpm run setup:apps",
     "lint": "turbo lint",

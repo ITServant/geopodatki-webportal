@@ -309,3 +309,13 @@
   - [x] Ship GURS WFS (`NASLOVI_HS` / `ULICE`) + PostGIS address/house-number search, 2-step Floor → Unit apartment selector (`DELI_STAVB` + `PROSTORI` completeness badges), and ground-level `TEREN_GEOM` aggregate multi-parcel _stavbišče_ `FZ` calculation (`ENRICHMENT_CACHE_SCHEMA_VERSION = 3`).
   - [x] Polish site-wide Slovenian SEO `<title>`, meta descriptions, and OpenGraph tags across all `apps/ui` routes (removing `GZ-1C` and raw table codes from titles/descriptions) and sync `README.md`, `RFC-011-multi-archetype-engine.md`, and `SPRINT_TRACKER.md`.
 - **Acceptance Gate (`S54`):** All `/cenik`, `/slovar`, `/vodnik`, and `:3003` Playwright checks green, zero forbidden AI/vendor/terminology strings, sequential Coolify deploy healthy, and live checkout + Minimax/FURS fiscalization smoke verified.
+
+---
+
+### Sprints `S55`–`S58b` — Launch Readiness, Performance/GEO & Content/Launch Gate
+
+- [x] **S55:** `cadastre.fn_subject_bundle`, 4 new datasets (`MOPE EIz`, `DRSI/DARS ZCes-2`, `EU JRC PVGIS v5.3`, `ARSO L_den/L_night`), zero-ETL derived metrics, and 75-case `SKU × Archetype × Artifact` entitlement matrix.
+- [x] **S56:** Paid PDF v4 render guards (`<= 200 DPI`, pixel-variance check), multi-parcel `ST_Touches` stability, Better Auth host-only cookie isolation on `admin.geopodatki.si`, and 19 formal Slovenian Resend templates + `ops.email_suppressions`.
+- [x] **S57:** Map zoom overlay stacking, reactive `Legenda slojev`, sidebar polish, `/cenik` upgrade ladder, and `MarcomFooter.tsx` 6-institution grouping.
+- [x] **S58a (`4593514`):** Lighthouse baseline + fixes (`/` Perf `93`, A11y `100`, BP `96`, SEO `100`, Agentic `100`), `public/llms.txt` shadow removal, `llms.txt` / `llms-full.txt` GEO routing, `Schema.org` on `/stavba` & `/stanovanje`, mobile-aware `MapLibreLoader` code-split (`0` MapLibre chunks on mobile initial load, `/cenik`, `/obcine/ljubljana`), and `search-gate.test.ts` green.
+- [x] **S58b:** `/vodnik`, `/slovar`, `/pravno/*`, `/kontakt`, and `/predlogi` content & legal polish (`GZ-1C (146.a člen)`, S55 datasets, proper `<a>` links on `/pravno/viri`, ODR removal, free-forever re-download policy), two-mode `scripts/launch-gate.ts` (`pnpm launch:gate`), prose grep gate, and doc sync (`README.md`, `RFC-011`, `SPRINT_TRACKER.md`, `S55-S58-LAUNCH-READINESS-PLAN.md`).
