@@ -839,7 +839,7 @@ export function MapPortalClient({
   >([])
   const [matchedInscribedRect, setMatchedInscribedRect] =
     useState<InscribedRectResult | null>(null)
-  const [matchedDejanskaRaba, setMatchedDejanskaRaba] = useState<
+  const [_matchedDejanskaRaba, setMatchedDejanskaRaba] = useState<
     DejanskaRabaItem[]
   >([])
   const [matchedUtilities, setMatchedUtilities] = useState<
@@ -2992,8 +2992,8 @@ export function MapPortalClient({
                 {formatDecimalSI(matchedInscribedRect.heightM, 1)} m (
                 {formatDecimalSI(matchedInscribedRect.areaM2, 1)} m²)
               </span>
-              {matchedDejanskaRaba.length > 0
-                ? ` · ${matchedDejanskaRaba[0]!.label} (${formatDecimalSI(matchedDejanskaRaba[0]!.pct, Number.isSafeInteger(matchedDejanskaRaba[0]!.pct) ? 0 : 1)} %)`
+              {matchedParcel.areaOfficialM2 > 0
+                ? ` · ${formatDecimalSI(Math.min(100, (matchedInscribedRect.areaM2 / matchedParcel.areaOfficialM2) * 100), 1)} % površine zemljišča`
                 : null}
             </div>
           ) : null}

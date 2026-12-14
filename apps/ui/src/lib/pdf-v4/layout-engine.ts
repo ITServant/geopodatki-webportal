@@ -28,6 +28,7 @@ import type {
 } from "./types"
 import {
   assertDigitsPreEncoded,
+  decodeBase64Bytes,
   drawWrappedLines,
   sanitizePdfV4Text,
   wrapTextToWidth,
@@ -61,7 +62,7 @@ function measureBlock(
     const lines = wrapTextToWidth(
       (block.textLines ?? []).join(" "),
       bold,
-      12,
+      11.2,
       CONTENT_W
     )
 
@@ -69,7 +70,7 @@ function measureBlock(
       block,
       sectionId,
       wrappedLines: lines,
-      height: Math.max(22, lines.length * 16 + 10),
+      height: Math.max(22, lines.length * 15 + 10),
     }
   }
 
@@ -128,7 +129,12 @@ function measureBlock(
     const col2W = CONTENT_W * 0.62
     const col1Lines = wrapTextToWidth(c1, bold, 8.6, col1W)
     const rightText = c3 ? `${c2} (${c3})` : c2
-    const col2Lines = wrapTextToWidth(rightText, regular, 8.6, col2W)
+    const col2Lines = wrapTextToWidth(
+      rightText,
+      block.isBold ? bold : regular,
+      8.6,
+      col2W
+    )
     const rowLines = Math.max(1, col1Lines.length, col2Lines.length)
 
     return {
@@ -161,8 +167,8 @@ export async function renderReportPdfV4(
 ): Promise<PdfV4BuildResult> {
   const doc = await PDFDocument.create()
   doc.registerFontkit(fontkit)
-  const regular = await doc.embedFont(fonts.regular, { subset: true })
-  const bold = await doc.embedFont(fonts.bold, { subset: true })
+  const regular = await doc.embedFont(fonts.regular, { subset: false })
+  const bold = await doc.embedFont(fonts.bold, { subset: false })
   assertDigitsPreEncoded(regular, bold)
 
   const ink = rgb(0.11, 0.14, 0.19)
@@ -264,8 +270,46 @@ export async function renderReportPdfV4(
   let currentItems: MeasuredBlock[] = []
   let currentH = 0
 
+  const computeSectionHeight = (startIdx: number, secId: string): number => {
+    let h = 0
+    let count = 0
+    for (let j = startIdx; j < measuredItems.length; j++) {
+      const sItem = measuredItems[j]!
+      if (sItem.sectionId !== secId) return h
+      h += (count > 0 ? defaultGap : 0) + sItem.height
+      count++
+    }
+
+    return h
+  }
+
   for (let i = 0; i < measuredItems.length; i++) {
     const item = measuredItems[i]!
+    const prevItem = i > 0 ? measuredItems[i - 1] : null
+    const isSectionStart = !prevItem || prevItem.sectionId !== item.sectionId
+
+    // Keep "Viri in svežina podatkov" together on Page 3 if it doesn't fit completely on the current page
+    if (
+      isSectionStart &&
+      item.sectionId === "dataset_provenance" &&
+      currentItems.length > 0
+    ) {
+      const sectionH = computeSectionHeight(i, "dataset_provenance")
+      if (
+        sectionH <= USABLE_PAGE_H &&
+        currentH + defaultGap + sectionH > USABLE_PAGE_H
+      ) {
+        contentPages.push({
+          items: currentItems,
+          usedHeight: currentH,
+          gap: defaultGap,
+        })
+        currentItems = [item]
+        currentH = item.height
+        continue
+      }
+    }
+
     const nextItem = measuredItems[i + 1]
     const extraKeepHeight =
       item.block.keepWithNext && nextItem ? nextItem.height + defaultGap : 0
@@ -326,9 +370,72 @@ export async function renderReportPdfV4(
   // -------------------------------------------------------------------------
   const pageFillRatios: number[] = []
 
+  const embedRasterSafe = async (
+    bytes: Uint8Array
+  ): Promise<PDFImage | null> => {
+    try {
+      const isPng =
+        bytes.length >= 4 &&
+        bytes[0] === 0x89 &&
+        bytes[1] === 0x50 &&
+        bytes[2] === 0x4e &&
+        bytes[3] === 0x47
+      if (isPng) return await doc.embedPng(bytes)
+      const isJpg =
+        bytes.length >= 3 &&
+        bytes[0] === 0xff &&
+        bytes[1] === 0xd8 &&
+        bytes[2] === 0xff
+      if (isJpg) return await doc.embedJpg(bytes)
+
+      return await doc.embedPng(bytes)
+    } catch {
+      return null
+    }
+  }
+
+  // Resolve optional B2B white-label branding (Pro+ & Studio)
+  const activeBranding =
+    input.branding &&
+    input.branding.mode !== "standard" &&
+    input.branding.companyName?.trim()
+      ? input.branding
+      : null
+  const brandHeaderName = activeBranding?.companyName?.trim() || "geopodatki.si"
+  let brandLogoImg: PDFImage | null = null
+  if (activeBranding) {
+    let rawLogoBytes: Uint8Array | null = activeBranding.logoBytes ?? null
+    if (!rawLogoBytes && activeBranding.logoDataUrl) {
+      const m = /^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/=]+)$/.exec(
+        activeBranding.logoDataUrl.trim()
+      )
+      if (m?.[1]) {
+        rawLogoBytes = decodeBase64Bytes(m[1])
+      }
+    }
+    if (!rawLogoBytes && activeBranding.logoUrl?.startsWith("https://")) {
+      try {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 2500)
+        const res = await fetch(activeBranding.logoUrl, {
+          signal: controller.signal,
+        })
+        clearTimeout(timer)
+        if (res.ok) {
+          rawLogoBytes = new Uint8Array(await res.arrayBuffer())
+        }
+      } catch {
+        rawLogoBytes = null
+      }
+    }
+    if (rawLogoBytes) {
+      brandLogoImg = await embedRasterSafe(rawLogoBytes)
+    }
+  }
+
   // Page 1: Cover / Hero
   const cover = doc.addPage([PAGE_W, PAGE_H])
-  let cy = PAGE_H - 48
+  let cy = PAGE_H - 32
   cover.drawRectangle({
     x: 0,
     y: PAGE_H - 8,
@@ -336,6 +443,50 @@ export async function renderReportPdfV4(
     height: 8,
     color: accent,
   })
+
+  // Page 1 Top Brand Header
+  let coverHeaderX = MARGIN
+  if (brandLogoImg) {
+    const dims = brandLogoImg.scale(1)
+    const maxH = 18
+    const scale = Math.min(
+      maxH / Math.max(1, dims.height),
+      90 / Math.max(1, dims.width)
+    )
+    const lw = dims.width * scale
+    const lh = dims.height * scale
+    cover.drawImage(brandLogoImg, {
+      x: coverHeaderX,
+      y: cy - lh + 9,
+      width: lw,
+      height: lh,
+    })
+    coverHeaderX += lw + 8
+  }
+  cover.drawText(sanitizePdfV4Text(brandHeaderName), {
+    x: coverHeaderX,
+    y: cy,
+    size: 10,
+    font: bold,
+    color: ink,
+  })
+  pushText(brandHeaderName)
+  const coverEidText = `EID: ${input.eid}`
+  const coverEidW = regular.widthOfTextAtSize(coverEidText, 8)
+  cover.drawText(coverEidText, {
+    x: PAGE_W - MARGIN - coverEidW,
+    y: cy + 1,
+    size: 8,
+    font: regular,
+    color: muted,
+  })
+  cover.drawLine({
+    start: { x: MARGIN, y: cy - 8 },
+    end: { x: PAGE_W - MARGIN, y: cy - 8 },
+    thickness: 0.6,
+    color: border,
+  })
+  cy -= 26
 
   const ARCHETYPE_TITLE_SL: Record<string, string> = {
     HISA: "HIŠA",
@@ -384,11 +535,13 @@ export async function renderReportPdfV4(
   cy -= 14
 
   // Archetype Hero KPIs (ADR-01: never legalizationReadiness)
-  const kpiW = (CONTENT_W - 16) / Math.max(1, input.heroKpis.length)
-  const kpiH = 62
+  const kpiGap = 8
+  const kpiCount = Math.max(1, input.heroKpis.length)
+  const kpiW = (CONTENT_W - kpiGap * (kpiCount - 1)) / kpiCount
+  const kpiH = 68
   for (let i = 0; i < input.heroKpis.length; i++) {
     const kpi = input.heroKpis[i]!
-    const kx = MARGIN + i * (kpiW + 8)
+    const kx = MARGIN + i * (kpiW + kpiGap)
     cover.drawRectangle({
       x: kx,
       y: cy - kpiH,
@@ -398,22 +551,22 @@ export async function renderReportPdfV4(
       borderColor: border,
       borderWidth: 0.8,
     })
-    const lblLines = wrapTextToWidth(kpi.labelSl, bold, 8, kpiW - 12)
+    const lblLines = wrapTextToWidth(kpi.labelSl, bold, 7.8, kpiW - 12)
     drawWrappedLines(cover, lblLines.slice(0, 2), {
       x: kx + 6,
-      topY: cy - 14,
+      topY: cy - 13,
       font: bold,
-      size: 8,
+      size: 7.8,
       lineHeight: 10,
       color: muted,
     })
-    const valLines = wrapTextToWidth(kpi.valueFormatted, bold, 11, kpiW - 12)
+    const valLines = wrapTextToWidth(kpi.valueFormatted, bold, 10, kpiW - 12)
     drawWrappedLines(cover, valLines.slice(0, 2), {
       x: kx + 6,
-      topY: cy - 36,
+      topY: cy - 34,
       font: bold,
-      size: 11,
-      lineHeight: 13,
+      size: 10,
+      lineHeight: 12.5,
       color: ink,
     })
     pushText(`${kpi.labelSl}: ${kpi.valueFormatted}`)
@@ -469,8 +622,8 @@ export async function renderReportPdfV4(
           x: MARGIN,
           topY: yStart,
           font: bold,
-          size: 12,
-          lineHeight: 16,
+          size: 11.2,
+          lineHeight: 15,
           color: accent,
         })
         page.drawLine({
@@ -557,21 +710,36 @@ export async function renderReportPdfV4(
       case "table_row": {
         const c1 = item.col1Lines ?? []
         const c2 = item.col2Lines ?? []
+        if (b.isBold) {
+          page.drawRectangle({
+            x: MARGIN,
+            y: yStart - item.height + 6,
+            width: CONTENT_W,
+            height: item.height - 2,
+            color: warmBg,
+          })
+          page.drawLine({
+            start: { x: MARGIN, y: yStart - item.height + 6 },
+            end: { x: PAGE_W - MARGIN, y: yStart - item.height + 6 },
+            thickness: 0.6,
+            color: border,
+          })
+        }
         drawWrappedLines(page, c1, {
-          x: MARGIN,
+          x: MARGIN + (b.isBold ? 4 : 0),
           topY: yStart,
           font: bold,
           size: 8.6,
           lineHeight: 12,
-          color: ink,
+          color: b.isBold ? muted : ink,
         })
         drawWrappedLines(page, c2, {
           x: MARGIN + CONTENT_W * 0.36,
           topY: yStart,
-          font: regular,
+          font: b.isBold ? bold : regular,
           size: 8.6,
           lineHeight: 12,
-          color: ink,
+          color: b.isBold ? muted : ink,
         })
         pushText(`${c1.join(" ")} ${c2.join(" ")}`)
 
@@ -591,30 +759,6 @@ export async function renderReportPdfV4(
       y = renderMeasuredBlock(page, item, y, plan.gap)
     }
     pageFillRatios.push(Math.min(1, plan.usedHeight / USABLE_PAGE_H))
-  }
-
-  const embedRasterSafe = async (
-    bytes: Uint8Array
-  ): Promise<PDFImage | null> => {
-    try {
-      const isPng =
-        bytes.length >= 4 &&
-        bytes[0] === 0x89 &&
-        bytes[1] === 0x50 &&
-        bytes[2] === 0x4e &&
-        bytes[3] === 0x47
-      if (isPng) return await doc.embedPng(bytes)
-      const isJpg =
-        bytes.length >= 3 &&
-        bytes[0] === 0xff &&
-        bytes[1] === 0xd8 &&
-        bytes[2] === 0xff
-      if (isJpg) return await doc.embedJpg(bytes)
-
-      return await doc.embedPng(bytes)
-    } catch {
-      return null
-    }
   }
 
   const computeBboxFromRings = (
@@ -896,92 +1040,64 @@ export async function renderReportPdfV4(
       }
     }
 
-    // Per-map Scale Bar (bottom-left) computed for this map's extent
-    const scaleExtent: MapExtentBbox = activeBbox ?? {
-      minX: 0,
-      minY: 0,
-      maxX: 100,
-      maxY: 80,
+    // Only draw vector fallback scale bar & north arrow when no raster image is present;
+    // when a raster map image is embedded, its frame already contains the banner, scale bar, and north arrow.
+    if (!validatedPrimaryImg) {
+      const scaleExtent: MapExtentBbox = activeBbox ?? {
+        minX: 0,
+        minY: 0,
+        maxX: 100,
+        maxY: 80,
+      }
+      const scaleInfo = computeScaleBarForExtent(scaleExtent, drawW)
+      const sbX = MARGIN + 12
+      const sbY = cardY + 14
+      mapPage.drawRectangle({
+        x: sbX - 4,
+        y: sbY - 5,
+        width: scaleInfo.barWidthPt + 12,
+        height: 20,
+        color: rgb(1, 1, 1),
+        borderColor: border,
+        borderWidth: 0.5,
+        opacity: 0.9,
+      })
+      mapPage.drawLine({
+        start: { x: sbX, y: sbY },
+        end: { x: sbX + scaleInfo.barWidthPt, y: sbY },
+        thickness: 1.5,
+        color: ink,
+      })
+      mapPage.drawText(scaleInfo.labelSl, {
+        x: sbX,
+        y: sbY + 4,
+        size: 7.2,
+        font: bold,
+        color: ink,
+      })
+
+      const naX = MARGIN + CONTENT_W - 22
+      const naY = cardY + 18
+      mapPage.drawRectangle({
+        x: naX - 10,
+        y: naY - 6,
+        width: 20,
+        height: 24,
+        color: rgb(1, 1, 1),
+        borderColor: border,
+        borderWidth: 0.5,
+        opacity: 0.9,
+      })
+      mapPage.drawText("N↑", {
+        x: naX - 6,
+        y: naY + 2,
+        size: 8.5,
+        font: bold,
+        color: ink,
+      })
     }
-    const scaleInfo = computeScaleBarForExtent(scaleExtent, drawW)
-    const sbX = MARGIN + 12
-    const sbY = cardY + 14
-    mapPage.drawRectangle({
-      x: sbX - 4,
-      y: sbY - 5,
-      width: scaleInfo.barWidthPt + 12,
-      height: 20,
-      color: rgb(1, 1, 1),
-      borderColor: border,
-      borderWidth: 0.5,
-      opacity: 0.9,
-    })
-    mapPage.drawLine({
-      start: { x: sbX, y: sbY },
-      end: { x: sbX + scaleInfo.barWidthPt, y: sbY },
-      thickness: 1.5,
-      color: ink,
-    })
-    mapPage.drawText(scaleInfo.labelSl, {
-      x: sbX,
-      y: sbY + 4,
-      size: 7.2,
-      font: bold,
-      color: ink,
-    })
 
-    // Per-map North Arrow N↑ (bottom-right)
-    const naX = MARGIN + CONTENT_W - 22
-    const naY = cardY + 18
-    mapPage.drawRectangle({
-      x: naX - 10,
-      y: naY - 6,
-      width: 20,
-      height: 24,
-      color: rgb(1, 1, 1),
-      borderColor: border,
-      borderWidth: 0.5,
-      opacity: 0.9,
-    })
-    mapPage.drawText("N↑", {
-      x: naX - 6,
-      y: naY + 2,
-      size: 8.5,
-      font: bold,
-      color: ink,
-    })
-
-    // Wrapped corner pill (never overflows right margin)
-    const pillMaxW = CONTENT_W - 24
-    const pillLines = wrapTextToWidth(
-      mapItem.cornerPillText,
-      bold,
-      8.2,
-      pillMaxW - 16
-    )
-    const pillH = 12 + pillLines.length * 11
-    mapPage.drawRectangle({
-      x: MARGIN + 12,
-      y: cardY + cardH - 12 - pillH,
-      width: pillMaxW,
-      height: pillH,
-      color: rgb(1, 1, 1),
-      borderColor: border,
-      borderWidth: 0.6,
-      opacity: 0.92,
-    })
-    drawWrappedLines(mapPage, pillLines, {
-      x: MARGIN + 20,
-      topY: cardY + cardH - 22,
-      font: bold,
-      size: 8.2,
-      lineHeight: 11,
-      color: ink,
-    })
-
-    pushText(
-      `${mapItem.titleSl} ${mapItem.subtitleSl} ${mapItem.cornerPillText} ${scaleInfo.labelSl} N↑`
-    )
+    pushText(`${mapItem.titleSl} ${mapItem.subtitleSl}`)
     pageFillRatios.push(0.75)
   }
 
@@ -989,14 +1105,35 @@ export async function renderReportPdfV4(
   const allPages: PDFPage[] = doc.getPages()
   const totalPages = allPages.length
   const dateSl = input.generatedAtIso.slice(0, 10)
+  const legalAttribution = activeBranding
+    ? `Podatkovna podlaga: geopodatki.si (CC BY 4.0)${activeBranding.contactLine ? ` · ${activeBranding.contactLine}` : ""}`
+    : "Podatkovna podlaga: GURS / MNVP / DRSV / ZVKD (CC BY 4.0)"
 
   for (let idx = 0; idx < totalPages; idx++) {
     const p = allPages[idx]!
     if (idx > 0) {
       const eidText = `EID: ${input.eid}`
       const eidW = regular.widthOfTextAtSize(eidText, 7.5)
-      const headerLeftMaxW = CONTENT_W - eidW - 14
-      const headerLeft = `geopodatki.si · k. o. ${input.koName} / parcela ${input.parcelLabel}`
+      let runningHeaderX = MARGIN
+      if (brandLogoImg) {
+        const dims = brandLogoImg.scale(1)
+        const maxH = 12
+        const scale = Math.min(
+          maxH / Math.max(1, dims.height),
+          54 / Math.max(1, dims.width)
+        )
+        const lw = dims.width * scale
+        const lh = dims.height * scale
+        p.drawImage(brandLogoImg, {
+          x: runningHeaderX,
+          y: PAGE_H - 25 - (lh - 9) / 2,
+          width: lw,
+          height: lh,
+        })
+        runningHeaderX += lw + 6
+      }
+      const headerLeftMaxW = PAGE_W - MARGIN - runningHeaderX - eidW - 14
+      const headerLeft = `${brandHeaderName} · k. o. ${input.koName} / parcela ${input.parcelLabel}`
       const headerLines = wrapTextToWidth(
         headerLeft,
         bold,
@@ -1004,7 +1141,7 @@ export async function renderReportPdfV4(
         headerLeftMaxW
       ).slice(0, 2)
       drawWrappedLines(p, headerLines, {
-        x: MARGIN,
+        x: runningHeaderX,
         topY: PAGE_H - 22,
         font: bold,
         size: 7.5,
@@ -1032,15 +1169,20 @@ export async function renderReportPdfV4(
       thickness: 0.5,
       color: border,
     })
-    p.drawText(`Datum: ${dateSl}`, {
+    const footerLeft = sanitizePdfV4Text(
+      `Datum: ${dateSl} · ${legalAttribution}`
+    )
+    const pageNumText = `Stran ${String(idx + 1)} od ${String(totalPages)}`
+    const pageNumW = bold.widthOfTextAtSize(pageNumText, 7.5)
+    const footerMaxW = CONTENT_W - pageNumW - 12
+    const footerLines = wrapTextToWidth(footerLeft, regular, 7, footerMaxW)
+    p.drawText(footerLines[0] ?? `Datum: ${dateSl}`, {
       x: MARGIN,
       y: 23,
-      size: 7.5,
+      size: 7,
       font: regular,
       color: muted,
     })
-    const pageNumText = `Stran ${String(idx + 1)} od ${String(totalPages)}`
-    const pageNumW = bold.widthOfTextAtSize(pageNumText, 7.5)
     p.drawText(pageNumText, {
       x: PAGE_W - MARGIN - pageNumW,
       y: 23,

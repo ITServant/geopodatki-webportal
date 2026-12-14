@@ -103,35 +103,20 @@ export function drawGeopodatkiVectorLogo(
 
   const fontSize = options.fontSize ?? 15
   const boldFont = options.boldFont
-  const geWidth = boldFont.widthOfTextAtSize("ge", fontSize)
-  const markSize = fontSize * 0.78
-  const gap = fontSize * 0.05
+  const markSize = fontSize * 0.85
+  const gap = fontSize * 0.28
 
-  page.drawText("ge", {
-    x,
+  const markY = y - fontSize * 0.06
+  drawGeopodatkiMark(page, x, markY, markSize, accentColor)
+
+  const wordmarkX = x + markSize + gap
+  page.drawText("geopodatki", {
+    x: wordmarkX,
     y,
     size: fontSize,
     font: boldFont,
     color: GP_PDF_PALETTE.ink,
   })
 
-  const markX = x + geWidth + gap
-  const markY = y - fontSize * 0.04
-  drawGeopodatkiMark(page, markX, markY, markSize, accentColor)
-
-  const podatkiX = markX + markSize + gap
-  page.drawText("podatki", {
-    x: podatkiX,
-    y,
-    size: fontSize,
-    font: boldFont,
-    color: GP_PDF_PALETTE.ink,
-  })
-
-  return (
-    geWidth +
-    gap * 2 +
-    markSize +
-    boldFont.widthOfTextAtSize("podatki", fontSize)
-  )
+  return markSize + gap + boldFont.widthOfTextAtSize("geopodatki", fontSize)
 }

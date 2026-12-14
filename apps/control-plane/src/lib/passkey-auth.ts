@@ -64,7 +64,9 @@ export function resolveControlPlaneAuthConfig(
     )
   )
 
-  if (isProd) {
+  const allowLocalControlPlane = env.ALLOW_LOCAL_CONTROL_PLANE === "1"
+
+  if (isProd && !allowLocalControlPlane) {
     if (!baseURL.startsWith("https://admin.geopodatki.si")) {
       throw new Error(
         `FATAL: Control Plane baseURL in production must start with https://admin.geopodatki.si (got "${baseURL}")`
@@ -81,6 +83,16 @@ export function resolveControlPlaneAuthConfig(
         "FATAL: http://localhost:3003 is forbidden in production trustedOrigins"
       )
     }
+  } else if (isProd && allowLocalControlPlane) {
+    const isLocalOrigin = (o: string) =>
+      o.startsWith("https://admin.geopodatki.si") ||
+      o.startsWith("http://127.0.0.1") ||
+      o.startsWith("http://localhost")
+    if (!isLocalOrigin(baseURL)) {
+      throw new Error(
+        `FATAL: Control Plane baseURL with ALLOW_LOCAL_CONTROL_PLANE=1 must be https://admin.geopodatki.si or http://127.0.0.1 / http://localhost (got "${baseURL}")`
+      )
+    }
   }
 
   let rpID: string
@@ -88,20 +100,23 @@ export function resolveControlPlaneAuthConfig(
     const parsedUrl = new URL(baseURL)
     rpID = parsedUrl.hostname
   } catch {
-    rpID = isProd ? "admin.geopodatki.si" : "localhost"
+    rpID =
+      isProd && !allowLocalControlPlane ? "admin.geopodatki.si" : "localhost"
   }
+
+  const useSecureCookies = isProd && baseURL.startsWith("https://")
 
   return {
     baseURL,
     rpID,
     trustedOrigins,
     advanced: {
-      useSecureCookies: isProd,
+      useSecureCookies,
       cookiePrefix: "gp-admin",
       defaultCookieAttributes: {
         httpOnly: true,
         sameSite: "lax",
-        secure: isProd,
+        secure: useSecureCookies,
         path: "/",
       },
     },

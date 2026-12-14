@@ -48,7 +48,11 @@ import {
   type ReportCacheSqlClient,
 } from "./pdf-v4/report-cache"
 import { buildReportV4Sections } from "./pdf-v4/templates"
-import type { PdfV4BuildResult, ReportV4Input } from "./pdf-v4/types"
+import type {
+  PdfV4BuildResult,
+  PdfWhiteLabelBranding,
+  ReportV4Input,
+} from "./pdf-v4/types"
 import { drawWrappedLines, wrapTextToWidth } from "./pdf-v4/typography"
 
 export {
@@ -59,7 +63,12 @@ export {
   upsertReportCache,
   wrapTextToWidth,
 }
-export type { PdfV4BuildResult, ReportCacheSqlClient, ReportV4Input }
+export type {
+  PdfV4BuildResult,
+  PdfWhiteLabelBranding,
+  ReportCacheSqlClient,
+  ReportV4Input,
+}
 
 export interface PartnerBrandPdfConfig {
   mode: "standard" | "co_brand" | "white_label"
@@ -2320,6 +2329,7 @@ export async function buildReportPdfV4(
   options?: {
     cacheDb?: ReportCacheSqlClient | null
     artifactKeyPrefix?: string
+    branding?: PdfWhiteLabelBranding | null
   }
 ): Promise<
   PdfV4BuildResult & { cacheHit: boolean; cachedArtifactKey: string | null }
@@ -2329,14 +2339,19 @@ export async function buildReportPdfV4(
     throw new Error("DejaVuSans font bytes not found for PDF v4 rendering")
   }
 
-  const { sections } = buildReportV4Sections(input)
+  const effectiveInput: ReportV4Input =
+    options?.branding && !input.branding
+      ? { ...input, branding: options.branding }
+      : input
+
+  const { sections } = buildReportV4Sections(effectiveInput)
   const cacheKey = buildReportV4CacheKey(
-    input,
+    effectiveInput,
     sections.map((s) => s.id)
   )
   const existing = await lookupReportCache(options?.cacheDb, cacheKey)
 
-  const rendered = await renderReportPdfV4(input, fonts)
+  const rendered = await renderReportPdfV4(effectiveInput, fonts)
 
   const artifactKey =
     existing?.artifactKey ??

@@ -269,6 +269,28 @@ export async function GET(
         }
       : null
 
+    const renVal = parcelReport.waveB?.valuationRen
+    const renValuation =
+      renVal && renVal.valueEurM2 != null
+        ? {
+            valueEurM2: renVal.valueEurM2,
+            modelDate:
+              renVal.referenceYear != null
+                ? String(renVal.referenceYear)
+                : null,
+            labelSl: renVal.labelSl ?? null,
+          }
+        : null
+    const whiteLabelBranding =
+      partnerInfo.brand.mode !== "standard" && partnerInfo.brand.displayName
+        ? {
+            mode: partnerInfo.brand.mode,
+            companyName: partnerInfo.brand.displayName,
+            logoBytes: partnerInfo.brand.logoBytes ?? null,
+            contactLine: partnerInfo.brand.footerContact ?? null,
+          }
+        : null
+
     const v4Input = buildReportV4InputFromParcelSummary(summary, elaborate, {
       dofPngBytes: dofSnapshot?.pngBytes ?? null,
       dofBbox: dofSnapshot?.bbox ?? null,
@@ -281,6 +303,8 @@ export async function GET(
       zkgjiPngBytes: atlasSnapshots.zkgjiPngBytes,
       zkgjiFeatures: atlasSnapshots.zkgjiFeatures,
       s55Perks,
+      renValuation,
+      branding: whiteLabelBranding,
     })
     const built = await buildReportPdfV4(v4Input, { cacheDb: geoPool })
     pdfBytes = built.pdfBytes

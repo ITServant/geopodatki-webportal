@@ -303,9 +303,9 @@ export function buildElaborateV1(input: ElaborateV1Input): ElaborateV1 {
         basis: missingPillars.length === 0 ? "procedural_unknown" : "observed",
         evidence:
           missingPillars.length === 0
-            ? "Vsi štirje stebri minimalne komunalne oskrbe (vodovod, elektrika, kanalizacija, dostop) so zaznani v bližini; priključitev in zmogljivost potrdi upravljavec GJI."
+            ? "Vsi štirje vodi ZKGJI (vodovod, elektrika, kanalizacija, dostop) so zaznani v bližini; priključitev in zmogljivost potrdi upravljavec GJI."
             : activeUtilities.length > 0
-              ? `V evidenci ZKGJI manjkajo naslednji stebri minimalne komunalne oskrbe: ${missingPillars.join(", ")}.`
+              ? `V evidenci ZKGJI manjkajo naslednji vodi ZKGJI: ${missingPillars.join(", ")}.`
               : "V evidenci ZKGJI ni zaznanih aktivnih komunalnih vodov v bližini.",
         severity: missingPillars.length === 0 ? "info" : "caution",
       },

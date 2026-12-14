@@ -615,12 +615,10 @@ export default async function FreeParcelSummaryPage({
             const activeHazardCount = hazardItems.filter((h) => h.active).length
             const badgeText =
               activeHazardCount === 0
-                ? "Brez zaznanih slojev"
+                ? `${String(hazardItems.length)} sloji`
                 : activeHazardCount === 1
-                  ? "1 zaznan"
-                  : activeHazardCount === 2
-                    ? "2 zaznani"
-                    : `${String(activeHazardCount)} zaznani`
+                  ? `${String(hazardItems.length)} sloji · 1 zaznan`
+                  : `${String(hazardItems.length)} sloji · ${String(activeHazardCount)} zaznani`
 
             return (
               <div className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">

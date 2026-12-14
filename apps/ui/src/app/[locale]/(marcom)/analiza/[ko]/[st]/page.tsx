@@ -497,7 +497,7 @@ export default async function AnalizaPage({
                   Višina / naklon:{" "}
                   <span className="gp-num font-semibold text-[var(--gp-ink)]">
                     {summary.elevM === null && summary.slopeDeg === null ? (
-                      "Urbanizirano območje (podatek GERK ni na voljo)"
+                      "(podatek GURS DMR ni na voljo)"
                     ) : (
                       <>
                         {summary.elevM === null

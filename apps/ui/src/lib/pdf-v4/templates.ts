@@ -30,13 +30,34 @@ function safeStr(
   return trimmed
 }
 
+function formatFloorsSl(n: number): string {
+  const abs = Math.abs(Math.trunc(n))
+  const mod100 = abs % 100
+  const mod10 = abs % 10
+  if (mod100 === 1 || (mod10 === 1 && mod100 !== 11)) {
+    return `${String(abs)} etaža`
+  }
+  if (mod100 === 2 || (mod10 === 2 && mod100 !== 12)) {
+    return `${String(abs)} etaži`
+  }
+  if (
+    (mod100 === 3 || mod100 === 4 || mod10 === 3 || mod10 === 4) &&
+    mod100 !== 13 &&
+    mod100 !== 14
+  ) {
+    return `${String(abs)} etaže`
+  }
+
+  return `${String(abs)} etaž`
+}
+
 const DATASET_LABEL_SL: Record<string, string> = {
   GURS_KN_PARCELE: "GURS Kataster nepremičnin — parcele",
   GURS_KN_STAVBE: "GURS Kataster nepremičnin — stavbe",
   GURS_KN_DELI_STAVB: "GURS Kataster nepremičnin — deli stavb",
   GURS_KN_PROSTORI: "GURS Kataster nepremičnin — prostori",
   MNVP_OPN_NRP: "MNVP Prostorski informacijski sistem (NRP / OPN)",
-  ZVKD_EVRD_RNPD: "ZVKD Register kulturne dediščine (eVRD)",
+  ZVKD_EVRD_RNPD: "MK / ZVKD — kulturna dediščina (eVRD)",
   DRSV_POPLAVE_VODE: "DRSV Poplavna in vodovarstvena območja",
   ARSO_POTRES_NARAVA: "ARSO Potresna in naravovarstvena območja",
   ZGS_GOZDOVI: "ZGS Gozdni prostor",
@@ -413,6 +434,111 @@ export function buildReportV4Sections(
       blocks: landBlocks,
     })
 
+    if (input.buildings && input.buildings.length > 0) {
+      const bldgTableBlocks: PdfBlock[] = [
+        {
+          id: "bldg-table-heading",
+          kind: "heading",
+          datasetKey: "GURS_KN_STAVBE",
+          keepWithNext: true,
+          textLines: ["Evidentirane stavbe na parceli"],
+        },
+        {
+          id: "bldg-table-header",
+          kind: "table_row",
+          datasetKey: "GURS_KN_STAVBE",
+          isBold: true,
+          keepWithNext: true,
+          tableCells: [
+            "Št. stavbe",
+            "Vrsta, leto izgradnje, etažnost in tloris",
+          ],
+        },
+        ...input.buildings.map((b, idx) => {
+          const details = [
+            safeStr(b.typeLabelSl, "Stavba"),
+            b.yearBuilt ? `zgrajena ${String(b.yearBuilt)}` : null,
+            b.floors != null && b.floors > 0 ? formatFloorsSl(b.floors) : null,
+            b.footprintM2 != null
+              ? `tloris ${fmtDecimal(b.footprintM2, 1)} m²`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+
+          return {
+            id: `bldg-row-${b.stStavbe}-${String(idx)}`,
+            kind: "table_row" as const,
+            datasetKey: "GURS_KN_STAVBE" as DatasetKey,
+            tableCells: [`Stavba št. ${b.stStavbe}`, details] as [
+              string,
+              string,
+            ],
+          }
+        }),
+      ]
+      sections.push({
+        id: "registered_buildings",
+        titleSl: "Evidentirane stavbe",
+        datasetKey: "GURS_KN_STAVBE",
+        blocks: bldgTableBlocks,
+      })
+    }
+
+    if (input.etnSales || input.etnRentals || input.renValuation) {
+      const marketBlocks: PdfBlock[] = [
+        {
+          id: "land-etn-heading",
+          kind: "heading",
+          datasetKey: "GURS_ETN_SALES",
+          keepWithNext: true,
+          textLines: ["Tržni podatki (GURS ETN / GURS REN)"],
+        },
+      ]
+      for (const band of [input.etnSales, input.etnRentals]) {
+        if (!band) continue
+        const label =
+          band.pipeline === "sales" ? "Prodaje (ETN)" : "Najemi (ETN)"
+        const valueText =
+          !band.suppressed && band.medianEurM2 != null
+            ? `Mediana ${band.medianEurM2} €/m² (IQR ${band.p25EurM2}–${band.p75EurM2} €/m², n = ${band.sampleCount}, radij ${band.radiusUsedM} m)`
+            : band.renFallback?.renValueEurM2 != null
+              ? `${band.suppressionReasonSl ?? ""} GURS REN: ${band.renFallback.renValueEurM2} €/m²`
+              : safeStr(band.suppressionReasonSl, "Podatek ni na voljo")
+        marketBlocks.push({
+          id: `land-etn-${band.pipeline}`,
+          kind: "table_row",
+          datasetKey:
+            band.pipeline === "sales" ? "GURS_ETN_SALES" : "GURS_ETN_RENTALS",
+          tableCells: [label, valueText, band.badgeSl],
+          claim: band.claim,
+        })
+      }
+      if (input.renValuation) {
+        marketBlocks.push({
+          id: "land-ren-valuation",
+          kind: "table_row",
+          datasetKey: "GURS_REN",
+          tableCells: [
+            safeStr(
+              input.renValuation.labelSl,
+              "Posplošena vrednost (GURS REN)"
+            ),
+            `${fmtDecimal(input.renValuation.valueEurM2, 0)} €/m²${input.renValuation.modelDate ? ` (model ${input.renValuation.modelDate})` : ""}`,
+            "Informativno",
+          ],
+        })
+      }
+      if (marketBlocks.length > 1) {
+        sections.push({
+          id: "market_etn_ren",
+          titleSl: "ETN / REN tržni podatki",
+          datasetKey: input.etnSales ? "GURS_ETN_SALES" : "GURS_REN",
+          blocks: marketBlocks,
+        })
+      }
+    }
+
     // ADR-01 two-row legalization (150. čl. GZ-1 vs 146.a čl. GZ-1C, zero 2006 copy)
     if (input.twoRowLegalization?.applicable) {
       const legBlocks: PdfBlock[] = [
@@ -646,6 +772,14 @@ export function buildReportV4Sections(
       datasetKey: "GURS_KN_PARCELE",
       keepWithNext: true,
       textLines: ["Viri in svežina podatkov"],
+    },
+    {
+      id: "prov-table-header",
+      kind: "table_row",
+      datasetKey: "GURS_KN_PARCELE",
+      isBold: true,
+      keepWithNext: true,
+      tableCells: ["Vir podatkov", "Zbirka / Stanje"],
     },
   ]
 

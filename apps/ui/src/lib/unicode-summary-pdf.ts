@@ -19,6 +19,8 @@ import {
 import { formatDecimalSI } from "./format-si"
 import { formatMunicipalityDisplay } from "./gurs-wfs"
 import { drawGeopodatkiVectorLogo, GP_PDF_PALETTE } from "./pdf-brand-logo"
+import type { PdfWhiteLabelBranding } from "./pdf-v4/types"
+import { decodeBase64Bytes } from "./pdf-v4/typography"
 
 let cachedRegularFont: Uint8Array | null = null
 let cachedBoldFont: Uint8Array | null = null
@@ -274,6 +276,7 @@ export interface UnicodeSummaryPdfExtras {
   drsvSummaryText?: string
   opnEupSummaryText?: string
   regimesSummaryText?: string
+  branding?: PdfWhiteLabelBranding | null
 }
 
 export function formatFloorsSl(floors: number): string {
@@ -300,8 +303,8 @@ export async function buildUnicodeSummaryPdf(
   doc.setSubject("informativni povzetek")
   doc.setKeywords(["informativni povzetek", "CC BY 4.0", "GURS KN"])
   doc.registerFontkit(fontkit)
-  const regular = await doc.embedFont(fonts.regular, { subset: true })
-  const bold = await doc.embedFont(fonts.bold, { subset: true })
+  const regular = await doc.embedFont(fonts.regular, { subset: false })
+  const bold = await doc.embedFont(fonts.bold, { subset: false })
 
   const pageWidth = 595.28
   const pageHeight = 841.89
@@ -329,10 +332,65 @@ export async function buildUnicodeSummaryPdf(
     borderWidth: 0.8,
   })
 
-  drawGeopodatkiVectorLogo(page1, margin + 14, 794, {
-    fontSize: 17,
-    boldFont: bold,
-  })
+  const activeBranding =
+    extras?.branding &&
+    extras.branding.mode !== "standard" &&
+    extras.branding.companyName?.trim()
+      ? extras.branding
+      : null
+
+  if (activeBranding) {
+    let brandX = margin + 14
+    let logoBytes: Uint8Array | null = activeBranding.logoBytes ?? null
+    if (!logoBytes && activeBranding.logoDataUrl) {
+      const m = /^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/=]+)$/.exec(
+        activeBranding.logoDataUrl.trim()
+      )
+      if (m?.[1]) {
+        logoBytes = decodeBase64Bytes(m[1])
+      }
+    }
+    if (logoBytes) {
+      try {
+        const isPng =
+          logoBytes.length >= 4 &&
+          logoBytes[0] === 0x89 &&
+          logoBytes[1] === 0x50
+        const img = isPng
+          ? await doc.embedPng(logoBytes)
+          : await doc.embedJpg(logoBytes)
+        const dims = img.scale(1)
+        const maxH = 18
+        const scale = Math.min(
+          maxH / Math.max(1, dims.height),
+          90 / Math.max(1, dims.width)
+        )
+        const lw = dims.width * scale
+        const lh = dims.height * scale
+        page1.drawImage(img, {
+          x: brandX,
+          y: 794 - lh + 13,
+          width: lw,
+          height: lh,
+        })
+        brandX += lw + 8
+      } catch {
+        // Ignore invalid logo bytes
+      }
+    }
+    page1.drawText(sanitizeSummaryText(activeBranding.companyName!), {
+      x: brandX,
+      y: 794,
+      size: 15,
+      font: bold,
+      color: GP_PDF_PALETTE.ink,
+    })
+  } else {
+    drawGeopodatkiVectorLogo(page1, margin + 14, 794, {
+      fontSize: 17,
+      boldFont: bold,
+    })
+  }
   page1.drawText("BREZPLAČNI INFORMATIVNI POVZETEK", {
     x: pageWidth - margin - 188,
     y: 798,
@@ -525,103 +583,143 @@ export async function buildUnicodeSummaryPdf(
       ? input.linkedParcels[0]!.parcelNumber
       : input.parcelNumber.split("+", 1)[0]!.trim()
   const ctaUrl = `https://geopodatki.si/analiza/${String(input.koId)}/${encodeURIComponent(primaryParcelForUrl.replaceAll("/", "-"))}`
-  const detailBlocks: { heading: string; lines: string[] }[] = []
-
-  if (input.dejanskaRaba && input.dejanskaRaba.length > 0) {
-    detailBlocks.push({
-      heading: "Dejanska raba zemljišča (GURS KN)",
-      lines: input.dejanskaRaba
-        .slice(0, 4)
-        .map(
-          (dr) =>
-            `• ${dr.label}: ${formatDecimalSI(dr.pct, 1)} % (${formatDecimalSI(dr.areaM2, 0)} m²)`
-        ),
+  const drawSectionBlock = (
+    block: { heading: string; lines: string[] },
+    x: number,
+    startY: number,
+    maxW: number,
+    minY: number
+  ): number => {
+    let y = startY
+    if (y < minY + 14) return y
+    page1.drawText(sanitizeSummaryText(block.heading), {
+      x,
+      y,
+      size: 9.2,
+      font: bold,
+      color: GP_PDF_PALETTE.accent,
     })
+    y -= 13
+    for (const rawLine of block.lines) {
+      const wrapped = wrapTextToWidth(rawLine, regular, 8.3, maxW - 4)
+      for (const line of wrapped) {
+        if (y < minY) return y
+        page1.drawText(line, {
+          x: x + 4,
+          y,
+          size: 8.3,
+          font: regular,
+          color: GP_PDF_PALETTE.ink,
+        })
+        y -= 11.8
+      }
+    }
+
+    return y - 5
   }
-
-  if (input.buildings && input.buildings.length > 0) {
-    detailBlocks.push({
-      heading: "Evidentirane stavbe na parceli",
-      lines: input.buildings.slice(0, 4).map((b) => {
-        const info = [
-          b.typeLabel ?? "Stavba",
-          b.yearBuilt ? `zgrajena ${String(b.yearBuilt)}` : null,
-          b.floors ? formatFloorsSl(b.floors) : null,
-          b.areaM2 ? `tloris ${formatDecimalSI(b.areaM2, 0)} m²` : null,
-        ]
-          .filter(Boolean)
-          .join(" · ")
-
-        return `• Št. ${b.stStavbe}: ${info}`
-      }),
-    })
-  }
-
-  if (input.bonitete && input.bonitete.length > 0) {
-    detailBlocks.push({
-      heading: "Boniteta zemljišča",
-      lines: [
-        input.bonitete
-          .map(
-            (b) =>
-              `Boniteta ${String(b.boniteta)} (${formatDecimalSI(b.areaM2, 0)} m²)`
-          )
-          .join(" · "),
-      ],
-    })
-  }
-
-  detailBlocks.push({
-    heading: "Varstveni režimi, OPN / EUP in komunalna infrastruktura",
-    lines: [
-      ...(extras?.opnEupSummaryText
-        ? [`• Občinski prostorski akt (OPN / EUP): ${extras.opnEupSummaryText}`]
-        : []),
-      ...(extras?.regimesSummaryText
-        ? [`• Varstveni režimi: ${extras.regimesSummaryText}`]
-        : []),
-      ...(extras?.drsvSummaryText
-        ? [`• Naravne nevarnosti (DRSV / GeoZS): ${extras.drsvSummaryText}`]
-        : []),
-      `• Teren: višina ${input.elevM === null ? "ni podatka" : `${formatDecimalSI(input.elevM, 0)} m`} · naklon ${input.slopeDeg === null ? "ni podatka" : `${formatDecimalSI(input.slopeDeg, 1)}°`} · ekspozicija ${input.aspect ?? "ni podatka"}`,
-      activeUtilities.length > 0
-        ? `• Vodi ZKGJI: ${activeUtilities
-            .slice(0, 5)
-            .map((u) => `${u.kind} (zaznano v bližini)`)
-            .join(" · ")}`
-        : "• Vodi ZKGJI: podatki vodov za to parcelo še niso vključeni.",
-    ],
-  })
 
   let bodyY = 420
-  const renderedDetails = detailBlocks.flatMap((block) => [
-    {
-      text: sanitizeSummaryText(block.heading),
-      isHeading: true,
-      gapAfter: 13,
-    },
-    ...block.lines.flatMap((rawLine) =>
-      wrapTextToWidth(rawLine, regular, 8.3, contentW - 8).map((line) => ({
-        text: line,
-        isHeading: false,
-        gapAfter: 11.8,
-      }))
-    ),
-    { text: "", isHeading: false, gapAfter: 5 },
-  ])
-  for (const row of renderedDetails) {
-    if (bodyY < (row.isHeading ? 138 : 126)) break
-    if (row.text) {
-      page1.drawText(row.text, {
-        x: row.isHeading ? margin : margin + 4,
-        y: bodyY,
-        size: row.isHeading ? 9.2 : 8.3,
-        font: row.isHeading ? bold : regular,
-        color: GP_PDF_PALETTE[row.isHeading ? "accent" : "ink"],
-      })
-    }
-    bodyY -= row.gapAfter
+  if (input.dejanskaRaba && input.dejanskaRaba.length > 0) {
+    bodyY = drawSectionBlock(
+      {
+        heading: "Dejanska raba zemljišča (GURS KN)",
+        lines: input.dejanskaRaba
+          .slice(0, 4)
+          .map(
+            (dr) =>
+              `• ${dr.label}: ${formatDecimalSI(dr.pct, 1)} % (${formatDecimalSI(dr.areaM2, 0)} m²)`
+          ),
+      },
+      margin,
+      bodyY,
+      contentW,
+      138
+    )
   }
+
+  const hasBuildings = Boolean(input.buildings && input.buildings.length > 0)
+  const hasBonitete = Boolean(input.bonitete && input.bonitete.length > 0)
+  if (hasBuildings || hasBonitete) {
+    const colGap = 16
+    const colW = (contentW - colGap) / 2
+    const rowStartY = bodyY
+    let leftColY = rowStartY
+    let rightColY = rowStartY
+
+    if (hasBuildings) {
+      leftColY = drawSectionBlock(
+        {
+          heading: "Evidentirane stavbe na parceli",
+          lines: input.buildings!.slice(0, 4).map((b) => {
+            const info = [
+              b.typeLabel ?? "Stavba",
+              b.yearBuilt ? `zgrajena ${String(b.yearBuilt)}` : null,
+              b.floors ? formatFloorsSl(b.floors) : null,
+              b.areaM2 ? `tloris ${formatDecimalSI(b.areaM2, 0)} m²` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+
+            return `• Št. ${b.stStavbe}: ${info}`
+          }),
+        },
+        margin,
+        rowStartY,
+        hasBonitete ? colW : contentW,
+        138
+      )
+    }
+
+    if (hasBonitete) {
+      rightColY = drawSectionBlock(
+        {
+          heading: "Boniteta zemljišča",
+          lines: input
+            .bonitete!.slice(0, 4)
+            .map(
+              (b) =>
+                `• Boniteta ${String(b.boniteta)} (${formatDecimalSI(b.areaM2, 0)} m²)`
+            ),
+        },
+        hasBuildings ? margin + colW + colGap : margin,
+        rowStartY,
+        hasBuildings ? colW : contentW,
+        138
+      )
+    }
+
+    bodyY = Math.min(leftColY, rightColY)
+  }
+
+  bodyY = drawSectionBlock(
+    {
+      heading: "Varstveni režimi, OPN / EUP in komunalna infrastruktura",
+      lines: [
+        ...(extras?.opnEupSummaryText
+          ? [
+              `• Občinski prostorski akt (OPN / EUP): ${extras.opnEupSummaryText}`,
+            ]
+          : []),
+        ...(extras?.regimesSummaryText
+          ? [`• Varstveni režimi: ${extras.regimesSummaryText}`]
+          : []),
+        ...(extras?.drsvSummaryText
+          ? [`• Naravne nevarnosti (DRSV / GeoZS): ${extras.drsvSummaryText}`]
+          : []),
+        `• Teren: višina ${input.elevM === null ? "ni podatka" : `${formatDecimalSI(input.elevM, 0)} m`} · naklon ${input.slopeDeg === null ? "ni podatka" : `${formatDecimalSI(input.slopeDeg, 1)}°`} · ekspozicija ${input.aspect ?? "ni podatka"}`,
+        activeUtilities.length > 0
+          ? `• Vodi ZKGJI: ${activeUtilities
+              .slice(0, 5)
+              .map((u) => `${u.kind} (zaznano v bližini)`)
+              .join(" · ")}`
+          : "• Vodi ZKGJI: podatki vodov za to parcelo še niso vključeni.",
+      ],
+    },
+    margin,
+    bodyY,
+    contentW,
+    126
+  )
 
   // Bottom upgrade callout box to /analiza/[ko]/[slug] placed cleanly below details
   const ctaH = 62
@@ -636,11 +734,11 @@ export async function buildUnicodeSummaryPdf(
     borderWidth: 1,
   })
   page1.drawText(
-    "Potrebujete polno prostorsko poročilo, GZ-1C presojo, DRSV in CAD izvoz (DXF)?",
+    "Potrebujete polno prostorsko poročilo, pravno preverbo dovoljenj (GZ-1 / GZ-1C), DRSV in CAD izvoz (DXF)?",
     {
       x: margin + 12,
       y: ctaY + ctaH - 17,
-      size: 9,
+      size: 8.6,
       font: bold,
       color: GP_PDF_PALETTE.accent,
     }
@@ -667,12 +765,15 @@ export async function buildUnicodeSummaryPdf(
   )
 
   // Footer
+  const footerText = activeBranding
+    ? `Datum priprave: ${input.generatedDateSl} · Podatkovna podlaga: geopodatki.si (CC BY 4.0)${activeBranding.contactLine ? ` · ${activeBranding.contactLine}` : ""}`
+    : `Datum priprave: ${input.generatedDateSl} · Vir: GURS KN, RPE, MNVP PIS (CC BY 4.0) · Ta dokument je informativni povzetek.`
   page1.drawText(
-    `Datum priprave: ${input.generatedDateSl} · Vir: GURS KN, RPE, MNVP PIS (CC BY 4.0) · Ta dokument je informativni povzetek.`,
+    wrapTextToWidth(footerText, regular, 7.2, contentW)[0] ?? footerText,
     {
       x: margin,
       y: 26,
-      size: 7.4,
+      size: 7.2,
       font: regular,
       color: GP_PDF_PALETTE.muted,
     }

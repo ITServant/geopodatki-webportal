@@ -622,19 +622,41 @@ export async function buildParcelReport(
       const roadRow = utilityRes.rows.find(
         (u) => u.kind === "road" && !u.opuscenost
       )
+      const dbUtilitiesByKind = new Map<
+        string,
+        (typeof opts.data.utilities)[number]
+      >(
+        utilityRes.rows.map((u) => [
+          u.kind,
+          {
+            parcelEid: eid,
+            kind: u.kind,
+            nearestDistanceM:
+              u.nearest_distance_m === null
+                ? null
+                : Number(u.nearest_distance_m),
+            isUnderground: u.is_underground,
+            operator: u.operator,
+            opuscenost: u.opuscenost,
+          },
+        ])
+      )
+      for (const fallbackUtil of opts.data.utilities) {
+        const existing = dbUtilitiesByKind.get(fallbackUtil.kind)
+        if (
+          !existing ||
+          (existing.nearestDistanceM === null &&
+            fallbackUtil.nearestDistanceM !== null) ||
+          (existing.nearestDistanceM !== null &&
+            fallbackUtil.nearestDistanceM !== null &&
+            fallbackUtil.nearestDistanceM < existing.nearestDistanceM)
+        ) {
+          dbUtilitiesByKind.set(fallbackUtil.kind, fallbackUtil)
+        }
+      }
       const resolvedUtilities =
-        utilityRes.rows.length > 0
-          ? utilityRes.rows.map((u) => ({
-              parcelEid: eid,
-              kind: u.kind,
-              nearestDistanceM:
-                u.nearest_distance_m === null
-                  ? null
-                  : Number(u.nearest_distance_m),
-              isUnderground: u.is_underground,
-              operator: u.operator,
-              opuscenost: u.opuscenost,
-            }))
+        dbUtilitiesByKind.size > 0
+          ? Array.from(dbUtilitiesByKind.values())
           : opts.data.utilities
 
       const derivedMetrics =

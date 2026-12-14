@@ -79,6 +79,23 @@ export interface ReportV4CacheKeyParts {
   dataFingerprint: string
 }
 
+export interface PdfWhiteLabelBranding {
+  mode?: "standard" | "co_brand" | "white_label"
+  companyName?: string | null
+  logoDataUrl?: string | null
+  logoUrl?: string | null
+  logoBytes?: Uint8Array | null
+  contactLine?: string | null
+}
+
+export interface PdfBuildingItem {
+  stStavbe: string
+  typeLabelSl?: string | null
+  yearBuilt?: number | null
+  floors?: number | null
+  footprintM2?: number | null
+}
+
 export interface S55PerksInput {
   eiz?: null | {
     matched: boolean
@@ -155,6 +172,16 @@ export interface ReportV4Input {
     iqrMedianDispersionPct: number | null
     sampleCount: number
   }
+  /** S59: Registered buildings on parcel for paid PDF v4 table */
+  buildings?: PdfBuildingItem[]
+  /** S59: GURS REN valuation fallback/summary for land/house */
+  renValuation?: null | {
+    valueEurM2: number
+    modelDate?: string | null
+    labelSl?: string | null
+  }
+  /** S59: Active B2B white-label / co-brand organization branding (Pro+ & Studio) */
+  branding?: PdfWhiteLabelBranding | null
 }
 
 export interface PdfV4BuildResult {

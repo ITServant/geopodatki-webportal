@@ -86,6 +86,12 @@ export function wrapTextToWidth(
   return lines
 }
 
+export function decodeBase64Bytes(base64: string): Uint8Array {
+  const encoding: BufferEncoding = "base64"
+
+  return new Uint8Array(Buffer.from(base64, encoding))
+}
+
 export function drawWrappedLines(
   page: PDFPage,
   lines: readonly string[],

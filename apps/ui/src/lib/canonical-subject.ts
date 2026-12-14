@@ -131,7 +131,7 @@ function buildDefaultProvenance(
     ),
     GURS_KN_DELI_STAVB: buildDatasetProvenanceEntry(
       {
-        source: "GURS KN DELI_STAVB",
+        source: "GURS KN — deli stavb",
         as_of: now.toISOString().slice(0, 10),
         cadence_days: 30,
       },
@@ -139,7 +139,7 @@ function buildDefaultProvenance(
     ),
     GURS_KN_PROSTORI: buildDatasetProvenanceEntry(
       {
-        source: "GURS KN PROSTORI",
+        source: "GURS KN — prostori",
         as_of: now.toISOString().slice(0, 10),
         cadence_days: 30,
       },
@@ -155,7 +155,7 @@ function buildDefaultProvenance(
     ),
     ZVKD_EVRD_RNPD: buildDatasetProvenanceEntry(
       {
-        source: "ZVKD eVRD / RNPD",
+        source: "MK / ZVKD — kulturna dediščina (eVRD)",
         as_of: now.toISOString().slice(0, 10),
         cadence_days: 30,
       },
@@ -933,6 +933,10 @@ export interface ParcelV4RenderExtras {
   zkgjiPngBytes?: Uint8Array | null
   zkgjiFeatures?: { kind: string; coordsD96: [number, number][][] }[]
   s55Perks?: ReportV4Input["s55Perks"]
+  renValuation?: ReportV4Input["renValuation"]
+  etnSales?: ReportV4Input["etnSales"]
+  etnRentals?: ReportV4Input["etnRentals"]
+  branding?: ReportV4Input["branding"]
 }
 
 export function buildReportV4InputFromParcelSummary(
@@ -1135,7 +1139,18 @@ export function buildReportV4InputFromParcelSummary(
       regimes: unified.regimes,
       municipalityDecree: findMunicipalityBySlugOrName(summary.municipality),
     }),
+    buildings: (summary.buildings ?? []).map((b) => ({
+      stStavbe: b.stStavbe,
+      typeLabelSl: b.typeLabel,
+      yearBuilt: b.yearBuilt,
+      floors: b.floors,
+      footprintM2: b.areaM2,
+    })),
+    renValuation: extras?.renValuation ?? null,
+    etnSales: extras?.etnSales ?? null,
+    etnRentals: extras?.etnRentals ?? null,
     s55Perks: extras?.s55Perks ?? null,
+    branding: extras?.branding ?? null,
   }
 }
 

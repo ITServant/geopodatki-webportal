@@ -627,7 +627,9 @@ export function computeWaveBCompositeIndices(
         ? 18
         : road.nearestDistanceM! <= 50
           ? 10
-          : 0
+          : road.nearestDistanceM! <= 100
+            ? 5
+            : 0
     : 0
 
   if (rpeRoad) {
@@ -700,10 +702,10 @@ export function computeWaveBCompositeIndices(
       labelSl: "Cestni dostop",
       rawValue: rpeRoad
         ? rpeRoad.roadCategory === "brez_neposrednega_stika"
-          ? `brez neposrednega stika (${rpeRoad.nearestPublicRoadM !== null ? `${rpeRoad.nearestPublicRoadM.toFixed(1)} m` : "potrebna služnost"})`
-          : `${rpeRoad.roadCategory.replaceAll("_", " ")} (${(rpeRoad.directPublicRoadFrontageM ?? 0).toFixed(1)} m stika)`
+          ? `brez neposrednega stika (${rpeRoad.nearestPublicRoadM !== null ? `${rpeRoad.nearestPublicRoadM.toFixed(1).replace(".", ",")} m` : "potrebna služnost"})`
+          : `${rpeRoad.roadCategory.replaceAll("_", " ")} (${(rpeRoad.directPublicRoadFrontageM ?? 0).toFixed(1).replace(".", ",")} m stika)`
         : hasUtilityRoad
-          ? `${road!.nearestDistanceM!.toFixed(1)} m`
+          ? `${road!.nearestDistanceM!.toFixed(1).replace(".", ",")} m`
           : "ni podatka",
       weightPts: 25,
       earnedPts: roadPts,
@@ -729,7 +731,7 @@ export function computeWaveBCompositeIndices(
           ? `FTTH da (${input.telecom.maxDownMbps ?? "?"} Mbps)`
           : "FTTH ne"
         : hasTelecom
-          ? `TK vod ${telecomUtil!.nearestDistanceM!.toFixed(1)} m`
+          ? `TK vod ${telecomUtil!.nearestDistanceM!.toFixed(1).replace(".", ",")} m`
           : "ni podatka",
       weightPts: 15,
       earnedPts: ftthPts,
@@ -893,7 +895,7 @@ export function computeKnockoutFlags(
   )
   const hasZkgjiRoadProximity =
     zkgjiRoad !== undefined &&
-    (zkgjiRoad.nearestDistanceM === null || zkgjiRoad.nearestDistanceM <= 50)
+    (zkgjiRoad.nearestDistanceM === null || zkgjiRoad.nearestDistanceM <= 100)
   const hasRpeDirectRoad =
     Boolean(input.roadAccess) &&
     input.roadAccess!.roadCategory !== "brez_neposrednega_stika"
