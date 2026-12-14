@@ -1034,6 +1034,21 @@ export async function renderReportPdfV4(
         }
       }
 
+      if (mapItem.hazardPolygons?.length) {
+        const hColors: Record<string, ReturnType<typeof rgb>> = {
+          flood: rgb(0.15, 0.39, 0.92),
+          vvo: rgb(0.05, 0.58, 0.53),
+          landslide: rgb(0.55, 0.36, 0.96),
+          zces2: rgb(0.85, 0.46, 0.08),
+        }
+        for (const hp of mapItem.hazardPolygons) {
+          const hc = hColors[hp.domain] ?? rgb(0.75, 0.25, 0.25)
+          for (const ring of hp.ringsD96) {
+            if (ring.length >= 3) strokeRing(ring, hc, 1.5)
+          }
+        }
+      }
+
       for (const r of mapItem.parcelRingsD96 ?? []) {
         if (r.length >= 3) {
           if (mapItem.purpose === "heritage" && input.regimes.length > 0) {

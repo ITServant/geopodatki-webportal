@@ -583,7 +583,73 @@ export async function resolveDrsvAndMkHazards(input: {
         }
       }
     } catch {
-      // Cache read failure falls through to live query
+      // Cache read failure falls through to local PostGIS hazard tables
+    }
+
+    // S62b: Query self-hosted PostGIS hazard tables (< 10 ms, zero upstream dependency)
+    try {
+      const ringPts =
+        input.parcelRingD96 && input.parcelRingD96.length >= 3
+          ? input.parcelRingD96
+          : [
+              [input.centroidD96TM[0] - 5, input.centroidD96TM[1] - 5],
+              [input.centroidD96TM[0] + 5, input.centroidD96TM[1] - 5],
+              [input.centroidD96TM[0] + 5, input.centroidD96TM[1] + 5],
+              [input.centroidD96TM[0] - 5, input.centroidD96TM[1] + 5],
+            ]
+      const closed =
+        ringPts[0]![0] === ringPts.at(-1)![0] &&
+        ringPts[0]![1] === ringPts.at(-1)![1]
+          ? ringPts
+          : [...ringPts, ringPts[0]!]
+      const wkt = `POLYGON((${closed.map(([x, y]) => `${(x ?? 0).toFixed(2)} ${(y ?? 0).toFixed(2)}`).join(", ")}))`
+
+      const pgRes = await input.geoSql.query<{
+        layer_key: string
+        domain: HazardDomain
+        label_sl: string
+        severity_rank: number
+        feature_id: string
+      }>(
+        `SELECT layer_key, 'flood'::text AS domain, label_sl, severity_rank, feature_id
+         FROM cadastre.drsv_flood
+         WHERE ST_Intersects(geom, ST_GeomFromText($1, 3794))
+         UNION ALL
+         SELECT layer_key, 'water_protection'::text AS domain, label_sl, severity_rank, feature_id
+         FROM cadastre.drsv_vvo
+         WHERE ST_Intersects(geom, ST_GeomFromText($1, 3794))
+         UNION ALL
+         SELECT layer_key, 'landslide'::text AS domain, label_sl, severity_rank, feature_id
+         FROM cadastre.geozs_landslide
+         WHERE ST_Intersects(geom, ST_GeomFromText($1, 3794))
+         LIMIT 25`,
+        [wkt]
+      )
+      if (pgRes.rows.length > 0) {
+        return {
+          status: "ok",
+          fromCache: true,
+          failedLayers: [],
+          items: pgRes.rows.map((r) => ({
+            serviceLayerKey: r.layer_key,
+            domain: r.domain,
+            severityRank: Math.min(
+              4,
+              Math.max(0, Number(r.severity_rank) || 2)
+            ) as HazardSeverityRank,
+            sourceObjectId: r.feature_id,
+            labelSl: r.label_sl,
+            detailSl: r.label_sl,
+            intersectAreaM2: null,
+            intersectSharePct: null,
+            nearestDistanceM: 0,
+            ocZanNormalized: null,
+            attributes: {},
+          })),
+        }
+      }
+    } catch {
+      // Self-hosted hazard tables not populated yet; fall through to live query
     }
   }
 

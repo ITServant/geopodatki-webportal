@@ -259,12 +259,14 @@ type DrsvOverlayId = "flood" | "vvo" | "landslide" | "seismic"
 const DRSV_OVERLAYS: {
   id: DrsvOverlayId
   label: string
+  sourceLayer: "drsv_flood" | "drsv_vvo" | "geozs_landslide" | "arso_seismic"
   tileUrl: string
   swatch: string
 }[] = [
   {
     id: "flood",
     label: "Poplavna nevarnost DRSV",
+    sourceLayer: "drsv_flood",
     tileUrl:
       "/api/layers/overlay?layer=drsv_flood&bbox={bbox-epsg-3857}&width=512&height=512",
     swatch: "#2563EB",
@@ -272,6 +274,7 @@ const DRSV_OVERLAYS: {
   {
     id: "vvo",
     label: "Vodovarstvena območja VVO",
+    sourceLayer: "drsv_vvo",
     tileUrl:
       "/api/layers/overlay?layer=drsv_vvo&bbox={bbox-epsg-3857}&width=512&height=512",
     swatch: "#0D9488",
@@ -279,6 +282,7 @@ const DRSV_OVERLAYS: {
   {
     id: "landslide",
     label: "Plazovitost GeoZS",
+    sourceLayer: "geozs_landslide",
     tileUrl:
       "/api/layers/overlay?layer=geozs_landslide&bbox={bbox-epsg-3857}&width=512&height=512",
     swatch: "#8B5CF6",
@@ -286,11 +290,25 @@ const DRSV_OVERLAYS: {
   {
     id: "seismic",
     label: "Potresna nevarnost (ARSO)",
+    sourceLayer: "arso_seismic",
     tileUrl:
       "/api/layers/overlay?layer=arso_seismic&bbox={bbox-epsg-3857}&width=512&height=512",
     swatch: "#EF4444",
   },
 ]
+
+let hazardsPmtilesAvailable: boolean | null = null
+async function checkHazardsPmtiles(): Promise<boolean> {
+  if (hazardsPmtilesAvailable !== null) return hazardsPmtilesAvailable
+  try {
+    const res = await fetch("/api/tiles/hazards.pmtiles", { method: "HEAD" })
+    hazardsPmtilesAvailable = res.ok
+  } catch {
+    hazardsPmtilesAvailable = false
+  }
+
+  return hazardsPmtilesAvailable
+}
 
 let pmtilesRegistered = false
 
@@ -1745,43 +1763,105 @@ export function MapPortalClient({
     const map = mapRef.current
     if (!map) return
 
-    const syncDrsvLayers = () => {
+    let cancelled = false
+    const syncDrsvLayers = async () => {
       if (!map.isStyleLoaded()) return
-      for (const overlay of DRSV_OVERLAYS) {
-        const srcId = `drsv-${overlay.id}-src`
-        const lyrId = `drsv-${overlay.id}-lyr`
-        const isActive = activeDrsvOverlays[overlay.id]
+      const anyActive = DRSV_OVERLAYS.some((o) => activeDrsvOverlays[o.id])
+      const useVectorPmtiles = anyActive ? await checkHazardsPmtiles() : false
+      if (!cancelled && map.isStyleLoaded()) {
+        if (useVectorPmtiles && !map.getSource("hazards-pmtiles")) {
+          map.addSource("hazards-pmtiles", {
+            type: "vector",
+            url: "pmtiles:///api/tiles/hazards.pmtiles",
+          })
+        }
 
-        if (!map.getSource(srcId) && isActive) {
-          map.addSource(srcId, {
-            type: "raster",
-            tiles: [overlay.tileUrl],
-            tileSize: 512,
-          })
-        }
-        if (!map.getLayer(lyrId) && map.getSource(srcId)) {
-          map.addLayer({
-            id: lyrId,
-            type: "raster",
-            source: srcId,
-            paint: { "raster-opacity": 0.65 },
-          })
-        }
-        if (map.getLayer(lyrId)) {
-          map.setLayoutProperty(
-            lyrId,
-            "visibility",
-            isActive ? "visible" : "none"
-          )
+        for (const overlay of DRSV_OVERLAYS) {
+          const isActive = activeDrsvOverlays[overlay.id]
+
+          if (useVectorPmtiles && map.getSource("hazards-pmtiles")) {
+            const fillLyrId = `drsv-${overlay.id}-fill`
+            const lineLyrId = `drsv-${overlay.id}-line`
+            if (!map.getLayer(fillLyrId) && isActive) {
+              map.addLayer({
+                id: fillLyrId,
+                type: "fill",
+                source: "hazards-pmtiles",
+                "source-layer": overlay.sourceLayer,
+                paint: {
+                  "fill-color": overlay.swatch,
+                  "fill-opacity": 0.28,
+                },
+              })
+            }
+            if (!map.getLayer(lineLyrId) && isActive) {
+              map.addLayer({
+                id: lineLyrId,
+                type: "line",
+                source: "hazards-pmtiles",
+                "source-layer": overlay.sourceLayer,
+                paint: {
+                  "line-color": overlay.swatch,
+                  "line-width": 1.4,
+                  "line-opacity": 0.85,
+                },
+              })
+            }
+            if (map.getLayer(fillLyrId)) {
+              map.setLayoutProperty(
+                fillLyrId,
+                "visibility",
+                isActive ? "visible" : "none"
+              )
+            }
+            if (map.getLayer(lineLyrId)) {
+              map.setLayoutProperty(
+                lineLyrId,
+                "visibility",
+                isActive ? "visible" : "none"
+              )
+            }
+            continue
+          }
+
+          const rasterSrcId = `drsv-${overlay.id}-src`
+          const rasterLyrId = `drsv-${overlay.id}-lyr`
+
+          if (!map.getSource(rasterSrcId) && isActive) {
+            map.addSource(rasterSrcId, {
+              type: "raster",
+              tiles: [overlay.tileUrl],
+              tileSize: 512,
+            })
+          }
+          if (!map.getLayer(rasterLyrId) && map.getSource(rasterSrcId)) {
+            map.addLayer({
+              id: rasterLyrId,
+              type: "raster",
+              source: rasterSrcId,
+              paint: { "raster-opacity": 0.65 },
+            })
+          }
+          if (map.getLayer(rasterLyrId)) {
+            map.setLayoutProperty(
+              rasterLyrId,
+              "visibility",
+              isActive ? "visible" : "none"
+            )
+          }
         }
       }
     }
 
-    syncDrsvLayers()
-    map.on("styledata", syncDrsvLayers)
+    const onStyleData = () => {
+      void syncDrsvLayers()
+    }
+    void syncDrsvLayers()
+    map.on("styledata", onStyleData)
 
     return () => {
-      map.off("styledata", syncDrsvLayers)
+      cancelled = true
+      map.off("styledata", onStyleData)
     }
   }, [activeDrsvOverlays, mapRuntime, mapMode])
 

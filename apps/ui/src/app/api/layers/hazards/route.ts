@@ -49,27 +49,31 @@ export async function GET(req: NextRequest) {
     case "drsv_flood":
       sql = `
         SELECT label_sl AS label, severity_rank AS severity, ST_AsGeoJSON(ST_Transform(geom, 4326)) AS geojson
+        FROM cadastre.drsv_flood
+        WHERE ST_Intersects(geom, ${envSql})
+        UNION ALL
+        SELECT label_sl AS label, severity_rank AS severity, ST_AsGeoJSON(ST_Transform(geom, 4326)) AS geojson
         FROM cadastre.drsv_hazards_cache
         WHERE geom IS NOT NULL AND hazard_domain = 'flood' AND ST_Intersects(geom, ${envSql})
-        UNION ALL
-        SELECT name_sl AS label, 2 AS severity, ST_AsGeoJSON(ST_Transform(geom, 4326)) AS geojson
-        FROM cadastre.protection_regime
-        WHERE geom IS NOT NULL AND source = 'DRSV' AND (kind ILIKE '%poplav%' OR kind = 'flood') AND ST_Intersects(geom, ${envSql})
         LIMIT 300`
       break
     case "drsv_vvo":
       sql = `
         SELECT label_sl AS label, severity_rank AS severity, ST_AsGeoJSON(ST_Transform(geom, 4326)) AS geojson
+        FROM cadastre.drsv_vvo
+        WHERE ST_Intersects(geom, ${envSql})
+        UNION ALL
+        SELECT label_sl AS label, severity_rank AS severity, ST_AsGeoJSON(ST_Transform(geom, 4326)) AS geojson
         FROM cadastre.drsv_hazards_cache
         WHERE geom IS NOT NULL AND hazard_domain = 'water_protection' AND ST_Intersects(geom, ${envSql})
-        UNION ALL
-        SELECT name_sl AS label, 2 AS severity, ST_AsGeoJSON(ST_Transform(geom, 4326)) AS geojson
-        FROM cadastre.protection_regime
-        WHERE geom IS NOT NULL AND source = 'DRSV' AND (kind ILIKE '%vodovar%' OR kind = 'water_protection') AND ST_Intersects(geom, ${envSql})
         LIMIT 300`
       break
     case "geozs_landslide":
       sql = `
+        SELECT label_sl AS label, severity_rank AS severity, ST_AsGeoJSON(ST_Transform(geom, 4326)) AS geojson
+        FROM cadastre.geozs_landslide
+        WHERE ST_Intersects(geom, ${envSql})
+        UNION ALL
         SELECT label_sl AS label, severity_rank AS severity, ST_AsGeoJSON(ST_Transform(geom, 4326)) AS geojson
         FROM cadastre.drsv_hazards_cache
         WHERE geom IS NOT NULL AND hazard_domain IN ('landslide', 'erosion', 'avalanche') AND ST_Intersects(geom, ${envSql})
@@ -77,6 +81,10 @@ export async function GET(req: NextRequest) {
       break
     case "arso_seismic":
       sql = `
+        SELECT label_sl AS label, severity_rank AS severity, ST_AsGeoJSON(ST_Transform(geom, 4326)) AS geojson
+        FROM cadastre.arso_seismic
+        WHERE ST_Intersects(geom, ${envSql})
+        UNION ALL
         SELECT name_sl AS label, 2 AS severity, ST_AsGeoJSON(ST_Transform(geom, 4326)) AS geojson
         FROM cadastre.protection_regime
         WHERE geom IS NOT NULL AND source = 'ARSO' AND ST_Intersects(geom, ${envSql})

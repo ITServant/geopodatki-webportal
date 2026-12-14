@@ -4,10 +4,16 @@ import {
   PDF_MAP_ASPECT_RATIO,
   type ParcelBboxD96,
 } from "./dof-parcel-snapshot"
+import { getGeoPool } from "./geo-db"
 
 export interface ZkgjiVectorFeature {
   kind: string
   coordsD96: [number, number][][]
+}
+
+export interface HazardVectorPolygon {
+  domain: string
+  ringsD96: [number, number][][]
 }
 
 export interface AtlasLayerSnapshots {
@@ -19,6 +25,7 @@ export interface AtlasLayerSnapshots {
   regimesExtraPngBytes?: Uint8Array[]
   zkgjiPngBytes: Uint8Array | null
   zkgjiFeatures?: ZkgjiVectorFeature[]
+  hazardPolygons?: HazardVectorPolygon[]
 }
 
 const SNAPSHOT_TIMEOUT_MS = 4500
@@ -408,6 +415,7 @@ export async function fetchAtlasLayerSnapshots(
     regimesZonPng,
     zkgjiPngBytes,
     zkgjiFeatures,
+    hazardPolygons,
   ] = await Promise.all([
     fetchPngWithTimeout(nrpUrl),
     fetchPngWithTimeout(drsvFloodUrl),
@@ -417,6 +425,56 @@ export async function fetchAtlasLayerSnapshots(
     fetchPngWithTimeout(regimesZonUrl),
     fetchPngWithTimeout(zkgjiUrl),
     fetchZkgjiVectorLinesForSummary(summary),
+    (async (): Promise<HazardVectorPolygon[]> => {
+      const pool = getGeoPool()
+      if (!pool) return []
+      try {
+        const res = await pool.query<{ domain: string; gj: string }>(
+          `SELECT 'flood'::text AS domain, ST_AsGeoJSON(geom) AS gj
+           FROM cadastre.drsv_flood
+           WHERE ST_Intersects(geom, ST_MakeEnvelope($1, $2, $3, $4, 3794))
+           UNION ALL
+           SELECT 'vvo'::text AS domain, ST_AsGeoJSON(geom) AS gj
+           FROM cadastre.drsv_vvo
+           WHERE ST_Intersects(geom, ST_MakeEnvelope($1, $2, $3, $4, 3794))
+           UNION ALL
+           SELECT 'landslide'::text AS domain, ST_AsGeoJSON(geom) AS gj
+           FROM cadastre.geozs_landslide
+           WHERE ST_Intersects(geom, ST_MakeEnvelope($1, $2, $3, $4, 3794))
+           UNION ALL
+           SELECT 'zces2'::text AS domain, ST_AsGeoJSON(geom) AS gj
+           FROM cadastre.zces2_road_corridors
+           WHERE ST_Intersects(geom, ST_MakeEnvelope($1, $2, $3, $4, 3794))
+           LIMIT 60`,
+          [bbox.minX, bbox.minY, bbox.maxX, bbox.maxY]
+        )
+        const out: HazardVectorPolygon[] = []
+        for (const r of res.rows) {
+          const g = JSON.parse(r.gj) as {
+            type?: string
+            coordinates?: unknown
+          }
+          const rings: [number, number][][] = []
+          if (g.type === "Polygon" && Array.isArray(g.coordinates)) {
+            const outer = g.coordinates[0] as [number, number][] | undefined
+            if (outer && outer.length >= 3) rings.push(outer)
+          } else if (
+            g.type === "MultiPolygon" &&
+            Array.isArray(g.coordinates)
+          ) {
+            for (const poly of g.coordinates as unknown[][]) {
+              const outer = poly[0] as [number, number][] | undefined
+              if (outer && outer.length >= 3) rings.push(outer)
+            }
+          }
+          if (rings.length > 0) out.push({ domain: r.domain, ringsD96: rings })
+        }
+
+        return out
+      } catch {
+        return []
+      }
+    })(),
   ])
 
   const drsvLayers = [drsvVvoPng, drsvFloodPng, geozsPng].filter(
@@ -435,5 +493,6 @@ export async function fetchAtlasLayerSnapshots(
     regimesExtraPngBytes: regimesLayers.slice(1),
     zkgjiPngBytes,
     zkgjiFeatures,
+    hazardPolygons,
   }
 }

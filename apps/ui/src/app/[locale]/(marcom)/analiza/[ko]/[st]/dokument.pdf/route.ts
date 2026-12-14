@@ -354,6 +354,7 @@ export async function GET(
       regimesExtraPngBytes: atlasSnapshots.regimesExtraPngBytes,
       zkgjiPngBytes: atlasSnapshots.zkgjiPngBytes,
       zkgjiFeatures: atlasSnapshots.zkgjiFeatures,
+      hazardPolygons: atlasSnapshots.hazardPolygons,
       utilityDistances: parcelReport.utilityDistances,
       s55Perks,
       renValuation,

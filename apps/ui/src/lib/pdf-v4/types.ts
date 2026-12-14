@@ -34,6 +34,7 @@ export interface MapPlanItem {
   parcelLabelShort?: string
   isPhotoBase?: boolean
   zkgjiFeatures?: { kind: string; coordsD96: [number, number][][] }[]
+  hazardPolygons?: { domain: string; ringsD96: [number, number][][] }[]
 }
 
 export interface PdfBlock {

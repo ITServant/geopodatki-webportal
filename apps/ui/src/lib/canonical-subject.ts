@@ -1009,6 +1009,7 @@ export interface ParcelV4RenderExtras {
   regimesExtraPngBytes?: Uint8Array[]
   zkgjiPngBytes?: Uint8Array | null
   zkgjiFeatures?: { kind: string; coordsD96: [number, number][][] }[]
+  hazardPolygons?: { domain: string; ringsD96: [number, number][][] }[]
   utilityDistances?: {
     kind: string
     nearestDistanceM: number | null
@@ -1235,6 +1236,7 @@ export function buildReportV4InputFromParcelSummary(
         bbox: extras?.atlasBbox ?? null,
         parcelRingsD96,
         buildingRingsD96,
+        hazardPolygons: extras?.hazardPolygons,
       },
     ],
     buildableRectAreaM2: summary.inscribedRect?.areaM2 ?? null,
