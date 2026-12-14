@@ -23,8 +23,8 @@ export async function generateMetadata({
   const { ko, stavba } = await params
 
   return {
-    title: `Stavba ${stavba}, k.o. ${ko} | geopodatki.si`,
-    description: `Katastrski in prostorski povzetek za stavbo ${stavba} v k.o. ${ko}: varstveni režimi, ZVKD/DRSV, GZ-1/GZ-1C status in poročilo.`,
+    title: `Stavba ${stavba}, k.o. ${ko} — kataster stavb, režimi in poročilo | geopodatki.si`,
+    description: `Katastrski in prostorski povzetek za stavbo ${stavba} v katastrski občini ${ko}: varstveni režimi, kulturna dediščina eVRD, vodni režimi DRSV, gradbena dovoljenja, zakonite predkupne pravice in poročilo.`,
   }
 }
 

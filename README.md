@@ -1,6 +1,6 @@
-# geopodatki.si — Prostorski, katastrski in GZ-1C portal
+# geopodatki.si — Kataster, namenska raba, zazidljivost in omejitve na enem mestu
 
-**geopodatki.si** je slovenski spletni portal in B2B/B2C platforma za takojšen vpogled v nepremičnine, kataster stavb, komunalno opremljenost (ZKGJI), naravne omejitve (DRSV, GeoZS, ARSO), občinske prostorske akte (OPN / EUP) in presojo gradbene ter legalizacijske pripravljenosti po **GZ-1C**.
+**geopodatki.si** je slovenski spletni portal in B2B/B2C platforma za takojšen vpogled v slovenske parcele, hiše in stanovanja: kataster nepremičnin, namensko rabo prostora (OPN/OPPN), zazidljivost, zakonite predkupne pravice, naravne omejitve (DRSV, GeoZS, ARSO), kulturno dediščino (eVRD), tržne cene (ETN) ter presojo gradbene in legalizacijske pripravljenosti.
 
 Operater platforme je **ECO VIVO d.o.o.** Vse cene so v režimu **`non_vat`** (_"Cena je končna. Nismo zavezanci za DDV."_).
 
@@ -8,10 +8,13 @@ Operater platforme je **ECO VIVO d.o.o.** Vse cene so v režimu **`non_vat`** (_
 
 ## 1. Povzetek vrednosti in pokritost
 
-- **Pokritost celotne Slovenije (212 občin):** Takojšen izpis parcelnih mej (`EPSG:3794`), uradne in geometrijske površine, odstopanja meje, stavb (`STAVBE`, `DELI_STAVB`), največjega vrisanega pravokotnika, obstoječega faktorja zazidanosti (`FZ`), komunalnih vodov (`ZKGJI`), reliefa (`MKGP GERK`) in naravnih/varstvenih režimov.
+- **Večarhetipski motor (5 arhetipov):** Deterministična klasifikacija nepremičnin v `STANOVANJE`, `HISA`, `PARCELA`, `KMETIJSKO` in `POSLOVNO` s kanoničnimi URL-ji (`/povzetek/[ko]/[st]`, `/stavba/[ko]/[stavba]`, `/stanovanje/[ko]/[stavba]/[del]`, `/analiza/[ko]/[st]`).
+- **Pokritost celotne Slovenije (212 občin):** Takojšen izpis parcelnih mej (`EPSG:3794`), uradne in geometrijske površine, odstopanja meje, stavb (`STAVBE`, `DELI_STAVB`, `PROSTORI`), največjega vrisanega pravokotnika, obstoječega faktorja zazidanosti (`FZ`) na podlagi pritličnih geometrij `TEREN_GEOM` (vključno z večparcelnimi stavbišči, `ENRICHMENT_CACHE_SCHEMA_VERSION = 3`), komunalnih vodov (`ZKGJI`), reliefa (`MKGP GERK`, `GURS DMR`) in naravnih/varstvenih režimov.
+- **Naslovno iskanje in dvostopenjski izbor stanovanja:** Iskanje po naslovih in hišnih številkah prek GURS WFS (`NASLOVI_HS` / `ULICE`) in PostGIS ter dvostopenjski izbor _Nadstropje → Del stavbe_ (`DELI_STAVB` + `PROSTORI` z oznakami popolnosti podatkov).
+- **Zakonite predkupne pravice (212 občin):** Samodejna presoja zakonite predkupne pravice (`ZUreP-3`, `ZKZ`, `ZG`, `ZVKD-1`, `ZON`, `ZV-1`) za vseh 212 slovenskih občin ter namenske SEO strani `/obcine` in `/obcine/[slug]`.
 - **Globinski OPN za 12 mestnih občin:** Ljubljana, Maribor, Celje, Kranj, Koper, Novo mesto, Velenje, Nova Gorica, Krško, Ptuj, Murska Sobota in Slovenj Gradec z verificiranimi določili odloka (`cadastre.opn_decree_articles`), referencami na Uradni list RS in dinamično ceno `39,00 €`.
 - **Kompozitni indeksi (`0–100`) in izvedeni izračuni:** Deterministični indeksi (_Gradbeni potencial_, _Komunalna opremljenost in dostopnost_, _Okoljska varnost_), izključitvene omejitve (_knock-out_), preostali dovoljeni tloris/BTP, GURS ETN 3-letne mediane (`n ≥ 5`) z nadomestno referenco **GURS REN** (`CC BY 4.0`), pasovi stroškov priključkov (ZKGJI), sončni potencial (`kWp`/`kWh/leto`), optika AKOS FTTH, neposredni stik z javno cesto (GURS RPE), dostopnost JPP (NAP GTFS) in prostorski akti **OPPN / DPN** (MNVP eProstor).
-- **Profesionalni izvozi in poročila:** PDF Dossier v2 (z ortofotom `DOF025`, vektorsko skico, tabelama DRSV in OPN ter možnostjo `co_brand` / `white_label` podobe), vektorski `DXF` (`EPSG:3794`) in `GeoPackage` (`.gpkg`).
+- **Profesionalni izvozi in poročila:** Sestavljivi 3-prehodni generator **PDF v4** (`apps/ui/src/lib/pdf-v4/`, z ortofotom `DOF025`, vektorsko skico, tabelami DRSV/ZVKD/OPN, predkupnimi pravicami, svežino virov in možnostjo `co_brand` / `white_label` podobe), vektorski `DXF` (`EPSG:3794`) in `GeoPackage` (`.gpkg`).
 - **Zasebnost po zasnovi (GDPR / ZVOP-2):** Portal ne obdeluje in ne objavlja imen, priimkov ali EMŠO lastnikov parcel; za uradni vpogled v lastništvo usmerja na Elektronsko zemljiško knjigo (eZK).
 
 ---
@@ -36,20 +39,21 @@ Operater platforme je **ECO VIVO d.o.o.** Vse cene so v režimu **`non_vat`** (_
 
 ### Javni portal (`geopodatki.si`)
 
-- `/` in `/zemljevid` — Interaktivni katastrski zemljevid (`DOF025`, katastrske meje, stavbe, ZKGJI, sloji DRSV/MK) s stranskim predalom (zgodovina, priljubljene parcele, brezplačni/plačljivi predogled).
-- `/povzetek/[ko]/[st]` — Brezplačni povzetek parcele in 1-stranski PDF povzetek (`/povzetek/[ko]/[st]/pdf`).
-- `/analiza/[ko]/[st]` — Polna spletna analiza parcele ter prenosi `/dokument.pdf` (PDF Dossier v2), `/skica.dxf` in `/skica.gpkg`.
+- `/` in `/zemljevid` — Interaktivni katastrski zemljevid (`DOF025`, katastrske meje, stavbe, ZKGJI, sloji DRSV/MK) z iskanjem po naslovih in hišnih številkah (`NASLOVI_HS` / `ULICE` + PostGIS) ter stranskim predalom.
+- `/povzetek/[ko]/[st]`, `/stavba/[ko]/[stavba]`, `/stanovanje/[ko]/[stavba]/[del]` — Kanonične javne strani za parcele, hiše/poslovne stavbe in stanovanja (z dvostopenjskim izborom _Nadstropje → Del stavbe_, povzetkom predkupnih pravic, `Schema.org` JSON-LD ter 1-stranskim PDF povzetkom `/pdf`).
+- `/analiza/[ko]/[st]` — Polna spletna analiza nepremičnine ter prenosi `/dokument.pdf` (3-prehodni **PDF v4**), `/skica.dxf` in `/skica.gpkg`.
+- `/obcine` in `/obcine/[slug]` — SEO središča za vseh 212 slovenskih občin (OPN/OPPN akti, odloki o predkupni pravici `ZUreP-3` in mediane ETN).
 - `/cenik`, `/cenik/zasebniki`, `/cenik/podjetja` — Nakup posameznih paketov, B2B naročnine in SEPA predplačila.
 - `/racun` — Samopostrežni uporabniški račun: Better Auth + Passkey, stanje kvote, nalaganje logotipa partnerja (`Pro+` / `Studio`), Stripe Billing Portal, odpoved ob koncu obdobja, upravljanje ključev `X-API-Key` in 1-klik GDPR izbris računa.
-- `/vodnik` in `/vodnik/[slug]` — 6 strokovnih vodnikov (eZK, branje povzetka, GZ-1C, urejena meja, priprava na legalizacijo, DRSV/GeoZS/OPN pred nakupom).
-- `/kontakt` — Kontaktni obrazec s projektnim kontekstom (`koId`, `parcelNumber`) in avtomatskim obveščanjem.
+- `/vodnik` in `/vodnik/[slug]` — 8 strokovnih vodnikov (nakup stanovanja, kulturna dediščina ZVKD/eVRD, eZK, branje povzetka, legalizacija objektov, urejena meja, priprava na legalizacijo, DRSV/GeoZS/OPN pred nakupom) ter razširjeni `/slovar`.
+- `/predlogi` in `/kontakt` — Oddaja pripomb k podatkom in predlogov ter kontaktni obrazec s projektnim kontekstom (`koId`, `parcelNumber`).
 - `/pravno/*` — `impressum`, `pogoji`, `zasebnost`, `piskotki`, `viri` (vse licence `CC BY 4.0`).
 - `/api-docs`, `/llms.txt`, `/llms-full.txt`, `/sitemap.xml`, `/robots.txt`.
 
 ### Nadzorna plošča (`admin.geopodatki.si`)
 
 - Namestljiva **PWA** (`manifest.webmanifest`, `sw.js` brez predpomnjenja `/api/*` ali `/login`).
-- Pregledne KPI **ploščice**, 3-nivojsko obračunavanje (`order` / `company` / `billingCompanyId`), tabela naročil z enokliknim potrjevanjem SEPA nakazil, generator **promo kod** (`ops.promo_code`), kontaktni nabiralnik, **Analitika (Umami)** (`7d` / `30d`), **Računovodstvo (Minimax & FURS outbox)** (`minimax.sync_outbox`, `furs.sync_registry`, vnos `EOR` kode in ponovni poskus), urejevalnik legalizacijskih režimov (`cadastre_meta.legalization_regime` + PISRS nadzor), urejevalnik pravil OPN in bralni SQL vmesnik.
+- Pregledne KPI **ploščice**, 3-nivojsko obračunavanje (`order` / `company` / `billingCompanyId`), tabela naročil z enokliknim potrjevanjem SEPA nakazil, generator **promo kod** (`ops.promo_code`), kontaktni nabiralnik (vključno s kategorijo `Predlog`), **Analitika (Umami)** (`7d` / `30d` in razčlenitev `report_cache` po arhetipih), **Računovodstvo (Minimax & FURS outbox)** (`minimax.sync_outbox`, `furs.sync_registry`, vnos `EOR` kode in ponovni poskus), zavihek **Šifranti in pregled** (`nrp_class`, `municipality_preemption`, opozorila `opn_eup_zones` `needs_review`), urejevalnik legalizacijskih režimov (`cadastre_meta.legalization_regime` + PISRS nadzor), urejevalnik pravil OPN in bralni SQL vmesnik.
 
 ---
 

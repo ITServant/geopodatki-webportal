@@ -13,7 +13,7 @@ export const dynamic = "force-static"
 const pravnoDoc = loadMdxDocument("pravno")
 
 export const metadata: Metadata = {
-  title: "Pravno središče in GDPR | geopodatki.si",
+  title: "Pravno središče, pogoji uporabe in GDPR | geopodatki.si",
   description: pravnoDoc.frontmatter.description,
 }
 

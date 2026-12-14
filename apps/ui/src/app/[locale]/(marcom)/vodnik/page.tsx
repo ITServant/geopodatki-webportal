@@ -9,9 +9,10 @@ import { Link } from "@/lib/navigation"
 import { safeJsonLd } from "@/lib/safe-json-ld"
 
 export const metadata: Metadata = {
-  title: "Vodnik po predpisih in katastru | geopodatki.si",
+  title:
+    "Vodnik po katastru, prostorskih predpisih in nakupu nepremičnin | geopodatki.si",
   description:
-    "Strokovni vodiči za preverjanje nepremičnin pred nakupom, ureditev meje, GZ-1/GZ-1B/Predlog GZ-1C legalizacijo, branje povzetkov in vpogled v eZK.",
+    "Strokovni vodiči za preverjanje parcele, hiše ali stanovanja pred nakupom: ureditev meje, legalizacija objektov, poplavna in plazovita območja, kulturna dediščina eVRD in vpogled v eZK.",
 }
 
 const VODNIK_GUIDES = [
@@ -47,9 +48,10 @@ const VODNIK_GUIDES = [
   },
   {
     slug: "legalizacija-gz-1c",
-    title: "Pravni okvir legalizacije objektov: GZ-1, GZ-1B in Predlog GZ-1C",
+    title:
+      "Pravni okvir legalizacije objektov daljšega obstoja po Gradbenem zakonu",
     description:
-      "Pregled veljavne zakonodaje (GZ-1 150. člen, novela GZ-1B) ter jasna ločnica do Predloga GZ-1C (146.a člen z dne 3. 12. 2026), razredov dokazil in preverjanja odtisa pravil.",
+      "Pregled veljavne zakonodaje za legalizacijo objektov po Gradbenem zakonu (150. člen GZ-1, novela GZ-1B ter ureditev objektov daljšega obstoja), razredov dokazil in preverjanja odtisa pravil.",
     updatedAt: "12. 12. 2026",
   },
   {

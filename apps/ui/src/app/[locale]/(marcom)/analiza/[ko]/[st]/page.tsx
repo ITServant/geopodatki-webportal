@@ -35,7 +35,10 @@ import { ResetBetaButton } from "./_components/ResetBetaButton"
 export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
-  title: "Poročilo o nepremičnini | geopodatki.si",
+  title:
+    "Podrobno poročilo o nepremičnini — prostorska analiza in PDF | geopodatki.si",
+  description:
+    "Celovita prostorska, katastrska in pravna analiza nepremičnine: namenska raba OPN, varstveni režimi, mnenjedajalci, predkupne pravice, primerljive cene ETN in PDF poročilo.",
   robots: { index: false, follow: false },
 }
 

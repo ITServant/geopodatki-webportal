@@ -12,13 +12,15 @@ import { SLOVAR_TERMS } from "@/lib/slovar-terms"
 import { SlovarClient } from "./_components/SlovarClient"
 
 export const metadata: Metadata = {
-  title: "Slovar prostorskih, katastrskih in pravnih pojmov | geopodatki.si",
+  title:
+    "Slovar katastrskih, prostorskih in nepremičninskih pojmov | geopodatki.si",
   description:
-    "Pojasnila najpogostejših kratic in izrazov v katastru nepremičnin in prostorskem načrtovanju: FZ, FI, BTP, NRP, EUP, OPN, ZKatN, DRSV, GeoZS, GZ-1, GZ-1C in eZK.",
+    "Razumljive razlage kratic in izrazov v katastru nepremičnin in prostorskem načrtovanju: FZ, FI, BTP, EUP, OPN, ZKatN, DRSV, GeoZS, eVRD, ETN, ZVEtL in eZK.",
   openGraph: {
-    title: "Slovar prostorskih, katastrskih in pravnih pojmov | geopodatki.si",
+    title:
+      "Slovar katastrskih, prostorskih in nepremičninskih pojmov | geopodatki.si",
     description:
-      "Razumljive razlage kratic in pojmov pri nakupu parcele, projektiranju in legalizaciji objektov.",
+      "Razumljive razlage kratic in pojmov pri nakupu parcele, hiše ali stanovanja, projektiranju in legalizaciji objektov.",
     url: "https://geopodatki.si/slovar",
     type: "website",
   },

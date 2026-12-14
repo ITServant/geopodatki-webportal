@@ -305,4 +305,7 @@
 - [x] **S54.4 Admin `:3003` (`Šifranti in pregled`) & Pre-Live Coolify Sandbox Rollout:**
   - [x] Add `GET /api/ops/codelists` + `Šifranti in pregled` (`nrp_class`, `municipality_preemption`, `opn_eup_zones` `needs_review`), `Predlog` badge/filter in `Sporočila`, and `report_cache` archetype breakdown in `Analitika`.
   - [x] Execute sequential Coolify sandbox rollout (`geopodatki-worker` → `geopodatki-admin` → `geopodatki-ui`) keeping `PAYMENT_MODE=test` and `MINIMAX_ENABLED=false` until final live go-live confirmation.
+- [x] **S54.5 Address Search, Ground-Level `TEREN_GEOM` FZ & Site-Wide SEO Polish:**
+  - [x] Ship GURS WFS (`NASLOVI_HS` / `ULICE`) + PostGIS address/house-number search, 2-step Floor → Unit apartment selector (`DELI_STAVB` + `PROSTORI` completeness badges), and ground-level `TEREN_GEOM` aggregate multi-parcel _stavbišče_ `FZ` calculation (`ENRICHMENT_CACHE_SCHEMA_VERSION = 3`).
+  - [x] Polish site-wide Slovenian SEO `<title>`, meta descriptions, and OpenGraph tags across all `apps/ui` routes (removing `GZ-1C` and raw table codes from titles/descriptions) and sync `README.md`, `RFC-011-multi-archetype-engine.md`, and `SPRINT_TRACKER.md`.
 - **Acceptance Gate (`S54`):** All `/cenik`, `/slovar`, `/vodnik`, and `:3003` Playwright checks green, zero forbidden AI/vendor/terminology strings, sequential Coolify deploy healthy, and live checkout + Minimax/FURS fiscalization smoke verified.

@@ -11,9 +11,9 @@ export const revalidate = 3600
 
 export const metadata: Metadata = {
   title:
-    "Vseh 212 slovenskih občin — OPN, predkupna pravica in ETN | geopodatki.si",
+    "Vseh 212 slovenskih občin — OPN, predkupna pravica in cene ETN | geopodatki.si",
   description:
-    "Pregled prostorskih aktov (OPN/OPPN), odlokov o občinski predkupni pravici (ZUreP-3) in tržnih podatkov za vseh 212 občin v Sloveniji.",
+    "Pregled občinskih prostorskih načrtov (OPN/OPPN), odlokov o zakoniti predkupni pravici (ZUreP-3) in tržnih cen nepremičnin (ETN) za vseh 212 občin v Sloveniji.",
 }
 
 export default async function ObcineIndexPage({

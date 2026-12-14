@@ -62,12 +62,14 @@ export async function generateMetadata({
 
   const res = await getFreeParcelSummary(koId, parcelNumber)
   if (!res || res.kind !== "found") {
-    return { title: `Parcela ${parcelNumber} (${ko}) | geopodatki.si` }
+    return {
+      title: `Parcela ${parcelNumber}, k.o. ${ko} — povzetek | geopodatki.si`,
+    }
   }
 
   return {
-    title: `Parcela ${res.parcelNumber}, k.o. ${res.koName} (${String(res.koId)}) | geopodatki.si`,
-    description: `Brezplačen informativni povzetek za parcelo ${res.parcelNumber} v k.o. ${res.koName}, občina ${res.municipality}: površina, urejenost meje, namenska raba in komunalna infrastruktura.`,
+    title: `Parcela ${res.parcelNumber}, k.o. ${res.koName} — kataster, namenska raba in omejitve | geopodatki.si`,
+    description: `Brezplačen katastrski in prostorski povzetek za parcelo ${res.parcelNumber} v k.o. ${res.koName} (občina ${res.municipality}): površina, urejenost meje, zazidljivost, namenska raba OPN, varovalni pasovi in predkupna pravica.`,
   }
 }
 

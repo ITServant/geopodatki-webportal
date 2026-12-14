@@ -22,6 +22,21 @@ import { isValidLocale, routing } from "@/lib/navigation"
 import { cn } from "@/lib/styles"
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://geopodatki.si"),
+  title:
+    "geopodatki — Kataster, namenska raba, zazidljivost in omejitve na enem mestu",
+  description:
+    "Kataster nepremičnin za slovenske parcele, hiše in stanovanja: namenska raba OPN/OPPN, zazidljivost, zakonite predkupne pravice, varovalni pasovi, kulturna dediščina eVRD in tržne cene ETN.",
+  openGraph: {
+    type: "website",
+    locale: "sl_SI",
+    siteName: "geopodatki.si",
+    url: "https://geopodatki.si",
+    title:
+      "geopodatki — Kataster, namenska raba, zazidljivost in omejitve na enem mestu",
+    description:
+      "Kataster nepremičnin za slovenske parcele, hiše in stanovanja: namenska raba OPN/OPPN, zazidljivost, zakonite predkupne pravice, varovalni pasovi, kulturna dediščina eVRD in tržne cene ETN.",
+  },
   icons: {
     icon: [
       { url: "/favicon.svg", type: "image/svg+xml" },

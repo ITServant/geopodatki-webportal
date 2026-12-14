@@ -32,8 +32,8 @@ export async function generateMetadata({
   const titlePrefix = muni.isMestna ? "Mestna občina" : "Občina"
 
   return {
-    title: `${titlePrefix} ${muni.obcinaName} — OPN, predkupna pravica in ETN | geopodatki.si`,
-    description: `Prostorski akti OPN/OPPN, odlok o predkupni pravici (${muni.uradniListRef ?? "ZUreP-3"}) in katastrski podatki za občino ${muni.obcinaName}.`,
+    title: `${titlePrefix} ${muni.obcinaName} — OPN, predkupna pravica in cene ETN | geopodatki.si`,
+    description: `Občinski prostorski akti OPN/OPPN, zakonita predkupna pravica (${muni.uradniListRef ?? "ZUreP-3"}), katastrske občine in tržne cene ETN za občino ${muni.obcinaName}.`,
   }
 }
 

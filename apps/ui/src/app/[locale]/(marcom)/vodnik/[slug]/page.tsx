@@ -47,9 +47,10 @@ const GUIDES_LIST = [
   },
   {
     slug: "legalizacija-gz-1c",
-    title: "Pravni okvir legalizacije objektov: GZ-1, GZ-1B in Predlog GZ-1C",
+    title:
+      "Pravni okvir legalizacije objektov daljšega obstoja po Gradbenem zakonu",
     description:
-      "Pregled veljavne zakonodaje za legalizacijo objektov (GZ-1 150. člen, novela GZ-1B) ter jasna ločnica do Predloga GZ-1C (146.a člen z dne 3. 12. 2026), razredov dokazil in preverjanja odtisa pravil.",
+      "Pregled veljavne zakonodaje za legalizacijo objektov po Gradbenem zakonu (150. člen GZ-1, novela GZ-1B ter ureditev objektov daljšega obstoja), razredov dokazil in preverjanja odtisa pravil.",
   },
   {
     slug: "zakaj-ne-prikazujemo-lastnikov-ezk",

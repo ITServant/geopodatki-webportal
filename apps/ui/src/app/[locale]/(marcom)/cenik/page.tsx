@@ -12,9 +12,9 @@ import { loadActivePricingSegment } from "@/lib/pricing-loader"
 export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
-  title: "Cenik | geopodatki.si",
+  title: "Cenik poročil, DXF/GPKG izvozov in poslovnih paketov | geopodatki.si",
   description:
-    "Pregled cen za zasebnike (enkratna poročila in DXF/GPKG) ter podjetja (paketi Pro, Pro+ in Studio). Cena je končna.",
+    "Pregled cen za zasebnike (poročila o parceli, hiši ali stanovanju ter CAD/GIS izvozi) in podjetja (paketi Pro, Pro+ in Studio). Cena je končna.",
 }
 
 export default async function CenikPage({

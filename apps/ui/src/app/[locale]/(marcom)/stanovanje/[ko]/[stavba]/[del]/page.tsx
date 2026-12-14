@@ -22,8 +22,8 @@ export async function generateMetadata({
   const { ko, stavba, del } = await params
 
   return {
-    title: `Stanovanje ${stavba}/${del}, k.o. ${ko} | geopodatki.si`,
-    description: `Podatki za del stavbe ${del} (stavba ${stavba}, k.o. ${ko}): uporabna površina, PROSTORI, prenove, ZVEtL, ETN primerljivi posli in PDF poročilo.`,
+    title: `Stanovanje ${stavba}/${del}, k.o. ${ko} — površina, ETN in poročilo | geopodatki.si`,
+    description: `Podatki za del stavbe ${del} (stavba ${stavba}, katastrska občina ${ko}): uporabna površina prostorov, obnova stavbe, etažna lastnina ZVEtL, primerljive cene ETN in PDF poročilo.`,
   }
 }
 

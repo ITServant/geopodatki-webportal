@@ -10,9 +10,10 @@ import { MapPortalClient } from "./_components/MapPortalClient"
 export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
-  title: "Interaktivni katastrski zemljevid | geopodatki.si",
+  title:
+    "Interaktivni katastrski zemljevid Slovenije — parcele, stavbe in namenska raba | geopodatki.si",
   description:
-    "Brezplačen vpogled v parcele, urejenost meje, obrise stavb na DOF025 in namensko rabo prostora v Sloveniji.",
+    "Brezplačen vpogled v kataster nepremičnin, urejenost meje, obrise stavb na ortofotu DOF025, namensko rabo prostora (OPN), varovalne pasove in cene ETN po vsej Sloveniji.",
 }
 
 export default async function ZemljevidPage({

@@ -9,9 +9,9 @@ import { Link } from "@/lib/navigation"
 import { KontaktFormClient } from "./_components/KontaktFormClient"
 
 export const metadata: Metadata = {
-  title: "Kontakt in podpora | geopodatki.si",
+  title: "Kontakt, podpora in poslovna povpraševanja | geopodatki.si",
   description:
-    "Stopite v stik z ekipo geopodatki.si (ECO VIVO d.o.o.) za vprašanja glede naročil, poslovnih paketov, podatkov parcel ali varstva osebnih podatkov.",
+    "Stopite v stik z ekipo geopodatki.si (ECO VIVO d.o.o.) za vprašanja glede poročil o nepremičninah, poslovnih paketov, katastrskih podatkov ali varstva osebnih podatkov.",
 }
 
 export default async function KontaktPage({

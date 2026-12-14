@@ -3371,7 +3371,7 @@ export function MapPortalClient({
       <div className="space-y-4">
         <div className="space-y-1.5">
           <h1 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
-            Preverite parcelo ali hišo po naslovu
+            Preverite parcelo, hišo ali stanovanje po naslovu
           </h1>
           <p className="text-sm leading-relaxed text-[var(--gp-ink-muted)]">
             Vpišite naslov ali kliknite na zemljišče na zemljevidu. Takoj in

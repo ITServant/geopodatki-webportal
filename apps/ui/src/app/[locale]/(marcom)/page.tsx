@@ -11,9 +11,20 @@ import { MapPortalClient } from "./zemljevid/_components/MapPortalClient"
 export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
-  title: "geopodatki — Kataster, namenska raba in GZ-1C na enem mestu",
+  title:
+    "geopodatki — Kataster, namenska raba, zazidljivost in omejitve na enem mestu",
   description:
-    "Takojšen naslovni in parcelni vpogled na interaktivnem zemljevidu Slovenije, brezplačni informativni povzetek brez prijave, georeferencirani DXF izvozi (D96/TM – EPSG:3794) in PDF poročila o nepremičnini.",
+    "Takojšen vpogled v slovenske parcele, hiše in stanovanja po naslovu: kataster nepremičnin, namenska raba OPN/OPPN, zazidljivost, zakonite predkupne pravice, varovalni pasovi, kulturna dediščina eVRD in tržne cene ETN.",
+  openGraph: {
+    type: "website",
+    locale: "sl_SI",
+    siteName: "geopodatki.si",
+    url: "https://geopodatki.si",
+    title:
+      "geopodatki — Kataster, namenska raba, zazidljivost in omejitve na enem mestu",
+    description:
+      "Takojšen vpogled v slovenske parcele, hiše in stanovanja po naslovu: kataster nepremičnin, namenska raba OPN/OPPN, zazidljivost, zakonite predkupne pravice, varovalni pasovi, kulturna dediščina eVRD in tržne cene ETN.",
+  },
 }
 
 export default async function HomePage({
