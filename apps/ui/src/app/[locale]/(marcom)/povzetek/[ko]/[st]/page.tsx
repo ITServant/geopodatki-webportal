@@ -121,9 +121,13 @@ export default async function FreeParcelSummaryPage({
   let previewWaveB: Awaited<
     ReturnType<typeof buildParcelReportFromSummary>
   >["waveB"]
+  let previewUtilityDistances: Awaited<
+    ReturnType<typeof buildParcelReportFromSummary>
+  >["utilityDistances"] = []
   try {
     const report = await buildParcelReportFromSummary(result)
     previewWaveB = report.waveB ?? null
+    previewUtilityDistances = report.utilityDistances ?? []
   } catch {
     previewWaveB = null
   }
@@ -454,17 +458,30 @@ export default async function FreeParcelSummaryPage({
               <ul className="space-y-1 text-sm text-[var(--gp-ink-muted)]">
                 {result.utilities.map((u) => {
                   const opLabel = formatUtilityOperatorLabel(u.operator)
+                  const matchedDist =
+                    u.nearestDistanceM ??
+                    previewUtilityDistances.find(
+                      (pu) =>
+                        pu.kind === u.kind ||
+                        u.kind.toLowerCase().includes(pu.kind)
+                    )?.nearestDistanceM ??
+                    null
+                  const distLabel = u.opuscenost
+                    ? "Ni zaznano v bližini"
+                    : matchedDist === 0
+                      ? "0 m (poteka po parceli)"
+                      : matchedDist !== null
+                        ? `${formatDecimalSI(matchedDist, 1)} m`
+                        : "Zaznano v bližini"
 
                   return (
-                    <li key={u.kind} className="flex justify-between">
+                    <li key={u.kind} className="flex justify-between gap-2">
                       <span>
                         {u.kind}
                         {opLabel ? ` (${opLabel})` : ""}
                       </span>
-                      <span className="font-semibold text-[var(--gp-ink)]">
-                        {u.opuscenost
-                          ? "Ni zaznano v bližini"
-                          : "Zaznano v bližini"}
+                      <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                        {distLabel}
                       </span>
                     </li>
                   )
@@ -473,6 +490,16 @@ export default async function FreeParcelSummaryPage({
             ) : (
               <p className="text-sm text-[var(--gp-ink-muted)]">ni podatka</p>
             )}
+            {result.buildings?.[0]?.stStavbe ? (
+              <div className="pt-2">
+                <Link
+                  href={`/stavba/${String(result.koId)}/${encodeURIComponent(result.buildings[0].stStavbe)}`}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--gp-accent)] hover:underline"
+                >
+                  Odprite profil stavbe ({result.buildings[0].stStavbe}) →
+                </Link>
+              </div>
+            ) : null}
           </div>
         </section>
 

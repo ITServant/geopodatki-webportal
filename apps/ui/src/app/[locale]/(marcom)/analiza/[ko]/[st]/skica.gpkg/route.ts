@@ -4,11 +4,14 @@ import { NextResponse, type NextRequest } from "next/server"
 import { buildAnalizaGpkg } from "@/lib/analiza-cad-export"
 import {
   assertEntitlement,
-  buildAnalizaFromSummary,
+  buildParcelReportFromSummary,
 } from "@/lib/analiza-export-gate"
+import { fetchAtlasLayerSnapshots } from "@/lib/atlas-snapshots"
 import { getSessionSSR } from "@/lib/auth"
+import { getGeoPool } from "@/lib/geo-db"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
+import { fetchSubjectBundleSingleQuery } from "@/lib/subject-bundle"
 
 function safeDecode(raw: string): string {
   try {
@@ -70,9 +73,34 @@ export async function GET(
     )
   }
 
-  const elaborate = await buildAnalizaFromSummary(summary)
+  const rawGeoPool = getGeoPool()
+  const safeFetchBundle = async () => {
+    if (!rawGeoPool) return null
+    try {
+      return await fetchSubjectBundleSingleQuery(
+        rawGeoPool,
+        "parcel",
+        summary.eid
+      )
+    } catch {
+      return null
+    }
+  }
+  const [atlasSnapshots, bundle] = await Promise.all([
+    fetchAtlasLayerSnapshots(summary),
+    safeFetchBundle(),
+  ])
+  const parcelReport = await buildParcelReportFromSummary(summary, {
+    zkgjiFeatures: atlasSnapshots.zkgjiFeatures,
+  })
+  const elaborate = parcelReport.legacyReport
   const contentHash = computeArtifactSha256(elaborate, "1.0.0")
-  const gpkgBuffer = await buildAnalizaGpkg(summary, elaborate)
+  const gpkgBuffer = await buildAnalizaGpkg(
+    summary,
+    elaborate,
+    parcelReport,
+    bundle?.perks?.zces2 ?? null
+  )
   const safeFileParcel = summary.parcelNumber.replaceAll(/[^a-zA-Z0-9_-]/g, "_")
 
   const response = new NextResponse(new Uint8Array(gpkgBuffer), {

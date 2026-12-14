@@ -397,9 +397,17 @@ export default async function AnalizaPage({
             ) : null}
 
             <section className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
-              <h2 className="text-base font-bold">
-                Evidentirane stavbe (STAVBE in DELI_STAVB)
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-bold">Evidentirane stavbe</h2>
+                {analysis.buildings[0]?.stStavbe ? (
+                  <Link
+                    href={`/stavba/${String(summary.koId)}/${encodeURIComponent(analysis.buildings[0].stStavbe)}`}
+                    className="text-xs font-semibold text-[var(--gp-accent)] hover:underline"
+                  >
+                    Odprite profil stavbe ({analysis.buildings[0].stStavbe}) →
+                  </Link>
+                ) : null}
+              </div>
               {analysis.buildings.length === 0 ? (
                 <p className="text-sm text-[var(--gp-ink-muted)]">
                   Na obravnavani parceli v katastru stavb ni evidentiranih
@@ -423,7 +431,16 @@ export default async function AnalizaPage({
                       {analysis.buildings.map((b) => (
                         <tr key={b.stavbaEid}>
                           <td className="py-2 pr-3 font-medium">
-                            {b.stStavbe ? `Stavba ${b.stStavbe}` : b.stavbaEid}
+                            {b.stStavbe ? (
+                              <Link
+                                href={`/stavba/${String(summary.koId)}/${encodeURIComponent(b.stStavbe)}`}
+                                className="font-semibold text-[var(--gp-accent)] hover:underline"
+                              >
+                                Stavba {b.stStavbe}
+                              </Link>
+                            ) : (
+                              b.stavbaEid
+                            )}
                             {b.typeLabel ? (
                               <span className="block text-[11px] text-[var(--gp-ink-muted)]">
                                 {b.typeLabel}
@@ -498,7 +515,7 @@ export default async function AnalizaPage({
 
               <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
                 <h2 className="text-base font-bold">
-                  Namenska raba in stebri ZKGJI
+                  Namenska raba in komunalna infrastruktura
                 </h2>
                 <p className="text-sm text-[var(--gp-ink-muted)]">
                   NRP:{" "}
@@ -515,18 +532,27 @@ export default async function AnalizaPage({
                     const match = analysis.utilities.find(
                       (u) => u.kind === pillar
                     )
-                    const opLabel = formatUtilityOperatorLabel(match?.operator)
+                    const canonicalMatch = parcelReport.utilityDistances.find(
+                      (u) => u.kind === pillar && !u.opuscenost
+                    )
+                    const distM =
+                      match?.nearestDistanceM ??
+                      canonicalMatch?.nearestDistanceM ??
+                      null
+                    const opLabel = formatUtilityOperatorLabel(
+                      match?.operator ?? canonicalMatch?.operator
+                    )
 
                     return (
                       <li key={pillar}>
                         <span className="font-semibold text-[var(--gp-ink)]">
                           {UTILITY_LABEL_SL[pillar]}:
                         </span>{" "}
-                        {match
-                          ? match.nearestDistanceM !== null
-                            ? `${formatDecimalSI(match.nearestDistanceM, 1)} m${opLabel ? ` (${opLabel})` : ""}`
+                        {match || canonicalMatch
+                          ? distM !== null
+                            ? `${formatDecimalSI(distM, 1)} m${opLabel ? ` (${opLabel})` : ""}`
                             : "zaznano v bližini"
-                          : "ni zaznano v ZKGJI"}
+                          : "ni zaznano v bližini"}
                       </li>
                     )
                   })}

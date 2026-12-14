@@ -1,88 +1,342 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { sendTransactionalEmail } from "../smtp-mailer.js"
-import { renderEmailTemplate, type EmailTemplatePayload } from "../templates.js"
+import {
+  formatLjubljanaDueDate15Days,
+  renderEmailTemplate,
+  signInvoiceLinkToken,
+  verifyInvoiceLinkToken,
+  type EmailTemplatePayload,
+} from "../templates.js"
 
 const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u
 
-const ALL_PAYLOADS: EmailTemplatePayload[] = [
+const ALL_19_PAYLOADS: {
+  payload: EmailTemplatePayload
+  commercial: boolean
+}[] = [
   {
-    template: "order_confirmed",
-    orderId: "00000000-0000-4000-8000-000000000001",
-    amountEurCents: 3900,
-    parcelLabel: "k. o. Bežigrad, parcela 100/1",
-    pdfUrl: "https://geopodatki.si/sl/analiza/1728/100/dokument.pdf",
-    dxfUrl: "https://geopodatki.si/sl/analiza/1728/100/skica.dxf",
-    gpkgUrl: "https://geopodatki.si/sl/analiza/1728/100/skica.gpkg",
+    commercial: false,
+    payload: {
+      template: "auth_user_magic_link",
+      magicLinkUrl:
+        "https://geopodatki.si/api/auth/magic-link/verify?token=abc",
+      recipientName: "Ana Novak",
+    },
   },
   {
-    template: "order_sepa_instructions",
-    orderId: "00000000-0000-4000-8000-000000000002",
-    amountEurCents: 24900,
-    iban: "LT003250000000000000",
-    bic: "REVOLT21",
-    recipientName: "geopodatki.si",
-    referenceSi00: "SI00 00000002",
-    dueDateSl: "23. 12. 2026",
-    epcQrPayload:
-      "BCD\n002\n1\nSCT\nREVOLT21\ngeopodatki.si\nLT003250000000000000\nEUR249.00\n\nSI00 00000002",
+    commercial: false,
+    payload: {
+      template: "auth_admin_magic_link",
+      magicLinkUrl:
+        "https://admin.geopodatki.si/api/auth/magic-link/verify?token=xyz",
+    },
   },
   {
-    template: "order_sepa_paid",
-    orderId: "00000000-0000-4000-8000-000000000002",
-    amountEurCents: 24900,
-    referenceSi00: "SI00 00000002",
-    accountUrl: "https://geopodatki.si/racun",
+    commercial: false,
+    payload: {
+      template: "auth_admin_invite",
+      name: "Marko",
+      roleLabelSl: "Administrator",
+      inviteUrl:
+        "https://admin.geopodatki.si/api/auth/magic-link/verify?token=inv",
+      isAdminPortal: true,
+    },
   },
   {
-    template: "subscription_dunning",
-    orderId: "00000000-0000-4000-8000-000000000003",
-    stage: 2,
-    amountEurCents: 19900,
-    billingPortalUrl: "https://geopodatki.si/racun",
+    commercial: true,
+    payload: {
+      template: "order_confirmed_b2c",
+      orderId: "00000000-0000-4000-8000-000000000001",
+      amountEurCents: 1490,
+      parcelLabel: "k. o. Bežigrad, parcela 100/1",
+      pdfUrl: "https://geopodatki.si/sl/analiza/1728/100/dokument.pdf",
+      dxfUrl: "https://geopodatki.si/sl/analiza/1728/100/skica.dxf",
+      gpkgUrl: "https://geopodatki.si/sl/analiza/1728/100/skica.gpkg",
+    },
   },
   {
-    template: "contact_received",
-    senderName: "Ana Novak",
-    senderEmail: "ana@example.si",
-    topic: "Povpraševanje za B2B paket",
-    messagePreview: "Zanima nas paket Studio.",
-    isAdminAlert: false,
+    commercial: true,
+    payload: {
+      template: "order_confirmed_b2b",
+      orderId: "00000000-0000-4000-8000-000000000002",
+      amountEurCents: 3900,
+      companyName: "Geodezija d.o.o.",
+      taxNumber: "SI12345678",
+      parcelLabel: "k. o. Bežigrad, parcela 100/1",
+      pdfUrl: "https://geopodatki.si/sl/analiza/1728/100/dokument.pdf",
+    },
   },
   {
-    template: "account_deleted_gdpr",
-    email: "ana@example.si",
-    deletedAtSl: "8. 12. 2026",
+    commercial: true,
+    payload: {
+      template: "order_sepa_instructions",
+      orderId: "00000000-0000-4000-8000-000000000003",
+      amountEurCents: 24900,
+      iban: "LT003250000000000000",
+      bic: "REVOLT21",
+      recipientName: "ECO-VIVO d.o.o.",
+      referenceSi00: "SI00 00000003",
+      dueDateSl: formatLjubljanaDueDate15Days(new Date("2026-12-01T10:00:00Z")),
+      epcQrPayload:
+        "BCD\n002\n1\nSCT\nREVOLT21\nECO-VIVO d.o.o.\nLT003250000000000000\nEUR249.00\n\nSI00 00000003",
+    },
+  },
+  {
+    commercial: true,
+    payload: {
+      template: "order_sepa_reminder_day3",
+      orderId: "00000000-0000-4000-8000-000000000003",
+      amountEurCents: 24900,
+      iban: "LT003250000000000000",
+      referenceSi00: "SI00 00000003",
+      dueDateSl: "16. 12. 2026",
+    },
+  },
+  {
+    commercial: true,
+    payload: {
+      template: "order_sepa_paid",
+      orderId: "00000000-0000-4000-8000-000000000003",
+      amountEurCents: 24900,
+      referenceSi00: "SI00 00000003",
+      accountUrl: "https://geopodatki.si/racun",
+    },
+  },
+  {
+    commercial: true,
+    payload: {
+      template: "invoice_minimax_issued",
+      orderId: "00000000-0000-4000-8000-000000000003",
+      invoiceNumber: "2026-0001",
+      eorCode: "EOR-998877",
+      amountEurCents: 1490,
+      invoiceUrl: "https://geopodatki.si/racun/00000000?t=abc",
+    },
+  },
+  {
+    commercial: true,
+    payload: {
+      template: "order_refunded",
+      orderId: "00000000-0000-4000-8000-000000000004",
+      amountEurCents: 1490,
+      reasonSl: "Zahteva stranke",
+    },
+  },
+  {
+    commercial: true,
+    payload: {
+      template: "subscription_activated",
+      tierLabelSl: "Pro",
+      monthlyCredits: 7,
+      accountUrl: "https://geopodatki.si/racun",
+      amountEurCents: 4900,
+    },
+  },
+  {
+    commercial: true,
+    payload: {
+      template: "subscription_dunning",
+      orderId: "00000000-0000-4000-8000-000000000005",
+      stage: 2,
+      amountEurCents: 9900,
+      billingPortalUrl: "https://geopodatki.si/racun",
+    },
+  },
+  {
+    commercial: true,
+    payload: {
+      template: "subscription_canceled",
+      tierLabelSl: "Pro",
+      accessUntilSl: "31. 12. 2026",
+      accountUrl: "https://geopodatki.si/racun",
+    },
+  },
+  {
+    commercial: false,
+    payload: {
+      template: "contact_user_receipt",
+      senderName: "Ana Novak",
+      senderEmail: "ana@example.si",
+      topic: "Povpraševanje za B2B paket",
+      messagePreview: "Zanima nas paket Studio.",
+    },
+  },
+  {
+    commercial: false,
+    payload: {
+      template: "contact_admin_alert",
+      senderName: "Ana Novak",
+      senderEmail: "ana@example.si",
+      topic: "Povpraševanje za B2B paket",
+      messagePreview: "Zanima nas paket Studio.",
+      isAdminAlert: true,
+    },
+  },
+  {
+    commercial: false,
+    payload: {
+      template: "feedback_suggestion_receipt",
+      senderName: "Ana Novak",
+      subjectKey: "parcel:99990001",
+      messagePreview: "Dodajte še preglednost cest.",
+    },
+  },
+  {
+    commercial: false,
+    payload: {
+      template: "partner_application_receipt",
+      companyName: "Arhitektura d.o.o.",
+      contactEmail: "info@example.si",
+      isAdminAlert: false,
+    },
+  },
+  {
+    commercial: false,
+    payload: {
+      template: "account_deleted_gdpr",
+      email: "ana@example.si",
+      deletedAtSl: "8. 12. 2026",
+    },
+  },
+  {
+    commercial: false,
+    payload: {
+      template: "admin_ops_alert",
+      alertKind: "paid_no_artifact_sla",
+      titleSl: "Plačano naročilo brez dokumenta > 10 min",
+      detailsSl: "Naročilo čaka na generiranje PDF.",
+      orderId: "00000000-0000-4000-8000-000000000009",
+    },
   },
 ]
 
-describe("mod-ops transactional email templates (S33)", () => {
+describe("mod-ops transactional email templates (S56 19-template suite)", () => {
   afterEach(() => {
     vi.unstubAllEnvs()
   })
 
-  it("renders all 6 formal Slovenian templates without &, emojis, elaborat, or izvod", () => {
-    for (const payload of ALL_PAYLOADS) {
+  it("renders all 19 formal Slovenian templates without &, emojis, elaborat, or izvod", () => {
+    expect(ALL_19_PAYLOADS).toHaveLength(19)
+    for (const { payload, commercial } of ALL_19_PAYLOADS) {
       const rendered = renderEmailTemplate(payload)
       const combined = `${rendered.subject}\n${rendered.text}\n${rendered.html}`
 
       expect(rendered.subject.length).toBeGreaterThan(5)
       expect(rendered.text.length).toBeGreaterThan(20)
-      expect(rendered.html).toContain("Cena je končna. Nismo zavezanci za DDV.")
+      expect(rendered.html).toContain('lang="sl"')
+      if (commercial) {
+        expect(rendered.html).toContain(
+          "Nismo zavezanci za DDV. Cena je končna."
+        )
+      }
       expect(combined).not.toContain("&")
       expect(combined.toLowerCase()).not.toContain("elaborat")
       expect(combined.toLowerCase()).not.toContain("izvod")
       expect(EMOJI_RE.test(combined)).toBe(false)
     }
+
+    const invite = renderEmailTemplate(ALL_19_PAYLOADS[2]!.payload)
+    expect(invite.html).toContain("Odprite račun in se prijavite")
+    expect(invite.html).not.toContain("Odpri račun in se prijavi")
   })
 
-  it("logs structured JSON gracefully without throwing when SMTP_HOST is unset", async () => {
+  it("sends via Resend primary transport with Idempotency-Key and classifies 4xx/429/5xx", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_test_123")
+    const queries: { sql: string; params?: unknown[] }[] = []
+    const mockDb = {
+      query: async (sql: string, params?: unknown[]) => {
+        queries.push({ sql, params })
+
+        return { rows: [] }
+      },
+    }
+
+    // 200 OK
+    const okFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const headers = init?.headers as Record<string, string>
+      expect(headers["Idempotency-Key"]).toBe("job-42")
+
+      return Response.json({ id: "re_msg_1" }, { status: 200 })
+    })
+    const okRes = await sendTransactionalEmail(
+      { to: "kupec@example.si", templatePayload: ALL_19_PAYLOADS[3]!.payload },
+      { jobId: "42", db: mockDb, fetchFn: okFetch as unknown as typeof fetch }
+    )
+    expect(okRes).toMatchObject({
+      sent: true,
+      mode: "resend",
+      messageId: "re_msg_1",
+    })
+
+    // 429 Retry-After
+    const rateFetch = vi.fn(
+      async () =>
+        new Response("rate limit", {
+          status: 429,
+          headers: { "Retry-After": "17" },
+        })
+    )
+    const rateRes = await sendTransactionalEmail(
+      { to: "kupec@example.si", templatePayload: ALL_19_PAYLOADS[3]!.payload },
+      { jobId: "43", db: mockDb, fetchFn: rateFetch as unknown as typeof fetch }
+    )
+    expect(rateRes).toMatchObject({
+      sent: false,
+      statusCode: 429,
+      retryable: true,
+      retryAfterSeconds: 17,
+    })
+
+    // 4xx -> deadLetter + ops.email_suppressions
+    const badFetch = vi.fn(
+      async () => new Response("invalid email", { status: 422 })
+    )
+    const badRes = await sendTransactionalEmail(
+      { to: "bad@example.si", templatePayload: ALL_19_PAYLOADS[3]!.payload },
+      { jobId: "44", db: mockDb, fetchFn: badFetch as unknown as typeof fetch }
+    )
+    expect(badRes).toMatchObject({
+      sent: false,
+      statusCode: 422,
+      retryable: false,
+      deadLetter: true,
+      suppressed: true,
+    })
+    expect(queries.some((q) => q.sql.includes("ops.email_suppressions"))).toBe(
+      true
+    )
+
+    // 5xx -> retryable
+    const errFetch = vi.fn(
+      async () => new Response("upstream error", { status: 503 })
+    )
+    const errRes = await sendTransactionalEmail(
+      { to: "kupec@example.si", templatePayload: ALL_19_PAYLOADS[3]!.payload },
+      { jobId: "45", db: mockDb, fetchFn: errFetch as unknown as typeof fetch }
+    )
+    expect(errRes).toMatchObject({
+      sent: false,
+      statusCode: 503,
+      retryable: true,
+    })
+  })
+
+  it("signs and verifies expiring invoice links", () => {
+    const token = signInvoiceLinkToken("ord_123", "secret_key", 3600)
+    expect(verifyInvoiceLinkToken("ord_123", token, "secret_key")).toBe(true)
+    expect(verifyInvoiceLinkToken("ord_999", token, "secret_key")).toBe(false)
+    expect(verifyInvoiceLinkToken("ord_123", token, "wrong_secret")).toBe(false)
+  })
+
+  it("logs structured JSON gracefully without throwing when neither RESEND_API_KEY nor SMTP_HOST is set", async () => {
+    vi.stubEnv("RESEND_API_KEY", "")
     vi.stubEnv("SMTP_HOST", "")
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {})
 
     const res = await sendTransactionalEmail({
       to: "kupec@example.si",
-      templatePayload: ALL_PAYLOADS[0]!,
+      templatePayload: ALL_19_PAYLOADS[3]!.payload,
     })
 
     expect(res).toEqual({ sent: false, mode: "noop_unconfigured" })

@@ -317,13 +317,32 @@ export async function POST(req: NextRequest) {
           {
             to: buyerEmail,
             templatePayload: {
-              template: "order_confirmed",
+              template: "order_confirmed_b2c",
               orderId: validOrderId,
               amountEurCents: amountCents,
               pdfUrl: `${appUrl}/racun`,
             },
           },
           `order-confirmed:${validOrderId}`
+        )
+      }
+      const opsNotifyTo =
+        process.env.OPS_ALERT_EMAIL?.trim() ||
+        process.env.SMTP_NOTIFY_TO?.trim()
+      if (opsNotifyTo) {
+        await enqueueEmailJob(
+          client as unknown as MinimalPgQueryClient,
+          {
+            to: opsNotifyTo,
+            templatePayload: {
+              template: "admin_ops_alert",
+              alertKind: "paid_order",
+              titleSl: "Novo plačano naročilo",
+              detailsSl: `Naročilo ${validOrderId} (${String((amountCents / 100).toFixed(2))} €) je bilo uspešno plačano.`,
+              orderId: validOrderId,
+            },
+          },
+          `ops-paid-order:${validOrderId}`
         )
       }
 
@@ -463,6 +482,31 @@ export async function POST(req: NextRequest) {
            WHERE order_id = $1`,
           [validOrderId]
         )
+        const refundOrderRes = await client.query(
+          `SELECT buyer_email, unit_amount_cents
+           FROM core.orders
+           WHERE id = $1
+           LIMIT 1`,
+          [validOrderId]
+        )
+        const refundOrder = refundOrderRes.rows[0] as
+          | undefined
+          | { buyer_email?: string | null; unit_amount_cents?: number | string }
+        if (refundOrder?.buyer_email) {
+          await enqueueEmailJob(
+            client as unknown as MinimalPgQueryClient,
+            {
+              to: refundOrder.buyer_email.trim(),
+              templatePayload: {
+                template: "order_refunded",
+                orderId: validOrderId,
+                amountEurCents: Number(refundOrder.unit_amount_cents ?? 0),
+                reasonSl: "Vračilo kupnine preko Stripe",
+              },
+            },
+            `order-refunded:${validOrderId}`
+          )
+        }
         if (!isTestEvent && process.env.MINIMAX_ENABLED?.trim() === "true") {
           try {
             const origRes = await client.query(

@@ -1,5 +1,9 @@
 import type { SqlExecutor } from "@itservant/core/worker"
-import { enqueueEmailJob, type MinimalPgQueryClient } from "@itservant/mod-ops"
+import {
+  enqueueEmailJob,
+  formatLjubljanaDueDate15Days,
+  type MinimalPgQueryClient,
+} from "@itservant/mod-ops"
 
 export const ECO_VIVO_SEPA_IBAN = "LT063250086207963485"
 export const ECO_VIVO_SEPA_BIC = "REVOLT21"
@@ -112,29 +116,21 @@ export async function runSepaProformaLifecycle(input: {
     if (needsDay3Reminder) {
       const paymentRef = `SI00 ${row.order_id.slice(0, 8).toUpperCase()}`
       const amountCents = Number(row.unit_amount_cents)
-      const epcQrPayload = buildEpcSepaQrPayload({
-        amountEurCents: amountCents,
-        reference: paymentRef,
-      })
 
       if (row.buyer_email) {
-        const dueDateObj = new Date(createdAt.getTime() + 10 * MS_PER_DAY)
-        const dueDate = dueDateObj.toLocaleDateString("sl-SI")
+        const dueDate = formatLjubljanaDueDate15Days(createdAt)
         await enqueueEmailJob(
           pgClient,
           {
             to: row.buyer_email,
             replyTo: "podpora@geopodatki.si",
             templatePayload: {
-              template: "order_sepa_instructions",
+              template: "order_sepa_reminder_day3",
               orderId: row.order_id,
               amountEurCents: amountCents,
               iban: ECO_VIVO_SEPA_IBAN,
-              bic: ECO_VIVO_SEPA_BIC,
-              recipientName: ECO_VIVO_BENEFICIARY,
               referenceSi00: paymentRef,
               dueDateSl: dueDate,
-              epcQrPayload,
             },
           },
           `sepa-day3-reminder:${row.order_id}`

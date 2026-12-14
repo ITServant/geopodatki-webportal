@@ -25,6 +25,7 @@ import {
   type GursSnapshotBatch,
 } from "@itservant/mod-cadastre"
 import {
+  enqueueEmailJob,
   sendTransactionalEmail,
   type EmailSendJobPayload,
 } from "@itservant/mod-ops/email"
@@ -348,14 +349,125 @@ export function createWorkerRunner(
     }
   )
 
+  let emailBucketTokens = 10
+  let emailBucketLastRefillMs = Date.now()
+  const takeEmailRateToken = async (): Promise<void> => {
+    const nowMs = Date.now()
+    const elapsedSec = (nowMs - emailBucketLastRefillMs) / 1000
+    if (elapsedSec > 0) {
+      emailBucketTokens = Math.min(10, emailBucketTokens + elapsedSec * 8)
+      emailBucketLastRefillMs = nowMs
+    }
+    if (emailBucketTokens < 1) {
+      const waitMs = Math.ceil(((1 - emailBucketTokens) / 8) * 1000)
+      await new Promise((r) => setTimeout(r, waitMs))
+      emailBucketTokens = 0
+      emailBucketLastRefillMs = Date.now()
+    } else {
+      emailBucketTokens -= 1
+    }
+  }
+
   runner.registerHandler(
     "email.send",
-    async (payload: EmailSendJobPayload, _ctx: JobHandlerContext) => {
-      const result = await sendTransactionalEmail(payload)
+    async (payload: EmailSendJobPayload, ctx: JobHandlerContext) => {
+      await takeEmailRateToken()
+      const pgClient = {
+        query: async (text: string, params?: unknown[]) => ({
+          rows: [...(await sql(text, params))],
+        }),
+      }
+      const result = await sendTransactionalEmail(payload, {
+        jobId: String(ctx.job?.id ?? ctx.job?.attempts ?? Date.now()),
+        db: pgClient,
+      })
+      if (result.deadLetter) {
+        logger.warn("email.send dead-lettered and recipient suppressed", {
+          to: payload.to,
+          template: payload.templatePayload.template,
+          statusCode: result.statusCode,
+        })
+
+        return
+      }
+      if (!result.sent && result.retryable) {
+        if (result.retryAfterSeconds && ctx.job?.id) {
+          try {
+            await sql(
+              `UPDATE core.job_queue
+               SET run_at = now() + make_interval(secs => $2)
+               WHERE id = $1`,
+              [ctx.job.id, result.retryAfterSeconds]
+            )
+          } catch {
+            // Non-fatal
+          }
+        }
+        throw new Error(
+          result.error ??
+            `Resend transient failure (${String(result.statusCode ?? 0)})`
+        )
+      }
       logger.info("Processed email.send job", {
         to: payload.to,
         template: payload.templatePayload.template,
         mode: result.mode,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "ops.paid_artifact_sla_check",
+    async (_payload: Record<string, unknown>, _ctx: JobHandlerContext) => {
+      let overdueRows: readonly {
+        order_id: string
+        buyer_email: string | null
+      }[]
+      try {
+        overdueRows = await sql<{
+          order_id: string
+          buyer_email: string | null
+        }>(
+          `SELECT o.id AS order_id, o.buyer_email
+           FROM core.orders o
+           WHERE o.status = 'paid'
+             AND o.created_at < now() - interval '10 minutes'
+             AND NOT EXISTS (
+               SELECT 1 FROM ops.order_ext oe
+               WHERE oe.order_id = o.id AND oe.artifact_ready = true
+             )
+           LIMIT 20`
+        )
+      } catch {
+        overdueRows = []
+      }
+      const adminEmail =
+        process.env.OPS_ALERT_EMAIL?.trim() ||
+        process.env.SMTP_NOTIFY_TO?.trim() ||
+        "podpora@geopodatki.si"
+      const pgClient = {
+        query: async (text: string, params?: unknown[]) => ({
+          rows: [...(await sql(text, params))],
+        }),
+      }
+      for (const row of overdueRows) {
+        await enqueueEmailJob(
+          pgClient,
+          {
+            to: adminEmail,
+            templatePayload: {
+              template: "admin_ops_alert",
+              alertKind: "paid_no_artifact_sla",
+              titleSl: "Plačano naročilo brez dokumenta > 10 min",
+              detailsSl: `Naročilo ${row.order_id} je plačano že več kot 10 minut brez pripravljenega dokumenta.`,
+              orderId: row.order_id,
+            },
+          },
+          `ops-sla-no-artifact:${row.order_id}`
+        )
+      }
+      logger.info("Completed paid_no_artifact_sla check", {
+        overdueCount: overdueRows.length,
       })
     }
   )

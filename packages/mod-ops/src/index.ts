@@ -65,11 +65,17 @@ export {
 } from "./quotas/b2b-quotas.js"
 export {
   enqueueEmailJob,
+  isEmailSuppressed,
+  recordEmailSuppression,
   type EmailSendJobPayload,
   type MinimalPgQueryClient,
 } from "./email/enqueue.js"
 export {
+  formatLjubljanaDateTime,
+  formatLjubljanaDueDate15Days,
   renderEmailTemplate,
+  signInvoiceLinkToken,
+  verifyInvoiceLinkToken,
   type EmailTemplateKind,
   type EmailTemplatePayload,
   type RenderedEmailTemplate,

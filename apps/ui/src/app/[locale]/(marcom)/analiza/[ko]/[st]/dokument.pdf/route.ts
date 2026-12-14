@@ -16,6 +16,7 @@ import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 import { getObjectBuffer, putObjectBuffer } from "@/lib/s3-storage"
+import { fetchSubjectBundleSingleQuery } from "@/lib/subject-bundle"
 import {
   buildReportPdfV4,
   type PartnerBrandPdfConfig,
@@ -197,8 +198,90 @@ export async function GET(
   }
 
   if (!pdfBytes) {
-    const geoPool = getGeoPool() as unknown as ReportCacheSqlClient | null
-    const v4Input = buildReportV4InputFromParcelSummary(summary, elaborate)
+    const rawGeoPool = getGeoPool()
+    const geoPool = rawGeoPool as unknown as ReportCacheSqlClient | null
+    let bundle: Awaited<
+      ReturnType<typeof fetchSubjectBundleSingleQuery>
+    > | null = null
+    if (rawGeoPool) {
+      try {
+        bundle = await fetchSubjectBundleSingleQuery(
+          rawGeoPool,
+          "parcel",
+          summary.eid
+        )
+      } catch {
+        bundle = null
+      }
+    }
+    const perks = bundle?.perks
+    const s55Perks = perks
+      ? {
+          eiz: perks.eiz?.[0]
+            ? {
+                matched: true,
+                energyClass: perks.eiz[0].energy_class,
+                heatingDemandKwhM2a: perks.eiz[0].heating_demand_kwh_m2a,
+                validUntil: perks.eiz[0].valid_until,
+                summarySl: `Energijski razred ${perks.eiz[0].energy_class}${perks.eiz[0].heating_demand_kwh_m2a != null ? ` (${perks.eiz[0].heating_demand_kwh_m2a.toFixed(1).replace(".", ",")} kWh/m²a)` : ""}${perks.eiz[0].valid_until ? `, velja do ${perks.eiz[0].valid_until}` : ""}.`,
+              }
+            : {
+                matched: false,
+                summarySl:
+                  "Energetska izkaznica (MOPE EIz) v registru ni zabeležena.",
+              },
+          zces2: perks.zces2?.length
+            ? {
+                affected: true,
+                summarySl: `Varovalni pas državnih cest (${perks.zces2.map((z) => `${z.road_category} (${String(z.corridor_width_m)} m)`).join(", ")})`,
+                operatorSl: perks.zces2.map((z) => z.operator).join(", "),
+              }
+            : {
+                affected: false,
+                summarySl:
+                  "Parcela ne sega v varovalni pas državnih cest (DRSI / DARS).",
+              },
+          pvgis: perks.pvgis
+            ? {
+                annualKwhPerKwp: perks.pvgis.annual_kwh_per_kwp,
+                optimalSlopeDeg: perks.pvgis.optimal_slope_deg,
+                optimalAzimuthDeg: perks.pvgis.optimal_azimuth_deg,
+                horizonUsed: perks.pvgis.horizon_used,
+              }
+            : null,
+          arsoNoise: perks.arso_noise
+            ? {
+                inCoverage: perks.arso_noise.in_coverage,
+                summarySl: perks.arso_noise.contours?.length
+                  ? perks.arso_noise.contours
+                      .map(
+                        (c) =>
+                          `${c.indicator} ${String(c.db_low)}–${String(c.db_high ?? c.db_low + 5)} dB (${c.noise_source})`
+                      )
+                      .join("; ")
+                  : "Znotraj kartiranega območja, brez preseženih pragov hrupa",
+              }
+            : {
+                inCoverage: false,
+                summarySl:
+                  "Izven kartiranega območja strateških kart hrupa ARSO",
+              },
+        }
+      : null
+
+    const v4Input = buildReportV4InputFromParcelSummary(summary, elaborate, {
+      dofPngBytes: dofSnapshot?.pngBytes ?? null,
+      dofBbox: dofSnapshot?.bbox ?? null,
+      atlasBbox: atlasSnapshots.bbox,
+      nrpPngBytes: atlasSnapshots.nrpPngBytes,
+      drsvPngBytes: atlasSnapshots.drsvPngBytes,
+      drsvExtraPngBytes: atlasSnapshots.drsvExtraPngBytes,
+      regimesPngBytes: atlasSnapshots.regimesPngBytes,
+      regimesExtraPngBytes: atlasSnapshots.regimesExtraPngBytes,
+      zkgjiPngBytes: atlasSnapshots.zkgjiPngBytes,
+      zkgjiFeatures: atlasSnapshots.zkgjiFeatures,
+      s55Perks,
+    })
     const built = await buildReportPdfV4(v4Input, { cacheDb: geoPool })
     pdfBytes = built.pdfBytes
     try {

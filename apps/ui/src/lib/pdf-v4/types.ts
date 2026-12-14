@@ -22,6 +22,18 @@ export interface MapPlanItem {
   contentHash: string
   cornerPillText: string
   datasetKey: DatasetKey
+  /** Optional pre-fetched or tile-fetched raster layers (PNG/JPEG) */
+  rasterBytes?: Uint8Array | null
+  extraRasterBytes?: Uint8Array[]
+  tileUrls?: string[]
+  /** D96/TM extent for per-map scale bar and vector overlays */
+  bbox?: null | { minX: number; minY: number; maxX: number; maxY: number }
+  parcelRingsD96?: [number, number][][]
+  buildingRingsD96?: [number, number][][]
+  inscribedRectD96?: [number, number][] | null
+  parcelLabelShort?: string
+  isPhotoBase?: boolean
+  zkgjiFeatures?: { kind: string; coordsD96: [number, number][][] }[]
 }
 
 export interface PdfBlock {
@@ -67,6 +79,31 @@ export interface ReportV4CacheKeyParts {
   dataFingerprint: string
 }
 
+export interface S55PerksInput {
+  eiz?: null | {
+    matched: boolean
+    energyClass?: string | null
+    heatingDemandKwhM2a?: number | null
+    validUntil?: string | null
+    summarySl: string
+  }
+  zces2?: null | {
+    affected: boolean
+    summarySl: string
+    operatorSl?: string | null
+  }
+  pvgis?: null | {
+    annualKwhPerKwp: number
+    optimalSlopeDeg?: number | null
+    optimalAzimuthDeg?: number | null
+    horizonUsed?: boolean
+  }
+  arsoNoise?: null | {
+    inCoverage: boolean
+    summarySl: string
+  }
+}
+
 export interface ReportV4Input {
   subjectKey: string
   archetype: PropertyArchetype
@@ -106,6 +143,18 @@ export interface ReportV4Input {
   etnRentals?: EtnBandResult | null
   /** S54.1 Statutory Pre-Emption Rights */
   preemption?: PreemptionEvaluationResult | null
+  /** S56: Explicit NRP split (code + label + %) so Page 2 never repeats parcel area */
+  nrpSplit?: { code: string; labelSl: string; pct: number }[]
+  /** S55 4 Final Data Perks */
+  s55Perks?: S55PerksInput | null
+  /** S55 STANOVANJE pdf_report_investor metrics */
+  investorMetrics?: null | {
+    grossRentalYieldPct: number | null
+    paybackYears: number | null
+    pricePercentileInKo: number | null
+    iqrMedianDispersionPct: number | null
+    sampleCount: number
+  }
 }
 
 export interface PdfV4BuildResult {

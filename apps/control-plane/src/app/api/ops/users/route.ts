@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto"
 
+import { renderEmailTemplate } from "@itservant/mod-ops"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
@@ -197,6 +198,7 @@ export async function POST(req: NextRequest) {
   const isProd = process.env.NODE_ENV === "production"
   const adminBaseUrl = (
     process.env.CONTROL_PLANE_URL ??
+    process.env.ADMIN_BETTER_AUTH_URL ??
     process.env.BETTER_AUTH_URL ??
     (isProd ? "https://admin.geopodatki.si" : "http://localhost:3003")
   ).replace(/\/$/, "")
@@ -257,11 +259,28 @@ export async function POST(req: NextRequest) {
       [
         randomUUID(),
         token,
-        JSON.stringify({ email, name }),
+        JSON.stringify({ email, name, pending_role: role }),
         expiresAt.toISOString(),
       ]
     )
     inviteUrl = `${targetBaseUrl}/api/auth/magic-link/verify?token=${encodeURIComponent(token)}&callbackURL=${encodeURIComponent(callbackURL)}`
+  } else {
+    // Also persist pending_role on the Better Auth verification record
+    try {
+      await sql.query(
+        `UPDATE "verification"
+         SET value = $2, "updatedAt" = now()
+         WHERE id = (
+           SELECT id FROM "verification"
+           WHERE value LIKE $1
+           ORDER BY "createdAt" DESC
+           LIMIT 1
+         )`,
+        [`%${email}%`, JSON.stringify({ email, name, pending_role: role })]
+      )
+    } catch {
+      // Non-fatal
+    }
   }
 
   let emailSent = false
@@ -270,25 +289,15 @@ export async function POST(req: NextRequest) {
     const from =
       process.env.EMAIL_FROM?.trim() ||
       process.env.SMTP_FROM?.trim() ||
-      "geopodatki.si <podpora@geopodatki.si>"
+      "geopodatki.si <obvestila@mail.geopodatki.si>"
     const roleLabel = ROLE_LABELS_SL[role] ?? role
-    const subject =
-      role === "admin"
-        ? "Povabilo v nadzorno ploščo geopodatki.si"
-        : "Povabilo v portal geopodatki.si"
-    const html = `
-      <div style="font-family: sans-serif; max-width: 540px; margin: 0 auto; color: #1f2937;">
-        <h2 style="margin-bottom: 12px;">Pozdravljeni, ${name}</h2>
-        <p>Vabljeni ste v sistem <strong>geopodatki.si</strong> z vlogo <strong>${roleLabel}</strong>.</p>
-        <p>Za enkratno prijavo brez gesla (in po želji nastavitev ključa Passkey) kliknite spodnji gumb:</p>
-        <p style="margin: 24px 0;">
-          <a href="${inviteUrl}" style="background-color: #b45309; color: #ffffff; padding: 12px 24px; border-radius: 9999px; text-decoration: none; font-weight: 600;">
-            Odpri račun in se prijavi
-          </a>
-        </p>
-        <p style="font-size: 12px; color: #6b7280;">Če povezave ne morete klikniti, jo kopirajte v brskalnik:<br/>${inviteUrl}</p>
-      </div>
-    `
+    const rendered = renderEmailTemplate({
+      template: "auth_admin_invite",
+      name,
+      roleLabelSl: roleLabel,
+      inviteUrl,
+      isAdminPortal: role === "admin",
+    })
     try {
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
@@ -299,8 +308,9 @@ export async function POST(req: NextRequest) {
         body: JSON.stringify({
           from,
           to: [email],
-          subject,
-          html,
+          subject: rendered.subject,
+          html: rendered.html,
+          text: rendered.text,
         }),
       })
       emailSent = res.ok

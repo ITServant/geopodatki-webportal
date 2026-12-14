@@ -1,4 +1,5 @@
 import { passkey } from "@better-auth/passkey"
+import { renderEmailTemplate } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { betterAuth, type BetterAuthPlugin } from "better-auth"
 import { magicLink } from "better-auth/plugins"
@@ -13,28 +14,165 @@ export function setPendingInviteCapture(
   pendingInviteCapture = fn
 }
 
+function parseEnvOriginList(raw: string | undefined): string[] {
+  if (!raw) return []
+
+  return raw
+    .split(",")
+    .map((s) => s.trim().replace(/\/$/, ""))
+    .filter(Boolean)
+}
+
+export interface ControlPlaneAuthConfig {
+  baseURL: string
+  rpID: string
+  trustedOrigins: string[]
+  advanced: {
+    useSecureCookies: boolean
+    cookiePrefix: "gp-admin"
+    defaultCookieAttributes: {
+      httpOnly: true
+      sameSite: "lax"
+      secure: boolean
+      path: "/"
+    }
+  }
+}
+
+export function resolveControlPlaneAuthConfig(
+  env: Record<string, string | undefined>,
+  isProd: boolean
+): ControlPlaneAuthConfig {
+  const baseURL = (
+    env.CONTROL_PLANE_URL ??
+    env.ADMIN_BETTER_AUTH_URL ??
+    env.BETTER_AUTH_URL ??
+    (isProd ? "https://admin.geopodatki.si" : "http://localhost:3003")
+  ).replace(/\/$/, "")
+
+  const extraOrigins = parseEnvOriginList(env.CONTROL_PLANE_TRUSTED_ORIGINS)
+  const trustedOrigins = Array.from(
+    new Set(
+      isProd
+        ? [baseURL, "https://admin.geopodatki.si", ...extraOrigins]
+        : [
+            baseURL,
+            "https://admin.geopodatki.si",
+            "http://localhost:3003",
+            ...extraOrigins,
+          ]
+    )
+  )
+
+  if (isProd) {
+    if (!baseURL.startsWith("https://admin.geopodatki.si")) {
+      throw new Error(
+        `FATAL: Control Plane baseURL in production must start with https://admin.geopodatki.si (got "${baseURL}")`
+      )
+    }
+    if (
+      trustedOrigins.some(
+        (origin) =>
+          origin.includes("localhost:3003") ||
+          origin.startsWith("http://localhost")
+      )
+    ) {
+      throw new Error(
+        "FATAL: http://localhost:3003 is forbidden in production trustedOrigins"
+      )
+    }
+  }
+
+  let rpID: string
+  try {
+    const parsedUrl = new URL(baseURL)
+    rpID = parsedUrl.hostname
+  } catch {
+    rpID = isProd ? "admin.geopodatki.si" : "localhost"
+  }
+
+  return {
+    baseURL,
+    rpID,
+    trustedOrigins,
+    advanced: {
+      useSecureCookies: isProd,
+      cookiePrefix: "gp-admin",
+      defaultCookieAttributes: {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: isProd,
+        path: "/",
+      },
+    },
+  }
+}
+
 function createAuthInstance(
   dbClient: unknown,
   secret: string,
-  baseURL: string,
-  rpID: string,
-  isProd: boolean
+  config: ControlPlaneAuthConfig
 ) {
+  const { baseURL, rpID, trustedOrigins, advanced } = config
+
   return betterAuth({
     database: dbClient as Parameters<typeof betterAuth>[0]["database"],
     secret,
     baseURL,
-    trustedOrigins: [
-      baseURL,
-      "https://admin.geopodatki.si",
-      "http://localhost:3003",
-    ],
+    trustedOrigins,
     user: {
       additionalFields: {
         role: {
           type: "string",
           required: false,
           defaultValue: "user",
+        },
+      },
+    },
+    databaseHooks: {
+      session: {
+        create: {
+          after: async (session) => {
+            const pgClient = dbClient as {
+              query?: (
+                sql: string,
+                params?: unknown[]
+              ) => Promise<{ rows: { value?: string }[] }>
+            }
+            if (typeof pgClient?.query !== "function") return
+            try {
+              const userRes = await pgClient.query(
+                `SELECT email, role FROM "user" WHERE id = $1 LIMIT 1`,
+                [session.userId]
+              )
+              const uRow = userRes.rows[0] as
+                | undefined
+                | { email?: string; role?: string }
+              if (!uRow?.email) return
+              const verRes = await pgClient.query(
+                `SELECT value FROM "verification"
+                 WHERE value LIKE $1
+                 ORDER BY "createdAt" DESC
+                 LIMIT 1`,
+                [`%${uRow.email.toLowerCase()}%`]
+              )
+              const rawVal = verRes.rows[0]?.value
+              if (!rawVal) return
+              const parsed = JSON.parse(rawVal) as { pending_role?: string }
+              if (
+                parsed.pending_role &&
+                ["admin", "user", "b2b"].includes(parsed.pending_role) &&
+                uRow.role !== parsed.pending_role
+              ) {
+                await pgClient.query(
+                  `UPDATE "user" SET role = $2, "updatedAt" = now() WHERE id = $1`,
+                  [session.userId, parsed.pending_role]
+                )
+              }
+            } catch {
+              // Non-fatal: role promotion best-effort
+            }
+          },
         },
       },
     },
@@ -60,7 +198,11 @@ function createAuthInstance(
           const from =
             process.env.EMAIL_FROM?.trim() ||
             process.env.SMTP_FROM?.trim() ||
-            "geopodatki.si <podpora@geopodatki.si>"
+            "geopodatki.si <obvestila@mail.geopodatki.si>"
+          const rendered = renderEmailTemplate({
+            template: "auth_admin_magic_link",
+            magicLinkUrl: url,
+          })
           await fetch("https://api.resend.com/emails", {
             method: "POST",
             headers: {
@@ -70,16 +212,15 @@ function createAuthInstance(
             body: JSON.stringify({
               from,
               to: [email],
-              subject: "Prijava v nadzorno ploščo geopodatki.si",
-              html: `<p>Za enoklikno prijavo v nadzorno ploščo kliknite spodnjo povezavo:</p><p><a href="${url}">${url}</a></p>`,
+              subject: rendered.subject,
+              html: rendered.html,
+              text: rendered.text,
             }),
           })
         },
       }) as unknown as BetterAuthPlugin,
     ],
-    advanced: {
-      useSecureCookies: isProd,
-    },
+    advanced,
   })
 }
 
@@ -89,19 +230,7 @@ export function getControlPlaneAuth() {
   if (cachedAuth) return cachedAuth
 
   const isProd = process.env.NODE_ENV === "production"
-  const baseURL = (
-    process.env.BETTER_AUTH_URL ??
-    process.env.CONTROL_PLANE_URL ??
-    (isProd ? "https://admin.geopodatki.si" : "http://localhost:3003")
-  ).replace(/\/$/, "")
-
-  let rpID: string
-  try {
-    const parsedUrl = new URL(baseURL)
-    rpID = parsedUrl.hostname
-  } catch {
-    rpID = isProd ? "admin.geopodatki.si" : "localhost"
-  }
+  const config = resolveControlPlaneAuthConfig(process.env, isProd)
 
   const dbUrl =
     process.env.DATABASE_URL_APP ??
@@ -119,7 +248,7 @@ export function getControlPlaneAuth() {
     return null
   }
 
-  cachedAuth = createAuthInstance(db.$client, secret, baseURL, rpID, isProd)
+  cachedAuth = createAuthInstance(db.$client, secret, config)
 
   return cachedAuth
 }

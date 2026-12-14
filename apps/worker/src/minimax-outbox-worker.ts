@@ -9,6 +9,11 @@ import {
   NonVatInvoiceRenderer,
   type AccountingSqlExecutor,
 } from "@itservant/mod-accounting-minimax"
+import {
+  enqueueEmailJob,
+  signInvoiceLinkToken,
+  type MinimalPgQueryClient,
+} from "@itservant/mod-ops"
 
 export interface MinimaxOutboxBatchResult {
   synced: number
@@ -221,6 +226,47 @@ export async function processMinimaxAccountingOutbox(input: {
         [row.id, renderedInvoice.invoiceNumber, plan.tier]
       )
       synced += 1
+
+      // Enqueue invoice_minimax_issued with signed expiring link (/racun/{order}?t=...)
+      try {
+        const buyerRows = await input.sql<{ buyer_email: string | null }>(
+          `SELECT buyer_email FROM core.orders WHERE id = $1 LIMIT 1`,
+          [row.order_id]
+        )
+        const buyerEmail = buyerRows[0]?.buyer_email?.trim()
+        if (buyerEmail) {
+          const signingSecret =
+            process.env.BETTER_AUTH_SECRET?.trim() || "geopodatki-invoice"
+          const token = signInvoiceLinkToken(row.order_id, signingSecret)
+          const baseUrl = (
+            process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+          ).replace(/\/$/, "")
+          const invoiceUrl = `${baseUrl}/racun/${encodeURIComponent(row.order_id)}?t=${encodeURIComponent(token)}`
+          const pgClient: MinimalPgQueryClient = {
+            query: async (text: string, params?: unknown[]) => ({
+              rows: [...(await input.sql(text, params))],
+            }),
+          }
+          await enqueueEmailJob(
+            pgClient,
+            {
+              to: buyerEmail,
+              replyTo: "podpora@geopodatki.si",
+              templatePayload: {
+                template: "invoice_minimax_issued",
+                orderId: row.order_id,
+                invoiceNumber: renderedInvoice.invoiceNumber,
+                eorCode: renderedInvoice.eorCode ?? null,
+                amountEurCents: Math.round(amountNum * 100),
+                invoiceUrl,
+              },
+            },
+            `invoice-issued:${row.order_id}`
+          )
+        }
+      } catch {
+        // Non-fatal: invoice sync itself succeeded
+      }
     } catch (error) {
       failed += 1
       const msg = error instanceof Error ? error.message : String(error)

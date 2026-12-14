@@ -2,8 +2,22 @@ import { createHash } from "node:crypto"
 
 import type { DatasetKey } from "@itservant/mod-cadastre"
 import fontkit from "@pdf-lib/fontkit"
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib"
+import {
+  PDFDocument,
+  rgb,
+  type PDFFont,
+  type PDFImage,
+  type PDFPage,
+} from "pdf-lib"
 
+import {
+  assertMapContainerDimensions,
+  assertRasterNonBlank,
+  capMapRasterAt200Dpi,
+  computeScaleBarForExtent,
+  fetchMapTilesWithRetry,
+  type MapExtentBbox,
+} from "./map-renderer"
 import { buildReportV4CacheKey } from "./report-cache"
 import { buildReportV4Sections } from "./templates"
 import type {
@@ -190,16 +204,36 @@ export async function renderReportPdfV4(
         keepWithNext: true,
         textLines: ["Priloga A — Celoten seznam varstvenih režimov"],
       },
-      ...appendixRegimes.map((r) => ({
-        id: `appendix-regime-${r.id}`,
-        kind: "table_row" as const,
-        datasetKey: "ZVKD_EVRD_RNPD" as DatasetKey,
-        tableCells: [
-          `${r.source}${r.tier ? ` [${r.tier}]` : ""}`,
-          `${r.nameSl}${r.esdId ? ` (EŠD ${r.esdId})` : ""}`,
-          r.severity,
-        ] as [string, string, string],
-      })),
+      ...appendixRegimes.map((r) => {
+        const tierSl =
+          r.tier === "spomenik"
+            ? "kulturni spomenik"
+            : r.tier === "vplivno_obmocje"
+              ? "vplivno območje"
+              : r.tier
+                ? r.tier.replaceAll("_", " ")
+                : null
+        const sevRaw = String(r.severity)
+        const sevSl =
+          sevRaw === "high" || sevRaw === "blocking"
+            ? "visoka omejitev"
+            : sevRaw === "caution"
+              ? "pozornost"
+              : sevRaw === "info"
+                ? "informativno"
+                : sevRaw
+
+        return {
+          id: `appendix-regime-${r.id}`,
+          kind: "table_row" as const,
+          datasetKey: "ZVKD_EVRD_RNPD" as DatasetKey,
+          tableCells: [
+            `${r.source}${tierSl ? ` · ${tierSl}` : ""}`,
+            `${r.nameSl}${r.esdId ? ` (EŠD ${r.esdId})` : ""}`,
+            sevSl,
+          ] as [string, string, string],
+        }
+      }),
     ]
     sections.push({
       id: "appendix_a_regimes",
@@ -303,7 +337,16 @@ export async function renderReportPdfV4(
     color: accent,
   })
 
-  const subtitleLabel = `PROSTORSKO IN NEPREMIČNINSKO POROČILO · ${input.archetype}`
+  const ARCHETYPE_TITLE_SL: Record<string, string> = {
+    HISA: "HIŠA",
+    STANOVANJE: "STANOVANJE",
+    PARCELA: "PARCELA",
+    KMETIJSKO: "KMETIJSKO ZEMLJIŠČE",
+    POSLOVNO: "POSLOVNI OBJEKT",
+  }
+  const archetypeLabelSl =
+    ARCHETYPE_TITLE_SL[input.archetype] ?? input.archetype
+  const subtitleLabel = `PROSTORSKO IN NEPREMIČNINSKO POROČILO · ${archetypeLabelSl}`
   cover.drawText(subtitleLabel, {
     x: MARGIN,
     y: cy,
@@ -327,7 +370,7 @@ export async function renderReportPdfV4(
   for (const l of heroTitleLines) pushText(l)
   cy -= 4
 
-  const muniLine = `Občina: ${input.municipalityName} · Ključ predmeta: ${input.subjectKey}`
+  const muniLine = `Občina: ${input.municipalityName} · Predmet: ${input.parcelLabel} (k. o. ${input.koName})`
   const muniLines = wrapTextToWidth(muniLine, regular, 9.5, CONTENT_W)
   cy = drawWrappedLines(cover, muniLines, {
     x: MARGIN,
@@ -550,7 +593,68 @@ export async function renderReportPdfV4(
     pageFillRatios.push(Math.min(1, plan.usedHeight / USABLE_PAGE_H))
   }
 
-  // Render Dedicated Map Pages (Pass 1 plan -> fixed aspect ratio card)
+  const embedRasterSafe = async (
+    bytes: Uint8Array
+  ): Promise<PDFImage | null> => {
+    try {
+      const isPng =
+        bytes.length >= 4 &&
+        bytes[0] === 0x89 &&
+        bytes[1] === 0x50 &&
+        bytes[2] === 0x4e &&
+        bytes[3] === 0x47
+      if (isPng) return await doc.embedPng(bytes)
+      const isJpg =
+        bytes.length >= 3 &&
+        bytes[0] === 0xff &&
+        bytes[1] === 0xd8 &&
+        bytes[2] === 0xff
+      if (isJpg) return await doc.embedJpg(bytes)
+
+      return await doc.embedPng(bytes)
+    } catch {
+      return null
+    }
+  }
+
+  const computeBboxFromRings = (
+    rings: [number, number][][],
+    boxW: number,
+    boxH: number
+  ): MapExtentBbox | null => {
+    const pts = rings.flat()
+    if (pts.length < 3) return null
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (const [px, py] of pts) {
+      if (!Number.isFinite(px) || !Number.isFinite(py)) continue
+      if (px < minX) minX = px
+      if (py < minY) minY = py
+      if (px > maxX) maxX = px
+      if (py > maxY) maxY = py
+    }
+    if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null
+    const rawSpanX = Math.max(10, maxX - minX)
+    const rawSpanY = Math.max(10, maxY - minY)
+    let spanX = rawSpanX * 1.5
+    let spanY = rawSpanY * 1.5
+    const targetAspect = boxW / Math.max(1, boxH)
+    if (spanX / spanY < targetAspect) spanX = spanY * targetAspect
+    else if (spanX / spanY > targetAspect) spanY = spanX / targetAspect
+    const cx = (minX + maxX) / 2
+    const cy = (minY + maxY) / 2
+
+    return {
+      minX: cx - spanX / 2,
+      minY: cy - spanY / 2,
+      maxX: cx + spanX / 2,
+      maxY: cy + spanY / 2,
+    }
+  }
+
+  // Render Dedicated Map Pages (Pass 1 plan -> fixed aspect ratio card + raster/vector + per-map scale bar & N arrow)
   for (const mapItem of plannedMaps) {
     const mapPage = doc.addPage([PAGE_W, PAGE_H])
     mapPage.drawText(sanitizePdfV4Text(mapItem.titleSl), {
@@ -570,6 +674,8 @@ export async function renderReportPdfV4(
 
     const cardH = 440
     const cardY = TOP_START_Y - 32 - cardH
+    assertMapContainerDimensions(CONTENT_W, cardH, mapItem.titleSl)
+
     mapPage.drawRectangle({
       x: MARGIN,
       y: cardY,
@@ -578,6 +684,271 @@ export async function renderReportPdfV4(
       color: warmBg,
       borderColor: border,
       borderWidth: 1,
+    })
+
+    // Resolve raster tiles (await Promise.all + timeout + retry + pixel variance guard + 200 DPI cap)
+    let primaryRasterBytes = mapItem.rasterBytes ?? null
+    let extraRasters = mapItem.extraRasterBytes ?? []
+    if (
+      !primaryRasterBytes &&
+      mapItem.tileUrls &&
+      mapItem.tileUrls.length > 0
+    ) {
+      const fetched = await fetchMapTilesWithRetry(mapItem.tileUrls, {
+        timeoutMs: 4500,
+        maxRetries: 1,
+      })
+      const valid = fetched.filter((b): b is Uint8Array => b !== null)
+      primaryRasterBytes = valid[0] ?? null
+      extraRasters = valid.slice(1)
+    }
+
+    let validatedPrimaryImg: PDFImage | null = null
+    if (primaryRasterBytes) {
+      try {
+        await assertRasterNonBlank(primaryRasterBytes, mapItem.titleSl)
+        const capped = await capMapRasterAt200Dpi(
+          primaryRasterBytes,
+          CONTENT_W,
+          cardH
+        )
+        validatedPrimaryImg = await embedRasterSafe(capped)
+      } catch {
+        // Blank/flat map detected: retry once if tileUrls exist, else skip flat raster and draw vector fallback
+        if (mapItem.tileUrls && mapItem.tileUrls.length > 0) {
+          const retried = await fetchMapTilesWithRetry(mapItem.tileUrls, {
+            timeoutMs: 4500,
+            maxRetries: 1,
+          })
+          const retryBytes = retried.find((b): b is Uint8Array => b !== null)
+          if (retryBytes) {
+            try {
+              await assertRasterNonBlank(
+                retryBytes,
+                `${mapItem.titleSl} (retry)`
+              )
+              const cappedRetry = await capMapRasterAt200Dpi(
+                retryBytes,
+                CONTENT_W,
+                cardH
+              )
+              validatedPrimaryImg = await embedRasterSafe(cappedRetry)
+            } catch {
+              validatedPrimaryImg = null
+            }
+          }
+        }
+      }
+    }
+
+    const activeBbox =
+      mapItem.bbox ??
+      computeBboxFromRings(
+        [
+          ...(mapItem.parcelRingsD96 ?? []),
+          ...(mapItem.buildingRingsD96 ?? []),
+        ],
+        CONTENT_W,
+        cardH
+      )
+
+    const spanX = activeBbox
+      ? Math.max(1, activeBbox.maxX - activeBbox.minX)
+      : 100
+    const spanY = activeBbox
+      ? Math.max(1, activeBbox.maxY - activeBbox.minY)
+      : 80
+    const mapScale = Math.min(CONTENT_W / spanX, cardH / spanY)
+    const drawW = spanX * mapScale
+    const drawH = spanY * mapScale
+    const offsetX = MARGIN + (CONTENT_W - drawW) / 2
+    const offsetY = cardY + (cardH - drawH) / 2
+
+    if (!mapItem.isPhotoBase && activeBbox) {
+      const gridStep = spanX > 180 ? 50 : spanX > 70 ? 20 : 10
+      const startX = Math.ceil(activeBbox.minX / gridStep) * gridStep
+      for (let gx = startX; gx < activeBbox.maxX; gx += gridStep) {
+        const px = offsetX + (gx - activeBbox.minX) * mapScale
+        mapPage.drawLine({
+          start: { x: px, y: cardY },
+          end: { x: px, y: cardY + cardH },
+          thickness: 0.4,
+          color: rgb(0.9, 0.88, 0.84),
+        })
+      }
+      const startY = Math.ceil(activeBbox.minY / gridStep) * gridStep
+      for (let gy = startY; gy < activeBbox.maxY; gy += gridStep) {
+        const py = offsetY + (gy - activeBbox.minY) * mapScale
+        mapPage.drawLine({
+          start: { x: MARGIN, y: py },
+          end: { x: MARGIN + CONTENT_W, y: py },
+          thickness: 0.4,
+          color: rgb(0.9, 0.88, 0.84),
+        })
+      }
+    }
+
+    if (validatedPrimaryImg) {
+      mapPage.drawImage(validatedPrimaryImg, {
+        x: offsetX,
+        y: offsetY,
+        width: drawW,
+        height: drawH,
+        opacity: mapItem.isPhotoBase ? 0.94 : 0.86,
+      })
+    }
+
+    for (const extraBytes of extraRasters) {
+      try {
+        await assertRasterNonBlank(extraBytes, `${mapItem.titleSl} overlay`)
+        const cappedExtra = await capMapRasterAt200Dpi(
+          extraBytes,
+          CONTENT_W,
+          cardH
+        )
+        const extraImg = await embedRasterSafe(cappedExtra)
+        if (extraImg) {
+          mapPage.drawImage(extraImg, {
+            x: offsetX,
+            y: offsetY,
+            width: drawW,
+            height: drawH,
+            opacity: 0.8,
+          })
+        }
+      } catch {
+        // Skip blank overlay layer
+      }
+    }
+
+    if (activeBbox) {
+      const mapPt = ([px, py]: [number, number]): [number, number] => [
+        offsetX + (px - activeBbox.minX) * mapScale,
+        offsetY + (py - activeBbox.minY) * mapScale,
+      ]
+      const strokeRing = (
+        ring: [number, number][],
+        color: ReturnType<typeof rgb>,
+        thickness: number
+      ) => {
+        const pts = ring.map(mapPt)
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i]!
+          const b = pts[(i + 1) % pts.length]!
+          mapPage.drawLine({
+            start: { x: a[0], y: a[1] },
+            end: { x: b[0], y: b[1] },
+            thickness,
+            color,
+          })
+        }
+      }
+
+      if (mapItem.zkgjiFeatures?.length) {
+        const zColors: Record<string, ReturnType<typeof rgb>> = {
+          water: rgb(0.1, 0.45, 0.82),
+          wastewater: rgb(0.48, 0.3, 0.16),
+          electricity: rgb(0.8, 0.16, 0.16),
+          road: rgb(0.35, 0.38, 0.42),
+          gas: rgb(0.82, 0.62, 0.08),
+          telecom: rgb(0.5, 0.25, 0.72),
+        }
+        for (const feat of mapItem.zkgjiFeatures) {
+          const c = zColors[feat.kind] ?? rgb(0.35, 0.38, 0.42)
+          for (const line of feat.coordsD96) {
+            for (let i = 0; i < line.length - 1; i++) {
+              const [sx, sy] = mapPt(line[i]!)
+              const [ex, ey] = mapPt(line[i + 1]!)
+              if (
+                sx >= MARGIN &&
+                sx <= MARGIN + CONTENT_W &&
+                sy >= cardY &&
+                sy <= cardY + cardH
+              ) {
+                mapPage.drawLine({
+                  start: { x: sx, y: sy },
+                  end: { x: ex, y: ey },
+                  thickness: 1.3,
+                  color: c,
+                })
+              }
+            }
+          }
+        }
+      }
+
+      for (const r of mapItem.parcelRingsD96 ?? []) {
+        if (r.length >= 3) {
+          strokeRing(
+            r,
+            mapItem.isPhotoBase && validatedPrimaryImg
+              ? rgb(0.98, 0.82, 0.2)
+              : accent,
+            2
+          )
+        }
+      }
+      for (const b of mapItem.buildingRingsD96 ?? []) {
+        if (b.length >= 3) strokeRing(b, rgb(0.18, 0.22, 0.28), 1.3)
+      }
+      if (mapItem.inscribedRectD96 && mapItem.inscribedRectD96.length >= 3) {
+        strokeRing(mapItem.inscribedRectD96, rgb(0.09, 0.52, 0.3), 1.5)
+      }
+    }
+
+    // Per-map Scale Bar (bottom-left) computed for this map's extent
+    const scaleExtent: MapExtentBbox = activeBbox ?? {
+      minX: 0,
+      minY: 0,
+      maxX: 100,
+      maxY: 80,
+    }
+    const scaleInfo = computeScaleBarForExtent(scaleExtent, drawW)
+    const sbX = MARGIN + 12
+    const sbY = cardY + 14
+    mapPage.drawRectangle({
+      x: sbX - 4,
+      y: sbY - 5,
+      width: scaleInfo.barWidthPt + 12,
+      height: 20,
+      color: rgb(1, 1, 1),
+      borderColor: border,
+      borderWidth: 0.5,
+      opacity: 0.9,
+    })
+    mapPage.drawLine({
+      start: { x: sbX, y: sbY },
+      end: { x: sbX + scaleInfo.barWidthPt, y: sbY },
+      thickness: 1.5,
+      color: ink,
+    })
+    mapPage.drawText(scaleInfo.labelSl, {
+      x: sbX,
+      y: sbY + 4,
+      size: 7.2,
+      font: bold,
+      color: ink,
+    })
+
+    // Per-map North Arrow N↑ (bottom-right)
+    const naX = MARGIN + CONTENT_W - 22
+    const naY = cardY + 18
+    mapPage.drawRectangle({
+      x: naX - 10,
+      y: naY - 6,
+      width: 20,
+      height: 24,
+      color: rgb(1, 1, 1),
+      borderColor: border,
+      borderWidth: 0.5,
+      opacity: 0.9,
+    })
+    mapPage.drawText("N↑", {
+      x: naX - 6,
+      y: naY + 2,
+      size: 8.5,
+      font: bold,
+      color: ink,
     })
 
     // Wrapped corner pill (never overflows right margin)
@@ -597,6 +968,7 @@ export async function renderReportPdfV4(
       color: rgb(1, 1, 1),
       borderColor: border,
       borderWidth: 0.6,
+      opacity: 0.92,
     })
     drawWrappedLines(mapPage, pillLines, {
       x: MARGIN + 20,
@@ -608,7 +980,7 @@ export async function renderReportPdfV4(
     })
 
     pushText(
-      `${mapItem.titleSl} ${mapItem.subtitleSl} ${mapItem.cornerPillText}`
+      `${mapItem.titleSl} ${mapItem.subtitleSl} ${mapItem.cornerPillText} ${scaleInfo.labelSl} N↑`
     )
     pageFillRatios.push(0.75)
   }

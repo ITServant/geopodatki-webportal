@@ -303,19 +303,36 @@ export async function POST(req: NextRequest) {
     const topicLabel = parsed.data.subject?.trim() || parsed.data.category
     const preview = parsed.data.message.slice(0, 320)
 
+    const categoryLower = parsed.data.category.toLowerCase()
+    const isFeedback = categoryLower.includes("predlog")
+    const isPartner = categoryLower.includes("partner")
+
     await Promise.all([
       enqueueEmailJob(
         pgClient,
         {
           to: normalizedEmail,
-          templatePayload: {
-            template: "contact_received",
-            senderName: resolvedFullName,
-            senderEmail: normalizedEmail,
-            topic: topicLabel,
-            messagePreview: preview,
-            isAdminAlert: false,
-          },
+          templatePayload: isFeedback
+            ? {
+                template: "feedback_suggestion_receipt",
+                senderName: resolvedFullName,
+                subjectKey: parsed.data.subject?.trim() || null,
+                messagePreview: preview,
+              }
+            : isPartner
+              ? {
+                  template: "partner_application_receipt",
+                  companyName: resolvedFullName,
+                  contactEmail: normalizedEmail,
+                  isAdminAlert: false,
+                }
+              : {
+                  template: "contact_user_receipt",
+                  senderName: resolvedFullName,
+                  senderEmail: normalizedEmail,
+                  topic: topicLabel,
+                  messagePreview: preview,
+                },
         },
         `contact-confirm:${result.id}`
       ),
@@ -324,14 +341,21 @@ export async function POST(req: NextRequest) {
         {
           to: notifyTo,
           replyTo: normalizedEmail,
-          templatePayload: {
-            template: "contact_received",
-            senderName: resolvedFullName,
-            senderEmail: normalizedEmail,
-            topic: topicLabel,
-            messagePreview: preview,
-            isAdminAlert: true,
-          },
+          templatePayload: isPartner
+            ? {
+                template: "partner_application_receipt",
+                companyName: resolvedFullName,
+                contactEmail: normalizedEmail,
+                isAdminAlert: true,
+              }
+            : {
+                template: "contact_admin_alert",
+                senderName: resolvedFullName,
+                senderEmail: normalizedEmail,
+                topic: topicLabel,
+                messagePreview: preview,
+                isAdminAlert: true,
+              },
         },
         `contact-admin:${result.id}`
       ),

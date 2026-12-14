@@ -893,8 +893,7 @@ export function computeKnockoutFlags(
   )
   const hasZkgjiRoadProximity =
     zkgjiRoad !== undefined &&
-    zkgjiRoad.nearestDistanceM !== null &&
-    zkgjiRoad.nearestDistanceM <= 50
+    (zkgjiRoad.nearestDistanceM === null || zkgjiRoad.nearestDistanceM <= 50)
   const hasRpeDirectRoad =
     Boolean(input.roadAccess) &&
     input.roadAccess!.roadCategory !== "brez_neposrednega_stika"

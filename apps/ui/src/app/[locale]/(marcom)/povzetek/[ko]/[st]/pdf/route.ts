@@ -121,6 +121,31 @@ export async function GET(
     ? `EUP ${spatialExtras.opnEupCode}${spatialExtras.opnEupName ? ` (${spatialExtras.opnEupName})` : ""}`
     : "v preverjanju"
 
+  const regimeParts: string[] = []
+  if (summary.regimes?.evrdHeritage?.length) {
+    regimeParts.push(
+      `kulturna dediščina eVRD (${summary.regimes.evrdHeritage.slice(0, 2).join(", ")})`
+    )
+  }
+  if (summary.regimes?.waterProtectionVvo) {
+    regimeParts.push(
+      `vodovarstveno območje (${summary.regimes.waterProtectionVvo})`
+    )
+  }
+  if (summary.regimes?.natura2000) {
+    regimeParts.push("Natura 2000")
+  }
+  if (summary.regimes?.roadCorridor) {
+    regimeParts.push(`varovalni pas ceste (${summary.regimes.roadCorridor})`)
+  }
+  if (summary.regimes?.zgsForestZone) {
+    regimeParts.push(`gozdni prostor (${summary.regimes.zgsForestZone})`)
+  }
+  const regimesSummaryText =
+    regimeParts.length > 0
+      ? regimeParts.join(" · ")
+      : "brez zaznanih varstvenih režimov"
+
   const pdfBytes = await buildUnicodeSummaryPdf(
     {
       eid: summary.eid,
@@ -147,7 +172,7 @@ export async function GET(
       parcelRingD96: summary.parcelRingD96,
       buildingRingsD96: summary.buildingRingsD96,
     },
-    { drsvSummaryText, opnEupSummaryText }
+    { drsvSummaryText, opnEupSummaryText, regimesSummaryText }
   )
 
   const safeSlug = parcelNumber.replaceAll("/", "-")

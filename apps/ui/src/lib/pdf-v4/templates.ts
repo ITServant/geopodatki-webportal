@@ -30,6 +30,52 @@ function safeStr(
   return trimmed
 }
 
+const DATASET_LABEL_SL: Record<string, string> = {
+  GURS_KN_PARCELE: "GURS Kataster nepremičnin — parcele",
+  GURS_KN_STAVBE: "GURS Kataster nepremičnin — stavbe",
+  GURS_KN_DELI_STAVB: "GURS Kataster nepremičnin — deli stavb",
+  GURS_KN_PROSTORI: "GURS Kataster nepremičnin — prostori",
+  MNVP_OPN_NRP: "MNVP Prostorski informacijski sistem (NRP / OPN)",
+  ZVKD_EVRD_RNPD: "ZVKD Register kulturne dediščine (eVRD)",
+  DRSV_POPLAVE_VODE: "DRSV Poplavna in vodovarstvena območja",
+  ARSO_POTRES_NARAVA: "ARSO Potresna in naravovarstvena območja",
+  ZGS_GOZDOVI: "ZGS Gozdni prostor",
+  MKGP_GERK_RABA: "MKGP Raba kmetijskih zemljišč (GERK)",
+  GURS_ZKGJI: "GURS Zbirni kataster gospodarske javne infrastrukture",
+  GURS_DMR: "GURS Digitalni model reliefa (DMR)",
+  GURS_ETN_SALES: "GURS Evidenca trga nepremičnin — prodaje",
+  GURS_ETN_RENTALS: "GURS Evidenca trga nepremičnin — najemi",
+  GURS_REN: "GURS Register nepremičnin (REN)",
+  GURS_EI: "MOPE Register energetskih izkaznic (EIz)",
+}
+
+const SEVERITY_LABEL_SL: Record<string, string> = {
+  high: "visoka omejitev",
+  caution: "pozornost",
+  info: "informativno",
+}
+
+const CONFIDENCE_LABEL_SL: Record<string, string> = {
+  high: "visoka zanesljivost",
+  medium: "srednja zanesljivost",
+  low: "nizka zanesljivost",
+}
+
+const TIER_LABEL_SL: Record<string, string> = {
+  spomenik: "kulturni spomenik",
+  vplivno_obmocje: "vplivno območje",
+  varstveno_obmocje: "varstveno območje",
+}
+
+const UTILITY_LABEL_SL: Record<string, string> = {
+  water: "Vodovod",
+  wastewater: "Kanalizacija",
+  electricity: "Elektrika",
+  road: "Cestni priključek",
+  gas: "Plinovod",
+  telecom: "Telekomunikacije",
+}
+
 export interface BuiltTemplateSections {
   sections: PdfSection[]
   appendixRegimes: ProtectionRegimeRecord[]
@@ -231,24 +277,95 @@ export function buildReportV4Sections(
       datasetKey: "GURS_ETN_SALES",
       blocks: etnBlocks,
     })
+
+    if (input.investorMetrics) {
+      const inv = input.investorMetrics
+      const invBlocks: PdfBlock[] = [
+        {
+          id: "apt-investor-heading",
+          kind: "heading",
+          datasetKey: "GURS_ETN_RENTALS",
+          keepWithNext: true,
+          textLines: ["Investicijska analiza stanovanja (ETN donosnost)"],
+        },
+        {
+          id: "apt-investor-yield",
+          kind: "table_row",
+          datasetKey: "GURS_ETN_RENTALS",
+          tableCells: [
+            "Bruto letna najemna donosnost",
+            inv.grossRentalYieldPct != null
+              ? `${fmtDecimal(inv.grossRentalYieldPct, 2)} %`
+              : "Podatek ni na voljo",
+          ],
+        },
+        {
+          id: "apt-investor-payback",
+          kind: "table_row",
+          datasetKey: "GURS_ETN_SALES",
+          tableCells: [
+            "Ocenjena doba povračila",
+            inv.paybackYears != null
+              ? `${fmtDecimal(inv.paybackYears, 1)} let`
+              : "Podatek ni na voljo",
+          ],
+        },
+        {
+          id: "apt-investor-percentile",
+          kind: "table_row",
+          datasetKey: "GURS_ETN_SALES",
+          tableCells: [
+            "Cenovni percentil v k. o. / disperzija (IQR)",
+            `${inv.pricePercentileInKo != null ? `${String(Math.round(inv.pricePercentileInKo))}. percentil` : "—"} · disperzija ${inv.iqrMedianDispersionPct != null ? `${fmtDecimal(inv.iqrMedianDispersionPct, 1)} %` : "—"} (n = ${String(inv.sampleCount)})`,
+          ],
+        },
+      ]
+      sections.push({
+        id: "apartment_investor_analysis",
+        titleSl: "Investicijska analiza (ETN)",
+        datasetKey: "GURS_ETN_RENTALS",
+        blocks: invBlocks,
+      })
+    }
   } else {
     // Land / House / Agricultural / Commercial sections
+    const nrpFormatted =
+      input.nrpSplit && input.nrpSplit.length > 0
+        ? input.nrpSplit
+            .map(
+              (n) =>
+                `${n.code} – ${safeStr(n.labelSl, "namenska raba")} (${fmtDecimal(n.pct, 0)} %)`
+            )
+            .join("; ")
+        : "Podatek o NRP v preverjanju"
+
+    const areaValueStr =
+      input.parcelAreaM2 != null
+        ? input.buildableAreaM2 != null &&
+          Math.abs(input.buildableAreaM2 - input.parcelAreaM2) >= 0.5
+          ? `${fmtDecimal(input.parcelAreaM2, 1)} m² (zazidljivi del NRP: ${fmtDecimal(input.buildableAreaM2, 1)} m²)`
+          : `${fmtDecimal(input.parcelAreaM2, 1)} m²`
+        : "Podatek ni na voljo"
+
     const landBlocks: PdfBlock[] = [
       {
         id: "land-heading",
         kind: "heading",
         datasetKey: "MNVP_OPN_NRP",
         keepWithNext: true,
-        textLines: ["Zazidljivost, NRP izrez in odmiki priključkov"],
+        textLines: ["Zazidljivost, namenska raba (NRP) in odmiki priključkov"],
+      },
+      {
+        id: "land-nrp-row",
+        kind: "table_row",
+        datasetKey: "MNVP_OPN_NRP",
+        tableCells: ["Namenska raba prostora (NRP)", nrpFormatted],
       },
       {
         id: "land-area-row",
         kind: "table_row",
         datasetKey: "GURS_KN_PARCELE",
-        tableCells: [
-          "Površina predmeta / zazidljivi del NRP",
-          `${input.parcelAreaM2 != null ? `${fmtDecimal(input.parcelAreaM2, 1)} m²` : "—"} / ${input.buildableAreaM2 != null ? `${fmtDecimal(input.buildableAreaM2, 1)} m²` : "—"}`,
-        ],
+        tableCells: ["Površina obravnavanega predmeta", areaValueStr],
       },
       {
         id: "land-rects-row",
@@ -275,12 +392,14 @@ export function buildReportV4Sections(
 
     if (input.zkgjiDistances && input.zkgjiDistances.length > 0) {
       for (const util of input.zkgjiDistances) {
+        const utilLabel =
+          UTILITY_LABEL_SL[util.labelSl] ?? safeStr(util.labelSl)
         landBlocks.push({
           id: `zkgji-${util.labelSl}`,
           kind: "table_row",
           datasetKey: "GURS_ZKGJI",
           tableCells: [
-            `Komunalni vod (${safeStr(util.labelSl)})`,
+            `Komunalni vod (${utilLabel})`,
             safeStr(util.distanceLabelSl),
           ],
         })
@@ -294,7 +413,7 @@ export function buildReportV4Sections(
       blocks: landBlocks,
     })
 
-    // ADR-01 two-row legalization for < 2006 HISA/POSLOVNO
+    // ADR-01 two-row legalization (150. čl. GZ-1 vs 146.a čl. GZ-1C, zero 2006 copy)
     if (input.twoRowLegalization?.applicable) {
       const legBlocks: PdfBlock[] = [
         {
@@ -303,7 +422,7 @@ export function buildReportV4Sections(
           datasetKey: "GURS_KN_STAVBE",
           keepWithNext: true,
           textLines: [
-            "Preverba gradbenega in uporabnega dovoljenja (stavba pred 2006)",
+            "Preverba gradbenega in uporabnega dovoljenja (150. čl. GZ-1 / 146.a čl. GZ-1C)",
           ],
         },
         ...input.twoRowLegalization.rows.map((row) => ({
@@ -349,7 +468,11 @@ export function buildReportV4Sections(
   } else {
     for (const r of inlineRegimes) {
       const esdPart = r.esdId ? ` (EŠD ${r.esdId})` : ""
-      const tierPart = r.tier ? ` [${r.tier}]` : ""
+      const tierLabel = r.tier
+        ? (TIER_LABEL_SL[r.tier] ?? r.tier.replaceAll("_", " "))
+        : null
+      const tierPart = tierLabel ? ` · ${tierLabel}` : ""
+      const sevLabel = SEVERITY_LABEL_SL[r.severity] ?? r.severity
       regimeBlocks.push({
         id: `regime-inline-${r.id}`,
         kind: "table_row",
@@ -357,7 +480,7 @@ export function buildReportV4Sections(
         tableCells: [
           `${r.source}${tierPart}`,
           `${safeStr(r.nameSl)}${esdPart}`,
-          r.severity,
+          sevLabel,
         ],
       })
     }
@@ -441,6 +564,80 @@ export function buildReportV4Sections(
     })
   }
 
+  // 3c. S55 4 Final Data Perks (EIz, ZCes-2, PVGIS v5.3, ARSO Noise)
+  if (input.s55Perks) {
+    const perksBlocks: PdfBlock[] = [
+      {
+        id: "s55-perks-heading",
+        kind: "heading",
+        datasetKey: "GURS_KN_PARCELE",
+        keepWithNext: true,
+        textLines: ["Dodatne prostorske, energetske in okoljske evidence"],
+      },
+    ]
+
+    if (input.s55Perks.eiz) {
+      perksBlocks.push({
+        id: "s55-perk-eiz",
+        kind: "table_row",
+        datasetKey: "GURS_KN_STAVBE",
+        tableCells: [
+          "Energetska izkaznica (MOPE EIz)",
+          safeStr(input.s55Perks.eiz.summarySl),
+        ],
+      })
+    }
+
+    if (input.s55Perks.zces2) {
+      perksBlocks.push({
+        id: "s55-perk-zces2",
+        kind: "table_row",
+        datasetKey: "MNVP_OPN_NRP",
+        tableCells: [
+          "Varovalni pas državnih cest (ZCes-2)",
+          safeStr(input.s55Perks.zces2.summarySl),
+          input.s55Perks.zces2.operatorSl ?? undefined,
+        ],
+      })
+    }
+
+    if (input.s55Perks.pvgis) {
+      const pv = input.s55Perks.pvgis
+      perksBlocks.push({
+        id: "s55-perk-pvgis",
+        kind: "table_row",
+        datasetKey: "GURS_DMR",
+        tableCells: [
+          "Sončno obsevanje (EU JRC PVGIS v5.3)",
+          `${fmtDecimal(pv.annualKwhPerKwp, 0)} kWh/kWp letno${pv.optimalSlopeDeg != null ? ` (optimalni naklon ${String(Math.round(pv.optimalSlopeDeg))}°)` : ""}${pv.horizonUsed ? " · upoštevano senčenje reliefa" : ""}`,
+        ],
+      })
+    }
+
+    if (input.s55Perks.arsoNoise) {
+      perksBlocks.push({
+        id: "s55-perk-arso-noise",
+        kind: "table_row",
+        datasetKey: "ARSO_POTRES_NARAVA",
+        tableCells: [
+          "Strateška karta hrupa (ARSO L_den / L_night)",
+          input.s55Perks.arsoNoise.inCoverage
+            ? safeStr(input.s55Perks.arsoNoise.summarySl)
+            : "Izven kartiranega območja strateških kart hrupa ARSO",
+        ],
+      })
+    }
+
+    if (perksBlocks.length > 1) {
+      sections.push({
+        id: "s55_environmental_and_energy_perks",
+        titleSl: "Energetika, ceste, sonce in hrup",
+        datasetKey: "GURS_KN_PARCELE",
+        blocks: perksBlocks,
+      })
+    }
+  }
+
   // 4. Dataset Provenance & Freshness Guard table (ADR-08)
   const provBlocks: PdfBlock[] = [
     {
@@ -455,14 +652,16 @@ export function buildReportV4Sections(
   for (const [key, entry] of Object.entries(input.provenance)) {
     if (!entry) continue
     const staleTag = entry.is_stale ? ` · ${STALE_DATASET_NOTICE_SL}` : ""
+    const datasetLabel = DATASET_LABEL_SL[key] ?? key.replaceAll("_", " ")
+    const confLabel = CONFIDENCE_LABEL_SL[entry.confidence] ?? entry.confidence
     provBlocks.push({
       id: `prov-${key}`,
       kind: "table_row",
       datasetKey: key as DatasetKey,
       tableCells: [
-        key,
+        datasetLabel,
         `${entry.source} (stanje ${entry.as_of}${staleTag})`,
-        entry.confidence,
+        confLabel,
       ],
     })
   }

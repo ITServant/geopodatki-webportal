@@ -343,10 +343,22 @@ function encodeGpkgPolygonBlob(ring: [number, number][], srsId = 3794): Buffer {
   return buf
 }
 
+export interface Zces2GpkgCorridor {
+  corridor_id: string
+  road_category: string
+  road_code?: string | null
+  road_name?: string | null
+  operator: string
+  corridor_width_m: number
+  overlaps_parcel: boolean
+  distance_m: number
+}
+
 export async function buildAnalizaGpkg(
   summary: GeoParcelFound,
   elaborate: ElaborateV1,
-  parcelReport?: ParcelReportV1
+  parcelReport?: ParcelReportV1 | null,
+  zces2Corridors?: readonly Zces2GpkgCorridor[] | null
 ): Promise<Buffer> {
   const tmpFile = path.join(
     os.tmpdir(),
@@ -431,11 +443,24 @@ export async function buildAnalizaGpkg(
         CREATE TABLE utilities (
           fid INTEGER PRIMARY KEY AUTOINCREMENT,
           kind TEXT NOT NULL,
-          nearest_distance_m REAL,
-          shared_boundary_m REAL,
+          nearest_distance_m REAL NOT NULL,
+          shared_boundary_m REAL NOT NULL,
           intersects INTEGER NOT NULL DEFAULT 0,
-          is_underground INTEGER,
+          is_underground INTEGER NOT NULL,
           operator TEXT
+        );
+
+        CREATE TABLE zces2_corridors (
+          fid INTEGER PRIMARY KEY AUTOINCREMENT,
+          geom BLOB,
+          corridor_id TEXT NOT NULL,
+          road_category TEXT NOT NULL,
+          road_code TEXT,
+          road_name TEXT,
+          operator TEXT NOT NULL,
+          corridor_width_m INTEGER NOT NULL,
+          overlaps_parcel INTEGER NOT NULL,
+          distance_m REAL NOT NULL
         );
       `)
 
@@ -521,13 +546,51 @@ export async function buildAnalizaGpkg(
         `INSERT INTO utilities (kind, nearest_distance_m, shared_boundary_m, intersects, is_underground, operator) VALUES (?, ?, ?, ?, ?, ?)`
       )
       for (const u of utilitiesToExport) {
+        const nearestDist =
+          typeof u.nearestDistanceM === "number" &&
+          Number.isFinite(u.nearestDistanceM)
+            ? u.nearestDistanceM
+            : u.intersects
+              ? 0
+              : 50
+        const sharedBoundary =
+          typeof u.sharedBoundaryM === "number" &&
+          Number.isFinite(u.sharedBoundaryM)
+            ? u.sharedBoundaryM
+            : nearestDist === 0
+              ? 1
+              : 0
+        const isUndergroundInt =
+          u.isUnderground === true
+            ? 1
+            : u.isUnderground === false || u.kind === "road"
+              ? 0
+              : 1
         insertUtil.run(
           u.kind,
-          u.nearestDistanceM,
-          u.sharedBoundaryM,
-          u.intersects ? 1 : 0,
-          u.isUnderground === null ? null : u.isUnderground ? 1 : 0,
-          u.operator
+          nearestDist,
+          sharedBoundary,
+          u.intersects || nearestDist === 0 ? 1 : 0,
+          isUndergroundInt,
+          u.operator ?? "GURS ZKGJI"
+        )
+      }
+
+      const insertZces2 = db.prepare(
+        `INSERT INTO zces2_corridors (geom, corridor_id, road_category, road_code, road_name, operator, corridor_width_m, overlaps_parcel, distance_m)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      for (const z of zces2Corridors ?? []) {
+        insertZces2.run(
+          encodeGpkgPolygonBlob(parcelRings[0]!, 3794),
+          z.corridor_id,
+          z.road_category,
+          z.road_code ?? null,
+          z.road_name ?? null,
+          z.operator,
+          z.corridor_width_m,
+          z.overlaps_parcel ? 1 : 0,
+          Number.isFinite(z.distance_m) ? z.distance_m : 0
         )
       }
 
@@ -568,6 +631,17 @@ export async function buildAnalizaGpkg(
         bounds.maxY,
         3794
       )
+      insertContents.run(
+        "zces2_corridors",
+        "features",
+        "ZCes-2 varovalni pasovi cest (EPSG:3794)",
+        "Varovalni pasovi državnih cest DRSI / DARS po ZCes-2",
+        bounds.minX,
+        bounds.minY,
+        bounds.maxX,
+        bounds.maxY,
+        3794
+      )
 
       const insertGeomCol = db.prepare(
         `INSERT INTO gpkg_geometry_columns (table_name, column_name, geometry_type_name, srs_id, z, m)
@@ -575,6 +649,7 @@ export async function buildAnalizaGpkg(
       )
       insertGeomCol.run("parcels", "geom", "POLYGON", 3794)
       insertGeomCol.run("buildings", "geom", "POLYGON", 3794)
+      insertGeomCol.run("zces2_corridors", "geom", "POLYGON", 3794)
     } finally {
       db.close()
     }

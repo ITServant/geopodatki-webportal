@@ -347,9 +347,8 @@ describe("buildUnicodeAnalizaPdf (S33 PDF Dossier v2)", () => {
         input: Buffer.from(sumBytes),
         encoding: "utf8",
       })
-      expect(sumText).toContain(
-        "https://geopodatki.si/analiza/1735/117-1?parcels=117-1,118"
-      )
+      expect(sumText).toContain("https://geopodatki.si/analiza/1735/117-1")
+      expect(sumText).not.toContain("?parcels=")
       expect(sumText).toContain("Mestna občina Ljubljana")
     }
   })

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 import {
   parseTrailingHouseNumber,
   PhotonFallbackClient,
@@ -10,6 +12,7 @@ import {
   type SummaryPdfNrpRow,
   type SummaryPdfUtilityRow,
 } from "@itservant/mod-cadastre"
+import { getAppDb } from "@repo/db"
 import { cache } from "react"
 
 import { getGeoPool } from "./geo-db"
@@ -659,6 +662,124 @@ function normalizeParcelSt(raw: string): string {
   return decoded.includes("/") ? decoded : decoded.replaceAll("-", "/")
 }
 
+function ringsTouchOrNear(
+  a: [number, number][] | undefined,
+  b: [number, number][] | undefined,
+  toleranceM = 0.5
+): boolean {
+  if (!a || !b || a.length < 3 || b.length < 3) return true
+  for (const [ax, ay] of a) {
+    for (const [bx, by] of b) {
+      if (Math.hypot(ax - bx, ay - by) <= toleranceM) return true
+    }
+  }
+
+  return false
+}
+
+export function computeUnionDiagonalM(
+  rings: ([number, number][] | undefined)[]
+): number {
+  const pts = rings
+    .filter((r): r is [number, number][] => Array.isArray(r))
+    .flat()
+  if (pts.length < 2) return 0
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [x, y] of pts) {
+    if (x < minX) minX = x
+    if (y < minY) minY = y
+    if (x > maxX) maxX = x
+    if (y > maxY) maxY = y
+  }
+
+  return Number.isFinite(minX) ? Math.hypot(maxX - minX, maxY - minY) : 0
+}
+
+function findNextTouchingClusterIdx<
+  T extends { parcelRingD96?: [number, number][] },
+>(
+  cluster: readonly T[],
+  remaining: readonly T[],
+  maxDiagonalM: number
+): number {
+  for (const [i, candidate] of remaining.entries()) {
+    const touches = cluster.some((c) =>
+      ringsTouchOrNear(c.parcelRingD96, candidate.parcelRingD96, 1.5)
+    )
+    if (!touches) continue
+    const nextDiag = computeUnionDiagonalM([
+      ...cluster.map((c) => c.parcelRingD96),
+      candidate.parcelRingD96,
+    ])
+    if (nextDiag <= maxDiagonalM) return i
+  }
+
+  return -1
+}
+
+export function enforceClusterContiguity<
+  T extends { parcelRingD96?: [number, number][] },
+>(parcels: T[], maxDiagonalM = 2000): T[] {
+  if (parcels.length <= 1) return parcels
+  const cluster: T[] = [parcels[0]!]
+  const remaining = parcels.slice(1)
+  while (remaining.length > 0) {
+    const nextIdx = findNextTouchingClusterIdx(cluster, remaining, maxDiagonalM)
+    if (nextIdx === -1) break
+    cluster.push(remaining[nextIdx]!)
+    remaining.splice(nextIdx, 1)
+  }
+
+  return cluster
+}
+
+export function computeParcelBundleId(
+  koId: number,
+  parcelNumbers: readonly string[]
+): string {
+  const sorted = [...parcelNumbers]
+    .map((p) => p.trim())
+    .sort((a, b) => a.localeCompare(b))
+  const digest = createHash("sha256")
+    .update(`${String(koId)}:${sorted.join(",")}`)
+    .digest("hex")
+    .slice(0, 16)
+
+  return `bnd_${String(koId)}_${digest}`
+}
+
+async function persistParcelBundleId(
+  bundleId: string,
+  koId: number,
+  parcelNumbers: readonly string[],
+  unionDiagonalM: number
+): Promise<void> {
+  const appDbUrl = process.env.DATABASE_URL_APP?.trim()
+  if (!appDbUrl) return
+  try {
+    const db = getAppDb(appDbUrl) as unknown as {
+      $client?: {
+        query: (sql: string, params?: unknown[]) => Promise<unknown>
+      }
+    }
+    const sorted = [...parcelNumbers]
+      .map((p) => p.trim())
+      .sort((a, b) => a.localeCompare(b))
+    const hash = bundleId.split("_").pop() ?? bundleId
+    await db.$client?.query(
+      `INSERT INTO ops.parcel_bundle (bundle_id, ko_id, parcel_numbers, bundle_hash, union_diagonal_m)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (bundle_id) DO NOTHING`,
+      [bundleId, koId, sorted, hash, unionDiagonalM]
+    )
+  } catch {
+    // Non-fatal if ops.parcel_bundle is not migrated yet in a dev env
+  }
+}
+
 export async function getMergedFreeParcelSummary(
   koId: number,
   primaryParcel: string,
@@ -687,10 +808,14 @@ export async function getMergedFreeParcelSummary(
   if (!primaryRes) return null
   if (primaryRes.kind === "redirect") return primaryRes
 
-  const found = results.filter(
+  let found = results.filter(
     (r): r is Extract<FreeParcelSummaryResult, { kind: "found" }> =>
       r !== null && r.kind === "found"
   )
+  if (found.length <= 1) return primaryRes
+
+  // S56 Multi-Parcel Cluster Stability: enforce ST_Touches / ring contiguity & <= 2 km union diagonal
+  found = enforceClusterContiguity(found, 2000)
   if (found.length <= 1) return primaryRes
 
   const areaOfficialM2 = found.reduce((acc, s) => acc + s.areaOfficialM2, 0)
@@ -855,6 +980,18 @@ export async function getMergedFreeParcelSummary(
     if (r.natura2000) natura2000 = true
     if (!floodHazard && r.floodHazard) floodHazard = r.floodHazard
   }
+
+  const bundleId = computeParcelBundleId(
+    primaryRes.koId,
+    found.map((s) => s.parcelNumber)
+  )
+  const unionDiag = computeUnionDiagonalM(found.map((s) => s.parcelRingD96))
+  void persistParcelBundleId(
+    bundleId,
+    primaryRes.koId,
+    found.map((s) => s.parcelNumber),
+    unionDiag
+  )
 
   return {
     ...primaryRes,

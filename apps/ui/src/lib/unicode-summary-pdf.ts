@@ -273,6 +273,17 @@ function drawVectorMapBox(
 export interface UnicodeSummaryPdfExtras {
   drsvSummaryText?: string
   opnEupSummaryText?: string
+  regimesSummaryText?: string
+}
+
+export function formatFloorsSl(floors: number): string {
+  const n = Math.abs(Math.trunc(floors))
+  const mod100 = n % 100
+  if (mod100 === 1) return `${String(n)} etaža`
+  if (mod100 === 2) return `${String(n)} etaži`
+  if (mod100 === 3 || mod100 === 4) return `${String(n)} etaže`
+
+  return `${String(n)} etaž`
 }
 
 export async function buildUnicodeSummaryPdf(
@@ -356,13 +367,6 @@ export async function buildUnicodeSummaryPdf(
 
   // 3 KPI Cards
   const statusLabel = formatBoundaryStatusLabelSl(input.boundaryStatus)
-  const primaryNrp =
-    input.nrpSplit.length > 0
-      ? input.nrpSplit
-          .slice(0, 2)
-          .map((n) => `${n.code} (${formatDecimalSI(n.pct, 0)} %)`)
-          .join(", ")
-      : "V preverjanju"
   const kpiCards = [
     {
       label: "Uradna površina (GURS)",
@@ -378,12 +382,15 @@ export async function buildUnicodeSummaryPdf(
           : `Obstoječi FZ: ${formatDecimalSI(input.existingFz * 100, 1)} %`,
     },
     {
-      label: "Namenska raba (NRP)",
-      value: primaryNrp,
-      sub:
+      label: "Teren in relief",
+      value:
         input.elevM === null
-          ? "Relief: ni podatka"
-          : `Nadm. višina ${formatDecimalSI(input.elevM, 0)} m · naklon ${input.slopeDeg === null ? "—" : `${formatDecimalSI(input.slopeDeg, 1)}°`}`,
+          ? "Podatek ni na voljo"
+          : `${formatDecimalSI(input.elevM, 0)} m n. v.`,
+      sub:
+        input.slopeDeg === null
+          ? "Naklon: ni podatka"
+          : `Naklon ${formatDecimalSI(input.slopeDeg, 1)}°${input.aspect ? ` · ekspozicija ${input.aspect}` : ""}`,
     },
   ]
 
@@ -513,10 +520,11 @@ export async function buildUnicodeSummaryPdf(
   })
 
   const activeUtilities = input.utilities.filter((u) => !u.opuscenost)
-  const ctaUrl =
-    input.linkedParcels && input.linkedParcels.length > 1
-      ? `https://geopodatki.si/analiza/${String(input.koId)}/${encodeURIComponent(input.linkedParcels[0]!.parcelNumber.replaceAll("/", "-"))}?parcels=${input.linkedParcels.map((p) => encodeURIComponent(p.parcelNumber.replaceAll("/", "-"))).join(",")}`
-      : `https://geopodatki.si/analiza/${String(input.koId)}/${encodeURIComponent(input.parcelNumber.replaceAll("/", "-"))}`
+  const primaryParcelForUrl =
+    input.linkedParcels && input.linkedParcels.length > 0
+      ? input.linkedParcels[0]!.parcelNumber
+      : input.parcelNumber.split("+", 1)[0]!.trim()
+  const ctaUrl = `https://geopodatki.si/analiza/${String(input.koId)}/${encodeURIComponent(primaryParcelForUrl.replaceAll("/", "-"))}`
   const detailBlocks: { heading: string; lines: string[] }[] = []
 
   if (input.dejanskaRaba && input.dejanskaRaba.length > 0) {
@@ -538,7 +546,7 @@ export async function buildUnicodeSummaryPdf(
         const info = [
           b.typeLabel ?? "Stavba",
           b.yearBuilt ? `zgrajena ${String(b.yearBuilt)}` : null,
-          b.floors ? `${String(b.floors)} etaž` : null,
+          b.floors ? formatFloorsSl(b.floors) : null,
           b.areaM2 ? `tloris ${formatDecimalSI(b.areaM2, 0)} m²` : null,
         ]
           .filter(Boolean)
@@ -564,10 +572,13 @@ export async function buildUnicodeSummaryPdf(
   }
 
   detailBlocks.push({
-    heading: "DRSV nevarnosti, OPN / EUP in komunalna infrastruktura",
+    heading: "Varstveni režimi, OPN / EUP in komunalna infrastruktura",
     lines: [
       ...(extras?.opnEupSummaryText
         ? [`• Občinski prostorski akt (OPN / EUP): ${extras.opnEupSummaryText}`]
+        : []),
+      ...(extras?.regimesSummaryText
+        ? [`• Varstveni režimi: ${extras.regimesSummaryText}`]
         : []),
       ...(extras?.drsvSummaryText
         ? [`• Naravne nevarnosti (DRSV / GeoZS): ${extras.drsvSummaryText}`]

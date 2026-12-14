@@ -921,9 +921,24 @@ export function buildReportV4InputFromUnit(
   }
 }
 
+export interface ParcelV4RenderExtras {
+  dofPngBytes?: Uint8Array | null
+  dofBbox?: null | { minX: number; minY: number; maxX: number; maxY: number }
+  atlasBbox?: null | { minX: number; minY: number; maxX: number; maxY: number }
+  nrpPngBytes?: Uint8Array | null
+  drsvPngBytes?: Uint8Array | null
+  drsvExtraPngBytes?: Uint8Array[]
+  regimesPngBytes?: Uint8Array | null
+  regimesExtraPngBytes?: Uint8Array[]
+  zkgjiPngBytes?: Uint8Array | null
+  zkgjiFeatures?: { kind: string; coordsD96: [number, number][][] }[]
+  s55Perks?: ReportV4Input["s55Perks"]
+}
+
 export function buildReportV4InputFromParcelSummary(
   summary: GeoParcelFound,
-  elaborate: ElaborateV1
+  elaborate: ElaborateV1,
+  extras?: ParcelV4RenderExtras
 ): ReportV4Input {
   const hasBldg = (summary.buildings?.length ?? 0) > 0
   const nrpCodes = summary.nrpSplit.map((n) => n.code)
@@ -1000,6 +1015,20 @@ export function buildReportV4InputFromParcelSummary(
     buildingYear: summary.buildings?.[0]?.yearBuilt ?? null,
   })
 
+  const parcelRingsD96 = (
+    summary.linkedParcels?.length
+      ? summary.linkedParcels.map((lp) => lp.ringD96)
+      : [summary.parcelRingD96]
+  ).filter((r): r is [number, number][] => Array.isArray(r) && r.length >= 3)
+  const buildingRingsD96 = (summary.buildingRingsD96 ?? []).filter(
+    (r) => Array.isArray(r) && r.length >= 3
+  )
+  const inscribedRectD96 =
+    summary.inscribedRect?.polygonD96 &&
+    summary.inscribedRect.polygonD96.length >= 3
+      ? summary.inscribedRect.polygonD96
+      : null
+
   return {
     subjectKey: buildSubjectKey({ type: "parcel", eid: summary.eid }),
     archetype,
@@ -1020,43 +1049,75 @@ export function buildReportV4InputFromParcelSummary(
       {
         purpose: "buildability",
         titleSl: "Karta 1: Zazidljivost in včrtani pravokotnik",
-        subtitleSl: "NRP izrez",
+        subtitleSl: "NRP izrez + GURS KN",
         contentHash: `parcel-build-${summary.eid}`,
         cornerPillText: `k.o. ${summary.koName} (${String(summary.koId)}) · ${parcelLabel}`,
         datasetKey: "MNVP_OPN_NRP",
+        rasterBytes: extras?.nrpPngBytes ?? null,
+        bbox: extras?.atlasBbox ?? null,
+        parcelRingsD96,
+        buildingRingsD96,
+        inscribedRectD96,
       },
       {
         purpose: "situation",
         titleSl: "Karta 2: Katastrska situacija",
-        subtitleSl: "DOF025 + KN",
+        subtitleSl: "DOF025 + katastrske meje",
         contentHash: `parcel-sit-${summary.eid}`,
         cornerPillText: parcelLabel,
         datasetKey: "GURS_KN_PARCELE",
+        rasterBytes: extras?.dofPngBytes ?? null,
+        bbox: extras?.dofBbox ?? extras?.atlasBbox ?? null,
+        parcelRingsD96,
+        buildingRingsD96,
+        inscribedRectD96,
+        isPhotoBase: true,
       },
       {
         purpose: "utilities",
-        titleSl: "Karta 3: Infrastruktura",
-        subtitleSl: "ZKGJI vodi",
+        titleSl: "Karta 3: Gospodarska javna infrastruktura",
+        subtitleSl: "ZKGJI vodi (razdalja od meje)",
         contentHash: `parcel-util-${summary.eid}`,
         cornerPillText: "Odmiki od meje parcele (ZKGJI)",
         datasetKey: "GURS_ZKGJI",
+        rasterBytes: extras?.zkgjiPngBytes ?? null,
+        bbox: extras?.atlasBbox ?? null,
+        parcelRingsD96,
+        buildingRingsD96,
+        zkgjiFeatures: extras?.zkgjiFeatures,
       },
       {
         purpose: "heritage",
-        titleSl: "Karta 4: Varstveni režimi",
-        subtitleSl: "ZVKD / DRSV / ARSO",
+        titleSl: "Karta 4: Varstveni režimi in omejitve",
+        subtitleSl: "ZVKD / DRSV / ARSO / ZCes-2",
         contentHash: `parcel-her-${summary.eid}`,
         cornerPillText:
           unified.regimes.length > 0
             ? `${String(unified.regimes.length)} zaznanih režimov`
             : "Brez zaznanih varstvenih režimov",
         datasetKey: "ZVKD_EVRD_RNPD",
+        rasterBytes: extras?.regimesPngBytes ?? extras?.drsvPngBytes ?? null,
+        extraRasterBytes: [
+          ...(extras?.regimesExtraPngBytes ?? []),
+          ...(extras?.drsvPngBytes && extras.regimesPngBytes
+            ? [extras.drsvPngBytes]
+            : []),
+          ...(extras?.drsvExtraPngBytes ?? []),
+        ],
+        bbox: extras?.atlasBbox ?? null,
+        parcelRingsD96,
+        buildingRingsD96,
       },
     ],
     buildableRectAreaM2: summary.inscribedRect?.areaM2 ?? null,
     freeRectAreaM2: summary.inscribedRect?.areaM2 ?? null,
     buildableAreaM2: summary.areaOfficialM2,
     parcelAreaM2: summary.areaOfficialM2,
+    nrpSplit: summary.nrpSplit.map((n) => ({
+      code: n.code,
+      labelSl: n.label,
+      pct: n.pct,
+    })),
     fzPct: summary.existingFz !== null ? summary.existingFz * 100 : null,
     zkgjiDistances: summary.utilities.map((u) => ({
       labelSl: u.kind,
@@ -1074,6 +1135,7 @@ export function buildReportV4InputFromParcelSummary(
       regimes: unified.regimes,
       municipalityDecree: findMunicipalityBySlugOrName(summary.municipality),
     }),
+    s55Perks: extras?.s55Perks ?? null,
   }
 }
 
