@@ -35,6 +35,10 @@ import {
 
 import type { GeoParcelFound } from "./analiza-export-gate"
 import { getGeoPool } from "./geo-db"
+import {
+  fetchAndCacheBuildingByKoAndSt,
+  fetchAndCacheUnitByKoStDel,
+} from "./gurs-wfs"
 import type { ReportV4Input } from "./unicode-analiza-pdf"
 
 export function formatRegimeCountSl(count: number): string {
@@ -336,16 +340,30 @@ async function queryRegimesBySubjectKey(
   }
 }
 
+async function safeGeoQuery<T>(
+  pool: ReturnType<typeof getGeoPool>,
+  text: string,
+  params?: unknown[]
+): Promise<{ rows: T[] }> {
+  if (!pool) return { rows: [] }
+  try {
+    const res = await pool.query(text, params)
+
+    return { rows: res.rows as T[] }
+  } catch {
+    return { rows: [] }
+  }
+}
+
 export async function resolveBuildingSubject(
   koId: number,
   stavbaId: number,
   bundleParcelNumbers: readonly string[] = []
 ): Promise<CanonicalBuildingSubject | null> {
   const pool = getGeoPool()
-  if (!pool) return null
 
   const stavbaEid = `${String(koId)}-${String(stavbaId)}`
-  const bRes = await pool.query<{
+  const bRes = await safeGeoQuery<{
     stavba_eid: string
     parcel_eid: string
     ko_id: number
@@ -353,34 +371,43 @@ export async function resolveBuildingSubject(
     year_built: number | null
     footprint_area_m2: number | null
   }>(
+    pool,
     `SELECT stavba_eid, parcel_eid, ko_id, building_number, year_built, footprint_area_m2
      FROM cadastre.buildings
      WHERE stavba_eid = $1 OR (ko_id = $2 AND building_number = $3)
      LIMIT 1`,
     [stavbaEid, koId, stavbaId]
   )
-  const building = bRes.rows[0]
+  let building = bRes.rows[0]
+  if (!building) {
+    building =
+      (await fetchAndCacheBuildingByKoAndSt(pool, koId, stavbaId)) ?? undefined
+  }
   if (!building) return null
 
-  const pRes = await pool.query<{
-    eid: string
-    ko_name: string
-    parcel_number: string
-    municipality: string
-    area_official_m2: number
-  }>(
-    `SELECT eid, ko_name, parcel_number, municipality, area_official_m2
-     FROM cadastre.parcels
-     WHERE eid = $1
-     LIMIT 1`,
-    [building.parcel_eid]
-  )
+  const pRes = building.parcel_eid
+    ? await safeGeoQuery<{
+        eid: string
+        ko_name: string
+        parcel_number: string
+        municipality: string
+        area_official_m2: number
+      }>(
+        pool,
+        `SELECT eid, ko_name, parcel_number, municipality, area_official_m2
+         FROM cadastre.parcels
+         WHERE eid = $1
+         LIMIT 1`,
+        [building.parcel_eid]
+      )
+    : { rows: [] }
   const parcel = pRes.rows[0]
 
-  const stavbisceRes = await pool.query<{
+  const stavbisceRes = await safeGeoQuery<{
     eid: string
     area_official_m2: number
   }>(
+    pool,
     `SELECT DISTINCT p2.eid, p2.area_official_m2
      FROM cadastre.parcels p2
      JOIN cadastre.buildings b ON b.stavba_eid = $1
@@ -396,17 +423,19 @@ export async function resolveBuildingSubject(
         ? [parcel.area_official_m2]
         : []
 
-  const unitsCountRes = await pool.query<{ cnt: number }>(
+  const unitsCountRes = await safeGeoQuery<{ cnt: number }>(
+    pool,
     `SELECT count(*)::int AS cnt FROM cadastre.deli_stavb WHERE stavba_eid = $1`,
     [building.stavba_eid]
   )
   const unitsCount = unitsCountRes.rows[0]?.cnt ?? 0
 
-  const terrainRes = await pool.query<{
+  const terrainRes = await safeGeoQuery<{
     elevation_m: number | null
     slope_pct: number | null
     aspect_label: string | null
   }>(
+    pool,
     `SELECT COALESCE(elevation_m, elev_m) AS elevation_m,
             slope_deg AS slope_pct,
             aspect AS aspect_label
@@ -511,12 +540,11 @@ export async function resolveUnitSubject(
   delStavbeId: number
 ): Promise<CanonicalUnitSubject | null> {
   const pool = getGeoPool()
-  if (!pool) return null
 
   const unitEid = `${String(koId)}-${String(stavbaId)}-${String(delStavbeId)}`
   const stavbaEid = `${String(koId)}-${String(stavbaId)}`
 
-  const uRes = await pool.query<{
+  const uRes = await safeGeoQuery<{
     eid: string
     ko_id: number
     stavba_id: number
@@ -536,6 +564,7 @@ export async function resolveUnitSubject(
     prostori_completeness: "complete" | "partial" | "none"
     has_lumped_ancillary: boolean
   }>(
+    pool,
     `SELECT eid, ko_id, stavba_id, del_stavbe_id, stavba_eid, id_znak, part_type,
             floor, floor_label, area_net_m2::text, area_usable_m2::text,
             has_elevator, year_built, renovation_roof_year, renovation_facade_year,
@@ -545,10 +574,15 @@ export async function resolveUnitSubject(
      LIMIT 1`,
     [unitEid, koId, stavbaId, delStavbeId]
   )
-  const unitRow = uRes.rows[0]
+  let unitRow = uRes.rows[0]
+  if (!unitRow) {
+    unitRow =
+      (await fetchAndCacheUnitByKoStDel(pool, koId, stavbaId, delStavbeId)) ??
+      undefined
+  }
   if (!unitRow) return null
 
-  const roomsRes = await pool.query<{
+  const roomsRes = await safeGeoQuery<{
     prostor_id: string
     room_type: string
     room_label_sl: string
@@ -556,6 +590,7 @@ export async function resolveUnitSubject(
     is_ancillary: boolean
     floor_label: string | null
   }>(
+    pool,
     `SELECT prostor_id, room_type, room_label_sl, area_m2::text, is_ancillary, floor_label
      FROM cadastre.prostori
      WHERE del_stavbe_eid = $1
@@ -563,26 +598,43 @@ export async function resolveUnitSubject(
     [unitRow.eid]
   )
 
-  const bRes = await pool.query<{
+  const bRes = await safeGeoQuery<{
     stavba_eid: string
     parcel_eid: string
     year_built: number | null
     footprint_area_m2: number | null
   }>(
+    pool,
     `SELECT stavba_eid, parcel_eid, year_built, footprint_area_m2
      FROM cadastre.buildings
      WHERE stavba_eid = $1
      LIMIT 1`,
     [unitRow.stavba_eid ?? stavbaEid]
   )
-  const bldg = bRes.rows[0]
+  let bldg = bRes.rows[0]
+  if (!bldg) {
+    const fetchedBldg = await fetchAndCacheBuildingByKoAndSt(
+      pool,
+      koId,
+      stavbaId
+    )
+    if (fetchedBldg) {
+      bldg = {
+        stavba_eid: fetchedBldg.stavba_eid,
+        parcel_eid: fetchedBldg.parcel_eid,
+        year_built: fetchedBldg.year_built,
+        footprint_area_m2: fetchedBldg.footprint_area_m2,
+      }
+    }
+  }
 
-  const pRes = bldg
-    ? await pool.query<{
+  const pRes = bldg?.parcel_eid
+    ? await safeGeoQuery<{
         ko_name: string
         municipality: string
         area_official_m2: number
       }>(
+        pool,
         `SELECT ko_name, municipality, area_official_m2
          FROM cadastre.parcels
          WHERE eid = $1
@@ -592,7 +644,8 @@ export async function resolveUnitSubject(
     : { rows: [] }
   const parcel = pRes.rows[0]
 
-  const unitsCountRes = await pool.query<{ cnt: number }>(
+  const unitsCountRes = await safeGeoQuery<{ cnt: number }>(
+    pool,
     `SELECT count(*)::int AS cnt FROM cadastre.deli_stavb WHERE stavba_eid = $1`,
     [unitRow.stavba_eid ?? stavbaEid]
   )
@@ -629,7 +682,7 @@ export async function resolveUnitSubject(
   })
 
   // Load ETN sales & rentals in same ko_id (or nearby)
-  const salesRes = await pool.query<{
+  const salesRes = await safeGeoQuery<{
     external_tx_id: string
     is_market: boolean
     is_single_unit: boolean
@@ -643,6 +696,7 @@ export async function resolveUnitSubject(
     ancillary_price_eur: string | null
     contract_date: string
   }>(
+    pool,
     `SELECT external_tx_id, is_market, is_single_unit, is_non_related_party,
             building_type, statistical_district, year_built, area_usable_m2::text,
             price_eur::text, has_bundled_ancillary, ancillary_price_eur::text,
@@ -653,7 +707,7 @@ export async function resolveUnitSubject(
      LIMIT 60`,
     [koId]
   )
-  const rentalsRes = await pool.query<{
+  const rentalsRes = await safeGeoQuery<{
     external_tx_id: string
     is_market: boolean
     is_single_unit: boolean
@@ -666,6 +720,7 @@ export async function resolveUnitSubject(
     has_bundled_ancillary: boolean
     contract_date: string
   }>(
+    pool,
     `SELECT external_tx_id, is_market, is_single_unit, is_non_related_party,
             building_type, statistical_district, year_built, area_usable_m2::text,
             rent_eur_month::text, has_bundled_ancillary, contract_date::text

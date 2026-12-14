@@ -2859,3 +2859,247 @@ export async function searchGursWfsAddresses(
 
   return out
 }
+
+export interface CachedBuildingRow {
+  stavba_eid: string
+  parcel_eid: string
+  ko_id: number
+  building_number: number | null
+  year_built: number | null
+  footprint_area_m2: number | null
+}
+
+export interface CachedUnitRow {
+  eid: string
+  ko_id: number
+  stavba_id: number
+  del_stavbe_id: number
+  stavba_eid: string | null
+  id_znak: string | null
+  part_type: string
+  floor: number | null
+  floor_label: string | null
+  area_net_m2: string | null
+  area_usable_m2: string | null
+  has_elevator: boolean | null
+  year_built: number | null
+  renovation_roof_year: number | null
+  renovation_facade_year: number | null
+  renovation_windows_year: number | null
+  prostori_completeness: "complete" | "partial" | "none"
+  has_lumped_ancillary: boolean
+}
+
+function ringToMultiPolygonWkt(ring: [number, number][]): string | null {
+  if (ring.length < 3) return null
+  const closed =
+    ring[0]![0] === ring.at(-1)![0] && ring[0]![1] === ring.at(-1)![1]
+      ? ring
+      : [...ring, ring[0]!]
+  const coordsStr = closed
+    .map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`)
+    .join(", ")
+
+  return `MULTIPOLYGON(((${coordsStr})))`
+}
+
+export async function fetchAndCacheBuildingByKoAndSt(
+  pool: null | {
+    query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
+  },
+  koId: number,
+  stavbaId: number
+): Promise<CachedBuildingRow | null> {
+  const cql = `KO_ID=${String(koId)} AND ST_STAVBE=${String(stavbaId)}`
+  const url =
+    `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+    `&typeNames=SI.GURS.KN:STAVBE&CQL_FILTER=${encodeURIComponent(cql)}` +
+    `&srsName=EPSG:3794&count=1&outputFormat=application/json`
+
+  const rows = await fetchWfsJson<RawWfsBuildingFeature>(url, 4000)
+  const feat = rows[0]
+  if (!feat?.properties) return null
+
+  const p = feat.properties
+  const stavbaEid = p.EID
+    ? String(p.EID)
+    : `${String(koId)}-${String(stavbaId)}`
+  const ringD96 =
+    extractOuterRingD96(
+      (feat as { geometry?: Parameters<typeof extractOuterRingD96>[0] })
+        .geometry
+    ) ?? []
+  const geomArea = ringD96.length >= 3 ? ringAreaM2(ringD96) : 0
+  const footprintAreaM2 =
+    geomArea > 0
+      ? geomArea
+      : typeof p.BRUTO_TLORISNA_POVRSINA === "number" &&
+          p.BRUTO_TLORISNA_POVRSINA > 0
+        ? Math.round(p.BRUTO_TLORISNA_POVRSINA)
+        : null
+  const yearBuilt =
+    typeof p.LETO_IZGRADNJE === "number" && p.LETO_IZGRADNJE > 1000
+      ? p.LETO_IZGRADNJE
+      : null
+
+  let parcelEid = ""
+  const spUrl =
+    `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+    `&typeNames=SI.GURS.KN:STAVBE_PARCELE&CQL_FILTER=${encodeURIComponent(`EID_STAVBA='${stavbaEid.replaceAll("'", "''")}'`)}` +
+    `&count=1&outputFormat=application/json`
+  const spRows = await fetchWfsJson<RawStavbeParcelFeature>(spUrl, 4000)
+  if (spRows[0]?.properties?.EID_PARCELA) {
+    parcelEid = String(spRows[0].properties.EID_PARCELA)
+  }
+
+  const wkt = ringToMultiPolygonWkt(ringD96)
+  if (pool && wkt) {
+    try {
+      await pool.query(
+        `INSERT INTO cadastre.buildings (
+           stavba_eid, parcel_eid, ko_id, building_number, year_built, footprint_area_m2, geom
+         ) VALUES ($1, $2, $3, $4, $5, $6, ST_GeomFromText($7, 3794))
+         ON CONFLICT (stavba_eid) DO NOTHING`,
+        [stavbaEid, parcelEid, koId, stavbaId, yearBuilt, footprintAreaM2, wkt]
+      )
+    } catch {
+      // Best-effort cache write
+    }
+  }
+
+  return {
+    stavba_eid: stavbaEid,
+    parcel_eid: parcelEid,
+    ko_id: koId,
+    building_number: stavbaId,
+    year_built: yearBuilt,
+    footprint_area_m2: footprintAreaM2,
+  }
+}
+
+interface RawWfsDelStavbeFeature {
+  properties?: {
+    EID?: GeoFeatureId | null
+    EID_STAVBA?: GeoFeatureId | null
+    ID_ZNAK?: string | null
+    VRSTA_DELA_STAVBE_NAZIV_SL?: string | null
+    DEJANSKA_RABA_DELA_STAVBE_NAZIV_SL?: string | null
+    STEVILKA_ETAZE?: number | null
+    ETAZA_NAZIV_SL?: string | null
+    POVRSINA?: number | null
+    NETO_TLORISNA_POVRSINA?: number | null
+    UPORABNA_POVRSINA?: number | null
+    DVIGALO?: boolean | string | null
+    LETO_IZGRADNJE?: number | null
+  }
+}
+
+export async function fetchAndCacheUnitByKoStDel(
+  pool: null | {
+    query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
+  },
+  koId: number,
+  stavbaId: number,
+  delStavbeId: number
+): Promise<CachedUnitRow | null> {
+  const cql = `KO_ID=${String(koId)} AND ST_STAVBE=${String(stavbaId)} AND ST_DELA_STAVBE=${String(delStavbeId)}`
+  const url =
+    `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+    `&typeNames=SI.GURS.KN:DELI_STAVB&CQL_FILTER=${encodeURIComponent(cql)}` +
+    `&count=1&outputFormat=application/json`
+
+  const rows = await fetchWfsJson<RawWfsDelStavbeFeature>(url, 4000)
+  const feat = rows[0]
+  if (!feat?.properties) return null
+
+  const p = feat.properties
+  const eid = p.EID
+    ? String(p.EID)
+    : `${String(koId)}-${String(stavbaId)}-${String(delStavbeId)}`
+  const stavbaEid = p.EID_STAVBA
+    ? String(p.EID_STAVBA)
+    : `${String(koId)}-${String(stavbaId)}`
+  const idZnak = p.ID_ZNAK ? String(p.ID_ZNAK) : null
+  const partType = String(
+    p.DEJANSKA_RABA_DELA_STAVBE_NAZIV_SL ??
+      p.VRSTA_DELA_STAVBE_NAZIV_SL ??
+      "Stanovanje"
+  )
+  const floor = typeof p.STEVILKA_ETAZE === "number" ? p.STEVILKA_ETAZE : null
+  const floorLabel = p.ETAZA_NAZIV_SL
+    ? String(p.ETAZA_NAZIV_SL)
+    : floor !== null
+      ? `${String(floor)}. nadstropje`
+      : null
+  const areaNetNum =
+    typeof p.POVRSINA === "number"
+      ? p.POVRSINA
+      : typeof p.NETO_TLORISNA_POVRSINA === "number"
+        ? p.NETO_TLORISNA_POVRSINA
+        : null
+  const areaUsableNum =
+    typeof p.UPORABNA_POVRSINA === "number" ? p.UPORABNA_POVRSINA : areaNetNum
+  const areaNetM2 = areaNetNum !== null ? areaNetNum.toFixed(2) : null
+  const areaUsableM2 = areaUsableNum !== null ? areaUsableNum.toFixed(2) : null
+  const hasElevator =
+    p.DVIGALO === true || p.DVIGALO === "DA"
+      ? true
+      : p.DVIGALO === false || p.DVIGALO === "NE"
+        ? false
+        : null
+  const yearBuilt =
+    typeof p.LETO_IZGRADNJE === "number" && p.LETO_IZGRADNJE > 1000
+      ? p.LETO_IZGRADNJE
+      : null
+
+  if (pool) {
+    try {
+      await pool.query(
+        `INSERT INTO cadastre.deli_stavb (
+           eid, ko_id, stavba_id, del_stavbe_id, stavba_eid, id_znak,
+           part_type, floor, floor_label, area_net_m2, area_usable_m2,
+           has_elevator, year_built, prostori_completeness, has_lumped_ancillary
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'none', false)
+         ON CONFLICT (eid) DO NOTHING`,
+        [
+          eid,
+          koId,
+          stavbaId,
+          delStavbeId,
+          stavbaEid,
+          idZnak,
+          partType,
+          floor,
+          floorLabel,
+          areaNetM2,
+          areaUsableM2,
+          hasElevator,
+          yearBuilt,
+        ]
+      )
+    } catch {
+      // Best-effort cache write
+    }
+  }
+
+  return {
+    eid,
+    ko_id: koId,
+    stavba_id: stavbaId,
+    del_stavbe_id: delStavbeId,
+    stavba_eid: stavbaEid,
+    id_znak: idZnak,
+    part_type: partType,
+    floor,
+    floor_label: floorLabel,
+    area_net_m2: areaNetM2,
+    area_usable_m2: areaUsableM2,
+    has_elevator: hasElevator,
+    year_built: yearBuilt,
+    renovation_roof_year: null,
+    renovation_facade_year: null,
+    renovation_windows_year: null,
+    prostori_completeness: "none",
+    has_lumped_ancillary: false,
+  }
+}
