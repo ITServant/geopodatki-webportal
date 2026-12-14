@@ -249,3 +249,75 @@ export {
   type DeepOpnResolution,
   type OpnDecreeArticleItem,
 } from "./opn/deep-opn-resolver.js"
+export {
+  USER_BUNDLE_ADJACENT_TITLE_SL,
+  USER_BUNDLE_SCOPE_BANNER_SL,
+  buildSubjectKey,
+  computeSortedVersionedHash,
+  parseSubjectKey,
+  type ParsedSubjectKey,
+  type SubjectEntityType,
+} from "./subject/subject-key.js"
+export {
+  CLASSIFIER_VERSION,
+  NRP_CLASS_CATALOG,
+  classifyPropertyArchetype,
+  type ArchetypeClassificationResult,
+  type ArchetypeClassifierInput,
+  type NrpClassSpec,
+  type PropertyArchetype,
+} from "./classifier/archetype-classifier.js"
+export {
+  buildArchetypeHeroKpis,
+  evaluateTwoRowLegalization,
+  type ClaimMetadata,
+  type HeroKpiInput,
+  type HeroKpiItem,
+  type PermitEvidenceSource,
+  type TwoRowLegalizationResult,
+  type TwoRowLegalizationRow,
+} from "./evaluator/hero-and-permit-rules.js"
+export {
+  resolveRegimesAndMnenjedajalci,
+  type MnenjedajalecProjection,
+  type ProtectionRegimeRecord,
+  type ProtectionRegimeSeverity,
+  type ProtectionRegimeSource,
+  type UnifiedRegimesResult,
+} from "./evaluator/protection-regimes.js"
+export {
+  computeBoundaryDistanceM,
+  computeBuildableClipping,
+  pointInRingD96,
+  polygonAreaD96,
+  type BuildableClippingInput,
+  type BuildableClippingResult,
+  type NrpZonePolygonD96,
+  type PointD96,
+  type RingD96,
+} from "./geometry/buildable-clipping.js"
+export {
+  ZVETL_NOTICE_SL,
+  evaluateProstoriDegradation,
+  evaluateZvetlRisk,
+  type EvaluatedProstoriUnit,
+  type ProstoriCompleteness,
+  type ProstorRoomInput,
+  type UnitProstoriInput,
+  type ZvetlEvaluationInput,
+  type ZvetlEvaluationResult,
+} from "./evaluator/prostori-and-zvetl.js"
+export {
+  STALE_DATASET_NOTICE_SL,
+  buildDatasetProvenanceEntry,
+  computeIsStale,
+  evaluateEtnRentalComps,
+  evaluateEtnSalesComps,
+  type ConfidenceTier,
+  type DatasetKey,
+  type DatasetProvenanceEntry,
+  type DatasetProvenanceMap,
+  type EtnBandResult,
+  type EtnCompTransaction,
+  type EtnRenFallbackContext,
+} from "./evaluator/etn-and-provenance.js"

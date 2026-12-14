@@ -40,6 +40,26 @@ import {
 } from "./format-si"
 import { formatMunicipalityDisplay } from "./gurs-wfs"
 import { drawGeopodatkiVectorLogo, GP_PDF_PALETTE } from "./pdf-brand-logo"
+import { renderReportPdfV4 } from "./pdf-v4/layout-engine"
+import {
+  buildReportV4CacheKey,
+  lookupReportCache,
+  upsertReportCache,
+  type ReportCacheSqlClient,
+} from "./pdf-v4/report-cache"
+import { buildReportV4Sections } from "./pdf-v4/templates"
+import type { PdfV4BuildResult, ReportV4Input } from "./pdf-v4/types"
+import { drawWrappedLines, wrapTextToWidth } from "./pdf-v4/typography"
+
+export {
+  buildReportV4CacheKey,
+  buildReportV4Sections,
+  lookupReportCache,
+  renderReportPdfV4,
+  upsertReportCache,
+  wrapTextToWidth,
+}
+export type { PdfV4BuildResult, ReportCacheSqlClient, ReportV4Input }
 
 export interface PartnerBrandPdfConfig {
   mode: "standard" | "co_brand" | "white_label"
@@ -905,35 +925,40 @@ export async function buildUnicodeAnalizaPdf(
     color: accentColor,
   })
   cy -= 28
-  cover.drawText(
-    sanitizePdfText(
-      formatParcelNo(
-        elaborate.parcel.koName,
-        elaborate.parcel.koId,
-        elaborate.parcel.parcelNumber
-      )
-    ),
-    {
-      x: margin,
-      y: cy,
-      size: 20,
-      font: bold,
-      color: textDark,
-    }
+  const heroTitleText = sanitizePdfText(
+    formatParcelNo(
+      elaborate.parcel.koName,
+      elaborate.parcel.koId,
+      elaborate.parcel.parcelNumber
+    )
   )
-  cy -= 21
-  cover.drawText(
-    sanitizePdfText(
-      `${formatMunicipalityDisplay(elaborate.parcel.municipality)} · EID: ${elaborate.parcel.eid}`
-    ),
-    {
-      x: margin,
-      y: cy,
-      size: 10.5,
-      font: regular,
-      color: textMuted,
-    }
+  const heroTitleLines = wrapTextToWidth(heroTitleText, bold, 19, maxWidth)
+  cy = drawWrappedLines(cover, heroTitleLines, {
+    x: margin,
+    topY: cy,
+    font: bold,
+    size: 19,
+    lineHeight: 23,
+    color: textDark,
+  })
+  cy -= 4
+  const muniSubtitleText = sanitizePdfText(
+    `${formatMunicipalityDisplay(elaborate.parcel.municipality)} · EID: ${elaborate.parcel.eid}`
   )
+  const muniSubtitleLines = wrapTextToWidth(
+    muniSubtitleText,
+    regular,
+    10.5,
+    maxWidth
+  )
+  cy = drawWrappedLines(cover, muniSubtitleLines, {
+    x: margin,
+    topY: cy,
+    font: regular,
+    size: 10.5,
+    lineHeight: 14,
+    color: textMuted,
+  })
   cy -= 17
   cover.drawText(
     `Datum izdelave: ${dateTimeSl} · Koordinatni sistem: D96/TM (EPSG:3794)`,
@@ -2218,28 +2243,36 @@ export async function buildUnicodeAnalizaPdf(
       })
       headerTextX = margin + 14
     }
-    p.drawText(
-      sanitizePdfText(
-        `${runningBrand} · k. o. ${elaborate.parcel.koName} / parcela ${elaborate.parcel.parcelNumber}`
-      ),
-      {
-        x: headerTextX,
-        y: pageHeight - 28,
-        size: 7.5,
-        font: bold,
-        color: textMuted,
-      }
+    const eidText = `EID: ${elaborate.parcel.eid}`
+    const eidW = regular.widthOfTextAtSize(eidText, 7.5)
+    const headerMaxW = pageWidth - margin - headerTextX - eidW - 12
+    const headerLeftText = sanitizePdfText(
+      `${runningBrand} · k. o. ${elaborate.parcel.koName} / parcela ${elaborate.parcel.parcelNumber}`
     )
-    p.drawText(`EID: ${elaborate.parcel.eid}`, {
-      x: pageWidth - margin - 130,
-      y: pageHeight - 28,
+    const headerLines = wrapTextToWidth(
+      headerLeftText,
+      bold,
+      7.5,
+      headerMaxW
+    ).slice(0, 2)
+    drawWrappedLines(p, headerLines, {
+      x: headerTextX,
+      topY: pageHeight - 22,
+      font: bold,
+      size: 7.5,
+      lineHeight: 9.5,
+      color: textMuted,
+    })
+    p.drawText(eidText, {
+      x: pageWidth - margin - eidW,
+      y: pageHeight - 22,
       size: 7.5,
       font: regular,
       color: textMuted,
     })
     p.drawLine({
-      start: { x: margin, y: pageHeight - 34 },
-      end: { x: pageWidth - margin, y: pageHeight - 34 },
+      start: { x: margin, y: pageHeight - 36 },
+      end: { x: pageWidth - margin, y: pageHeight - 36 },
       thickness: 0.5,
       color: borderGray,
     })
@@ -2257,8 +2290,10 @@ export async function buildUnicodeAnalizaPdf(
       font: regular,
       color: textMuted,
     })
-    p.drawText(`Stran ${String(idx + 1)} od ${String(totalPages)}`, {
-      x: pageWidth - margin - 72,
+    const pageFooterText = `Stran ${String(idx + 1)} od ${String(totalPages)}`
+    const pageFooterW = bold.widthOfTextAtSize(pageFooterText, 7.5)
+    p.drawText(pageFooterText, {
+      x: pageWidth - margin - pageFooterW,
       y: 23,
       size: 7.5,
       font: bold,
@@ -2275,4 +2310,50 @@ export async function buildUnicodeAnalizaPdf(
     .digest("hex")
 
   return { pdfBytes, contentHash }
+}
+
+/**
+ * S52.2 Composable 3-Pass PDF v4 Entrypoint with content-addressed cadastre.report_cache.
+ */
+export async function buildReportPdfV4(
+  input: ReportV4Input,
+  options?: {
+    cacheDb?: ReportCacheSqlClient | null
+    artifactKeyPrefix?: string
+  }
+): Promise<
+  PdfV4BuildResult & { cacheHit: boolean; cachedArtifactKey: string | null }
+> {
+  const fonts = await loadFontBytes()
+  if (!fonts) {
+    throw new Error("DejaVuSans font bytes not found for PDF v4 rendering")
+  }
+
+  const { sections } = buildReportV4Sections(input)
+  const cacheKey = buildReportV4CacheKey(
+    input,
+    sections.map((s) => s.id)
+  )
+  const existing = await lookupReportCache(options?.cacheDb, cacheKey)
+
+  const rendered = await renderReportPdfV4(input, fonts)
+
+  const artifactKey =
+    existing?.artifactKey ??
+    `${options?.artifactKeyPrefix ?? "reports/v4"}/${input.subjectKey}/${rendered.contentHash.slice(0, 16)}.pdf`
+
+  if (!existing && options?.cacheDb) {
+    await upsertReportCache(
+      options.cacheDb,
+      cacheKey,
+      artifactKey,
+      rendered.contentHash
+    )
+  }
+
+  return {
+    ...rendered,
+    cacheHit: existing !== null,
+    cachedArtifactKey: artifactKey,
+  }
 }

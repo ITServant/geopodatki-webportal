@@ -170,7 +170,7 @@ All design shifts between v1.0 and v1.1 are recorded as formal Architectural Dec
   2. Implement a **3-pass layout engine**:
      - _Pass 1:_ Plan map viewports and render/fetch deterministic map snapshots (`content_hash`).
      - _Pass 2:_ Measure block and section heights with `keepWithNext` and `minFillRatio >= 0.20`.
-     - _Pass 3:_ Render final PDF pages with clean headers/footers (wrapped/truncated parcel lists, exact `"Stran X od Y"`).
+     - _Pass 3:_ Render final PDF pages with clean headers/footers (width-measured multi-line `wrapTextToWidth` wrapping on Page 1 hero titles, running headers `parcela ... | EID: ...`, and map corner pills across all **12 mestne občine** so long merged parcel lists never clip or overflow the right page margin; exact `"Stran X od Y"` with pre-encoded digits `0-9`).
        2a. **Long-table and Appendix A rule:** A table row (one regime record) is atomic and never splits across pages. A regime table renders at most its first 3 records inline plus a line _"in N več, glej Dodatek A"_; the remainder goes to **Appendix A**, the last section before the sources page. If the final page would fall below `minFillRatio`, Pass 2 first pulls the last block back onto the previous page by reducing inter-block spacing within a fixed bound, then merges Appendix A with the sources page. All of this is decided in Pass 2 from pinned font metrics, with no randomness. Map cards have a fixed aspect ratio and never resize with table height.
   3. Enforce CI-tested invariants `INV-01`..`INV-09`:
      - `INV-01`: `freeRect.area <= fullRect.area`
