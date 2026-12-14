@@ -15,19 +15,25 @@ import {
   type VatRateOption,
 } from "@/lib/izracun-math"
 
+function parseDecimalSI(raw: string): number {
+  const cleaned = raw.trim().replaceAll(/\s+/g, "").replace(",", ".")
+  if (!cleaned) return 0
+  const parsed = Number(cleaned)
+
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0
+}
+
 export function IzracunClient() {
   const [parcelLabel, setParcelLabel] = useState<string | null>(null)
-  const [landPriceEur, setLandPriceEur] = useState(120_000)
-  const [areaM2, setAreaM2] = useState(600)
-  const [fiInput, setFiInput] = useState("0.40")
-  const [btpM2, setBtpM2] = useState(220)
-  const [netFactorPct, setNetFactorPct] = useState(
-    DEFAULT_NET_TO_GROSS_FACTOR_PCT
-  )
-  const [buildCostPerM2, setBuildCostPerM2] = useState(1850)
-  const [utilityContributionEur, setUtilityContributionEur] = useState(14_000)
-  const [designSupervisionEur, setDesignSupervisionEur] = useState(18_000)
-  const [salePricePerM2, setSalePricePerM2] = useState(3200)
+  const [landPriceInput, setLandPriceInput] = useState("")
+  const [areaInput, setAreaInput] = useState("")
+  const [fiInput, setFiInput] = useState("")
+  const [btpInput, setBtpInput] = useState("")
+  const [netFactorInput, setNetFactorInput] = useState("")
+  const [buildCostInput, setBuildCostInput] = useState("")
+  const [utilityContributionInput, setUtilityContributionInput] = useState("")
+  const [designSupervisionInput, setDesignSupervisionInput] = useState("")
+  const [salePriceInput, setSalePriceInput] = useState("")
   const [vatRatePct, setVatRatePct] = useState<VatRateOption>(9.5)
 
   useEffect(() => {
@@ -38,22 +44,24 @@ export function IzracunClient() {
 
     if (!rawArea && !rawFi && !rawLabel) return
 
-    const parsedArea = rawArea ? Number(rawArea) : NaN
+    const parsedArea = rawArea ? Number(rawArea.replace(",", ".")) : NaN
     const parsedFi = rawFi ? Number(rawFi.replace(",", ".")) : NaN
 
     const rafId = requestAnimationFrame(() => {
       const nextArea =
         Number.isFinite(parsedArea) && parsedArea > 0
           ? Math.round(parsedArea)
-          : 600
+          : 0
       if (Number.isFinite(parsedArea) && parsedArea > 0) {
-        setAreaM2(nextArea)
+        setAreaInput(String(nextArea))
       }
       if (Number.isFinite(parsedFi) && parsedFi > 0) {
-        setFiInput(String(parsedFi))
-        const maxBtp = computeMaxPermissibleBtpM2(nextArea, parsedFi)
-        if (maxBtp !== null) {
-          setBtpM2(maxBtp)
+        setFiInput(String(parsedFi).replace(".", ","))
+        if (nextArea > 0) {
+          const maxBtp = computeMaxPermissibleBtpM2(nextArea, parsedFi)
+          if (maxBtp !== null) {
+            setBtpInput(String(maxBtp))
+          }
         }
       }
       if (rawLabel?.trim()) {
@@ -66,9 +74,20 @@ export function IzracunClient() {
     }
   }, [])
 
-  const parsedFi = Number(fiInput.replace(",", "."))
-  const effectiveFi =
-    Number.isFinite(parsedFi) && parsedFi > 0 ? parsedFi : null
+  const landPriceEur = parseDecimalSI(landPriceInput)
+  const areaM2 = parseDecimalSI(areaInput)
+  const parsedFi = parseDecimalSI(fiInput)
+  const effectiveFi = parsedFi > 0 ? parsedFi : null
+  const btpM2 = parseDecimalSI(btpInput)
+  const parsedNetFactor = parseDecimalSI(netFactorInput)
+  const netFactorPct =
+    netFactorInput.trim() === ""
+      ? DEFAULT_NET_TO_GROSS_FACTOR_PCT
+      : Math.min(100, Math.max(10, parsedNetFactor))
+  const buildCostPerM2 = parseDecimalSI(buildCostInput)
+  const utilityContributionEur = parseDecimalSI(utilityContributionInput)
+  const designSupervisionEur = parseDecimalSI(designSupervisionInput)
+  const salePricePerM2 = parseDecimalSI(salePriceInput)
 
   const result = calculateIzracun({
     landPriceEur,
@@ -143,12 +162,13 @@ export function IzracunClient() {
               Cena zemljišča (EUR)
             </span>
             <input
-              type="number"
-              min={0}
-              value={landPriceEur}
+              type="text"
+              inputMode="decimal"
+              value={landPriceInput}
               onChange={(e) => {
-                setLandPriceEur(Number(e.target.value) || 0)
+                setLandPriceInput(e.target.value)
               }}
+              placeholder="0,00"
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-[var(--gp-ink)]"
             />
             <span className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">
@@ -161,12 +181,13 @@ export function IzracunClient() {
               Površina parcele (m²)
             </span>
             <input
-              type="number"
-              min={1}
-              value={areaM2}
+              type="text"
+              inputMode="decimal"
+              value={areaInput}
               onChange={(e) => {
-                setAreaM2(Number(e.target.value) || 1)
+                setAreaInput(e.target.value)
               }}
+              placeholder="0"
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-[var(--gp-ink)]"
             />
             <span className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">
@@ -201,13 +222,14 @@ export function IzracunClient() {
               <TermHint term="BTP">Načrtovana BTP (m²)</TermHint>
             </span>
             <input
-              type="number"
-              min={0}
+              type="text"
+              inputMode="decimal"
               aria-label="Načrtovana BTP (m²)"
-              value={btpM2}
+              value={btpInput}
               onChange={(e) => {
-                setBtpM2(Number(e.target.value) || 0)
+                setBtpInput(e.target.value)
               }}
+              placeholder="0"
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-[var(--gp-ink)]"
             />
             <span className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">
@@ -220,14 +242,13 @@ export function IzracunClient() {
               Delež neto prodajne površine (%)
             </span>
             <input
-              type="number"
-              min={10}
-              max={100}
-              value={netFactorPct}
+              type="text"
+              inputMode="decimal"
+              value={netFactorInput}
               onChange={(e) => {
-                const raw = Number(e.target.value) || 82
-                setNetFactorPct(Math.min(100, Math.max(10, raw)))
+                setNetFactorInput(e.target.value)
               }}
+              placeholder={String(DEFAULT_NET_TO_GROSS_FACTOR_PCT)}
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-[var(--gp-ink)]"
             />
             <span className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">
@@ -241,12 +262,13 @@ export function IzracunClient() {
               Gradbeni strošek (EUR/m² BTP)
             </span>
             <input
-              type="number"
-              min={0}
-              value={buildCostPerM2}
+              type="text"
+              inputMode="decimal"
+              value={buildCostInput}
               onChange={(e) => {
-                setBuildCostPerM2(Number(e.target.value) || 0)
+                setBuildCostInput(e.target.value)
               }}
+              placeholder="0,00"
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-[var(--gp-ink)]"
             />
             <span className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">
@@ -259,12 +281,13 @@ export function IzracunClient() {
               Komunalni prispevek in dajatve (EUR)
             </span>
             <input
-              type="number"
-              min={0}
-              value={utilityContributionEur}
+              type="text"
+              inputMode="decimal"
+              value={utilityContributionInput}
               onChange={(e) => {
-                setUtilityContributionEur(Number(e.target.value) || 0)
+                setUtilityContributionInput(e.target.value)
               }}
+              placeholder="0,00"
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-[var(--gp-ink)]"
             />
             <span className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">
@@ -277,12 +300,13 @@ export function IzracunClient() {
               Projektna dokumentacija in nadzor (DGD/PZI/nadzor, EUR)
             </span>
             <input
-              type="number"
-              min={0}
-              value={designSupervisionEur}
+              type="text"
+              inputMode="decimal"
+              value={designSupervisionInput}
               onChange={(e) => {
-                setDesignSupervisionEur(Number(e.target.value) || 0)
+                setDesignSupervisionInput(e.target.value)
               }}
+              placeholder="0,00"
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-[var(--gp-ink)]"
             />
             <span className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">
@@ -295,12 +319,13 @@ export function IzracunClient() {
               Pričakovana prodajna cena (EUR/m² neto, brez DDV)
             </span>
             <input
-              type="number"
-              min={0}
-              value={salePricePerM2}
+              type="text"
+              inputMode="decimal"
+              value={salePriceInput}
               onChange={(e) => {
-                setSalePricePerM2(Number(e.target.value) || 0)
+                setSalePriceInput(e.target.value)
               }}
+              placeholder="0,00"
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-[var(--gp-ink)]"
             />
             <span className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">

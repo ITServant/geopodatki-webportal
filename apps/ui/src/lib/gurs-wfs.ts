@@ -198,6 +198,13 @@ export function formatUtilityOperatorLabel(
   if (/^[A-Z]{1,4}\s+ZKGJI$/i.test(trimmed)) {
     return "Javni upravljavec (ZKGJI)"
   }
+  // Hide raw internal ZKGJI / GURS entity codes (e.g. KING..., GJI-12345)
+  if (
+    /^KING[A-Z0-9_-]*$/i.test(trimmed) ||
+    /^[A-Z]{2,6}[-_]?\d{3,}$/i.test(trimmed)
+  ) {
+    return "Javni upravljavec"
+  }
 
   return trimmed
 }

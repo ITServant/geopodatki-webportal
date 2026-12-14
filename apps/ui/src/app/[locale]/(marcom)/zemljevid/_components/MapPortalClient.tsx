@@ -56,6 +56,7 @@ import {
   formatDecimalSI,
   formatEur,
   formatMunicipalityDisplay,
+  formatParcelsCountSl,
 } from "@/lib/format-si"
 import type {
   BuildingSummaryItem,
@@ -2718,13 +2719,13 @@ export function MapPortalClient({
 
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+              <h2 className="text-lg font-semibold tracking-tight whitespace-nowrap text-[var(--gp-ink)]">
                 Parcela{" "}
-                <span className="gp-num">{matchedParcel.parcelNumber}</span> ·{" "}
-                {formatMunicipalityDisplay(matchedParcel.municipality)}
+                <span className="gp-num">{matchedParcel.parcelNumber}</span>
               </h2>
               <p className="text-xs text-[var(--gp-ink-muted)]">
-                Katastrska občina {matchedParcel.koName}
+                {formatMunicipalityDisplay(matchedParcel.municipality)} · k.o.{" "}
+                {matchedParcel.koName} ({String(matchedParcel.koId)})
               </p>
             </div>
 
@@ -2786,12 +2787,7 @@ export function MapPortalClient({
               <span>
                 Stavbišče obsega{" "}
                 <span className="font-semibold">
-                  {matchedLinkedParcels.length === 2
-                    ? "2 parceli"
-                    : matchedLinkedParcels.length === 3 ||
-                        matchedLinkedParcels.length === 4
-                      ? `${String(matchedLinkedParcels.length)} parcele`
-                      : `${String(matchedLinkedParcels.length)} parcel`}
+                  {formatParcelsCountSl(matchedLinkedParcels.length)}
                 </span>{" "}
                 ({matchedLinkedParcels.map((p) => p.parcelNumber).join(", ")}) ·
                 Skupaj{" "}
@@ -2957,7 +2953,7 @@ export function MapPortalClient({
             </p>
             {matchedUtilities.length > 0 ? (
               <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-[var(--gp-ink-muted)]">
-                {matchedUtilities.slice(0, 4).map((u) => (
+                {matchedUtilities.map((u) => (
                   <span key={u.kind} className="inline-flex items-center gap-1">
                     {u.kind === "Vodovod" ? (
                       <Droplets
@@ -3049,7 +3045,7 @@ export function MapPortalClient({
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 font-medium text-[var(--gp-ink)]">
                     <TermHint term="Boniteta">Boniteta</TermHint>:{" "}
                     <span className="gp-num font-semibold">
-                      {String(matchedBonitete[0]?.boniteta ?? "")}
+                      {String(matchedBonitete[0]?.boniteta ?? "")} / 100
                     </span>
                   </span>
                 ) : null}
@@ -3075,27 +3071,38 @@ export function MapPortalClient({
                   ? matchedParcel.nrpSplit
                       .map(
                         (s) =>
-                          `${s.code} (${formatDecimalSI(s.pct, Number.isSafeInteger(s.pct) ? 0 : 1)} %)`
+                          `${s.code}${s.label ? ` · ${s.label}` : ""} (${formatDecimalSI(s.pct, Number.isSafeInteger(s.pct) ? 0 : 1)} %)`
                       )
                       .join(", ")
                   : "V preverjanju (občinski akt)"}
               </p>
               <p className="gp-num">
-                D96/TM (EPSG:3794): E{" "}
-                {formatDecimalSI(matchedParcel.centroidD96TM[0], 2)} · N{" "}
-                {formatDecimalSI(matchedParcel.centroidD96TM[1], 2)}
+                D96/TM (EPSG:3794):{" "}
+                <span className="whitespace-nowrap">
+                  E {formatDecimalSI(matchedParcel.centroidD96TM[0], 2)}
+                </span>{" "}
+                ·{" "}
+                <span className="whitespace-nowrap">
+                  N {formatDecimalSI(matchedParcel.centroidD96TM[1], 2)}
+                </span>
               </p>
             </div>
           </details>
 
-          {/* Honest Free Actions */}
+          {/* Paid-First CTA Hierarchy */}
           <div className="flex flex-col gap-2">
+            <Link
+              href={analizaHref}
+              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2 text-center text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+            >
+              Odprite poročilo ali CAD (od {formatEur(14.9)})
+            </Link>
             <Link
               href={povzetekHref}
               onClick={() => {
                 setIsNavigatingPovzetek(true)
               }}
-              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2 text-center text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+              className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-4 py-2 text-center text-sm font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-bg)]"
             >
               {isNavigatingPovzetek ? (
                 <>
@@ -3130,7 +3137,9 @@ export function MapPortalClient({
                 className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-1.5 text-center text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface)]"
               >
                 <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Odprite profil stavbe ({String(matchedBuildings[0].stStavbe)})
+                {matchedBuildings.length > 1
+                  ? `Odprite profila stavb (${String(matchedBuildings.length)})`
+                  : `Odprite profil stavbe (${String(matchedBuildings[0].stStavbe)})`}
               </Link>
             ) : null}
           </div>
@@ -3180,8 +3189,8 @@ export function MapPortalClient({
               </li>
             </ul>
             <p className="gp-num text-[11px] font-medium text-[var(--gp-ink-muted)]">
-              Na voljo od {formatEur(dxfPriceEur)} · celoten paket{" "}
-              {formatEur(bundlePriceEur)}
+              Za projektante: CAD paket od {formatEur(dxfPriceEur)} · celoten
+              paket {formatEur(bundlePriceEur)}
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-0.5">
               <Link
@@ -3650,164 +3659,104 @@ export function MapPortalClient({
             aria-label="Interaktivni katastrski zemljevid Slovenije"
           />
 
-          {/* Floating Top-Center Map Hint Pill */}
-          {matchedParcel === null &&
-          pendingLocation === null &&
-          !isResolvingParcel ? (
-            <div className="pointer-events-none absolute top-16 left-1/2 z-20 hidden -translate-x-1/2 md:block">
-              <div className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)]/90 px-4 py-1.5 text-xs font-medium text-[var(--gp-ink)] shadow-sm backdrop-blur-md">
-                Kliknite parcelo na zemljevidu za brezplačen vpogled
-              </div>
-            </div>
-          ) : null}
-
-          {/* Top Map Toolbar: 4 Mode Pills + Multi-Parcel Merge */}
-          <div className="pointer-events-none absolute top-3 right-3 left-3 z-20 flex flex-wrap items-center justify-between gap-2">
-            <div className="pointer-events-auto w-full md:hidden">
-              <AddressOmnibox
-                mode="map"
-                initialQuery={searchInputQuery}
-                onSelectSuggestion={handleSelectSuggestion}
-                onSubmitQuery={(q) => {
-                  setMatchedParcel(null)
-                  setMatchedBuildings(null)
-                  setHouseSearchError(null)
-                  setSearchInputQuery(q)
-                  setPendingLocation({ label: q, coords: null })
-                  setSheetState("peek")
-                }}
-              />
-              {renderHouseNumberSubBar()}
-            </div>
-
-            <div
-              role="group"
-              aria-label="Sloji zemljevida"
-              className={`gp-map-overlay pointer-events-auto inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm ${
-                isMapMoving ? "" : "backdrop-blur-md"
-              }`}
-            >
-              <Layers
-                className="mx-1.5 h-4 w-4 text-[var(--gp-ink-muted)]"
-                aria-hidden="true"
-              />
-              {MAP_MODES.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  aria-pressed={mapMode === m.id}
-                  onClick={() => {
-                    setMapMode(m.id)
-                  }}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                    mapMode === m.id
-                      ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
-                      : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              aria-pressed={mergeMode}
-              onClick={() => {
-                if (mergeMode) {
-                  setMergeMode(false)
-                  setShowMergedSummary(false)
-                  setMergedParcels([])
-                  syncSelectedFeatureStates([])
-                } else {
-                  if (matchedParcel) {
-                    const seeded: MergedParcelItem = {
-                      id: Number.isFinite(Number(matchedParcel.eid))
-                        ? Number(matchedParcel.eid)
-                        : matchedParcel.eid,
-                      ko: String(matchedParcel.koId),
-                      st: matchedParcel.parcelNumber,
-                      area: matchedParcel.areaOfficialM2,
-                      buildingFootprintM2:
-                        matchedBuildings?.reduce(
-                          (acc, b) => acc + (b.areaM2 ?? 0),
-                          0
-                        ) ?? 0,
-                    }
-                    setMergedParcels([seeded])
-                    setShowMergedSummary(true)
+          {/* Top Map Overlay Stack (responsive flex-col prevents 110-125% zoom collisions) */}
+          <div className="pointer-events-none absolute top-3 right-3 left-3 z-20 flex flex-col gap-2">
+            {/* Top Map Toolbar: 4 Mode Pills + Multi-Parcel Merge */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="pointer-events-auto w-full md:hidden">
+                <AddressOmnibox
+                  mode="map"
+                  initialQuery={searchInputQuery}
+                  onSelectSuggestion={handleSelectSuggestion}
+                  onSubmitQuery={(q) => {
+                    setMatchedParcel(null)
+                    setMatchedBuildings(null)
+                    setHouseSearchError(null)
+                    setSearchInputQuery(q)
+                    setPendingLocation({ label: q, coords: null })
                     setSheetState("peek")
-                  }
-                  setMergeMode(true)
-                }
-              }}
-              className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
-                mergeMode
-                  ? "border-[var(--gp-accent-strong)] bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
-                  : "gp-map-overlay border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
-              }`}
-            >
-              <Combine className="h-3.5 w-3.5" aria-hidden="true" />
-              Združi parcele
-            </button>
-
-            <div
-              ref={extraLayersRef}
-              className="gp-map-overlay pointer-events-auto relative flex items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm"
-            >
-              <div className="flex max-w-[420px] items-center gap-1 overflow-x-auto sm:max-w-none">
-                {DRSV_OVERLAYS.slice(0, 2).map((ov) => {
-                  const active = isDrsvActive(ov.id)
-
-                  return (
-                    <button
-                      key={ov.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        toggleDrsvOverlay(ov.id)
-                      }}
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition ${
-                        active
-                          ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
-                          : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                      }`}
-                    >
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: ov.swatch }}
-                        aria-hidden="true"
-                      />
-                      {ov.label}
-                    </button>
-                  )
-                })}
+                  }}
+                />
+                {renderHouseNumberSubBar()}
               </div>
-              <button
-                type="button"
-                aria-expanded={extraLayersOpen}
-                onClick={() => {
-                  setExtraLayersOpen((prev) => !prev)
-                }}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                  activeDrsvOverlays.landslide || activeDrsvOverlays.seismic
-                    ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
-                    : "text-[var(--gp-ink)] hover:bg-[var(--gp-surface-muted)]"
+
+              <div
+                role="group"
+                aria-label="Sloji zemljevida"
+                className={`gp-map-overlay pointer-events-auto inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm ${
+                  isMapMoving ? "" : "backdrop-blur-md"
                 }`}
               >
-                Dodatni sloji
-                {(activeDrsvOverlays.landslide ? 1 : 0) +
-                  (activeDrsvOverlays.seismic ? 1 : 0) >
-                0 ? (
-                  <span className="py-0.2 rounded-full bg-white/20 px-1.5 text-[10px]">
-                    {(activeDrsvOverlays.landslide ? 1 : 0) +
-                      (activeDrsvOverlays.seismic ? 1 : 0)}
-                  </span>
-                ) : null}
+                <Layers
+                  className="mx-1.5 h-4 w-4 text-[var(--gp-ink-muted)]"
+                  aria-hidden="true"
+                />
+                {MAP_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-pressed={mapMode === m.id}
+                    onClick={() => {
+                      setMapMode(m.id)
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                      mapMode === m.id
+                        ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
+                        : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                aria-pressed={mergeMode}
+                onClick={() => {
+                  if (mergeMode) {
+                    setMergeMode(false)
+                    setShowMergedSummary(false)
+                    setMergedParcels([])
+                    syncSelectedFeatureStates([])
+                  } else {
+                    if (matchedParcel) {
+                      const seeded: MergedParcelItem = {
+                        id: Number.isFinite(Number(matchedParcel.eid))
+                          ? Number(matchedParcel.eid)
+                          : matchedParcel.eid,
+                        ko: String(matchedParcel.koId),
+                        st: matchedParcel.parcelNumber,
+                        area: matchedParcel.areaOfficialM2,
+                        buildingFootprintM2:
+                          matchedBuildings?.reduce(
+                            (acc, b) => acc + (b.areaM2 ?? 0),
+                            0
+                          ) ?? 0,
+                      }
+                      setMergedParcels([seeded])
+                      setShowMergedSummary(true)
+                      setSheetState("peek")
+                    }
+                    setMergeMode(true)
+                  }
+                }}
+                className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
+                  mergeMode
+                    ? "border-[var(--gp-accent-strong)] bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
+                    : "gp-map-overlay border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
+                }`}
+              >
+                <Combine className="h-3.5 w-3.5" aria-hidden="true" />
+                Združi parcele
               </button>
-              {extraLayersOpen ? (
-                <div className="absolute top-full right-0 z-40 mt-1.5 w-60 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1.5 shadow-lg">
-                  {DRSV_OVERLAYS.slice(2).map((ov) => {
+
+              <div
+                ref={extraLayersRef}
+                className="gp-map-overlay pointer-events-auto relative flex items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm"
+              >
+                <div className="flex max-w-[420px] items-center gap-1 overflow-x-auto sm:max-w-none">
+                  {DRSV_OVERLAYS.slice(0, 2).map((ov) => {
                     const active = isDrsvActive(ov.id)
 
                     return (
@@ -3818,61 +3767,128 @@ export function MapPortalClient({
                         onClick={() => {
                           toggleDrsvOverlay(ov.id)
                         }}
-                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition ${
                           active
                             ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
-                            : "text-[var(--gp-ink)] hover:bg-[var(--gp-surface-muted)]"
+                            : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
                         }`}
                       >
-                        <span className="inline-flex items-center gap-2">
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: ov.swatch }}
-                            aria-hidden="true"
-                          />
-                          {ov.label}
-                        </span>
-                        <span className="text-[10px] opacity-80">
-                          {active ? "Vklopljeno" : "Izklopljeno"}
-                        </span>
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: ov.swatch }}
+                          aria-hidden="true"
+                        />
+                        {ov.label}
                       </button>
                     )
                   })}
                 </div>
+                <button
+                  type="button"
+                  aria-expanded={extraLayersOpen}
+                  onClick={() => {
+                    setExtraLayersOpen((prev) => !prev)
+                  }}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                    activeDrsvOverlays.landslide || activeDrsvOverlays.seismic
+                      ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
+                      : "text-[var(--gp-ink)] hover:bg-[var(--gp-surface-muted)]"
+                  }`}
+                >
+                  Dodatni sloji
+                  {(activeDrsvOverlays.landslide ? 1 : 0) +
+                    (activeDrsvOverlays.seismic ? 1 : 0) >
+                  0 ? (
+                    <span className="py-0.2 rounded-full bg-white/20 px-1.5 text-[10px]">
+                      {(activeDrsvOverlays.landslide ? 1 : 0) +
+                        (activeDrsvOverlays.seismic ? 1 : 0)}
+                    </span>
+                  ) : null}
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${
+                      extraLayersOpen ? "rotate-180" : ""
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+                {extraLayersOpen ? (
+                  <div className="absolute top-full right-0 z-40 mt-1.5 w-60 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1.5 shadow-lg">
+                    {DRSV_OVERLAYS.slice(2).map((ov) => {
+                      const active = isDrsvActive(ov.id)
+
+                      return (
+                        <button
+                          key={ov.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            toggleDrsvOverlay(ov.id)
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                            active
+                              ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
+                              : "text-[var(--gp-ink)] hover:bg-[var(--gp-surface-muted)]"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: ov.swatch }}
+                              aria-hidden="true"
+                            />
+                            {ov.label}
+                          </span>
+                          <span className="text-[10px] opacity-80">
+                            {active ? "Vklopljeno" : "Izklopljeno"}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            {/* Secondary Overlay Row: Floating Hint, Merge Banner, Loading Status */}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {matchedParcel === null &&
+              pendingLocation === null &&
+              !isResolvingParcel ? (
+                <div className="hidden rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)]/90 px-4 py-1.5 text-xs font-medium text-[var(--gp-ink)] shadow-sm backdrop-blur-md md:block">
+                  Kliknite parcelo na zemljevidu za brezplačen vpogled
+                </div>
+              ) : null}
+
+              {mergeMode ? (
+                <div className="gp-map-overlay pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[var(--gp-accent)]/40 bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-ink)] shadow-md backdrop-blur-md">
+                  <Combine
+                    className="h-3.5 w-3.5 text-[var(--gp-accent)]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Kliknite sosednje parcele za združitev (
+                    {String(mergedParcels.length)}/5)
+                  </span>
+                </div>
+              ) : null}
+
+              {isResolvingParcel || isPreparingPdf ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="gp-map-overlay inline-flex items-center gap-2 rounded-full border border-[var(--gp-accent)]/40 bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-ink)] shadow-md backdrop-blur-md"
+                >
+                  <span
+                    className="h-2 w-2 animate-pulse rounded-full bg-[var(--gp-accent)]"
+                    aria-hidden="true"
+                  />
+                  {isPreparingPdf
+                    ? "Pripravljam dokument ..."
+                    : "Pridobivam podatke GURS..."}
+                </div>
               ) : null}
             </div>
           </div>
-
-          {mergeMode ? (
-            <div className="pointer-events-none absolute top-16 left-1/2 z-30 -translate-x-1/2">
-              <div className="gp-map-overlay pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[var(--gp-accent)]/40 bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-ink)] shadow-md backdrop-blur-md">
-                <Combine
-                  className="h-3.5 w-3.5 text-[var(--gp-accent)]"
-                  aria-hidden="true"
-                />
-                <span>
-                  Kliknite sosednje parcele za združitev (
-                  {String(mergedParcels.length)}/5)
-                </span>
-              </div>
-            </div>
-          ) : null}
-
-          {isResolvingParcel || isPreparingPdf ? (
-            <div
-              role="status"
-              aria-live="polite"
-              className="gp-map-overlay pointer-events-none absolute top-16 right-4 z-30 inline-flex items-center gap-2 rounded-full border border-[var(--gp-accent)]/40 bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-ink)] shadow-md backdrop-blur-md"
-            >
-              <span
-                className="h-2 w-2 animate-pulse rounded-full bg-[var(--gp-accent)]"
-                aria-hidden="true"
-              />
-              {isPreparingPdf
-                ? "Pripravljam dokument ..."
-                : "Pridobivam podatke GURS..."}
-            </div>
-          ) : null}
 
           <MapLayerLegend
             mapMode={mapMode}

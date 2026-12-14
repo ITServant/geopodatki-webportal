@@ -44,7 +44,7 @@ export const metadata: Metadata = {
 
 const CUTOFF_STATUS_SL: Record<"proposed" | "enacted" | "superseded", string> =
   {
-    proposed: "predlagani rok (GZ-1C EPA 0256-X)",
+    proposed: "predlagani rok (GZ-1C)",
     enacted: "veljavni rok (GZ-1C)",
     superseded: "nadomeščeni rok",
   }
@@ -179,22 +179,22 @@ export default async function AnalizaPage({
 
   const unlockOptions = [
     {
-      sku: "dxf_only",
-      title: "CAD paket (DXF in GPKG)",
-      price: priceBySku.get("dxf_only") ?? 9.9,
-      desc: "AutoCAD R2018 DXF v EPSG:3794 (D96/TM) in GPKG s 100 m kontekstnim pasom.",
-    },
-    {
       sku: "pdf_report",
       title: "Poročilo o nepremičnini",
       price: priceBySku.get("pdf_report") ?? 14.9,
-      desc: "GZ-1C analiza legalizacije, OPN pravila s citati, mnenjedajalci in varna opozorila.",
+      desc: "EIz, ZCes-2 cestni varovalni pasovi, PVGIS sončni potencial, ARSO hrup, eVRD, ETN in zakonite predkupne pravice 212 občin.",
     },
     {
       sku: "bundle_pdf_dxf",
       title: "Celoten paket (Poročilo, DXF in GPKG)",
       price: priceBySku.get("bundle_pdf_dxf") ?? 19.9,
-      desc: "Prihranek 4,90 €. Velja tudi za združeno gradbeno parcelo do 5 parcel.",
+      desc: "PDF poročilo + AutoCAD DXF + GPKG s 100 m kontekstnim pasom.",
+    },
+    {
+      sku: "dxf_only",
+      title: "CAD paket (DXF in GPKG)",
+      price: priceBySku.get("dxf_only") ?? 9.9,
+      desc: "AutoCAD R2018 DXF v EPSG:3794 (D96/TM) in GPKG s 100 m kontekstnim pasom.",
     },
     {
       sku: "bundle_deep_opn",

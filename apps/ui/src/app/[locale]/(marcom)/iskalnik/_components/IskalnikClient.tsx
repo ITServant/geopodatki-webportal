@@ -36,6 +36,10 @@ export interface CriteriaResult {
 const NRP_OPTIONS = [
   { value: "", label: "Vsa zemljišča" },
   { value: "SS", label: "Stanovanjska (SS)" },
+  {
+    value: "SSse",
+    label: "SSse – splošne enodružinske stanovanjske površine",
+  },
   { value: "SK", label: "Podeželsko naselje (SK)" },
   { value: "CU", label: "Mešana (CU/CD)" },
   { value: "K", label: "Kmetijska (K1/K2)" },
@@ -170,7 +174,7 @@ export function IskalnikClient({
               onChange={(e) => {
                 setLocation(e.target.value)
               }}
-              placeholder="Npr. Ljubljana, Vič ali 1736"
+              placeholder="Občina ali k.o. (npr. Vič, 1723)"
               className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)]"
             />
           </label>
@@ -202,7 +206,7 @@ export function IskalnikClient({
                 onChange={(e) => {
                   setCustomNrp(e.target.value)
                 }}
-                placeholder="Npr. SSse"
+                placeholder="Koda NRP"
                 className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)]"
               />
             </label>
@@ -216,7 +220,7 @@ export function IskalnikClient({
               onChange={(e) => {
                 setMinArea(e.target.value)
               }}
-              placeholder="Npr. 400"
+              placeholder="Min. m²"
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)]"
             />
           </label>
@@ -229,7 +233,7 @@ export function IskalnikClient({
               onChange={(e) => {
                 setMaxArea(e.target.value)
               }}
-              placeholder="Npr. 2000"
+              placeholder="Maks. m²"
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)]"
             />
           </label>
@@ -283,7 +287,7 @@ export function IskalnikClient({
               onChange={(e) => {
                 setMaxSlope(e.target.value)
               }}
-              placeholder="Npr. 15"
+              placeholder="Maks. °"
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)]"
             />
           </label>
@@ -296,7 +300,7 @@ export function IskalnikClient({
               onChange={(e) => {
                 setMinRectW(e.target.value)
               }}
-              placeholder="Npr. 12"
+              placeholder="Min. m"
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)]"
             />
           </label>

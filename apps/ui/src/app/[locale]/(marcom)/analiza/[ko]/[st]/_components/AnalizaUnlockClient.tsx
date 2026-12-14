@@ -278,15 +278,18 @@ export function AnalizaUnlockClient({
     }
   }
 
+  const mainUnlockOptions = unlockOptions.filter((o) => o.sku !== "dxf_only")
+  const dxfOption = unlockOptions.find((o) => o.sku === "dxf_only") ?? null
+
   return (
     <div className="space-y-6">
       {/* Package Cards */}
       <section
         role="radiogroup"
         aria-label="Izbira paketa za analizo parcele"
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
       >
-        {unlockOptions.map((item) => {
+        {mainUnlockOptions.map((item) => {
           const selected = item.sku === selectedSku
 
           return (
@@ -334,6 +337,53 @@ export function AnalizaUnlockClient({
         })}
       </section>
 
+      {dxfOption ? (
+        <div
+          role="radio"
+          aria-checked={dxfOption.sku === selectedSku}
+          tabIndex={0}
+          onClick={() => {
+            setSelectedSku(dxfOption.sku)
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" && e.key !== " ") return
+            e.preventDefault()
+            setSelectedSku(dxfOption.sku)
+          }}
+          className={`gp-price flex cursor-pointer flex-col justify-between gap-4 rounded-xl border p-4 transition sm:flex-row sm:items-center ${
+            dxfOption.sku === selectedSku
+              ? "border-[var(--gp-accent-strong)] bg-[var(--gp-surface)] ring-2 ring-[var(--gp-accent-strong)]/25"
+              : "border-[var(--gp-line)] bg-[var(--gp-surface)] hover:border-[var(--gp-accent)]"
+          }`}
+        >
+          <div className="space-y-1">
+            <p className="font-mono text-[11px] font-semibold tracking-wide text-[var(--gp-ink-muted)] uppercase">
+              Za projektante in geodete
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-bold text-[var(--gp-ink)]">
+                {dxfOption.title}
+              </h2>
+              <span className="gp-num text-lg font-bold text-[var(--gp-ink)]">
+                {formatEur(dxfOption.price)}
+              </span>
+            </div>
+            <p className="text-xs text-[var(--gp-ink-muted)]">
+              {dxfOption.desc}
+            </p>
+          </div>
+          <span
+            className={`inline-flex shrink-0 justify-center rounded-full px-4 py-2 text-sm font-semibold transition ${
+              dxfOption.sku === selectedSku
+                ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
+                : "border border-[var(--gp-line-control)] bg-[var(--gp-bg)] text-[var(--gp-ink)]"
+            }`}
+          >
+            {dxfOption.sku === selectedSku ? "Izbrano" : "Izberite paket"}
+          </span>
+        </div>
+      ) : null}
+
       {/* Promo Code + Checkout Box */}
       <section className="grid gap-6 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 md:grid-cols-2">
         {/* Promo Code */}
@@ -358,7 +408,7 @@ export function AnalizaUnlockClient({
               onChange={(e) => {
                 setPromoCode(e.target.value)
               }}
-              placeholder="npr. BETA-2026"
+              placeholder="Vnesite promocijsko kodo"
               aria-label="Promocijska koda"
               className="min-w-0 flex-1 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
             />

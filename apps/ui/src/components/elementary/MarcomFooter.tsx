@@ -2,13 +2,24 @@ import { Logo } from "@/components/brand/Logo"
 import { Link } from "@/lib/navigation"
 
 const REGISTRY_LINKS = [
-  { href: "/pravno/viri#gurs-kn", label: "GURS Kataster nepremičnin (KN)" },
-  { href: "/pravno/viri#gurs-rpe", label: "GURS Register prostorskih enot" },
-  { href: "/pravno/viri#mnvp-pis", label: "MNVP PIS (NRP_OPN)" },
-  { href: "/pravno/viri#gurs-zkgji", label: "GURS ZKGJI (komunalni vodi)" },
-  { href: "/pravno/viri#mkgp-gerk", label: "MKGP GERK (relief in naklon)" },
-  { href: "/pravno/viri#drsv-geozs", label: "DRSV / ARSO in GeoZS" },
-  { href: "/pravno/viri#mk-evrd", label: "MK / ZVKD eVRD in OPN" },
+  { href: "/pravno/viri#gurs-kn", label: "GURS (KN, RPE, ETN, REN, ZKGJI)" },
+  { href: "/pravno/viri#mnvp-pis", label: "MNVP (PIS, NRP, OPN / OPPN)" },
+  {
+    href: "/pravno/viri#drsv-geozs",
+    label: "DRSV & ARSO (vode, narava, hrup)",
+  },
+  {
+    href: "/pravno/viri#mk-evrd",
+    label: "MK / ZVKD (kulturna dediščina eVRD)",
+  },
+  {
+    href: "/pravno/viri#mkgp-gerk",
+    label: "MKGP & ZGS (GERK, boniteta, gozdovi)",
+  },
+  {
+    href: "/pravno/viri#mope-drsi-pvgis",
+    label: "MOPE, DRSI / DARS & EU JRC (EIz, ceste, PVGIS)",
+  },
 ] as const
 
 const TOOL_LINKS = [
@@ -84,7 +95,7 @@ export function MarcomFooter() {
               </span>
               <Link
                 href="/kontakt"
-                className="font-medium text-[var(--gp-accent)] underline-offset-4 hover:underline"
+                className="font-medium text-[var(--gp-ink)] underline-offset-4 hover:text-[var(--gp-accent)] hover:underline"
               >
                 Kontakt
               </Link>
@@ -93,7 +104,7 @@ export function MarcomFooter() {
               </span>
               <Link
                 href="/predlogi"
-                className="font-medium text-[var(--gp-accent)] underline-offset-4 hover:underline"
+                className="font-medium text-[var(--gp-ink)] underline-offset-4 hover:text-[var(--gp-accent)] hover:underline"
               >
                 Predlogi
               </Link>

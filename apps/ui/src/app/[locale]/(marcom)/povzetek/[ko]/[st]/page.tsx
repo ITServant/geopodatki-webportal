@@ -16,7 +16,11 @@ import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { PreemptionRightsCard } from "@/components/report/PreemptionRightsCard"
 import { TermHint } from "@/components/ui/TermHint"
 import { buildParcelReportFromSummary } from "@/lib/analiza-export-gate"
-import { formatAreaM2, formatDecimalSI } from "@/lib/format-si"
+import {
+  formatAreaM2,
+  formatDecimalSI,
+  formatFloorsCountSl,
+} from "@/lib/format-si"
 import {
   getFreeParcelSummary,
   getMergedFreeParcelSummary,
@@ -331,14 +335,31 @@ export default async function FreeParcelSummaryPage({
               Dejanska raba zemljišča (GURS KN)
             </h2>
             <ul className="space-y-1.5 text-sm text-[var(--gp-ink-muted)]">
-              {result.dejanskaRaba.map((dr) => (
-                <li key={dr.label} className="flex justify-between gap-2">
-                  <span>{dr.label}</span>
-                  <span className="gp-num font-semibold text-[var(--gp-ink)]">
-                    {formatDecimalSI(dr.pct, 1)} % ({formatAreaM2(dr.areaM2)})
-                  </span>
-                </li>
-              ))}
+              {result.dejanskaRaba.map((dr) => {
+                const rawLower = dr.label.toLowerCase()
+                const clarifiedLabel =
+                  rawLower === "pozidano zemljišče" ||
+                  rawLower === "pozidano zemljisce"
+                    ? "Pozidano zemljišče (tloris stavb)"
+                    : rawLower === "stavbno zemljišče" ||
+                        rawLower === "nepozidano stavbno zemljišče" ||
+                        rawLower === "funkcionalno zemljišče" ||
+                        rawLower.includes("posejena")
+                      ? "Nepozidano stavbno / funkcionalno zemljišče"
+                      : dr.label
+
+                return (
+                  <li
+                    key={`${clarifiedLabel}-${String(dr.pct)}`}
+                    className="flex justify-between gap-2"
+                  >
+                    <span>{clarifiedLabel}</span>
+                    <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                      {formatDecimalSI(dr.pct, 1)} % ({formatAreaM2(dr.areaM2)})
+                    </span>
+                  </li>
+                )
+              })}
             </ul>
           </section>
         ) : null}
@@ -389,7 +410,7 @@ export default async function FreeParcelSummaryPage({
                       </span>
                       {b.typeLabel ? ` · ${b.typeLabel}` : ""}
                       {b.yearBuilt ? ` · leto ${String(b.yearBuilt)}` : ""}
-                      {b.floors ? ` · ${String(b.floors)} etaž` : ""}
+                      {b.floors ? ` · ${formatFloorsCountSl(b.floors)}` : ""}
                       {b.areaM2 ? ` · ${formatAreaM2(b.areaM2)}` : ""}
                     </li>
                   ))}
@@ -496,7 +517,9 @@ export default async function FreeParcelSummaryPage({
                   href={`/stavba/${String(result.koId)}/${encodeURIComponent(result.buildings[0].stStavbe)}`}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--gp-accent)] hover:underline"
                 >
-                  Odprite profil stavbe ({result.buildings[0].stStavbe}) →
+                  {result.buildings.length > 1
+                    ? `Odprite profila stavb (${String(result.buildings.length)}) →`
+                    : `Odprite profil stavbe (${result.buildings[0].stStavbe}) →`}
                 </Link>
               </div>
             ) : null}
@@ -564,55 +587,68 @@ export default async function FreeParcelSummaryPage({
         ) : null}
 
         <section className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-bold text-[var(--gp-ink)]">
-                Naravne nevarnosti (DRSV / ARSO / GeoZS)
-              </h2>
-              <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5 text-xs font-semibold text-[var(--gp-ink-muted)]">
-                {spatialExtras.drsvHazards.length > 0
-                  ? `${String(spatialExtras.drsvHazards.length)} slojev`
-                  : "Brez zaznanih slojev"}
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-2 text-xs">
-              {[
-                {
-                  label: "Poplavna nevarnost DRSV",
-                  active:
-                    spatialExtras.drsvHazards.some(
-                      (h) => h.domain === "flood" && h.severityRank >= 1
-                    ) ||
-                    (Boolean(result.regimes?.floodHazard) &&
-                      result.regimes?.floodHazard !== "ni_poplav"),
-                },
-                {
-                  label: "Vodovarstvena območja (VVO)",
-                  active:
-                    spatialExtras.drsvHazards.some(
-                      (h) => h.domain === "water_protection"
-                    ) || Boolean(result.regimes?.waterProtectionVvo),
-                },
-                {
-                  label: "Plazovitost GeoZS",
-                  active: spatialExtras.drsvHazards.some(
-                    (h) => h.domain === "landslide" && h.severityRank >= 1
-                  ),
-                },
-              ].map((item) => (
-                <span
-                  key={item.label}
-                  className={`inline-flex items-center rounded-full border px-3 py-1 font-medium ${
-                    item.active
-                      ? "border-[var(--gp-status-warn)]/40 bg-[var(--gp-status-warn)]/10 text-[var(--gp-ink)]"
-                      : "border-[var(--gp-line)] bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)]"
-                  }`}
-                >
-                  {item.label}: {item.active ? "Zaznano" : "Ni zaznano"}
-                </span>
-              ))}
-            </div>
-          </div>
+          {(() => {
+            const hazardItems = [
+              {
+                label: "Poplavna nevarnost DRSV",
+                active:
+                  spatialExtras.drsvHazards.some(
+                    (h) => h.domain === "flood" && h.severityRank >= 1
+                  ) ||
+                  (Boolean(result.regimes?.floodHazard) &&
+                    result.regimes?.floodHazard !== "ni_poplav"),
+              },
+              {
+                label: "Vodovarstvena območja (VVO)",
+                active:
+                  spatialExtras.drsvHazards.some(
+                    (h) => h.domain === "water_protection"
+                  ) || Boolean(result.regimes?.waterProtectionVvo),
+              },
+              {
+                label: "Plazovitost GeoZS",
+                active: spatialExtras.drsvHazards.some(
+                  (h) => h.domain === "landslide" && h.severityRank >= 1
+                ),
+              },
+            ]
+            const activeHazardCount = hazardItems.filter((h) => h.active).length
+            const badgeText =
+              activeHazardCount === 0
+                ? "Brez zaznanih slojev"
+                : activeHazardCount === 1
+                  ? "1 zaznan"
+                  : activeHazardCount === 2
+                    ? "2 zaznani"
+                    : `${String(activeHazardCount)} zaznani`
+
+            return (
+              <div className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold text-[var(--gp-ink)]">
+                    Naravne nevarnosti (DRSV / ARSO / GeoZS)
+                  </h2>
+                  <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5 text-xs font-semibold text-[var(--gp-ink-muted)]">
+                    {badgeText}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2 text-xs">
+                  {hazardItems.map((item) => (
+                    <span
+                      key={item.label}
+                      className={`inline-flex items-center rounded-full border px-3 py-1 font-medium ${
+                        item.active
+                          ? "border-[var(--gp-status-warn)]/40 bg-[var(--gp-status-warn)]/10 text-[var(--gp-ink)]"
+                          : "border-[var(--gp-line)] bg-[var(--gp-surface-muted)] text-[var(--gp-ink-muted)]"
+                      }`}
+                    >
+                      {item.label}: {item.active ? "Zaznano" : "Ni zaznano"}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )
+          })()}
 
           <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
             <h2 className="text-lg font-bold text-[var(--gp-ink)]">

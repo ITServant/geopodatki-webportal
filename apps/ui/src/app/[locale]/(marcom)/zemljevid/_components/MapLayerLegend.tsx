@@ -149,7 +149,7 @@ const OVERLAY_LEGENDS: {
   {
     key: "landslide",
     section: {
-      title: "Terensko preverjeni plazovi (GeoZS)",
+      title: "Plazovitost GeoZS",
       items: [
         { label: "2019", color: "#FF0000" },
         { label: "2020–2023", color: "#55FF00" },
@@ -162,7 +162,7 @@ const OVERLAY_LEGENDS: {
   {
     key: "seismic",
     section: {
-      title: "Potresna nevarnost (ARSO)",
+      title: "Potresna nevarnost ARSO",
       items: [
         { label: "< 0,10 g", color: "#FEF9C3" },
         { label: "0,10–0,15 g", color: "#FDE047" },

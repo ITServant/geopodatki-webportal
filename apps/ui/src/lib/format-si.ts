@@ -160,25 +160,43 @@ export function formatEur(amount: number): string {
   return `${formatter.format(amount)} €`
 }
 
-/** Format building count with proper Slovenian singular/dual/plural declension. */
-export function formatBuildingsCountSl(count: number): string {
+/** Format count with proper Slovenian singular/dual/3-4/5+ declension. */
+export function formatCountSl(
+  count: number,
+  forms: readonly [singular: string, dual: string, few: string, many: string]
+): string {
   const abs = Math.abs(Math.trunc(count))
   const mod100 = abs % 100
   const mod10 = abs % 10
 
   if (mod100 === 1 || (mod10 === 1 && mod100 !== 11)) {
-    return `${String(count)} stavba`
+    return `${String(count)} ${forms[0]}`
   }
   if (mod100 === 2 || (mod10 === 2 && mod100 !== 12)) {
-    return `${String(count)} stavbi`
+    return `${String(count)} ${forms[1]}`
   }
   if (
     mod100 === 3 ||
     mod100 === 4 ||
     ((mod10 === 3 || mod10 === 4) && mod100 !== 13 && mod100 !== 14)
   ) {
-    return `${String(count)} stavbe`
+    return `${String(count)} ${forms[2]}`
   }
 
-  return `${String(count)} stavb`
+  return `${String(count)} ${forms[3]}`
+}
+
+/** Format parcel count with proper Slovenian singular/dual/plural declension. */
+export function formatParcelsCountSl(count: number): string {
+  return formatCountSl(count, ["parcela", "parceli", "parcele", "parcel"])
+}
+
+/** Format building count with proper Slovenian singular/dual/plural declension. */
+export function formatBuildingsCountSl(count: number): string {
+  return formatCountSl(count, ["stavba", "stavbi", "stavbe", "stavb"])
+}
+
+/** Format floor count with proper Slovenian singular/dual/plural declension. */
+export function formatFloorsCountSl(count: number): string {
+  return formatCountSl(count, ["etaža", "etaži", "etaže", "etaž"])
 }

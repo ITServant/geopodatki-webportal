@@ -43,13 +43,16 @@ export function CenikTabbedView({
   const isApartmentCheckout = archetypeParam === "STANOVANJE"
 
   const visibleConsumerItems = sortedConsumerItems.filter((item) => {
-    if (item.sku === "summary_free") return false
+    if (item.sku === "summary_free" || item.sku === "dxf_only") return false
     if (isApartmentCheckout) {
-      return item.sku === "pdf_report"
+      return item.sku === "pdf_report" || item.sku === "pdf_report_investor"
     }
 
-    return true
+    return item.sku !== "pdf_report_investor"
   })
+  const dxfOnlyItem = !isApartmentCheckout
+    ? (sortedConsumerItems.find((item) => item.sku === "dxf_only") ?? null)
+    : null
 
   const [activeTab, setActiveTab] = useState<CenikTab>(initialTab)
   const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">(
@@ -166,8 +169,8 @@ export function CenikTabbedView({
               aria-label="Plačljivi paketi za zasebnike"
               className={`grid grid-cols-1 gap-6 pt-3 ${
                 isApartmentCheckout
-                  ? "mx-auto max-w-md"
-                  : "md:grid-cols-2 lg:grid-cols-4"
+                  ? "mx-auto max-w-3xl md:grid-cols-2"
+                  : "md:grid-cols-2 lg:grid-cols-3"
               }`}
             >
               {visibleConsumerItems.map((item) => {
@@ -175,8 +178,8 @@ export function CenikTabbedView({
                 const isPdfReport = item.sku === "pdf_report"
                 const featuresToShow = isPdfReport
                   ? [
-                      "Pokriva parcele, hiše in stanovanja (etažna lastnina)",
-                      "ETN primerljivi posli, ZVKD kulturna dediščina, ZVEtL, EI in GZ-1/GZ-1C",
+                      "EIz, ZCes-2 cestni varovalni pasovi, PVGIS sončni potencial in ARSO hrup",
+                      "eVRD kulturna dediščina, ETN primerljivi posli in predkupne pravice 212 občin",
                       ...item.featuresSl,
                     ]
                   : item.featuresSl
@@ -248,6 +251,35 @@ export function CenikTabbedView({
                 )
               })}
             </div>
+
+            {dxfOnlyItem ? (
+              <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 shadow-sm">
+                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                  <div className="space-y-1">
+                    <p className="font-mono text-[11px] font-semibold tracking-wide text-[var(--gp-ink-muted)] uppercase">
+                      Za projektante in geodete
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-semibold text-[var(--gp-ink)]">
+                        {dxfOnlyItem.nameSl}
+                      </h3>
+                      <span className="gp-num rounded-full border border-[var(--gp-line)] bg-[var(--gp-bg)] px-2.5 py-0.5 text-xs font-bold text-[var(--gp-ink)]">
+                        {formatEur(dxfOnlyItem.amountEur)} / parcelo
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--gp-ink-muted)]">
+                      {dxfOnlyItem.featuresSl.join(" · ")}
+                    </p>
+                  </div>
+                  <Link
+                    href={`/?sku=${dxfOnlyItem.sku}`}
+                    className="inline-flex shrink-0 justify-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-5 py-2 text-sm font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+                  >
+                    Izberite na zemljevidu
+                  </Link>
+                </div>
+              </div>
+            ) : null}
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs text-[var(--gp-ink-muted)]">
               <span>Vas zanima, kako izgleda plačljivo poročilo?</span>
