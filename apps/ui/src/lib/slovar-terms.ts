@@ -395,4 +395,68 @@ export const SLOVAR_TERMS: readonly SlovarTerm[] = [
     summary:
       "Oddaljenost najbližjega postajališča avtobusnega ali železniškega prometa v minutah hoje in povprečno število dnevnih odhodov iz Nacionalne točke dostopa (NAP).",
   },
+  {
+    id: "etazna-lastnina-del-stavbe",
+    term: "Etažna lastnina / del stavbe",
+    title: "Etažna lastnina in del stavbe (DELI_STAVB)",
+    category: "Kataster in geodezija",
+    summary:
+      "Lastnina posameznega dela stavbe (stanovanja ali poslovnega prostora) ter solastnina skupnih delov. V GURS katastru nepremičnin se vsak del stavbe vodi z lastno številko dela stavbe in ID znakom.",
+  },
+  {
+    id: "zvetl-funkcionalno-zemljisce",
+    term: "ZVEtL",
+    title: "Funkcionalno / pripadajoče zemljišče (ZVEtL)",
+    category: "Zakonodaja in postopki",
+    summary:
+      "Zemljišče, ki je bilo namenjeno redni rabi večstanovanjske stavbe (dvorišče, parkirišče, dostop), vendar pri starejših blokih (1945–1991) v katastru ali zemljiški knjigi še ni vpisano kot pripadajoče zemljišče po ZVEtL.",
+  },
+  {
+    id: "etn-evidenca-trga",
+    term: "ETN",
+    title: "Evidenca trga nepremičnin (ETN)",
+    category: "Poslovanje in plačila",
+    summary:
+      "Javna evidenca realiziranih kupoprodajnih in najemnih poslov pri GURS (CC BY 4.0). Uporablja se za informativne cenovne in najemne razpone (mediana in IQR €/m²) ob strogem vzorčnem pragu.",
+  },
+  {
+    id: "energetska-izkaznica-ei",
+    term: "EI (Energetska izkaznica)",
+    title: "Energetska izkaznica stavbe ali dela stavbe (EI)",
+    category: "Kataster in geodezija",
+    summary:
+      "Javna listina s podatki o energijski učinkovitosti stavbe ali posameznega stanovanja (razredi od A1 do G), obvezna pri prodaji ali oddaji v najem.",
+  },
+  {
+    id: "evrd-esd-spomenik",
+    term: "eVRD / EŠD",
+    title: "eVRD in EŠD (spomenik in vplivno območje)",
+    category: "Vode, narava in varstva",
+    summary:
+      "Evidenčna številka dediščine (EŠD) v registru eVRD/RNPD pri Ministrstvu za kulturo. Razlikuje med razglašenim kulturnim spomenikom (strožji režim in predkupna pravica) ter vplivnim območjem.",
+  },
+  {
+    id: "domneva-150-gz1-vs-gz1c",
+    term: "Domneva GD/UD (150. čl. GZ-1)",
+    title: "Domneva GD/UD po 150. členu GZ-1 in legalizacija po GZ-1C",
+    category: "Zakonodaja in postopki",
+    summary:
+      "Dva medsebojno izključujoča režima za starejše stavbe pred letom 2006 brez digitalnega zapisa dovoljenja: domneva izdanega GD/UD (150. čl. GZ-1) ali legalizacija objekta daljšega obstoja (146.a čl. GZ-1C).",
+  },
+  {
+    id: "gradbena-parcela-egraditev",
+    term: "Gradbena parcela (eGraditev)",
+    title: "Gradbena parcela (eGraditev)",
+    category: "Prostorsko načrtovanje (OPN)",
+    summary:
+      "Parcela ali sklop parcel, ki ga investitor določi v postopku eGraditev za potrebe gradnje in redne rabe stavbe. V poročilu se uporabniško izbrane sosednje parcele vedno ločijo od uradne katastrske stavbe.",
+  },
+  {
+    id: "zakonita-predkupna-pravica",
+    term: "Zakonita predkupna pravica",
+    title: "Zakonita predkupna pravica (ZUreP-3, ZKZ, ZG, ZVKD-1)",
+    category: "Zakonodaja in postopki",
+    summary:
+      "Zakonska obveznost prodajalca, da pred prodajo nepremičnino ponudi upravičencu: občini (ZUreP-3), kmetom/Skladu KZG (ZKZ 23. čl.), RS/ZGS (ZG 47. čl.), Ministrstvu za kulturo (ZVKD-1 62. čl.), RS/MOP (ZON 87. čl.) ali RS za vodna zemljišča (ZV-1 16. čl.).",
+  },
 ]

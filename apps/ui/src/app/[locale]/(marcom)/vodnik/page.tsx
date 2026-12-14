@@ -6,6 +6,7 @@ import { setRequestLocale } from "next-intl/server"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { Link } from "@/lib/navigation"
+import { safeJsonLd } from "@/lib/safe-json-ld"
 
 export const metadata: Metadata = {
   title: "Vodnik po predpisih in katastru | geopodatki.si",
@@ -65,6 +66,22 @@ const VODNIK_GUIDES = [
       "Javno objavljene formule in uteži za Gradbeni potencial, Komunalno opremljenost in Okoljsko varnost ter pojasnilo ETN (n ≥ 5, CC BY 4.0), priključnih pasov ZKGJI, Valhalla, LiDAR in AKOS virov.",
     updatedAt: "13. 12. 2026",
   },
+  {
+    slug: "nakup-stanovanja-v-bloku-etn-zvetl-prenova-in-potresna-varnost",
+    title:
+      "Kaj preveriti pred nakupom stanovanja v bloku (ETN, ZVEtL, prenova in potresna varnost)",
+    description:
+      "Praktični vodnik za kupce etažne lastnine: uporabna površina DELI_STAVB in PROSTORI, 4 pogoji za ZVEtL, obnove ovoja, potresne ere in 3-stopenjski ETN razponi.",
+    updatedAt: "14. 12. 2026",
+  },
+  {
+    slug: "gradnja-prenova-in-predkupna-pravica-zvkd-evrd",
+    title:
+      "Gradnja, prenova in predkupna pravica na območju kulturne dediščine (ZVKD in eVRD)",
+    description:
+      "Razlika med kulturnim spomenikom in vplivnim območjem (EŠD), obvezni mnenjedajalci ZVKD ter zakonita predkupna pravica po ZVKD-1, ZUreP-3, ZKZ in ZG.",
+    updatedAt: "14. 12. 2026",
+  },
 ] as const
 
 export default async function VodnikIndexPage({
@@ -75,8 +92,25 @@ export default async function VodnikIndexPage({
   const { locale } = await params
   setRequestLocale(locale)
 
+  const faqJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: VODNIK_GUIDES.map((g) => ({
+      "@type": "Question",
+      name: g.title,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: g.description,
+      },
+    })),
+  }
+
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(faqJsonLd) }}
+      />
       <MarcomHeader />
       <main className="mx-auto max-w-[1440px] space-y-8 px-4 py-8 sm:px-6 lg:px-8">
         <div className="pt-2">

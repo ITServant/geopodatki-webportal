@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react"
 
+import {
+  CodelistsOverviewCard,
+  useCodelistsOverview,
+} from "@/components/CodelistsOverviewCard"
 import type { TenantRow } from "@/components/CommandCenterClient"
 import { LegalizationRegimesPanel } from "@/components/LegalizationRegimesPanel"
 import {
@@ -267,6 +271,7 @@ export function OpsConsolePanel({
   const [orderFeedback, setOrderFeedback] = useState<string | null>(null)
 
   // Contacts
+  const codelistsData = useCodelistsOverview()
   const [contacts, setContacts] = useState<ContactMessageItem[]>([])
   const [unreadContactsCount, setUnreadContactsCount] = useState<number>(0)
   const [contactStatusFilter, setContactStatusFilter] = useState<string>("all")
@@ -1370,6 +1375,7 @@ export function OpsConsolePanel({
                 <option value="podatki_opn">Podatki / OPN</option>
                 <option value="pravno_gdpr">Pravno / GDPR</option>
                 <option value="tehnicno">Tehnično</option>
+                <option value="predlog">Predlog</option>
               </select>
               <input
                 type="search"
@@ -1413,9 +1419,16 @@ export function OpsConsolePanel({
                         <span className="font-semibold text-[var(--gp-ink)]">
                           {c.full_name}
                         </span>
-                        <span className="rounded border border-[var(--gp-border)] px-2 py-0.5 font-mono text-[10px]">
-                          {CONTACT_STATUS_LABELS[c.status]}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {c.category === "predlog" ? (
+                            <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+                              Predlog
+                            </span>
+                          ) : null}
+                          <span className="rounded border border-[var(--gp-border)] px-2 py-0.5 font-mono text-[10px]">
+                            {CONTACT_STATUS_LABELS[c.status]}
+                          </span>
+                        </div>
                       </div>
                       <p className="mt-1 truncate font-medium text-[var(--gp-ink-muted)]">
                         {c.subject}
@@ -1621,6 +1634,7 @@ export function OpsConsolePanel({
         {tab === "opn_rules" ? (
           <div className="mt-4 space-y-8">
             <LegalizationRegimesPanel />
+            <CodelistsOverviewCard data={codelistsData} />
             <div className="border-t border-[var(--gp-border)] pt-6">
               <OpnRulesTabPanel />
             </div>
@@ -1731,6 +1745,34 @@ export function OpsConsolePanel({
                 Nalagam Umami analitiko...
               </p>
             )}
+
+            <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
+              <div className="mb-2 font-mono text-[var(--gp-ink-muted)]">
+                Razčlenitev poročil po arhetipu (cadastre.report_cache)
+              </div>
+              {!codelistsData ||
+              codelistsData.archetypeBreakdown.length === 0 ? (
+                <p className="text-[var(--gp-ink-muted)]">
+                  Ni predpomnjenih poročil v report_cache.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  {codelistsData.archetypeBreakdown.map((item) => (
+                    <div
+                      key={item.archetype}
+                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-2.5"
+                    >
+                      <div className="font-mono text-[10px] text-[var(--gp-ink-muted)]">
+                        {item.archetype}
+                      </div>
+                      <div className="mt-0.5 font-mono text-base font-semibold">
+                        {String(item.cnt)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         ) : null}
 

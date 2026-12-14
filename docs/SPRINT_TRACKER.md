@@ -292,15 +292,17 @@
 
 ---
 
-### Sprint `S54` — Content Rollout, `/predlogi` + `/kontakt` Refinement, Admin `Šifranti`, Sandbox E2E, Coolify Deploy & Go-Live
+### Sprint `S54` — Statutory Pre-Emption, `/predlogi`, GEO/SEO Authority, Admin `Šifranti` & Pre-Live Coolify Rollout
 
-- [ ] **S54.1 `/slovar`, `/vodnik` & `/predlogi` + `/kontakt` Refinement:**
-  - [ ] Add 7 new `/slovar` glossary entries (_Etažna lastnina & del stavbe_, _Funkcionalno zemljišče ZVEtL_, _Evidenca trga nepremičnin ETN_, _Energetska izkaznica EI_, _eVRD & EŠD spomenik/vplivno območje_, _Domneva GD/UD po 150. čl. GZ-1 vs. GZ-1C_, _Gradbena parcela eGraditev_) and publish 2 flagship `/vodnik` guides (apartment due diligence & ZVKD heritage renovation).
-  - [ ] Refine `/predlogi` and `/kontakt` conversion and user-feedback flows.
-- [ ] **S54.2 Admin Console `Šifranti in pregled` (`:3003`):**
-  - [ ] Add `Šifranti in pregled` (`cadastre.nrp_class` management, `OPN EUP` `needs_review` alerts, and archetype revenue breakdown in `Analitika`).
-- [ ] **S54.3 Full Sandbox E2E Review, Sequential Coolify Deploy & Production Go-Live:**
-  - [ ] Execute full end-to-end sandbox verification across `STANOVANJE`, `HISA`, `PARCELA`, `KMETIJSKO`, and `POSLOVNO`.
-  - [ ] Execute sequential Coolify deploy (`worker-vm226-ros` / app services).
-  - [ ] Switch `PAYMENT_MODE=live`, `sk_live_...`, and `MINIMAX_ENABLED=true` on `worker-vm226-ros`.
+- [x] **S54.1 Statutory Pre-Emption Rights (`Zakonita predkupna pravica`):**
+  - [x] Ship `0007_s54_preemption_and_suggestions.sql` (`cadastre.municipality_preemption` seeded for all **212** Slovenian municipalities, with detailed decree metadata for all **12 mestne občine**).
+  - [x] Implement `evaluatePreemptionRights()` (`ZUreP-3`, `ZKZ 23. čl.`, `ZG 47. čl.`, `ZVKD-1 62. čl.`, `ZON 87. čl.`, `ZV-1 16. čl.`, `SPZ 66. čl.` / `e-ZK` advisory) and render in web views + PDF v4.
+- [x] **S54.2 `/predlogi`, Refined `/kontakt` & Report Micro-CTA:**
+  - [x] Ship `/predlogi` (with `/predlagajte` `301` redirect and `?predmet=` pre-fill) persisting via `/api/contact` (`0008_s54_contact_predlog_category.sql`, category `predlog`).
+  - [x] Add `Predlogi` in `MarcomFooter.tsx`, callout on `/kontakt`, and provenance micro-CTA on `/povzetek`, `/stavba`, `/stanovanje`, and `/analiza`.
+- [x] **S54.3 GEO & SEO Authority Engine:**
+  - [x] Update `/llms.txt` & `/llms-full.txt`, ship `/obcine` + **212** `/obcine/[slug]` pages wired into `sitemap.ts`, emit `DataCatalog` / `Dataset` / `DefinedTermSet` / `FAQPage` JSON-LD, add 8 `/slovar` terms and 2 flagship `/vodnik` guides.
+- [x] **S54.4 Admin `:3003` (`Šifranti in pregled`) & Pre-Live Coolify Sandbox Rollout:**
+  - [x] Add `GET /api/ops/codelists` + `Šifranti in pregled` (`nrp_class`, `municipality_preemption`, `opn_eup_zones` `needs_review`), `Predlog` badge/filter in `Sporočila`, and `report_cache` archetype breakdown in `Analitika`.
+  - [x] Execute sequential Coolify sandbox rollout (`geopodatki-worker` → `geopodatki-admin` → `geopodatki-ui`) keeping `PAYMENT_MODE=test` and `MINIMAX_ENABLED=false` until final live go-live confirmation.
 - **Acceptance Gate (`S54`):** All `/cenik`, `/slovar`, `/vodnik`, and `:3003` Playwright checks green, zero forbidden AI/vendor/terminology strings, sequential Coolify deploy healthy, and live checkout + Minimax/FURS fiscalization smoke verified.

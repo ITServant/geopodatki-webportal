@@ -30,6 +30,7 @@ const GUIDE_LINKS = [
   { href: "/slovar", label: "Slovar pojmov" },
   { href: "/api-docs", label: "API dokumentacija" },
   { href: "/pravno", label: "Pravno središče" },
+  { href: "/predlogi", label: "Predlogi in pripombe" },
   { href: "/kontakt", label: "Kontakt in podpora" },
 ] as const
 
@@ -84,6 +85,13 @@ export function MarcomFooter() {
                 className="font-medium text-[var(--gp-accent)] underline-offset-4 hover:underline"
               >
                 Kontakt
+              </Link>{" "}
+              ·{" "}
+              <Link
+                href="/predlogi"
+                className="font-medium text-[var(--gp-accent)] underline-offset-4 hover:underline"
+              >
+                Predlogi
               </Link>
             </p>
           </div>

@@ -4,6 +4,7 @@ import { setRequestLocale } from "next-intl/server"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import { Link } from "@/lib/navigation"
 
 import { KontaktFormClient } from "./_components/KontaktFormClient"
 
@@ -35,6 +36,15 @@ export default async function KontaktPage({
             Pošljite nam vprašanje glede naročil, poslovnih paketov, katastrskih
             slojev ali varstva osebnih podatkov. Naša ekipa vam bo odgovorila v
             najkrajšem možnem času.
+          </p>
+          <p className="text-xs text-[var(--gp-ink-muted)]">
+            Imate predlog za nov sloj ali ste opazili neskladje v podatkih?{" "}
+            <Link
+              href="/predlogi"
+              className="font-semibold text-[var(--gp-accent)] underline-offset-4 hover:underline"
+            >
+              Oddajte predlog na /predlogi →
+            </Link>
           </p>
         </div>
 

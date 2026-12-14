@@ -1,4 +1,7 @@
 import {
+  buildSubjectKey,
+  evaluatePreemptionRights,
+  findMunicipalityBySlugOrName,
   formatBoundaryStatusLabelSl,
   isCityMunicipalityName,
 } from "@itservant/mod-cadastre"
@@ -11,6 +14,7 @@ import { setRequestLocale } from "next-intl/server"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import { PreemptionRightsCard } from "@/components/report/PreemptionRightsCard"
 import {
   assertEntitlement,
   buildParcelReportFromSummary,
@@ -1229,6 +1233,19 @@ export default async function AnalizaPage({
             initialSku={initialSku}
           />
         )}
+
+        <PreemptionRightsCard
+          preemption={evaluatePreemptionRights({
+            archetype:
+              (summary.buildings?.length ?? 0) > 0 ? "HISA" : "PARCELA",
+            nrpCodes: summary.nrpSplit.map((n) => n.code),
+            regimes: [],
+            municipalityDecree: findMunicipalityBySlugOrName(
+              summary.municipality
+            ),
+          })}
+          subjectKey={buildSubjectKey({ type: "parcel", eid: summary.eid })}
+        />
 
         <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-4 text-xs text-[var(--gp-ink-muted)]">
           {analysis.legalizationReadiness.safeHarborNoticeSl}

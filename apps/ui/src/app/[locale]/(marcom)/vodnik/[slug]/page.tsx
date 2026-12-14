@@ -63,6 +63,20 @@ const GUIDES_LIST = [
     description:
       "Javno objavljene formule in uteži za Gradbeni potencial, Komunalno opremljenost in Okoljsko varnost ter pojasnilo ETN (n ≥ 5, CC BY 4.0), priključnih pasov ZKGJI, Valhalla, LiDAR in AKOS virov.",
   },
+  {
+    slug: "nakup-stanovanja-v-bloku-etn-zvetl-prenova-in-potresna-varnost",
+    title:
+      "Kaj preveriti pred nakupom stanovanja v bloku (ETN, ZVEtL, prenova in potresna varnost)",
+    description:
+      "Praktični vodnik za kupce etažne lastnine: uporabna površina DELI_STAVB in PROSTORI, 4 pogoji za ZVEtL, obnove ovoja, potresne ere in 3-stopenjski ETN razponi.",
+  },
+  {
+    slug: "gradnja-prenova-in-predkupna-pravica-zvkd-evrd",
+    title:
+      "Gradnja, prenova in predkupna pravica na območju kulturne dediščine (ZVKD in eVRD)",
+    description:
+      "Razlika med kulturnim spomenikom in vplivnim območjem (EŠD), obvezni mnenjedajalci ZVKD ter zakonita predkupna pravica po ZVKD-1, ZUreP-3, ZKZ in ZG.",
+  },
 ] as const
 
 const GUIDES = new Map(GUIDES_LIST.map((g) => [g.slug, g]))

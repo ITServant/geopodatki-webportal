@@ -321,3 +321,16 @@ export {
   type EtnCompTransaction,
   type EtnRenFallbackContext,
 } from "./evaluator/etn-and-provenance.js"
+export {
+  SLOVENIAN_MUNICIPALITIES_212,
+  findMunicipalityBySlugOrName,
+  slugifyObcinaName,
+  type Municipality212Record,
+} from "./data/slovenian-municipalities-212.js"
+export {
+  PREEMPTION_ADVISORY_NOTE_SL,
+  evaluatePreemptionRights,
+  type MunicipalityPreemptionDecree,
+  type PreemptionEvaluationResult,
+  type PreemptionRightHit,
+} from "./evaluator/preemption-rights.js"

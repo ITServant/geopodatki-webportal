@@ -6,6 +6,7 @@ import type {
   EvaluatedProstoriUnit,
   HeroKpiItem,
   MnenjedajalecProjection,
+  PreemptionEvaluationResult,
   PropertyArchetype,
   ProtectionRegimeRecord,
   TwoRowLegalizationResult,
@@ -103,6 +104,8 @@ export interface ReportV4Input {
   seismicEraLabelSl?: string | null
   etnSales?: EtnBandResult | null
   etnRentals?: EtnBandResult | null
+  /** S54.1 Statutory Pre-Emption Rights */
+  preemption?: PreemptionEvaluationResult | null
 }
 
 export interface PdfV4BuildResult {

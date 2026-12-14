@@ -9,9 +9,11 @@ import {
   computeSortedVersionedHash,
   evaluateEtnRentalComps,
   evaluateEtnSalesComps,
+  evaluatePreemptionRights,
   evaluateProstoriDegradation,
   evaluateTwoRowLegalization,
   evaluateZvetlRisk,
+  findMunicipalityBySlugOrName,
   resolveRegimesAndMnenjedajalci,
   type DatasetKey,
   type DatasetProvenanceMap,
@@ -21,6 +23,8 @@ import {
   type EvaluatedProstoriUnit,
   type HeroKpiItem,
   type MnenjedajalecProjection,
+  type MunicipalityPreemptionDecree,
+  type PreemptionEvaluationResult,
   type PropertyArchetype,
   type ProtectionRegimeRecord,
   type TwoRowLegalizationResult,
@@ -54,6 +58,7 @@ export interface CanonicalBuildingSubject {
   regimes: ProtectionRegimeRecord[]
   mnenjedajalci: MnenjedajalecProjection[]
   twoRowLegalization: TwoRowLegalizationResult
+  preemption: PreemptionEvaluationResult
   provenance: DatasetProvenanceMap
   terrain: {
     elevationM: number | null
@@ -92,6 +97,7 @@ export interface CanonicalUnitSubject {
   heroKpis: HeroKpiItem[]
   regimes: ProtectionRegimeRecord[]
   mnenjedajalci: MnenjedajalecProjection[]
+  preemption: PreemptionEvaluationResult
   provenance: DatasetProvenanceMap
 }
 
@@ -216,6 +222,57 @@ function classifySeismicEraLabel(yearBuilt: number | null): string {
     return "Obdobje 1982–2007 (pred polno uvedbo Evrokoda 8)"
 
   return "Po letu 2008 (projektiranje po Evrokodu 8)"
+}
+
+async function resolveMunicipalityPreemptionDecree(
+  municipalityName: string
+): Promise<MunicipalityPreemptionDecree | null> {
+  const pool = getGeoPool()
+  const cleanName = municipalityName
+    .replace(/^(mestna\s+)?ob[čc]ina\s+/i, "")
+    .trim()
+
+  if (pool) {
+    try {
+      const res = await pool.query<{
+        obcina_sifra: string
+        obcina_name: string
+        has_decree: boolean
+        decree_title: string | null
+        uradni_list_ref: string | null
+        response_days: number
+        scope_summary_sl: string
+        applies_to_nrp_groups: string[]
+        exempts_etazna_lastnina: boolean
+      }>(
+        `SELECT obcina_sifra, obcina_name, has_decree, decree_title,
+                uradni_list_ref, response_days, scope_summary_sl,
+                applies_to_nrp_groups, exempts_etazna_lastnina
+         FROM cadastre.municipality_preemption
+         WHERE lower(obcina_name) = lower($1)
+         LIMIT 1`,
+        [cleanName]
+      )
+      const row = res.rows[0]
+      if (row) {
+        return {
+          obcinaSifra: row.obcina_sifra,
+          obcinaName: row.obcina_name,
+          hasDecree: row.has_decree,
+          decreeTitle: row.decree_title,
+          uradniListRef: row.uradni_list_ref,
+          responseDays: row.response_days,
+          scopeSummarySl: row.scope_summary_sl,
+          appliesToNrpGroups: row.applies_to_nrp_groups,
+          exemptsEtaznaLastnina: row.exempts_etazna_lastnina,
+        }
+      }
+    } catch {
+      // Fall back to static 212 catalog
+    }
+  }
+
+  return findMunicipalityBySlugOrName(cleanName)
 }
 
 async function queryRegimesBySubjectKey(
@@ -362,6 +419,16 @@ export async function resolveBuildingSubject(
     regimeCount: unified.regimes.length,
   })
 
+  const muniDecree = await resolveMunicipalityPreemptionDecree(
+    parcel?.municipality ?? "SLOVENIJA"
+  )
+  const preemption = evaluatePreemptionRights({
+    archetype,
+    nrpCodes: ["10110"],
+    regimes: unified.regimes,
+    municipalityDecree: muniDecree,
+  })
+
   return {
     kind: "found",
     subjectKey,
@@ -386,6 +453,7 @@ export async function resolveBuildingSubject(
     regimes: unified.regimes,
     mnenjedajalci: unified.mnenjedajalci,
     twoRowLegalization,
+    preemption,
     provenance: buildDefaultProvenance(),
     terrain: {
       elevationM: terrainRow?.elevation_m ?? null,
@@ -661,6 +729,16 @@ export async function resolveUnitSubject(
     floorLabelSl: unitRow.floor_label ?? undefined,
   })
 
+  const muniDecree = await resolveMunicipalityPreemptionDecree(
+    parcel?.municipality ?? "LJUBLJANA"
+  )
+  const preemption = evaluatePreemptionRights({
+    archetype,
+    nrpCodes: ["SSv"],
+    regimes: unified.regimes,
+    municipalityDecree: muniDecree,
+  })
+
   return {
     kind: "found",
     subjectKey,
@@ -691,6 +769,7 @@ export async function resolveUnitSubject(
     heroKpis,
     regimes: unified.regimes,
     mnenjedajalci: unified.mnenjedajalci,
+    preemption,
     provenance: buildDefaultProvenance(),
   }
 }
@@ -765,6 +844,7 @@ export function buildReportV4InputFromBuilding(
         ? (b.footprintM2 / b.parcelAreaM2) * 100
         : null,
     twoRowLegalization: b.twoRowLegalization,
+    preemption: b.preemption,
   }
 }
 
@@ -817,6 +897,7 @@ export function buildReportV4InputFromUnit(
     seismicEraLabelSl: u.seismicEraLabelSl,
     etnSales: u.etnSales,
     etnRentals: u.etnRentals,
+    preemption: u.preemption,
   }
 }
 
@@ -967,6 +1048,12 @@ export function buildReportV4InputFromParcelSummary(
             : "Podatek ni na voljo",
     })),
     twoRowLegalization: twoRow,
+    preemption: evaluatePreemptionRights({
+      archetype,
+      nrpCodes,
+      regimes: unified.regimes,
+      municipalityDecree: findMunicipalityBySlugOrName(summary.municipality),
+    }),
   }
 }
 

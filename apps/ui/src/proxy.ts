@@ -29,10 +29,21 @@ const LEGACY_PDF_DASH_RE =
 
 const PREDOGLED_ALIAS_RE = /^(\/(?:sl|de|en))?\/predogled(?:\/(.*))?\/?$/
 
+const PREDLAGAJTE_ALIAS_RE = /^(\/(?:sl|de|en))?\/predlagajte\/?$/
+
 const POVZETEK_BUILDING_PARAM_RE =
   /^(\/(?:sl|de|en))?\/povzetek\/(\d+)\/([^/]+)\/?$/
 
 function normalizeSubparcelSlash(req: NextRequest): NextResponse | null {
+  const predlagajteMatch = PREDLAGAJTE_ALIAS_RE.exec(req.nextUrl.pathname)
+  if (predlagajteMatch) {
+    const [, localePrefix = ""] = predlagajteMatch
+    const url = req.nextUrl.clone()
+    url.pathname = `${localePrefix}/predlogi`
+
+    return NextResponse.redirect(url, 301)
+  }
+
   const predogledMatch = PREDOGLED_ALIAS_RE.exec(req.nextUrl.pathname)
   if (predogledMatch) {
     const [, localePrefix = "", rest = ""] = predogledMatch

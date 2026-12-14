@@ -1,3 +1,4 @@
+import { SLOVENIAN_MUNICIPALITIES_212 } from "@itservant/mod-cadastre"
 import { strapiCacheTag } from "@repo/shared-data"
 import type { MetadataRoute } from "next"
 import type { Locale } from "next-intl"
@@ -130,11 +131,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
     ...[
       "/cenik",
-      "/racun",
+      "/obcine",
+      "/predlogi",
       "/slovar",
       "/vodnik/poplavna-nevarnost-plazovitost-vvo-in-obcinski-opn",
       "/vodnik/kako-brati-povzetek",
       "/vodnik/legalizacija-gz-1c",
+      "/vodnik/nakup-stanovanja-v-bloku-etn-zvetl-prenova-in-potresna-varnost",
+      "/vodnik/gradnja-prenova-in-predkupna-pravica-zvkd-evrd",
       "/pravno/impressum",
       "/pravno/pogoji",
       "/pravno/zasebnost",
@@ -147,6 +151,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         url: routeUrl.href,
         changeFrequency: "monthly" as const,
         priority: 0.7,
+      }
+    }),
+    ...SLOVENIAN_MUNICIPALITIES_212.map((m) => {
+      const obcinaUrl = new URL(`/obcine/${m.slug}`, baseUrl)
+
+      return {
+        url: obcinaUrl.href,
+        changeFrequency: "weekly" as const,
+        priority: m.isMestna ? 0.8 : 0.6,
       }
     }),
   ]

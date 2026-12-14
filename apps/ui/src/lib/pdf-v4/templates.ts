@@ -388,6 +388,59 @@ export function buildReportV4Sections(
     blocks: regimeBlocks,
   })
 
+  // 3b. S54.1 Statutory Pre-Emption Rights (Zakonita predkupna pravica)
+  if (input.preemption) {
+    const preBlocks: PdfBlock[] = [
+      {
+        id: "preemption-heading",
+        kind: "heading",
+        datasetKey: "MNVP_OPN_NRP",
+        keepWithNext: true,
+        textLines: ["Zakonita predkupna pravica (preverba pred prodajo)"],
+      },
+    ]
+
+    if (input.preemption.hits.length === 0) {
+      preBlocks.push({
+        id: "preemption-none",
+        kind: "paragraph",
+        datasetKey: "MNVP_OPN_NRP",
+        textLines: [
+          "Na podlagi razpoložljivih podatkov ni zaznanih posebnih sektorskih predkupnih pravic.",
+        ],
+      })
+    } else {
+      for (const hit of input.preemption.hits) {
+        const statusText = hit.applies
+          ? hit.summarySl
+          : `Izvzeto: ${hit.exemptedReasonSl ?? hit.summarySl}`
+        preBlocks.push({
+          id: `preemption-${hit.holderCode}`,
+          kind: "table_row",
+          datasetKey: "MNVP_OPN_NRP",
+          tableCells: [`${hit.holderLabelSl} (${hit.statuteRef})`, statusText],
+          claim: input.preemption.claim,
+        })
+      }
+    }
+
+    preBlocks.push({
+      id: "preemption-advisory",
+      kind: "callout",
+      datasetKey: "MNVP_OPN_NRP",
+      calloutTitle: "Opozorilo pred sklenitvijo pogodbe",
+      calloutBody: input.preemption.advisoryNoteSl,
+      claim: input.preemption.claim,
+    })
+
+    sections.push({
+      id: "statutory_preemption_rights",
+      titleSl: "Zakonita predkupna pravica",
+      datasetKey: "MNVP_OPN_NRP",
+      blocks: preBlocks,
+    })
+  }
+
   // 4. Dataset Provenance & Freshness Guard table (ADR-08)
   const provBlocks: PdfBlock[] = [
     {

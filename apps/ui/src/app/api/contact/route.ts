@@ -19,25 +19,47 @@ export const CONTACT_CATEGORIES = [
   "podatki_opn",
   "pravno_gdpr",
   "tehnicno",
+  "predlog",
 ] as const
 
-const ContactSchema = z.object({
-  category: z.enum(CONTACT_CATEGORIES).default("splosno"),
-  fullName: z.string().trim().min(2).max(160),
-  email: z.string().trim().email().max(200),
-  phone: z.string().trim().max(40).optional().nullable(),
-  companyName: z.string().trim().max(160).optional().nullable(),
-  koId: z.preprocess(
-    (v) => (v === "" || v == null ? undefined : Number(v)),
-    z.number().int().positive().max(9999).optional()
-  ),
-  parcelNumber: z.string().trim().max(32).optional().nullable(),
-  subject: z.string().trim().min(3).max(200),
-  message: z.string().trim().min(10).max(4000),
-  sourcePath: z.string().trim().max(200).optional().nullable(),
-  consentAccepted: z.literal(true),
-  website: z.string().optional(),
-})
+const ContactSchema = z
+  .object({
+    category: z.enum(CONTACT_CATEGORIES).default("splosno"),
+    fullName: z.string().trim().max(160).optional(),
+    email: z.string().trim().email().max(200).optional().or(z.literal("")),
+    phone: z.string().trim().max(40).optional().nullable(),
+    companyName: z.string().trim().max(160).optional().nullable(),
+    koId: z.preprocess(
+      (v) => (v === "" || v == null ? undefined : Number(v)),
+      z.number().int().positive().max(9999).optional()
+    ),
+    parcelNumber: z.string().trim().max(32).optional().nullable(),
+    subject: z.string().trim().min(3).max(200),
+    message: z.string().trim().min(10).max(4000),
+    sourcePath: z.string().trim().max(200).optional().nullable(),
+    consentAccepted: z.literal(true),
+    website: z.string().optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.category === "predlog") {
+      return
+    }
+
+    if (!val.fullName || val.fullName.length < 2) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fullName"],
+        message: "Ime in priimek sta obvezna.",
+      })
+    }
+    if (!val.email || !val.email.includes("@")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["email"],
+        message: "Veljaven e-poštni naslov je obvezen.",
+      })
+    }
+  })
 
 export async function POST(req: NextRequest) {
   const clientIp = getTrustedClientIp(req.headers)
@@ -96,7 +118,15 @@ export async function POST(req: NextRequest) {
     sessionUserId = null
   }
 
-  const normalizedEmail = parsed.data.email.toLowerCase()
+  const normalizedEmail = (
+    parsed.data.email && parsed.data.email.trim().length > 0
+      ? parsed.data.email.trim()
+      : "predlog@geopodatki.si"
+  ).toLowerCase()
+  const resolvedFullName =
+    parsed.data.fullName && parsed.data.fullName.trim().length >= 2
+      ? parsed.data.fullName.trim()
+      : "Uporabnik (predlog)"
   const ipHash = createHash("sha256")
     .update(clientIp)
     .digest("hex")
@@ -129,7 +159,7 @@ export async function POST(req: NextRequest) {
         VALUES (
           ${parsed.data.category},
           'new',
-          ${parsed.data.fullName},
+          ${resolvedFullName},
           ${normalizedEmail},
           ${phone},
           ${companyName},
@@ -280,7 +310,7 @@ export async function POST(req: NextRequest) {
           to: normalizedEmail,
           templatePayload: {
             template: "contact_received",
-            senderName: parsed.data.fullName.trim(),
+            senderName: resolvedFullName,
             senderEmail: normalizedEmail,
             topic: topicLabel,
             messagePreview: preview,
@@ -296,7 +326,7 @@ export async function POST(req: NextRequest) {
           replyTo: normalizedEmail,
           templatePayload: {
             template: "contact_received",
-            senderName: parsed.data.fullName.trim(),
+            senderName: resolvedFullName,
             senderEmail: normalizedEmail,
             topic: topicLabel,
             messagePreview: preview,

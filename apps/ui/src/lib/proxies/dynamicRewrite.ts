@@ -17,6 +17,7 @@ const ignoredPaths = [
   "/analiza",
   "/stavba",
   "/stanovanje",
+  "/predlogi",
   "/iskalnik",
   "/cenik",
   "/izracun",

@@ -1,5 +1,8 @@
 import {
+  buildSubjectKey,
   d96tmToWgs84,
+  evaluatePreemptionRights,
+  findMunicipalityBySlugOrName,
   formatBoundaryStatusLabelSl,
 } from "@itservant/mod-cadastre"
 import { CheckCircle2, AlertTriangle, Lock, FileDown } from "lucide-react"
@@ -10,6 +13,7 @@ import { setRequestLocale } from "next-intl/server"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import { PreemptionRightsCard } from "@/components/report/PreemptionRightsCard"
 import { TermHint } from "@/components/ui/TermHint"
 import { buildParcelReportFromSummary } from "@/lib/analiza-export-gate"
 import { formatAreaM2, formatDecimalSI } from "@/lib/format-si"
@@ -729,6 +733,18 @@ export default async function FreeParcelSummaryPage({
             </Link>
           </div>
         </section>
+
+        <PreemptionRightsCard
+          preemption={evaluatePreemptionRights({
+            archetype: (result.buildings?.length ?? 0) > 0 ? "HISA" : "PARCELA",
+            nrpCodes: result.nrpSplit.map((n) => n.code),
+            regimes: [],
+            municipalityDecree: findMunicipalityBySlugOrName(
+              result.municipality
+            ),
+          })}
+          subjectKey={buildSubjectKey({ type: "parcel", eid: result.eid })}
+        />
       </div>
       <MarcomFooter />
     </div>

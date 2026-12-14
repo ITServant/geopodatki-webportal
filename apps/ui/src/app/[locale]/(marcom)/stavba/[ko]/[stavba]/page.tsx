@@ -5,6 +5,7 @@ import { setRequestLocale } from "next-intl/server"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import { PreemptionRightsCard } from "@/components/report/PreemptionRightsCard"
 import { resolveBuildingSubject } from "@/lib/canonical-subject"
 import { formatAreaM2, formatDecimalSI } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
@@ -245,6 +246,10 @@ export default async function CanonicalBuildingPage({
             </div>
           </section>
         )}
+        <PreemptionRightsCard
+          preemption={subject.preemption}
+          subjectKey={subject.subjectKey}
+        />
       </main>
       <MarcomFooter />
     </div>
