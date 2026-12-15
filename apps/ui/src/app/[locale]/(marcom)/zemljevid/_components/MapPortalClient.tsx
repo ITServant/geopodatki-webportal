@@ -61,6 +61,7 @@ import {
   formatEur,
   formatMunicipalityDisplay,
   formatParcelsCountSl,
+  isMestnaObcinaOpnSupported,
 } from "@/lib/format-si"
 import type {
   BuildingSummaryItem,
@@ -702,11 +703,13 @@ function updateSelectedSketch(
 export function MapPortalClient({
   dofArchiveEnabled: _dofArchiveEnabled,
   bundlePriceEur = 19.9,
+  deepOpnPriceEur = 39,
   dxfPriceEur = 9.9,
 }: {
   readonly dofArchiveEnabled: boolean
   readonly showIntroBanner?: boolean
   readonly bundlePriceEur?: number
+  readonly deepOpnPriceEur?: number
   readonly dxfPriceEur?: number
 }) {
   const searchParams = useSearchParams()
@@ -2993,6 +2996,9 @@ export function MapPortalClient({
 
     if (matchedParcel) {
       const isUrejena = matchedParcel.boundaryStatus === "UREJENA"
+      const isOpnSupported = isMestnaObcinaOpnSupported(
+        matchedParcel.municipality
+      )
       const urlParcelSlug = matchedParcel.parcelNumber.replaceAll("/", "-")
       const povzetekHref = `/povzetek/${String(matchedParcel.koId)}/${encodeURIComponent(urlParcelSlug)}`
       const pdfHref = `${povzetekHref}/pdf`
@@ -3003,7 +3009,7 @@ export function MapPortalClient({
 
       return (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
             <button
               type="button"
               onClick={resetToWelcome}
@@ -3012,106 +3018,109 @@ export function MapPortalClient({
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Nazaj na iskalnik
             </button>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  const seeded: MergedParcelItem = {
-                    id: Number.isFinite(Number(matchedParcel.eid))
-                      ? Number(matchedParcel.eid)
-                      : matchedParcel.eid,
-                    ko: String(matchedParcel.koId),
-                    st: matchedParcel.parcelNumber,
-                    area: matchedParcel.areaOfficialM2,
-                    buildingFootprintM2:
-                      matchedBuildings?.reduce(
-                        (acc, b) => acc + (b.areaM2 ?? 0),
-                        0
-                      ) ?? 0,
-                  }
-                  setMergedParcels([seeded])
-                  setMergeMode(true)
-                  setShowMergedSummary(true)
-                  setSheetState("peek")
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
-              >
-                <Combine className="h-3 w-3" aria-hidden="true" />+ Združi s
-                sosednjo parcelo
-              </button>
-              <button
-                type="button"
-                onClick={resetToWelcome}
-                className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--gp-ink-muted)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
-              >
-                Novo iskanje
-              </button>
-            </div>
           </div>
 
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="text-lg font-semibold tracking-tight whitespace-nowrap text-[var(--gp-ink)]">
-                Parcela{" "}
-                <span className="gp-num">{matchedParcel.parcelNumber}</span>
-              </h2>
-              <p className="text-xs text-[var(--gp-ink-muted)]">
-                {formatMunicipalityDisplay(matchedParcel.municipality)} · k.o.{" "}
-                {matchedParcel.koName} ({String(matchedParcel.koId)})
-              </p>
-            </div>
+          <div className="w-full space-y-1">
+            <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+              Parcela{" "}
+              <span className="gp-num">{matchedParcel.parcelNumber}</span>
+            </h2>
+            <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+              {formatMunicipalityDisplay(matchedParcel.municipality)} · k.o.{" "}
+              {matchedParcel.koName} ({String(matchedParcel.koId)})
+            </p>
+          </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
-              {(() => {
-                const isSaved = favoriteParcels.some(
-                  (p) =>
-                    p.koId === matchedParcel.koId &&
-                    p.parcelNumber === matchedParcel.parcelNumber
-                )
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
+              style={{
+                backgroundColor: isUrejena
+                  ? "var(--gp-status-ok)"
+                  : "var(--gp-status-warn)",
+                color: "var(--gp-status-contrast)",
+              }}
+            >
+              {isUrejena ? (
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {formatBoundaryStatusLabelSl(matchedParcel.boundaryStatus)}
+            </span>
 
-                return (
-                  <button
-                    type="button"
-                    aria-label={
-                      isSaved
-                        ? "Odstrani iz shranjenih parcel"
-                        : "Shrani parcelo"
-                    }
-                    aria-pressed={isSaved}
-                    onClick={() => toggleFavoriteParcel(matchedParcel)}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
-                      isSaved
-                        ? "border-[var(--gp-accent)] bg-[var(--gp-accent)]/10 text-[var(--gp-accent)]"
-                        : "border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)] hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
-                    }`}
-                  >
-                    <Star
-                      className={`h-3.5 w-3.5 ${isSaved ? "fill-current" : ""}`}
-                      aria-hidden="true"
-                    />
-                    <span className="hidden sm:inline">
-                      {isSaved ? "Shranjeno" : "Shrani parcelo"}
-                    </span>
-                  </button>
-                )
-              })()}
+            {isOpnSupported ? (
               <span
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
-                style={{
-                  backgroundColor: isUrejena
-                    ? "var(--gp-status-ok)"
-                    : "var(--gp-status-warn)",
-                  color: "var(--gp-status-contrast)",
-                }}
+                data-testid="opn-supported-badge"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-300"
               >
-                {isUrejena ? (
-                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                {formatBoundaryStatusLabelSl(matchedParcel.boundaryStatus)}
+                ✓ OPN / EUP podprt
               </span>
-            </div>
+            ) : null}
+
+            {(() => {
+              const isSaved = favoriteParcels.some(
+                (p) =>
+                  p.koId === matchedParcel.koId &&
+                  p.parcelNumber === matchedParcel.parcelNumber
+              )
+
+              return (
+                <button
+                  type="button"
+                  aria-label={
+                    isSaved ? "Odstrani iz shranjenih parcel" : "Shrani parcelo"
+                  }
+                  aria-pressed={isSaved}
+                  onClick={() => toggleFavoriteParcel(matchedParcel)}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                    isSaved
+                      ? "border-[var(--gp-accent)] bg-[var(--gp-accent)]/10 text-[var(--gp-accent)]"
+                      : "border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)] hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
+                  }`}
+                >
+                  <Star
+                    className={`h-3.5 w-3.5 ${isSaved ? "fill-current" : ""}`}
+                    aria-hidden="true"
+                  />
+                  <span>{isSaved ? "Shranjeno" : "Shrani parcelo"}</span>
+                </button>
+              )
+            })()}
+
+            <button
+              type="button"
+              onClick={() => {
+                const seeded: MergedParcelItem = {
+                  id: Number.isFinite(Number(matchedParcel.eid))
+                    ? Number(matchedParcel.eid)
+                    : matchedParcel.eid,
+                  ko: String(matchedParcel.koId),
+                  st: matchedParcel.parcelNumber,
+                  area: matchedParcel.areaOfficialM2,
+                  buildingFootprintM2:
+                    matchedBuildings?.reduce(
+                      (acc, b) => acc + (b.areaM2 ?? 0),
+                      0
+                    ) ?? 0,
+                }
+                setMergedParcels([seeded])
+                setMergeMode(true)
+                setShowMergedSummary(true)
+                setSheetState("peek")
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
+            >
+              <Combine className="h-3 w-3" aria-hidden="true" />+ Združi s
+              sosednjo parcelo
+            </button>
+            <button
+              type="button"
+              onClick={resetToWelcome}
+              className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--gp-ink-muted)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
+            >
+              Novo iskanje
+            </button>
           </div>
 
           {matchedLinkedParcels.length > 1 ? (
@@ -3517,28 +3526,44 @@ export function MapPortalClient({
               Kaj vključuje polno poročilo in CAD načrt?
             </p>
             <ul className="space-y-1 text-xs text-[var(--gp-ink-muted)]">
-              <li className="flex items-start gap-1.5">
-                <ShieldCheck
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
-                  aria-hidden="true"
-                />
-                <span>
-                  Izračuni <TermHint term="FZ">FZ</TermHint>,{" "}
-                  <TermHint term="FI">FI</TermHint>,{" "}
-                  <TermHint term="BTP">BTP</TermHint> in največja zazidljiva
-                  površina po <TermHint term="OPN">OPN</TermHint>
-                </span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <ShieldCheck
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
-                  aria-hidden="true"
-                />
-                <span>
-                  Dobesedni citati členov odloka za{" "}
-                  <TermHint term="EUP">EUP</TermHint> ter seznam mnenjedajalcev
-                </span>
-              </li>
+              {isOpnSupported ? (
+                <>
+                  <li className="flex items-start gap-1.5">
+                    <ShieldCheck
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Izračuni <TermHint term="FZ">FZ</TermHint>,{" "}
+                      <TermHint term="FI">FI</TermHint>,{" "}
+                      <TermHint term="BTP">BTP</TermHint> in največja zazidljiva
+                      površina po <TermHint term="OPN">OPN</TermHint>
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <ShieldCheck
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Dobesedni citati členov odloka za{" "}
+                      <TermHint term="EUP">EUP</TermHint> ter seznam
+                      mnenjedajalcev
+                    </span>
+                  </li>
+                </>
+              ) : (
+                <li className="flex items-start gap-1.5">
+                  <ShieldCheck
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Pregled namenske rabe, varstvenih režimov in seznam
+                    mnenjedajalcev
+                  </span>
+                </li>
+              )}
               <li className="flex items-start gap-1.5">
                 <ShieldCheck
                   className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
@@ -3551,9 +3576,22 @@ export function MapPortalClient({
                 </span>
               </li>
             </ul>
+            {isOpnSupported ? (
+              <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300">
+                Za to mestno občino so na voljo preverjeni parametri odloka (OPN
+                / EUP) — globinska analiza in CAD paket{" "}
+                <span className="gp-num font-semibold">
+                  {formatEur(deepOpnPriceEur)}
+                </span>
+                .
+              </p>
+            ) : null}
             <p className="gp-num text-[11px] font-medium text-[var(--gp-ink-muted)]">
               Za projektante: CAD paket od {formatEur(dxfPriceEur)} · celoten
               paket {formatEur(bundlePriceEur)}
+              {isOpnSupported
+                ? ` · globinski OPN / EUP ${formatEur(deepOpnPriceEur)}`
+                : ""}
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-0.5">
               <Link

@@ -24,6 +24,17 @@ function normMunicipalityKey(raw: string): string {
     .replaceAll(/\s+/g, " ")
 }
 
+export function isMestnaObcinaOpnSupported(
+  municipality: string | null | undefined
+): boolean {
+  const trimmed = municipality?.trim()
+  if (!trimmed) return false
+  const stripped = trimmed.replace(/^((mestna\s+)?občina\s+)+/i, "").trim()
+  if (!stripped) return false
+
+  return CITY_MUNICIPALITY_NAMES.has(normMunicipalityKey(stripped))
+}
+
 export function formatMunicipalityDisplay(municipality: string): string {
   const trimmed = municipality.trim()
   if (!trimmed) return "Občina ni znana"

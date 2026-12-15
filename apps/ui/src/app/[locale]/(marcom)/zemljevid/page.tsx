@@ -28,6 +28,8 @@ export default async function ZemljevidPage({
   const consumerPricing = await loadActivePricingSegment("consumer")
   const bundlePriceEur =
     consumerPricing.find((p) => p.sku === "bundle_pdf_dxf")?.amountEur ?? 19.9
+  const deepOpnPriceEur =
+    consumerPricing.find((p) => p.sku === "bundle_deep_opn")?.amountEur ?? 39
   const dxfPriceEur =
     consumerPricing.find((p) => p.sku === "dxf_only")?.amountEur ?? 9.9
 
@@ -42,6 +44,7 @@ export default async function ZemljevidPage({
       <MapPortalClient
         dofArchiveEnabled={dofArchiveEnabled}
         bundlePriceEur={bundlePriceEur}
+        deepOpnPriceEur={deepOpnPriceEur}
         dxfPriceEur={dxfPriceEur}
       />
     </Suspense>
