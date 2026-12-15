@@ -1269,24 +1269,31 @@ export function RacunClient({
                               ) : null}
                               {order.koId && order.parcelNumber ? (
                                 <>
-                                  <a
-                                    href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/dokument.pdf?orderId=${order.orderId}`}
-                                    className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
-                                  >
-                                    PDF
-                                  </a>
-                                  <a
-                                    href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/skica.dxf?orderId=${order.orderId}`}
-                                    className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
-                                  >
-                                    DXF
-                                  </a>
-                                  <a
-                                    href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/skica.gpkg?orderId=${order.orderId}`}
-                                    className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
-                                  >
-                                    GPKG
-                                  </a>
+                                  {order.sku !== "dxf_only" ? (
+                                    <a
+                                      href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/dokument.pdf?orderId=${order.orderId}`}
+                                      className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
+                                    >
+                                      PDF
+                                    </a>
+                                  ) : null}
+                                  {order.sku !== "pdf_report" &&
+                                  order.sku !== "pdf_report_investor" ? (
+                                    <>
+                                      <a
+                                        href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/skica.dxf?orderId=${order.orderId}`}
+                                        className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
+                                      >
+                                        DXF
+                                      </a>
+                                      <a
+                                        href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/skica.gpkg?orderId=${order.orderId}`}
+                                        className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
+                                      >
+                                        GPKG
+                                      </a>
+                                    </>
+                                  ) : null}
                                 </>
                               ) : null}
                             </div>

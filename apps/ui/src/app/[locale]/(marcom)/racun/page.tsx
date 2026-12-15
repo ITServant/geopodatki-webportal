@@ -5,8 +5,11 @@ import {
   PREPAID_PRO_SEPA_OPTION,
 } from "@itservant/mod-ops"
 import type { Metadata } from "next"
+import { headers } from "next/headers"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
+
+import { reconcileOrderOnReturn } from "@/lib/reconcile-stripe-order"
 
 import { RacunClient } from "./_components/RacunClient"
 
@@ -37,10 +40,18 @@ export default async function RacunPage({
     billing?: string
     checkout?: string
     order?: string
+    session_id?: string
   }>
 }) {
   const [{ locale }, query] = await Promise.all([params, searchParams])
   setRequestLocale(locale)
+
+  if (query.order) {
+    await reconcileOrderOnReturn(query.order, {
+      sessionId: query.session_id,
+      requestHeaders: await headers(),
+    })
+  }
 
   const normalizedPlan =
     query.plan === "b2b_pro_6m_sepa"

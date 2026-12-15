@@ -15,7 +15,7 @@ import {
   type PDFPage,
 } from "pdf-lib"
 
-import { drawGeopodatkiVectorLogo } from "../pdf-brand-logo"
+import { drawGeopodatkiVectorLogo, GP_PDF_PALETTE } from "../pdf-brand-logo"
 import {
   assertMapContainerDimensions,
   assertRasterNonBlank,
@@ -177,12 +177,12 @@ export async function renderReportPdfV4(
   const bold = await doc.embedFont(fonts.bold, { subset: false })
   assertDigitsPreEncoded(regular, bold)
 
-  const ink = rgb(0.11, 0.14, 0.19)
-  const muted = rgb(0.38, 0.43, 0.5)
-  const accent = rgb(0.08, 0.36, 0.32)
-  const border = rgb(0.84, 0.86, 0.89)
-  const warmBg = rgb(0.97, 0.97, 0.95)
-  const alertBg = rgb(0.99, 0.96, 0.91)
+  const ink = GP_PDF_PALETTE.ink
+  const muted = GP_PDF_PALETTE.muted
+  const accent = GP_PDF_PALETTE.accent
+  const border = GP_PDF_PALETTE.stoneBorder
+  const warmBg = GP_PDF_PALETTE.warmBg
+  const alertBg = GP_PDF_PALETTE.accentSoft
 
   const extractedChunks: string[] = []
   const pushText = (t: string) => {
@@ -565,6 +565,13 @@ export async function renderReportPdfV4(
       borderColor: border,
       borderWidth: 0.8,
     })
+    cover.drawRectangle({
+      x: kx,
+      y: cy - 2.5,
+      width: kpiW,
+      height: 2.5,
+      color: accent,
+    })
     const lblLines = wrapTextToWidth(kpi.labelSl, bold, 7.8, kpiW - 12)
     drawWrappedLines(cover, lblLines.slice(0, 2), {
       x: kx + 6,
@@ -601,6 +608,13 @@ export async function renderReportPdfV4(
     color: alertBg,
     borderColor: border,
     borderWidth: 0.8,
+  })
+  cover.drawRectangle({
+    x: MARGIN,
+    y: cy - limBoxH,
+    width: 3,
+    height: limBoxH,
+    color: accent,
   })
   cover.drawText(limTitle, {
     x: MARGIN + 12,
@@ -672,6 +686,13 @@ export async function renderReportPdfV4(
           color: alertBg,
           borderColor: border,
           borderWidth: 0.6,
+        })
+        page.drawRectangle({
+          x: MARGIN,
+          y: yStart - item.height + 6,
+          width: 3,
+          height: item.height - 4,
+          color: accent,
         })
         const titleLines = wrapTextToWidth(
           b.calloutTitle ?? "",
@@ -1277,7 +1298,7 @@ export async function renderReportPdfV4(
       y: 23,
       size: 7.5,
       font: bold,
-      color: muted,
+      color: accent,
     })
     pushText(pageNumText)
   }

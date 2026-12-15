@@ -237,6 +237,8 @@ export function AnalizaUnlockClient({
           paymentMethod,
           billingMode: "personal",
           parcelEid,
+          koId,
+          parcelNumber,
           buyerEmail: buyerEmail.trim(),
           saveCompanyToBook: false,
           zvpot1WaiverAccepted,

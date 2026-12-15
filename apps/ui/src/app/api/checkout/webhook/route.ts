@@ -358,6 +358,12 @@ export async function POST(req: NextRequest) {
           },
           `order-confirmed:${validOrderId}`
         )
+        await client.query(
+          `UPDATE ops.order_ext
+           SET email_sent_at = COALESCE(email_sent_at, now())
+           WHERE order_id = $1`,
+          [validOrderId]
+        )
       }
       const opsNotifyTo =
         process.env.OPS_ALERT_EMAIL?.trim() ||

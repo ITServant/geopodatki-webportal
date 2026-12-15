@@ -79,6 +79,8 @@ const CheckoutRequestSchema = z.object({
   zvpot1WaiverAccepted: z.boolean().optional(),
   upgradeFromOrderId: z.string().uuid().optional().nullable(),
   parcelEid: z.string().max(64).optional().nullable(),
+  koId: z.number().int().positive().optional().nullable(),
+  parcelNumber: z.string().max(64).optional().nullable(),
   archetype: z
     .enum(["PARCELA", "HISA", "STANOVANJE", "KMETIJSKO", "POSLOVNO"])
     .optional()
@@ -170,6 +172,8 @@ export async function POST(req: NextRequest) {
     zvpot1WaiverAccepted,
     upgradeFromOrderId,
     parcelEid,
+    koId: bodyKoId,
+    parcelNumber: bodyParcelNumber,
     archetype,
     municipality,
     promoCode,
@@ -783,6 +787,8 @@ export async function POST(req: NextRequest) {
           )
         ) {
           targetPath = returnPath.trim()
+        } else if (bodyKoId && bodyParcelNumber?.trim()) {
+          targetPath = `/analiza/${String(bodyKoId)}/${encodeURIComponent(bodyParcelNumber.trim().replaceAll("/", "-"))}`
         } else if (parcelEid?.trim()) {
           const geo = getGeoPool()
           if (geo) {
@@ -853,11 +859,12 @@ export async function POST(req: NextRequest) {
       )
       if (stripeRes.ok) {
         const session = (await stripeRes.json()) as {
+          id?: string
           url?: string
           customer?: string | null
           subscription?: string | null
         }
-        if (conn && (session.customer || session.subscription)) {
+        if (conn && (session.id || session.customer || session.subscription)) {
           try {
             const db = getAppDb(conn) as unknown as {
               $client?: DrizzleSessionClient
@@ -866,10 +873,16 @@ export async function POST(req: NextRequest) {
             const client = db.$client ?? db.session?.client
             await client?.query(
               `UPDATE ops.order_ext
-               SET stripe_customer_id = COALESCE($2, stripe_customer_id),
-                   stripe_subscription_id = COALESCE($3, stripe_subscription_id)
+               SET stripe_session_id = COALESCE($2, stripe_session_id),
+                   stripe_customer_id = COALESCE($3, stripe_customer_id),
+                   stripe_subscription_id = COALESCE($4, stripe_subscription_id)
                WHERE order_id = $1`,
-              [orderId, session.customer ?? null, session.subscription ?? null]
+              [
+                orderId,
+                session.id ?? null,
+                session.customer ?? null,
+                session.subscription ?? null,
+              ]
             )
           } catch {
             // Webhook will also backfill customer/subscription IDs

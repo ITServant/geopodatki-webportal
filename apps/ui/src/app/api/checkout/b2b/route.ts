@@ -546,7 +546,27 @@ export async function POST(req: NextRequest) {
         { status: 502 }
       )
     }
-    const stripeSession = (await stripeRes.json()) as { url?: string }
+    const stripeSession = (await stripeRes.json()) as {
+      id?: string
+      url?: string
+    }
+    if (conn && stripeSession.id) {
+      try {
+        const db = getAppDb(conn) as unknown as {
+          $client?: DrizzleSessionClient
+          session?: { client?: DrizzleSessionClient }
+        }
+        const client = db.$client ?? db.session?.client
+        await client?.query(
+          `UPDATE ops.order_ext
+           SET stripe_session_id = COALESCE($2, stripe_session_id)
+           WHERE order_id = $1`,
+          [orderId, stripeSession.id]
+        )
+      } catch {
+        // Best-effort session ID backfill
+      }
+    }
     if (stripeSession.url) {
       return NextResponse.json({
         orderId,

@@ -5,7 +5,7 @@ import {
   formatBoundaryStatusLabelSl,
   isCityMunicipalityName,
 } from "@itservant/mod-cadastre"
-import { CheckCircle2, FileDown, Lock } from "lucide-react"
+import { CheckCircle2, Download, FileDown, Lock } from "lucide-react"
 import type { Metadata } from "next"
 import { cookies, headers } from "next/headers"
 import { notFound, permanentRedirect } from "next/navigation"
@@ -27,6 +27,7 @@ import { Link } from "@/lib/navigation"
 import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import { loadActivePricingSegment } from "@/lib/pricing-loader"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
+import { reconcileOrderOnReturn } from "@/lib/reconcile-stripe-order"
 
 import { AnalizaUnlockClient } from "./_components/AnalizaUnlockClient"
 import { PromoTrackClient } from "./_components/PromoTrackClient"
@@ -110,6 +111,7 @@ export default async function AnalizaPage({
     order?: string
     token?: string
     checkout?: string
+    session_id?: string
     sku?: string
   }>
 }) {
@@ -120,6 +122,7 @@ export default async function AnalizaPage({
     resolvedSearch.orderId?.trim() || resolvedSearch.order?.trim() || null
   const orderToken = resolvedSearch.token?.trim() || null
   const checkoutSuccess = resolvedSearch.checkout === "success"
+  const stripeSessionId = resolvedSearch.session_id?.trim() || null
   const initialSku = resolvedSearch.sku?.trim() || null
   setRequestLocale(locale)
 
@@ -149,12 +152,20 @@ export default async function AnalizaPage({
     )
   }
 
+  const reqHeaders = await headers()
+  if (orderId) {
+    await reconcileOrderOnReturn(orderId, {
+      sessionId: stripeSessionId,
+      requestHeaders: reqHeaders,
+    })
+  }
+
   const cookieStore = await cookies()
   const entitlementCookie = cookieStore.get(BETA_ENTITLEMENT_COOKIE)?.value
   const parcelKey = `${String(summary.koId)}:${summary.parcelNumber}`
   let sessionUserId: string | null
   try {
-    const session = await getSessionSSR(await headers())
+    const session = await getSessionSSR(reqHeaders)
     sessionUserId = session?.user?.id ?? null
   } catch {
     sessionUserId = null
@@ -279,15 +290,46 @@ export default async function AnalizaPage({
         </div>
 
         {checkoutSuccess && unlocked ? (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-950">
-            <p className="font-semibold">
-              Plačilo je potrjeno! Vaša analiza in prenosi za to parcelo so
-              odklenjeni.
-            </p>
-            <p className="mt-0.5 text-xs text-emerald-900/90">
-              Potrdilo naročila in povezavo za dostop smo poslali tudi na vaš
-              e-poštni naslov.
-            </p>
+          <div className="flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-sm text-emerald-950 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-semibold">
+                Hvala za naročilo! Vaše poročilo in datoteke so odklenjeni
+                spodaj.
+              </p>
+              <p className="mt-0.5 text-xs text-emerald-900/90">
+                Kopijo povezave za dostop smo poslali tudi na vaš e-poštni
+                naslov.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {pdfUnlocked ? (
+                <a
+                  href={`/analiza/${String(summary.koId)}/${primarySlug}/dokument.pdf${baseDownloadQuery}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+                >
+                  <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  Prenesite PDF
+                </a>
+              ) : null}
+              {cadUnlocked ? (
+                <>
+                  <a
+                    href={`/analiza/${String(summary.koId)}/${primarySlug}/skica.dxf${dxfDownloadQuery}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-950 transition hover:border-[var(--gp-accent)]"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    DXF
+                  </a>
+                  <a
+                    href={`/analiza/${String(summary.koId)}/${primarySlug}/skica.gpkg${baseDownloadQuery}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-950 transition hover:border-[var(--gp-accent)]"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    GPKG
+                  </a>
+                </>
+              ) : null}
+            </div>
           </div>
         ) : null}
 
