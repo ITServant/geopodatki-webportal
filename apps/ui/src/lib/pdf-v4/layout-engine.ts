@@ -1206,6 +1206,7 @@ export async function renderReportPdfV4(
   // Running Header & Footer across ALL pages (Pages 1..N) with width-wrapped parcel label
   const allPages: PDFPage[] = doc.getPages()
   const totalPages = allPages.length
+  assertDigitsPreEncoded(regular, bold)
   const dateSl = input.generatedAtIso.slice(0, 10)
   const legalAttribution = activeBranding
     ? `Podatkovna podlaga: geopodatki.si (CC BY 4.0)${activeBranding.contactLine ? ` · ${activeBranding.contactLine}` : ""}`

@@ -1,20 +1,17 @@
-import { enqueueEmailJob, type MinimalPgQueryClient } from "@itservant/mod-ops"
+import {
+  enqueueEmailJob,
+  markOrderPaid,
+  runInPaymentTransaction,
+  type MinimalPgQueryClient,
+  type PaymentPoolLike,
+} from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 
-import { auth } from "@/lib/auth"
 import { getGeoPool } from "@/lib/geo-db"
 import { signOrderAccessToken } from "@/lib/order-access-token"
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-const CREDIT_PACK_SKUS = new Set([
-  "pack_5",
-  "pack_10",
-  "credit_pack_10",
-  "credit_pack_25",
-  "credit_pack_50",
-])
 
 interface OrderRow {
   order_id: string
@@ -27,6 +24,8 @@ interface OrderRow {
   buyer_email: string | null
   sku: string | null
   unit_amount_cents: number | string | null
+  amount_charged_cents: number | string | null
+  is_test_mode: boolean | null
 }
 
 async function resolveOrderAccessUrl(
@@ -62,7 +61,7 @@ async function resolveOrderAccessUrl(
 export async function reconcileOrderOnReturn(
   orderId: string | null | undefined,
   opts?: { sessionId?: string | null; requestHeaders?: Headers }
-): Promise<{ paid: boolean; sku: string | null }> {
+): Promise<{ paid: boolean; sku: string | null; accessToken?: string }> {
   if (!orderId || !UUID_RE.test(orderId)) {
     return { paid: false, sku: null }
   }
@@ -73,17 +72,8 @@ export async function reconcileOrderOnReturn(
   }
 
   const db = getAppDb(conn) as unknown as {
-    $client?: {
-      query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
-    }
-    session?: {
-      client?: {
-        query: (
-          text: string,
-          params?: unknown[]
-        ) => Promise<{ rows: unknown[] }>
-      }
-    }
+    $client?: PaymentPoolLike
+    session?: { client?: PaymentPoolLike }
   }
   const client = db.$client ?? db.session?.client
   if (!client) {
@@ -92,7 +82,7 @@ export async function reconcileOrderOnReturn(
 
   let row: OrderRow | undefined
   try {
-    const res = await client.query(
+    const res = await client.query<OrderRow>(
       `SELECT o.order_id,
               o.user_id,
               o.company_id,
@@ -102,14 +92,16 @@ export async function reconcileOrderOnReturn(
               o.email_sent_at::text AS email_sent_at,
               o.acquisition->>'buyerEmail' AS buyer_email,
               pv.sku,
-              COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents
+              COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
+              o.amount_charged_cents,
+              COALESCE(o.is_test_mode, false) AS is_test_mode
        FROM ops.order_ext o
        LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
        WHERE o.order_id = $1
        LIMIT 1`,
       [orderId]
     )
-    row = res.rows[0] as OrderRow | undefined
+    row = res.rows[0]
   } catch (err) {
     console.error("[reconcile-stripe-order] order query failed", err)
 
@@ -121,101 +113,90 @@ export async function reconcileOrderOnReturn(
   }
 
   let isPaid = row.payment_state === "paid"
-  const stripeSessionId = opts?.sessionId?.trim() || row.stripe_session_id
+  const stripeSessionId = row.stripe_session_id?.trim() || null
   const stripeSecret = process.env.STRIPE_SECRET_KEY?.trim()
 
-  if (
-    !isPaid &&
-    row.payment_state === "pending" &&
-    stripeSessionId &&
-    stripeSecret
-  ) {
-    try {
-      const stripeRes = await fetch(
-        `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(stripeSessionId)}`,
-        {
-          headers: { authorization: `Bearer ${stripeSecret}` },
-          signal: AbortSignal.timeout(6000),
-        }
-      )
-      if (stripeRes.ok) {
-        const session = (await stripeRes.json()) as {
-          payment_status?: string
-          customer?: string | null
-          subscription?: string | null
-          payment_intent?: string | null
-          livemode?: boolean
-        }
-        if (session.payment_status === "paid") {
-          const customerId =
-            typeof session.customer === "string" ? session.customer : null
-          const subscriptionId =
-            typeof session.subscription === "string"
-              ? session.subscription
-              : null
-          const paymentIntentId =
-            typeof session.payment_intent === "string"
-              ? session.payment_intent
-              : null
-
-          await client.query(
-            `UPDATE ops.order_ext
-             SET payment_state = 'paid',
-                 paid_at = COALESCE(paid_at, now()),
-                 stripe_session_id = COALESCE(stripe_session_id, $2),
-                 stripe_customer_id = COALESCE($3, stripe_customer_id),
-                 stripe_subscription_id = COALESCE($4, stripe_subscription_id),
-                 stripe_payment_intent_id = COALESCE($5, stripe_payment_intent_id),
-                 subscription_status = CASE
-                   WHEN $4 IS NOT NULL THEN 'active'
-                   ELSE subscription_status
-                 END
-             WHERE order_id = $1 AND payment_state = 'pending'`,
-            [
-              orderId,
-              stripeSessionId,
-              customerId,
-              subscriptionId,
-              paymentIntentId,
-            ]
-          )
-
-          if (row.sku && CREDIT_PACK_SKUS.has(row.sku)) {
-            await client.query(
-              `UPDATE ops.credit_pack_balance
-               SET credits_remaining = credits_total,
-                   expires_at = COALESCE(expires_at, now() + interval '12 months')
-               WHERE order_id = $1`,
-              [orderId]
-            )
+  if (!isPaid && row.payment_state === "pending") {
+    if (!stripeSessionId) {
+      return { paid: false, sku: null }
+    }
+    if (stripeSecret) {
+      try {
+        const stripeRes = await fetch(
+          `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(stripeSessionId)}`,
+          {
+            headers: { authorization: `Bearer ${stripeSecret}` },
+            signal: AbortSignal.timeout(6000),
+          }
+        )
+        if (stripeRes.ok) {
+          const session = (await stripeRes.json()) as {
+            payment_status?: string
+            customer?: string | null
+            subscription?: string | null
+            payment_intent?: string | null
+            livemode?: boolean
+            currency?: string | null
+            amount_total?: number | null
+            metadata?: null | { order_id?: string }
           }
 
-          if (subscriptionId && row.user_id) {
-            await client.query(
-              `UPDATE ops.subscription
-               SET stripe_subscription_id = COALESCE(stripe_subscription_id, $1),
-                   status = 'active',
-                   updated_at = now()
-               WHERE user_id = $2 AND status = 'incomplete'`,
-              [subscriptionId, row.user_id]
-            )
-          }
+          if (
+            session.payment_status === "paid" &&
+            typeof session.amount_total === "number"
+          ) {
+            const customerId =
+              typeof session.customer === "string" ? session.customer : null
+            const subscriptionId =
+              typeof session.subscription === "string"
+                ? session.subscription
+                : null
+            const paymentIntentId =
+              typeof session.payment_intent === "string"
+                ? session.payment_intent
+                : null
 
-          isPaid = true
+            const markResult = await runInPaymentTransaction(client, (tx) =>
+              markOrderPaid(tx, orderId, {
+                kind: "stripe_session",
+                sessionId: stripeSessionId,
+                paymentIntentId,
+                customerId,
+                subscriptionId,
+                amountCents: session.amount_total!,
+                currency: session.currency ?? "eur",
+                livemode:
+                  typeof session.livemode === "boolean"
+                    ? session.livemode
+                    : !row!.is_test_mode,
+                metadataOrderId: session.metadata?.order_id,
+              })
+            )
+
+            if (
+              markResult.transitioned ||
+              markResult.reason === "ALREADY_PAID"
+            ) {
+              isPaid = true
+            }
+          }
         }
+      } catch (err) {
+        console.error(
+          "[reconcile-stripe-order] Stripe reconciliation failed",
+          err
+        )
       }
-    } catch (err) {
-      console.error(
-        "[reconcile-stripe-order] Stripe reconciliation failed",
-        err
-      )
-      // Best-effort Stripe reconciliation; webhook will still handle fulfillment
     }
   }
 
+  const chargedCents = Number(
+    row.amount_charged_cents ?? row.unit_amount_cents ?? 0
+  )
+
   if (isPaid && !row.email_sent_at && row.buyer_email?.trim()) {
     try {
-      const claimRes = await client.query(
+      const claimRes = await client.query<{ order_id: string }>(
         `UPDATE ops.order_ext
          SET email_sent_at = now()
          WHERE order_id = $1 AND email_sent_at IS NULL
@@ -238,36 +219,29 @@ export async function reconcileOrderOnReturn(
             templatePayload: {
               template: "order_confirmed_b2c",
               orderId,
-              amountEurCents: Number(row.unit_amount_cents ?? 0),
+              amountEurCents: chargedCents,
               pdfUrl,
             },
           },
           `order-confirmed:${orderId}`
         )
-
-        if (opts?.requestHeaders) {
-          try {
-            await (
-              auth.api as unknown as {
-                signInMagicLink?: (opts: {
-                  body: { email: string; callbackURL: string }
-                  headers: Headers
-                }) => Promise<unknown>
-              }
-            ).signInMagicLink?.({
-              body: { email: cleanEmail, callbackURL: "/racun" },
-              headers: opts.requestHeaders,
-            })
-          } catch {
-            // Magic link dispatch is best-effort
-          }
-        }
       }
     } catch (err) {
       console.error("[reconcile-stripe-order] email dispatch failed", err)
-      // Best-effort email dispatch
     }
   }
 
-  return { paid: isPaid, sku: row.sku ?? null }
+  const returnSessionMatches =
+    isPaid &&
+    Boolean(stripeSessionId) &&
+    Boolean(opts?.sessionId?.trim()) &&
+    opts?.sessionId?.trim() === stripeSessionId
+
+  return {
+    paid: isPaid,
+    sku: row.sku ?? null,
+    accessToken: returnSessionMatches
+      ? signOrderAccessToken(orderId, row.parcel_eid)
+      : undefined,
+  }
 }

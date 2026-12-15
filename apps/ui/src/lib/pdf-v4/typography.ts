@@ -1,12 +1,28 @@
 import type { PDFFont, PDFPage, RGB } from "pdf-lib"
 
 /**
- * Strips characters unsupported by DejaVuSans or control glyphs and normalizes spaces.
+ * Strips raw LaTeX/math tokens ($...$, ~, ^{2}, \\) so LLM/Markdown math
+ * never leaks into rendered PDFs.
+ */
+export function stripLatexMathTokens(raw: string): string {
+  return raw
+    .replaceAll(/\$\s*([^$]*?)\s*\$/g, "$1")
+    .replaceAll("$", "")
+    .replaceAll(/\^\{2\}|\^2/g, "²")
+    .replaceAll(/\^\{3\}|\^3/g, "³")
+    .replaceAll(/\\text\{([^}]*)\}/g, "$1")
+    .replaceAll("\\", "")
+    .replaceAll("~", " ")
+}
+
+/**
+ * Strips characters unsupported by DejaVuSans, raw LaTeX/math tokens,
+ * or control glyphs and normalizes spaces.
  */
 export function sanitizePdfV4Text(raw: string | null | undefined): string {
   if (!raw) return ""
 
-  return raw
+  return stripLatexMathTokens(raw)
     .replaceAll(/\r?\n/g, " ")
     .split("")
     .filter((ch) => {

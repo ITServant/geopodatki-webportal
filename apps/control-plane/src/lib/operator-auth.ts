@@ -210,8 +210,26 @@ export async function authorizeControlPlaneOperator(
   }
 
   const cfJwt = headerSource.get("cf-access-jwt-assertion")
+  let verifiedCfEmail: string | null = null
 
-  if (cfJwt && cfTeamDomain && cfAud) {
+  if (isProduction) {
+    if (!cfJwt || !cfTeamDomain || !cfAud) {
+      return {
+        authorized: false,
+        status: cfJwt ? 403 : 401,
+        reason: "CF Access assertion is required in production",
+      }
+    }
+    const cfCheck = await verifyCfAccessJwt(cfJwt, cfTeamDomain, cfAud, fetchFn)
+    if (!cfCheck.valid) {
+      return {
+        authorized: false,
+        status: 403,
+        reason: cfCheck.reason ?? "CF Access assertion rejected",
+      }
+    }
+    verifiedCfEmail = cfCheck.email?.toLowerCase() ?? null
+  } else if (cfJwt && cfTeamDomain && cfAud) {
     const cfCheck = await verifyCfAccessJwt(cfJwt, cfTeamDomain, cfAud, fetchFn)
 
     if (cfCheck.valid) {
@@ -240,6 +258,14 @@ export async function authorizeControlPlaneOperator(
         const email = session?.user?.email?.toLowerCase()
         const userId = session?.user?.id
         if (session?.user && email && userId) {
+          if (verifiedCfEmail && verifiedCfEmail !== email) {
+            return {
+              authorized: false,
+              status: 403,
+              reason: "CF Access email does not match session email",
+            }
+          }
+
           let role =
             (session.user as { role?: string | null }).role?.toLowerCase() ??
             null
@@ -251,29 +277,6 @@ export async function authorizeControlPlaneOperator(
                 [userId]
               )
               role = userRes.rows[0]?.role?.toLowerCase() ?? role
-              if (role !== "admin") {
-                const countsRes = await sql.query<{
-                  admin_count: number
-                  total_count: number
-                }>(
-                  `SELECT
-                     COUNT(*) FILTER (WHERE lower(COALESCE(role, '')) = 'admin')::int AS admin_count,
-                     COUNT(*)::int AS total_count
-                   FROM "user"`
-                )
-                const counts = countsRes.rows[0]
-                if (
-                  counts &&
-                  counts.admin_count === 0 &&
-                  counts.total_count === 1
-                ) {
-                  await sql.query(
-                    `UPDATE "user" SET role = 'admin' WHERE id = $1`,
-                    [userId]
-                  )
-                  role = "admin"
-                }
-              }
             } catch {
               // Fall back to session role if DB role column query fails
             }
@@ -297,6 +300,14 @@ export async function authorizeControlPlaneOperator(
       } catch {
         // Fall through to fail-closed check
       }
+    }
+  }
+
+  if (isProduction && verifiedCfEmail) {
+    return {
+      authorized: true,
+      status: 200,
+      actor: verifiedCfEmail,
     }
   }
 

@@ -109,8 +109,9 @@ export async function GET(
     status: 200,
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="stavba-${String(koId)}-${String(stavbaId)}.pdf"`,
+      "Content-Disposition": `attachment; filename="stavba-${String(koId)}-${String(stavbaId)}.pdf"`,
       "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
       "X-Report-Cache-Hit": built.cacheHit ? "1" : "0",
     },
   })

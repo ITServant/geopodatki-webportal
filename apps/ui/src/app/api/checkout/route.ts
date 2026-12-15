@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import {
   assertSkuAllowedForArchetype,
   ForbiddenArchetype,
-  isCityMunicipalityName,
+  getDeepOpnEligibility,
   SKU_ARCHETYPE_MATRIX,
   type CanonicalSku,
 } from "@itservant/mod-cadastre"
@@ -26,7 +26,6 @@ import { z } from "zod"
 import { getSessionSSR } from "@/lib/auth"
 import { normalizeCompanyName } from "@/lib/company-lookup"
 import { getGeoPool } from "@/lib/geo-db"
-import { signOrderAccessToken } from "@/lib/order-access-token"
 import {
   assertStripeKeyMatchesPaymentMode,
   SandboxKeyMismatchError,
@@ -179,7 +178,6 @@ export async function POST(req: NextRequest) {
     parcelNumber: bodyParcelNumber,
     parcelNumbers: bodyParcelNumbers,
     archetype,
-    municipality,
     promoCode,
     returnPath,
     acquisition,
@@ -285,10 +283,21 @@ export async function POST(req: NextRequest) {
   }
 
   let deepOpnApplied = false
+  let deepOpnDatasetVersion: string | null = null
+  let deepOpnCoveredEids: string[] | null = null
   if (sku === "bundle_deep_opn") {
-    let resolvedMuni = municipality?.trim() || ""
-    let hasCoverage = false
     const geoPool = getGeoPool()
+    if (!geoPool) {
+      return NextResponse.json(
+        {
+          error:
+            "Preverjanje pokritosti globinskega OPN trenutno ni dosegljivo. Poskusite znova ali izberite standardni paket (19,90 €).",
+          code: "DEEP_OPN_UNAVAILABLE",
+        },
+        { status: 503 }
+      )
+    }
+
     const allParcelEids = Array.from(
       new Set(
         [
@@ -306,56 +315,29 @@ export async function POST(req: NextRequest) {
       )
     )
 
-    if (
-      geoPool &&
-      (allParcelEids.length > 0 || (bodyKoId && allParcelNumbers.length > 0))
-    ) {
+    let resolvedEids = [...allParcelEids]
+    if (resolvedEids.length === 0 && bodyKoId && allParcelNumbers.length > 0) {
       try {
-        const parcelRes = await geoPool.query<{
-          eid: string
-          municipality: string
-        }>(
-          `SELECT eid, municipality
+        const parcelRes = await geoPool.query<{ eid: string }>(
+          `SELECT eid
            FROM cadastre.parcels
-           WHERE (COALESCE(array_length($1::text[], 1), 0) > 0 AND eid = ANY($1::text[]))
-              OR ($2::int IS NOT NULL AND COALESCE(array_length($3::text[], 1), 0) > 0 AND ko_id = $2 AND parcel_number = ANY($3::text[]))`,
-          [allParcelEids, bodyKoId ?? null, allParcelNumbers]
+           WHERE ko_id = $1 AND parcel_number = ANY($2::text[])`,
+          [bodyKoId, allParcelNumbers]
         )
-        const resolvedEids = parcelRes.rows.map((r) => r.eid)
-        const cityMuniRow = parcelRes.rows.find((r) =>
-          isCityMunicipalityName(r.municipality)
-        )
-        if (cityMuniRow) {
-          resolvedMuni = cityMuniRow.municipality
-        } else if (parcelRes.rows[0]) {
-          resolvedMuni = parcelRes.rows[0].municipality
-        }
-        if (resolvedEids.length > 0) {
-          const covRes = await geoPool.query<{ cnt: string | number }>(
-            `SELECT COUNT(*)::int AS cnt
-             FROM cadastre.parcels p
-             JOIN cadastre.opn_eup_zones z
-               ON (ST_Intersects(z.geom, p.geom) OR ST_DWithin(z.geom, p.geom, 1.0))
-             JOIN cadastre.opn_decree_articles a
-               ON (a.municipality_code = z.municipality_code
-                   OR ltrim(a.municipality_code, '0') = ltrim(z.municipality_code, '0'))
-              AND (a.eup_code IS NULL OR a.eup_code = z.eup_code)
-             WHERE p.eid = ANY($1::text[])
-               AND z.is_city_municipality = true
-               AND a.confidence = 'verbatim'
-               AND (a.valid_to IS NULL OR a.valid_to >= CURRENT_DATE)`,
-            [resolvedEids]
-          )
-          hasCoverage = Number(covRes.rows[0]?.cnt ?? 0) > 0
-        }
+        resolvedEids = parcelRes.rows.map((r) => r.eid)
       } catch {
-        hasCoverage = false
+        return NextResponse.json(
+          {
+            error:
+              "Preverjanje pokritosti globinskega OPN trenutno ni dosegljivo. Poskusite znova.",
+            code: "DEEP_OPN_UNAVAILABLE",
+          },
+          { status: 503 }
+        )
       }
-    } else if (resolvedMuni) {
-      hasCoverage = isCityMunicipalityName(resolvedMuni)
     }
 
-    if (!isCityMunicipalityName(resolvedMuni) || !hasCoverage) {
+    if (resolvedEids.length === 0) {
       return NextResponse.json(
         {
           error:
@@ -365,7 +347,32 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       )
     }
+
+    const eligibility = await getDeepOpnEligibility(geoPool, resolvedEids)
+    if (eligibility.status === "unknown") {
+      return NextResponse.json(
+        {
+          error:
+            "Preverjanje pokritosti globinskega OPN trenutno ni dosegljivo. Poskusite znova.",
+          code: "DEEP_OPN_UNAVAILABLE",
+        },
+        { status: 503 }
+      )
+    }
+    if (eligibility.status === "ineligible") {
+      return NextResponse.json(
+        {
+          error:
+            "Globinski OPN za izbrano parcelo oziroma njeno EUP ni na voljo; izberite standardni paket (19,90 €).",
+          code: "DEEP_OPN_UNAVAILABLE",
+        },
+        { status: 400 }
+      )
+    }
+
     deepOpnApplied = true
+    deepOpnDatasetVersion = eligibility.datasetVersion
+    deepOpnCoveredEids = eligibility.coveredParcelEids
   }
 
   const isProd = process.env.NODE_ENV === "production"
@@ -620,13 +627,17 @@ export async function POST(req: NextRequest) {
       const nowDate = new Date()
       const nowIso = nowDate.toISOString()
 
+      const chargedCents = Math.round(amountEur * 100)
+      const buyerEmailNormalized = buyerEmail?.trim().toLowerCase() || null
+
       await client.query(
         `INSERT INTO ops.order_ext (
            order_id, parent_order_id, user_id, parcel_eid, tax_regime, payment_method, payment_state,
            price_version_id, acquisition, company_id, billing_company_id, billing_snapshot_json,
            deep_opn_applied, is_test_mode, paid_at, proforma_status, promo_code_id, promo_code,
-           subscription_status
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18, $19)`,
+           subscription_status, amount_charged_cents, buyer_email_normalized,
+           deep_opn_dataset_version, deep_opn_covered_eids
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23::text[])`,
         [
           orderId,
           parentOrderId,
@@ -649,6 +660,10 @@ export async function POST(req: NextRequest) {
           isZeroEurPromo && catalogItem.segment === "business"
             ? "active"
             : null,
+          chargedCents,
+          buyerEmailNormalized,
+          deepOpnDatasetVersion,
+          deepOpnCoveredEids,
         ]
       )
     } catch (err) {
@@ -816,7 +831,6 @@ export async function POST(req: NextRequest) {
         `${appUrl}/racun?checkout=success&order=${orderId}` +
         "&session_id={CHECKOUT_SESSION_ID}"
       if (SINGLE_PARCEL_SKUS.has(sku)) {
-        const orderToken = signOrderAccessToken(orderId, parcelEid)
         let targetPath: string | null = null
         if (
           returnPath &&
@@ -851,7 +865,7 @@ export async function POST(req: NextRequest) {
           const parsedUrl = new URL(targetPath, appUrl)
           parsedUrl.searchParams.set("checkout", "success")
           parsedUrl.searchParams.set("order", orderId)
-          parsedUrl.searchParams.set("token", orderToken)
+          parsedUrl.searchParams.delete("token")
           successUrl = parsedUrl.href + "&session_id={CHECKOUT_SESSION_ID}"
         }
       }
@@ -859,6 +873,7 @@ export async function POST(req: NextRequest) {
       const params = new URLSearchParams({
         mode: isSubscription ? "subscription" : "payment",
         locale: "sl",
+        client_reference_id: orderId,
         success_url: successUrl,
         cancel_url: `${appUrl}/cenik?checkout=cancelled`,
         "line_items[0][quantity]": "1",
@@ -881,6 +896,8 @@ export async function POST(req: NextRequest) {
             : "month"
         )
         params.set("subscription_data[metadata][order_id]", orderId)
+      } else {
+        params.set("payment_intent_data[metadata][order_id]", orderId)
       }
 
       const stripeRes = await fetch(
@@ -890,6 +907,7 @@ export async function POST(req: NextRequest) {
           headers: {
             authorization: `Bearer ${stripeSecret}`,
             "content-type": "application/x-www-form-urlencoded",
+            "Idempotency-Key": `checkout:${orderId}`,
           },
           body: params.toString(),
           signal: AbortSignal.timeout(8000),

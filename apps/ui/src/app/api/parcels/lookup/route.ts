@@ -1,15 +1,33 @@
+import { getDeepOpnEligibility } from "@itservant/mod-cadastre"
 import { NextResponse, type NextRequest } from "next/server"
 
 import { enforceOpsApiKeyBurstLimit } from "@/lib/api-key-auth"
+import { getGeoPool } from "@/lib/geo-db"
 import {
   isUnconfirmedHouseLookup,
   lookupParcelByCoords,
   lookupParcelByKoSt,
   lookupParcelByStavba,
+  type ParcelLookupResult,
 } from "@/lib/gurs-wfs"
 import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
 
 const lookupRateLimiter = new BoundedRateLimiter(90, 60_000)
+
+async function enrichLookupWithDeepOpn(
+  result: ParcelLookupResult
+): Promise<ParcelLookupResult> {
+  const eid = result.parcel?.eid?.trim()
+  if (!eid) {
+    return { ...result, deepOpnStatus: "ineligible" }
+  }
+  const eligibility = await getDeepOpnEligibility(getGeoPool(), [eid])
+
+  return {
+    ...result,
+    deepOpnStatus: eligibility.status,
+  }
+}
 
 export async function GET(req: NextRequest) {
   const apiKeyBurstResp = await enforceOpsApiKeyBurstLimit(req)
@@ -42,7 +60,7 @@ export async function GET(req: NextRequest) {
       )
     }
 
-    return NextResponse.json(result, {
+    return NextResponse.json(await enrichLookupWithDeepOpn(result), {
       headers: { "Cache-Control": "public, max-age=3600" },
     })
   }
@@ -64,7 +82,7 @@ export async function GET(req: NextRequest) {
       )
     }
 
-    return NextResponse.json(result, {
+    return NextResponse.json(await enrichLookupWithDeepOpn(result), {
       headers: { "Cache-Control": "public, max-age=3600" },
     })
   }
@@ -111,7 +129,7 @@ export async function GET(req: NextRequest) {
     })
   }
 
-  return NextResponse.json(result, {
+  return NextResponse.json(await enrichLookupWithDeepOpn(result), {
     headers: { "Cache-Control": "public, max-age=3600" },
   })
 }

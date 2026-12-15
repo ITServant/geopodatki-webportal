@@ -86,6 +86,7 @@ export interface GeoJsonPolygonFeature {
 export interface ParcelLookupResult {
   source: "postgis" | "gurs_wfs"
   parcel: ParcelSummaryV1
+  deepOpnStatus?: "eligible" | "partial" | "ineligible" | "unknown"
   buildings: BuildingSummaryItem[]
   parcelGeometry: GeoJsonPolygonFeature | null
   buildingGeometries: GeoJsonPolygonFeature[]

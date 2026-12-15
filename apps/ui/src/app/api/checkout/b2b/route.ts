@@ -310,12 +310,14 @@ export async function POST(req: NextRequest) {
         buyerEmail: cleanEmail,
       }
 
+      const chargedCents = Math.round(amountEur * 100)
       await client.query(
         `INSERT INTO ops.order_ext (
            order_id, user_id, tax_regime, payment_method, payment_state,
            price_version_id, acquisition, company_id, billing_company_id,
-           billing_snapshot_json, is_test_mode, proforma_status
-         ) VALUES ($1, $2, 'non_vat', $3, $4, $5, $6::jsonb, $7, $8, $9::jsonb, $10, $11)`,
+           billing_snapshot_json, is_test_mode, proforma_status,
+           amount_charged_cents, buyer_email_normalized
+         ) VALUES ($1, $2, 'non_vat', $3, $4, $5, $6::jsonb, $7, $8, $9::jsonb, $10, $11, $12, $13)`,
         [
           orderId,
           userId,
@@ -333,6 +335,8 @@ export async function POST(req: NextRequest) {
           paymentMethod === "bank_transfer"
             ? "awaiting_payment"
             : "not_applicable",
+          chargedCents,
+          cleanEmail.toLowerCase(),
         ]
       )
 
@@ -503,6 +507,7 @@ export async function POST(req: NextRequest) {
   const params = new URLSearchParams({
     mode: isSubscription ? "subscription" : "payment",
     locale: "sl",
+    client_reference_id: orderId,
     success_url:
       `${appUrl}/racun?checkout=success&order=${orderId}` +
       "&session_id={CHECKOUT_SESSION_ID}",
@@ -524,6 +529,8 @@ export async function POST(req: NextRequest) {
       isAnnual ? "year" : "month"
     )
     params.set("subscription_data[metadata][order_id]", orderId)
+  } else {
+    params.set("payment_intent_data[metadata][order_id]", orderId)
   }
 
   try {
@@ -534,6 +541,7 @@ export async function POST(req: NextRequest) {
         headers: {
           authorization: `Bearer ${stripeSecret}`,
           "content-type": "application/x-www-form-urlencoded",
+          "Idempotency-Key": `checkout:${orderId}`,
         },
         body: params.toString(),
         signal: AbortSignal.timeout(8000),

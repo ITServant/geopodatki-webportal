@@ -114,6 +114,7 @@ export async function GET(
       "Content-Disposition": `attachment; filename="skica-${String(koId)}-${safeFileParcel}.gpkg"`,
       ETag: `"${contentHash}"`,
       "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
     },
   })
   if (entitlement.updatedPromoCookie) {

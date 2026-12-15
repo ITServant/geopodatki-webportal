@@ -61,7 +61,6 @@ import {
   formatEur,
   formatMunicipalityDisplay,
   formatParcelsCountSl,
-  isMestnaObcinaOpnSupported,
 } from "@/lib/format-si"
 import type {
   BuildingSummaryItem,
@@ -850,6 +849,9 @@ export function MapPortalClient({
   const [matchedParcel, setMatchedParcel] = useState<ParcelSummaryV1 | null>(
     initialSample
   )
+  const [matchedDeepOpnStatus, setMatchedDeepOpnStatus] = useState<
+    "eligible" | "partial" | "ineligible" | "unknown"
+  >("unknown")
   const [matchedBuildings, setMatchedBuildings] = useState<
     BuildingSummaryItem[] | null
   >(null)
@@ -1332,6 +1334,7 @@ export function MapPortalClient({
         resolvedOk = true
         const data = rawPayload as ParcelLookupResult
         setMatchedParcel(data.parcel)
+        setMatchedDeepOpnStatus(data.deepOpnStatus ?? "unknown")
         setMatchedBuildings(data.buildings)
         setAddressMatchPrecision(data.addressMatchPrecision ?? null)
         const firstBldg = data.buildings[0]
@@ -2543,6 +2546,7 @@ export function MapPortalClient({
 
               setMergedParcels(items)
               setMatchedParcel(primaryRes.parcel)
+              setMatchedDeepOpnStatus(primaryRes.deepOpnStatus ?? "unknown")
               setMatchedBuildings(primaryRes.buildings)
               setMatchedLinkedParcels(linkedForMap)
               setMatchedInscribedRect(primaryRes.inscribedRect ?? null)
@@ -2998,9 +3002,9 @@ export function MapPortalClient({
 
     if (matchedParcel) {
       const isUrejena = matchedParcel.boundaryStatus === "UREJENA"
-      const isOpnSupported = isMestnaObcinaOpnSupported(
-        matchedParcel.municipality
-      )
+      const isOpnSupported =
+        matchedDeepOpnStatus === "eligible" ||
+        matchedDeepOpnStatus === "partial"
       const urlParcelSlug = matchedParcel.parcelNumber.replaceAll("/", "-")
       const povzetekHref = `/povzetek/${String(matchedParcel.koId)}/${encodeURIComponent(urlParcelSlug)}`
       const pdfHref = `${povzetekHref}/pdf`

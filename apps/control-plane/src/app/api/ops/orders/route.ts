@@ -1,6 +1,9 @@
 import {
   evaluateCommandApproval,
   executeModOpsCommand,
+  markOrderPaid,
+  runInPaymentTransaction,
+  type PaymentPoolLike,
 } from "@itservant/mod-ops"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
@@ -13,6 +16,8 @@ const OrderPostSchema = z.union([
   z.object({
     action: z.literal("mark_bank_paid").optional(),
     orderId: z.string().uuid(),
+    expectedAmountCents: z.number().int().positive(),
+    bankReference: z.string().trim().min(1).max(200),
   }),
   z.object({
     action: z.literal("attach_billing"),
@@ -132,6 +137,8 @@ export async function GET(req: NextRequest) {
 const OrderPatchSchema = z.object({
   orderId: z.string().uuid(),
   action: z.enum(["mark_paid"]).optional().default("mark_paid"),
+  expectedAmountCents: z.number().int().positive(),
+  bankReference: z.string().trim().min(1).max(200),
 })
 
 export async function PATCH(req: NextRequest) {
@@ -166,52 +173,75 @@ export async function PATCH(req: NextRequest) {
     )
   }
 
-  const { orderId } = parsed.data
+  const { orderId, expectedAmountCents, bankReference } = parsed.data
   const actorId = auth.actor ?? "operator"
 
-  const updated = await sql.query<{
+  const existingRes = await sql.query<{
     order_id: string
-    user_id: string | null
     payment_method: string
-    sku: string | null
+    payment_state: string
+    unit_amount_cents: number | string
   }>(
-    `UPDATE ops.order_ext o
-     SET payment_state = 'paid',
-         paid_at = COALESCE(paid_at, now()),
-         proforma_status = CASE
-           WHEN proforma_status IS NOT NULL AND proforma_status <> 'not_applicable'
-             THEN 'paid'
-           ELSE proforma_status
-         END
-     FROM pricing.price_version pv
+    `SELECT o.order_id,
+            o.payment_method,
+            o.payment_state,
+            COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents
+     FROM ops.order_ext o
+     LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
      WHERE o.order_id = $1
-       AND pv.id = o.price_version_id
-     RETURNING o.order_id, o.user_id, o.payment_method, pv.sku`,
+     LIMIT 1`,
     [orderId]
   )
-
-  const row = updated.rows[0]
-  if (!row) {
+  const existing = existingRes.rows[0]
+  if (!existing) {
     return NextResponse.json({ error: "Naročilo ni najdeno" }, { status: 404 })
   }
+  if (
+    existing.payment_method !== "bank_transfer" ||
+    (existing.payment_state !== "awaiting_bank_transfer" &&
+      existing.payment_state !== "expired_unpaid")
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Ročna potrditev je dovoljena samo za neplačana SEPA naročila (awaiting_bank_transfer / expired_unpaid).",
+      },
+      { status: 409 }
+    )
+  }
+  if (Number(existing.unit_amount_cents) !== expectedAmountCents) {
+    return NextResponse.json(
+      { error: "Znesek plačila se ne ujema z zneskom naročila." },
+      { status: 409 }
+    )
+  }
 
-  if (row.user_id && row.sku) {
-    try {
-      await sql.query(
-        `UPDATE ops.subscription
-         SET status = 'active', updated_at = now()
-         WHERE user_id = $1 AND sku = $2 AND status = 'incomplete'`,
-        [row.user_id, row.sku]
-      )
-      await sql.query(
-        `UPDATE ops.credit_pack_balance
-         SET credits_remaining = credits_total
-         WHERE order_id = $1 AND credits_remaining = 0`,
-        [orderId]
-      )
-    } catch {
-      // Optional activation
-    }
+  const markResult = await runInPaymentTransaction(
+    sql as unknown as PaymentPoolLike,
+    (tx) =>
+      markOrderPaid(tx, orderId, {
+        kind: "manual",
+        operator: actorId,
+        expectedAmountCents,
+        bankReference,
+      })
+  )
+
+  if (!markResult.transitioned || !markResult.order) {
+    return NextResponse.json(
+      { error: "Naročila ni bilo mogoče potrditi (stanje se je spremenilo)." },
+      { status: 409 }
+    )
+  }
+
+  try {
+    await sql.query(
+      `INSERT INTO ops.payment_audit (actor, action, order_id, payload)
+       VALUES ($1, 'manual_mark_paid', $2, $3::jsonb)`,
+      [actorId, orderId, JSON.stringify({ expectedAmountCents, bankReference })]
+    )
+  } catch {
+    // Non-fatal if payment_audit migration is pending
   }
 
   await executeModOpsCommand(sql, {
@@ -221,7 +251,9 @@ export async function PATCH(req: NextRequest) {
     actorRole: "Operator",
     payload: {
       orderId,
-      paymentMethod: row.payment_method,
+      paymentMethod: markResult.order.payment_method,
+      expectedAmountCents,
+      bankReference,
       manualMarkPaid: true,
     },
   })
@@ -265,26 +297,79 @@ export async function POST(req: NextRequest) {
   const data = parsed.data
 
   if (!("action" in data) || !data.action || data.action === "mark_bank_paid") {
-    const { orderId } = data
-    const updated = await sql.query<{ order_id: string }>(
-      `UPDATE ops.order_ext
-       SET payment_state = 'paid',
-           paid_at = COALESCE(paid_at, now()),
-           proforma_status = CASE
-             WHEN proforma_status IS NOT NULL AND proforma_status <> 'not_applicable'
-               THEN 'paid'
-             ELSE proforma_status
-           END
-       WHERE order_id = $1
-         AND payment_method = 'bank_transfer'
-       RETURNING order_id`,
+    const { orderId, expectedAmountCents, bankReference } = data
+    const existingRes = await sql.query<{
+      order_id: string
+      payment_method: string
+      payment_state: string
+      unit_amount_cents: number | string
+    }>(
+      `SELECT o.order_id,
+              o.payment_method,
+              o.payment_state,
+              COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents
+       FROM ops.order_ext o
+       LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+       WHERE o.order_id = $1
+       LIMIT 1`,
       [orderId]
     )
-    if (updated.rows.length === 0) {
+    const existing = existingRes.rows[0]
+    if (!existing) {
       return NextResponse.json(
         { error: "SEPA naročilo ni najdeno" },
         { status: 404 }
       )
+    }
+    if (
+      existing.payment_method !== "bank_transfer" ||
+      (existing.payment_state !== "awaiting_bank_transfer" &&
+        existing.payment_state !== "expired_unpaid")
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Ročna potrditev je dovoljena samo za neplačana SEPA naročila.",
+        },
+        { status: 409 }
+      )
+    }
+    if (Number(existing.unit_amount_cents) !== expectedAmountCents) {
+      return NextResponse.json(
+        { error: "Znesek plačila se ne ujema z zneskom naročila." },
+        { status: 409 }
+      )
+    }
+
+    const markResult = await runInPaymentTransaction(
+      sql as unknown as PaymentPoolLike,
+      (tx) =>
+        markOrderPaid(tx, orderId, {
+          kind: "manual",
+          operator: actorId,
+          expectedAmountCents,
+          bankReference,
+        })
+    )
+    if (!markResult.transitioned) {
+      return NextResponse.json(
+        { error: "SEPA naročila ni bilo mogoče potrditi." },
+        { status: 409 }
+      )
+    }
+
+    try {
+      await sql.query(
+        `INSERT INTO ops.payment_audit (actor, action, order_id, payload)
+         VALUES ($1, 'manual_mark_paid', $2, $3::jsonb)`,
+        [
+          actorId,
+          orderId,
+          JSON.stringify({ expectedAmountCents, bankReference }),
+        ]
+      )
+    } catch {
+      // Non-fatal if payment_audit migration is pending
     }
 
     const cmd = await executeModOpsCommand(sql, {
@@ -292,7 +377,7 @@ export async function POST(req: NextRequest) {
       idempotencyKey: `bank-paid:${orderId}`,
       actorId,
       actorRole: "Operator",
-      payload: { orderId },
+      payload: { orderId, expectedAmountCents, bankReference },
     })
 
     return NextResponse.json(cmd)

@@ -1011,6 +1011,37 @@ export async function bootstrapWorker(
 }
 
 async function startWorkerFromEnv() {
+  if (
+    process.env.NODE_ENV?.trim().toLowerCase() === "production" &&
+    process.env.PAYMENT_MODE?.trim().toLowerCase() === "live"
+  ) {
+    const authSecret = process.env.BETTER_AUTH_SECRET?.trim()
+    if (
+      !authSecret ||
+      authSecret.length < 32 ||
+      authSecret.toLowerCase().includes("dev-geopodatki")
+    ) {
+      throw new Error(
+        "FATAL: BETTER_AUTH_SECRET must be >= 32 chars and non-default in production live mode."
+      )
+    }
+    const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET?.trim()
+    if (!stripeWebhookSecret || !stripeWebhookSecret.startsWith("whsec_")) {
+      throw new Error(
+        "FATAL: STRIPE_WEBHOOK_SECRET must be set in production live mode."
+      )
+    }
+    const iban = process.env.SEPA_RECIPIENT_IBAN?.replaceAll(
+      /\s+/g,
+      ""
+    ).toUpperCase()
+    if (!iban || iban.length < 15 || iban.startsWith("LT00")) {
+      throw new Error(
+        "FATAL: SEPA_RECIPIENT_IBAN must be configured (not LT00...) in production live mode."
+      )
+    }
+  }
+
   const appUrl =
     process.env.DATABASE_URL_APP?.trim() || process.env.DATABASE_URL?.trim()
   if (!appUrl) {

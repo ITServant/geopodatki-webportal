@@ -1,21 +1,23 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 
 import {
-  allocateNextInvoiceNumber,
-  assertMinimaxLiveConfig,
-  MinimaxClient,
-  NonVatInvoiceRenderer,
-  type AccountingSqlExecutor,
-} from "@itservant/mod-accounting-minimax"
-import { enqueueEmailJob, type MinimalPgQueryClient } from "@itservant/mod-ops"
+  enqueueEmailJob,
+  markOrderPaid,
+  runInPaymentTransaction,
+  type MinimalPgQueryClient,
+  type PaymentPoolLike,
+} from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 
 import { getGeoPool } from "@/lib/geo-db"
 import { signOrderAccessToken } from "@/lib/order-access-token"
 
-interface DrizzleSessionClient {
-  query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
+interface DrizzleSessionClient extends PaymentPoolLike {
+  query: <T = Record<string, unknown>>(
+    text: string,
+    params?: readonly unknown[]
+  ) => Promise<{ rows: T[] }>
 }
 
 const UUID_RE =
@@ -57,10 +59,12 @@ function verifyStripeSignature(
   })
 }
 
-function mapStripeSubStatus(
+export function mapStripeSubStatus(
   raw: string | undefined
 ): "active" | "past_due" | "canceled" | "incomplete" | "trialing" {
   switch (raw) {
+    case "active":
+      return "active"
     case "past_due":
     case "unpaid":
       return "past_due"
@@ -68,19 +72,50 @@ function mapStripeSubStatus(
       return "canceled"
     case "trialing":
       return "trialing"
-    case "incomplete":
-    case "incomplete_expired":
-      return "incomplete"
 
     default:
-      return "active"
+      return "incomplete"
   }
 }
 
+async function resolveOrderIdByPaymentIntent(
+  client: DrizzleSessionClient,
+  paymentIntentId: string | null | undefined,
+  fallbackOrderId: string | null
+): Promise<string | null> {
+  if (paymentIntentId) {
+    const peRes = await client.query<{ order_id: string }>(
+      `SELECT order_id
+       FROM ops.payment_event
+       WHERE external_id = $1
+       LIMIT 1`,
+      [`stripe:${paymentIntentId}`]
+    )
+    if (peRes.rows[0]?.order_id) {
+      return peRes.rows[0].order_id
+    }
+
+    const ordRes = await client.query<{ order_id: string }>(
+      `SELECT order_id
+       FROM ops.order_ext
+       WHERE stripe_payment_intent_id = $1
+       LIMIT 1`,
+      [paymentIntentId]
+    )
+    if (ordRes.rows[0]?.order_id) {
+      return ordRes.rows[0].order_id
+    }
+  }
+
+  return fallbackOrderId
+}
+
 /**
- * Stripe webhook fulfillment: verifies `stripe-signature` HMAC-SHA256,
- * deduplicates persistently via `ops.stripe_webhook_event`, and handles
- * checkout + subscription lifecycle events.
+ * Stripe webhook fulfillment:
+ * - Verifies `stripe-signature` HMAC-SHA256
+ * - Tracks processing state in `ops.stripe_webhook_event` (returns 500 on error for retry)
+ * - Routes payment settlement exclusively through transactional `markOrderPaid`
+ * - Enqueues async Minimax invoicing/credit-notes (never calls Minimax synchronously)
  */
 export async function POST(req: NextRequest) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim()
@@ -105,6 +140,7 @@ export async function POST(req: NextRequest) {
     id?: string
     type?: string
     livemode?: boolean
+    created?: number
     data?: {
       object?: {
         id?: string
@@ -115,6 +151,11 @@ export async function POST(req: NextRequest) {
         subscription?: string | null
         cancel_at_period_end?: boolean
         current_period_end?: number
+        amount?: number
+        amount_total?: number
+        amount_refunded?: number
+        refunded?: boolean
+        currency?: string
         metadata?: { order_id?: string }
       }
     }
@@ -158,458 +199,500 @@ export async function POST(req: NextRequest) {
   const rawOrderId = obj?.metadata?.order_id
   const validOrderId =
     rawOrderId && UUID_RE.test(rawOrderId) ? rawOrderId : null
+  const eventCreatedSec =
+    typeof payload.created === "number" ? payload.created : null
 
   if (payload.id) {
-    const dedupeRes = await client.query(
-      `INSERT INTO ops.stripe_webhook_event (event_id, event_type, order_id)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (event_id) DO NOTHING
-       RETURNING event_id`,
-      [payload.id, payload.type ?? "unknown", validOrderId]
+    const dedupeRes = await client.query<{ status: string }>(
+      `INSERT INTO ops.stripe_webhook_event (
+         event_id, event_type, order_id, status, stripe_created_at
+       )
+       VALUES ($1, $2, $3, 'received', CASE WHEN $4::bigint IS NOT NULL THEN to_timestamp($4::bigint) ELSE NULL END)
+       ON CONFLICT (event_id) DO UPDATE
+         SET event_id = EXCLUDED.event_id
+       RETURNING status`,
+      [payload.id, payload.type ?? "unknown", validOrderId, eventCreatedSec]
     )
-    if (dedupeRes.rows.length === 0) {
+    if (dedupeRes.rows[0]?.status === "processed") {
       return NextResponse.json({ received: true, deduplicated: true })
     }
   }
 
-  switch (payload.type) {
-    case "checkout.session.completed": {
-      if (obj?.payment_status !== "paid" || !validOrderId) {
-        return NextResponse.json({ received: true, fulfilled: false })
-      }
-      const customerId = typeof obj.customer === "string" ? obj.customer : null
-      const subscriptionId =
-        typeof obj.subscription === "string" ? obj.subscription : null
-      const paymentIntentId =
-        typeof obj.payment_intent === "string" ? obj.payment_intent : null
-      const isTestEvent =
-        payload.livemode === false || configuredMode === "test"
+  try {
+    let responseBody: Record<string, unknown> = {
+      received: true,
+      fulfilled: false,
+    }
 
-      await client.query(
-        `UPDATE ops.order_ext
-         SET payment_state = 'paid',
-             paid_at = COALESCE(paid_at, now()),
-             stripe_customer_id = COALESCE($2, stripe_customer_id),
-             stripe_subscription_id = COALESCE($3, stripe_subscription_id),
-             stripe_payment_intent_id = COALESCE($5, stripe_payment_intent_id),
-             subscription_status = CASE
-               WHEN $3 IS NOT NULL THEN 'active'
-               ELSE subscription_status
-             END,
-             is_test_mode = CASE
-               WHEN $4 THEN true
-               ELSE is_test_mode
-             END
-         WHERE order_id = $1`,
-        [validOrderId, customerId, subscriptionId, isTestEvent, paymentIntentId]
-      )
+    switch (payload.type) {
+      case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded": {
+        if (obj?.payment_status !== "paid" || !validOrderId) {
+          break
+        }
+        const customerId =
+          typeof obj.customer === "string" ? obj.customer : null
+        const subscriptionId =
+          typeof obj.subscription === "string" ? obj.subscription : null
+        const paymentIntentId =
+          typeof obj.payment_intent === "string" ? obj.payment_intent : null
+        const sessionId = typeof obj.id === "string" ? obj.id : validOrderId
+        const isTestEvent =
+          payload.livemode === false || configuredMode === "test"
 
-      type MaybeOrderEmailRow =
-        | undefined
-        | {
-            buyer_email?: string | null
-            parcel_eid?: string | null
-            amount_cents?: number | string | null
-          }
-      let orderRow: MaybeOrderEmailRow
-      try {
-        const orderInfo = await client.query(
-          `SELECT o.acquisition->>'buyerEmail' AS buyer_email,
-                  o.parcel_eid,
-                  COALESCE(ROUND(pv.amount * 100)::int, 0) AS amount_cents
-           FROM ops.order_ext o
-           LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
-           WHERE o.order_id = $1
-           LIMIT 1`,
-          [validOrderId]
-        )
-        orderRow = orderInfo.rows[0] as MaybeOrderEmailRow
-      } catch {
-        orderRow = undefined
-      }
-
-      const amountCents = Number(orderRow?.amount_cents ?? 0)
-      if (!isTestEvent && process.env.MINIMAX_ENABLED?.trim() === "true") {
-        const accountingSql = client as unknown as AccountingSqlExecutor
-        const idempotencyKey = `stripe:${paymentIntentId ?? validOrderId}`
-        try {
-          const cfg = assertMinimaxLiveConfig(process.env)
-          const existing = await client.query(
-            `SELECT id FROM accounting.issued_invoice
-             WHERE order_id = $1 AND credit_note_of IS NULL
+        let amountCents =
+          typeof obj.amount_total === "number" ? obj.amount_total : -1
+        if (amountCents < 0) {
+          const amtRes = await client.query<{
+            amount_charged_cents: number | null
+            unit_amount_cents: number | null
+          }>(
+            `SELECT o.amount_charged_cents,
+                    COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents
+             FROM ops.order_ext o
+             LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+             WHERE o.order_id = $1
              LIMIT 1`,
             [validOrderId]
           )
-          if (existing.rows.length === 0) {
-            const minimax = new MinimaxClient({
-              enabled: cfg.enabled,
-              config: cfg,
-              sql: accountingSql,
-            })
-            const now = new Date()
-            const year = now.getFullYear()
-            const invoiceNo = await allocateNextInvoiceNumber(
-              accountingSql,
-              "WEB1",
-              year
-            )
-            const renderer = new NonVatInvoiceRenderer()
-            const invoicePayload = renderer.render({
-              invoiceNumber: invoiceNo,
-              issuedAt: now.toISOString(),
-              customerName: orderRow?.buyer_email ?? "Končni kupec",
-              lines: [
-                {
-                  sku: "geopodatki_order",
-                  description: "geopodatki.si digitalna storitev",
-                  quantity: 1,
-                  unitPriceEur: amountCents / 100,
-                },
-              ],
-            })
-            const issued = await minimax.addIssuedInvoiceAndFiscalize({
-              payload: invoicePayload,
-              paymentMethod: "card",
-              isTestMode: false,
-            })
-            await client.query(
-              `INSERT INTO accounting.issued_invoice (
-                 order_id, invoice_number, invoice_series, zoi, eor,
-                 minimax_invoice_id, pdf_object_key, is_test_mode
-               )
-               VALUES ($1, $2, 'WEB1', $3, $4, $5, $6, false)
-               ON CONFLICT (invoice_number) DO NOTHING`,
-              [
-                validOrderId,
-                issued.invoiceNumber,
-                issued.zoi,
-                issued.eor,
-                issued.invoiceId,
-                issued.pdfBase64
-                  ? `invoices/${String(year)}/${issued.invoiceNumber}.pdf`
-                  : null,
-              ]
-            )
-          }
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err)
-          try {
-            await client.query(
-              `INSERT INTO accounting.fiscal_retry_queue (
-                   order_id, idempotency_key, status, attempts, last_error, payload
-                 )
-                 VALUES ($1, $2, 'pending', 1, $3, $4::jsonb)
-                 ON CONFLICT (idempotency_key) DO NOTHING`,
-              [
-                validOrderId,
-                idempotencyKey,
-                msg.slice(0, 500),
-                JSON.stringify({
-                  paymentMethod: "card",
-                  amountCents,
-                }),
-              ]
-            )
-          } catch {
-            // best-effort retry queue insert
-          }
+          const r = amtRes.rows[0]
+          amountCents = Number(
+            r?.amount_charged_cents ?? r?.unit_amount_cents ?? 0
+          )
         }
-      }
 
-      const buyerEmail = orderRow?.buyer_email?.trim()
-      if (buyerEmail) {
-        const appUrl =
-          process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
-        let pdfUrl = `${appUrl}/racun`
-        if (orderRow?.parcel_eid?.trim()) {
-          const geo = getGeoPool()
-          if (geo) {
-            try {
-              const pRes = await geo.query<{
-                ko_id: number
-                parcel_number: string
-              }>(
-                `SELECT ko_id, parcel_number FROM cadastre.parcels WHERE eid = $1 LIMIT 1`,
-                [orderRow.parcel_eid.trim()]
-              )
-              const pRow = pRes.rows[0]
-              if (pRow) {
-                const token = signOrderAccessToken(
-                  validOrderId,
-                  orderRow.parcel_eid.trim()
+        const markResult = await runInPaymentTransaction(client, (tx) =>
+          markOrderPaid(tx, validOrderId, {
+            kind: "stripe_session",
+            sessionId,
+            paymentIntentId,
+            customerId,
+            subscriptionId,
+            amountCents,
+            currency: obj.currency ?? "eur",
+            livemode:
+              typeof payload.livemode === "boolean"
+                ? payload.livemode
+                : !isTestEvent,
+            metadataOrderId: validOrderId,
+            eventCreated: eventCreatedSec ?? undefined,
+          })
+        )
+
+        const orderRow = markResult.order
+        const buyerEmail = orderRow?.buyer_email?.trim()
+        if (
+          buyerEmail &&
+          (markResult.transitioned || !orderRow?.email_sent_at)
+        ) {
+          const appUrl =
+            process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+          let pdfUrl = `${appUrl}/racun`
+          if (orderRow?.parcel_eid?.trim()) {
+            const geo = getGeoPool()
+            if (geo) {
+              try {
+                const pRes = await geo.query<{
+                  ko_id: number
+                  parcel_number: string
+                }>(
+                  `SELECT ko_id, parcel_number FROM cadastre.parcels WHERE eid = $1 LIMIT 1`,
+                  [orderRow.parcel_eid.trim()]
                 )
-                pdfUrl = `${appUrl}/analiza/${String(pRow.ko_id)}/${encodeURIComponent(pRow.parcel_number.replaceAll("/", "-"))}?order=${validOrderId}&token=${encodeURIComponent(token)}`
+                const pRow = pRes.rows[0]
+                if (pRow) {
+                  const token = signOrderAccessToken(
+                    validOrderId,
+                    orderRow.parcel_eid.trim()
+                  )
+                  pdfUrl = `${appUrl}/analiza/${String(pRow.ko_id)}/${encodeURIComponent(pRow.parcel_number.replaceAll("/", "-"))}?order=${validOrderId}&token=${encodeURIComponent(token)}`
+                }
+              } catch {
+                // Fall back to /racun
               }
-            } catch {
-              // Fall back to /racun
             }
           }
-        }
-        await enqueueEmailJob(
-          client as unknown as MinimalPgQueryClient,
-          {
-            to: buyerEmail,
-            templatePayload: {
-              template: "order_confirmed_b2c",
-              orderId: validOrderId,
-              amountEurCents: amountCents,
-              pdfUrl,
+          await enqueueEmailJob(
+            client as unknown as MinimalPgQueryClient,
+            {
+              to: buyerEmail,
+              templatePayload: {
+                template: "order_confirmed_b2c",
+                orderId: validOrderId,
+                amountEurCents: amountCents,
+                pdfUrl,
+              },
             },
-          },
-          `order-confirmed:${validOrderId}`
-        )
+            `order-confirmed:${validOrderId}`
+          )
+          await client.query(
+            `UPDATE ops.order_ext
+             SET email_sent_at = COALESCE(email_sent_at, now())
+             WHERE order_id = $1`,
+            [validOrderId]
+          )
+        }
+
+        const opsNotifyTo =
+          process.env.OPS_ALERT_EMAIL?.trim() ||
+          process.env.SMTP_NOTIFY_TO?.trim()
+        if (opsNotifyTo && markResult.transitioned) {
+          await enqueueEmailJob(
+            client as unknown as MinimalPgQueryClient,
+            {
+              to: opsNotifyTo,
+              templatePayload: {
+                template: "admin_ops_alert",
+                alertKind: "paid_order",
+                titleSl: "Novo plačano naročilo",
+                detailsSl: `Naročilo ${validOrderId} (${String((amountCents / 100).toFixed(2))} €) je bilo uspešno plačano.`,
+                orderId: validOrderId,
+              },
+            },
+            `ops-paid-order:${validOrderId}`
+          )
+        }
+
+        responseBody = {
+          received: true,
+          fulfilled: markResult.transitioned,
+          orderId: validOrderId,
+        }
+        break
+      }
+
+      case "customer.subscription.updated": {
+        const subId = obj?.id
+        if (!subId) break
+
+        if (eventCreatedSec !== null) {
+          const newerRes = await client.query<{ cnt: string | number }>(
+            `SELECT COUNT(*)::int AS cnt
+             FROM ops.stripe_webhook_event e
+             JOIN ops.order_ext o ON o.order_id = e.order_id
+             WHERE o.stripe_subscription_id = $1
+               AND e.event_type IN ('customer.subscription.updated', 'customer.subscription.deleted')
+               AND e.status = 'processed'
+               AND e.stripe_created_at > to_timestamp($2::bigint)`,
+            [subId, eventCreatedSec]
+          )
+          if (Number(newerRes.rows[0]?.cnt ?? 0) > 0) {
+            responseBody = {
+              received: true,
+              ignoredStaleSubscriptionEvent: subId,
+            }
+            break
+          }
+        }
+
+        const status = mapStripeSubStatus(obj.status)
+        const periodEndSec =
+          typeof obj.current_period_end === "number"
+            ? obj.current_period_end
+            : null
+
         await client.query(
           `UPDATE ops.order_ext
-           SET email_sent_at = COALESCE(email_sent_at, now())
-           WHERE order_id = $1`,
-          [validOrderId]
+           SET subscription_status = $2,
+               cancel_at_period_end = COALESCE($3, cancel_at_period_end),
+               current_period_end = COALESCE(to_timestamp($4), current_period_end)
+           WHERE stripe_subscription_id = $1`,
+          [subId, status, obj.cancel_at_period_end ?? null, periodEndSec]
         )
-      }
-      const opsNotifyTo =
-        process.env.OPS_ALERT_EMAIL?.trim() ||
-        process.env.SMTP_NOTIFY_TO?.trim()
-      if (opsNotifyTo) {
-        await enqueueEmailJob(
-          client as unknown as MinimalPgQueryClient,
-          {
-            to: opsNotifyTo,
-            templatePayload: {
-              template: "admin_ops_alert",
-              alertKind: "paid_order",
-              titleSl: "Novo plačano naročilo",
-              detailsSl: `Naročilo ${validOrderId} (${String((amountCents / 100).toFixed(2))} €) je bilo uspešno plačano.`,
-              orderId: validOrderId,
-            },
-          },
-          `ops-paid-order:${validOrderId}`
-        )
+
+        responseBody = { received: true, updatedSubscription: subId }
+        break
       }
 
-      return NextResponse.json({
-        received: true,
-        fulfilled: true,
-        orderId: validOrderId,
-      })
-    }
+      case "customer.subscription.deleted": {
+        const subId = obj?.id
+        if (!subId) break
+        await client.query(
+          `UPDATE ops.order_ext
+           SET subscription_status = 'canceled',
+               cancel_at_period_end = true
+           WHERE stripe_subscription_id = $1`,
+          [subId]
+        )
 
-    case "customer.subscription.updated": {
-      const subId = obj?.id
-      if (!subId) return NextResponse.json({ received: true, fulfilled: false })
-      const status = mapStripeSubStatus(obj.status)
-      const periodEndSec =
-        typeof obj.current_period_end === "number"
-          ? obj.current_period_end
-          : null
+        responseBody = { received: true, canceledSubscription: subId }
+        break
+      }
 
-      await client.query(
-        `UPDATE ops.order_ext
-         SET subscription_status = $2,
-             cancel_at_period_end = COALESCE($3, cancel_at_period_end),
-             current_period_end = COALESCE(to_timestamp($4), current_period_end)
-         WHERE stripe_subscription_id = $1`,
-        [subId, status, obj.cancel_at_period_end ?? null, periodEndSec]
-      )
+      case "invoice.paid": {
+        const subId =
+          typeof obj?.subscription === "string" ? obj.subscription : null
+        if (!subId) break
 
-      return NextResponse.json({ received: true, updatedSubscription: subId })
-    }
+        const invoiceId = typeof obj?.id === "string" ? obj.id : null
+        await client.query(
+          `UPDATE ops.order_ext
+           SET payment_state = CASE
+                 WHEN payment_state IN ('refunded', 'disputed') THEN payment_state
+                 ELSE 'paid'
+               END,
+               subscription_status = 'active',
+               dunning_stage = 0,
+               stripe_invoice_id = COALESCE($2, stripe_invoice_id)
+           WHERE stripe_subscription_id = $1`,
+          [subId, invoiceId]
+        )
 
-    case "customer.subscription.deleted": {
-      const subId = obj?.id
-      if (!subId) return NextResponse.json({ received: true, fulfilled: false })
-      await client.query(
-        `UPDATE ops.order_ext
-         SET subscription_status = 'canceled',
-             cancel_at_period_end = true
-         WHERE stripe_subscription_id = $1`,
-        [subId]
-      )
+        responseBody = { received: true, paidSubscription: subId }
+        break
+      }
 
-      return NextResponse.json({ received: true, canceledSubscription: subId })
-    }
+      case "invoice.payment_failed": {
+        const subId =
+          typeof obj?.subscription === "string" ? obj.subscription : null
+        if (!subId) break
 
-    case "invoice.paid": {
-      const subId =
-        typeof obj?.subscription === "string" ? obj.subscription : null
-      if (!subId) return NextResponse.json({ received: true, fulfilled: false })
+        const invoiceId = typeof obj?.id === "string" ? obj.id : null
+        await client.query(
+          `UPDATE ops.order_ext
+           SET subscription_status = 'past_due',
+               stripe_invoice_id = COALESCE($2, stripe_invoice_id)
+           WHERE stripe_subscription_id = $1`,
+          [subId, invoiceId]
+        )
 
-      const invoiceId = typeof obj?.id === "string" ? obj.id : null
-      await client.query(
-        `UPDATE ops.order_ext
-         SET payment_state = 'paid',
-             subscription_status = 'active',
-             dunning_stage = 0,
-             stripe_invoice_id = COALESCE($2, stripe_invoice_id)
-         WHERE stripe_subscription_id = $1`,
-        [subId, invoiceId]
-      )
-
-      return NextResponse.json({ received: true, paidSubscription: subId })
-    }
-
-    case "invoice.payment_failed": {
-      const subId =
-        typeof obj?.subscription === "string" ? obj.subscription : null
-      if (!subId) return NextResponse.json({ received: true, fulfilled: false })
-
-      const invoiceId = typeof obj?.id === "string" ? obj.id : null
-      await client.query(
-        `UPDATE ops.order_ext
-         SET subscription_status = 'past_due',
-             stripe_invoice_id = COALESCE($2, stripe_invoice_id)
-         WHERE stripe_subscription_id = $1`,
-        [subId, invoiceId]
-      )
-
-      let failedRow:
-        | undefined
-        | {
-            order_id?: string
-            buyer_email?: string | null
-            amount_cents?: number | string | null
-          }
-      try {
-        const failedOrderInfo = await client.query(
+        const failedOrderInfo = await client.query<{
+          order_id?: string
+          buyer_email?: string | null
+          amount_cents?: number | string | null
+        }>(
           `SELECT o.order_id,
                   o.acquisition->>'buyerEmail' AS buyer_email,
-                  COALESCE(ROUND(pv.amount * 100)::int, 0) AS amount_cents
+                  COALESCE(o.amount_charged_cents, COALESCE(ROUND(pv.amount * 100)::int, 0)) AS amount_cents
            FROM ops.order_ext o
            LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
            WHERE o.stripe_subscription_id = $1
            LIMIT 1`,
           [subId]
         )
-        failedRow = failedOrderInfo.rows[0] as
-          | undefined
-          | {
-              order_id?: string
-              buyer_email?: string | null
-              amount_cents?: number | string | null
-            }
-      } catch {
-        failedRow = undefined
-      }
-      const failedEmail = failedRow?.buyer_email?.trim()
-      if (failedEmail && failedRow?.order_id) {
-        const appUrl =
-          process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
-        await enqueueEmailJob(
-          client as unknown as MinimalPgQueryClient,
-          {
-            to: failedEmail,
-            templatePayload: {
-              template: "subscription_dunning",
-              orderId: failedRow.order_id,
-              stage: 1,
-              amountEurCents: Number(failedRow.amount_cents ?? 0),
-              billingPortalUrl: `${appUrl}/racun`,
-            },
-          },
-          `dunning:${failedRow.order_id}:1:${invoiceId ?? "latest"}`
-        )
-      }
-
-      return NextResponse.json({ received: true, pastDueSubscription: subId })
-    }
-
-    case "charge.refunded": {
-      const isTestEvent =
-        payload.livemode === false || configuredMode === "test"
-      if (validOrderId) {
-        await client.query(
-          `UPDATE ops.order_ext
-           SET payment_state = 'refunded'
-           WHERE order_id = $1`,
-          [validOrderId]
-        )
-        const refundOrderRes = await client.query(
-          `SELECT buyer_email, unit_amount_cents
-           FROM core.orders
-           WHERE id = $1
-           LIMIT 1`,
-          [validOrderId]
-        )
-        const refundOrder = refundOrderRes.rows[0] as
-          | undefined
-          | { buyer_email?: string | null; unit_amount_cents?: number | string }
-        if (refundOrder?.buyer_email) {
+        const failedRow = failedOrderInfo.rows[0]
+        const failedEmail = failedRow?.buyer_email?.trim()
+        if (failedEmail && failedRow?.order_id) {
+          const appUrl =
+            process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
           await enqueueEmailJob(
             client as unknown as MinimalPgQueryClient,
             {
-              to: refundOrder.buyer_email.trim(),
+              to: failedEmail,
               templatePayload: {
-                template: "order_refunded",
-                orderId: validOrderId,
-                amountEurCents: Number(refundOrder.unit_amount_cents ?? 0),
-                reasonSl: "Vračilo kupnine preko Stripe",
+                template: "subscription_dunning",
+                orderId: failedRow.order_id,
+                stage: 1,
+                amountEurCents: Number(failedRow.amount_cents ?? 0),
+                billingPortalUrl: `${appUrl}/racun`,
               },
             },
-            `order-refunded:${validOrderId}`
+            `dunning:${failedRow.order_id}:1:${invoiceId ?? "latest"}`
           )
         }
-        if (!isTestEvent && process.env.MINIMAX_ENABLED?.trim() === "true") {
-          try {
-            const origRes = await client.query(
-              `SELECT id, minimax_invoice_id
-               FROM accounting.issued_invoice
-               WHERE order_id = $1
-                 AND is_test_mode = false
-                 AND credit_note_of IS NULL
-                 AND minimax_invoice_id IS NOT NULL
-               LIMIT 1`,
-              [validOrderId]
-            )
-            const orig = origRes.rows[0] as
-              | undefined
-              | { id?: string; minimax_invoice_id?: number }
-            if (orig?.id && typeof orig.minimax_invoice_id === "number") {
-              const cfg = assertMinimaxLiveConfig(process.env)
-              const minimax = new MinimaxClient({
-                enabled: cfg.enabled,
-                config: cfg,
-              })
-              const credit = await minimax.copyToCreditNote({
-                originalInvoiceId: orig.minimax_invoice_id,
-                paymentMethod: "card",
-                isTestMode: false,
-              })
-              if (credit.creditNoteNumber) {
-                await client.query(
-                  `INSERT INTO accounting.issued_invoice (
-                     order_id, invoice_number, invoice_series,
-                     minimax_invoice_id, credit_note_of, is_test_mode
-                   )
-                   VALUES ($1, $2, 'CREDIT_FISCAL', $3, $4, false)
-                   ON CONFLICT (invoice_number) DO NOTHING`,
-                  [
-                    validOrderId,
-                    credit.creditNoteNumber,
-                    credit.creditNoteInvoiceId,
-                    orig.id,
-                  ]
-                )
-              }
-            }
-          } catch {
-            // Non-blocking: refund state is persisted; credit note can be retried
-          }
-        }
-      } else if (typeof obj?.customer === "string") {
-        await client.query(
-          `UPDATE ops.order_ext
-           SET payment_state = 'refunded'
-           WHERE order_id = (
-             SELECT order_id FROM ops.order_ext
-             WHERE stripe_customer_id = $1
-             ORDER BY created_at DESC LIMIT 1
-           )`,
-          [obj.customer]
-        )
+
+        responseBody = { received: true, pastDueSubscription: subId }
+        break
       }
 
-      return NextResponse.json({ received: true, refunded: true })
+      case "charge.refunded": {
+        const paymentIntentId =
+          typeof obj?.payment_intent === "string" ? obj.payment_intent : null
+        const targetOrderId = await resolveOrderIdByPaymentIntent(
+          client,
+          paymentIntentId,
+          validOrderId
+        )
+
+        if (!targetOrderId) {
+          responseBody = { received: true, refunded: false }
+          break
+        }
+
+        const isFullRefund =
+          obj?.refunded === true ||
+          (typeof obj?.amount === "number" &&
+            typeof obj?.amount_refunded === "number" &&
+            obj.amount_refunded >= obj.amount) ||
+          (typeof obj?.amount !== "number" && obj?.refunded !== false)
+
+        const refundAmountCents =
+          typeof obj?.amount_refunded === "number"
+            ? obj.amount_refunded
+            : typeof obj?.amount === "number"
+              ? obj.amount
+              : 0
+
+        await client.query(
+          `UPDATE ops.order_ext
+           SET payment_state = $2,
+               access_revoked_at = CASE
+                 WHEN $3 THEN COALESCE(access_revoked_at, now())
+                 ELSE access_revoked_at
+               END
+           WHERE order_id = $1`,
+          [
+            targetOrderId,
+            isFullRefund ? "refunded" : "partially_refunded",
+            isFullRefund,
+          ]
+        )
+
+        const chargeId = typeof obj?.id === "string" ? obj.id : targetOrderId
+        await client.query(
+          `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
+           VALUES ('accounting.issue_credit_note', $1, $2::jsonb, now(), 5)
+           ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+          [
+            `accounting.issue_credit_note:${chargeId}:${String(refundAmountCents)}`,
+            JSON.stringify({
+              orderId: targetOrderId,
+              chargeId,
+              refundAmountCents,
+              isFullRefund,
+            }),
+          ]
+        )
+
+        if (isFullRefund) {
+          const refundOrderRes = await client.query<{
+            buyer_email?: string | null
+            amount_cents?: number | string | null
+          }>(
+            `SELECT o.acquisition->>'buyerEmail' AS buyer_email,
+                    COALESCE(o.amount_charged_cents, COALESCE(ROUND(pv.amount * 100)::int, 0)) AS amount_cents
+             FROM ops.order_ext o
+             LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+             WHERE o.order_id = $1
+             LIMIT 1`,
+            [targetOrderId]
+          )
+          const refundOrder = refundOrderRes.rows[0]
+          if (refundOrder?.buyer_email?.trim()) {
+            await enqueueEmailJob(
+              client as unknown as MinimalPgQueryClient,
+              {
+                to: refundOrder.buyer_email.trim(),
+                templatePayload: {
+                  template: "order_refunded",
+                  orderId: targetOrderId,
+                  amountEurCents: Number(
+                    refundAmountCents || refundOrder.amount_cents || 0
+                  ),
+                  reasonSl: "Vračilo kupnine preko Stripe",
+                },
+              },
+              `order-refunded:${targetOrderId}`
+            )
+          }
+        }
+
+        responseBody = {
+          received: true,
+          refunded: true,
+          orderId: targetOrderId,
+          full: isFullRefund,
+        }
+        break
+      }
+
+      case "charge.dispute.created": {
+        const paymentIntentId =
+          typeof obj?.payment_intent === "string" ? obj.payment_intent : null
+        const targetOrderId = await resolveOrderIdByPaymentIntent(
+          client,
+          paymentIntentId,
+          validOrderId
+        )
+        if (targetOrderId) {
+          await client.query(
+            `UPDATE ops.order_ext
+             SET payment_state = 'disputed',
+                 access_revoked_at = COALESCE(access_revoked_at, now())
+             WHERE order_id = $1`,
+            [targetOrderId]
+          )
+        }
+        responseBody = {
+          received: true,
+          disputed: Boolean(targetOrderId),
+          orderId: targetOrderId,
+        }
+        break
+      }
+
+      case "charge.dispute.closed": {
+        const paymentIntentId =
+          typeof obj?.payment_intent === "string" ? obj.payment_intent : null
+        const targetOrderId = await resolveOrderIdByPaymentIntent(
+          client,
+          paymentIntentId,
+          validOrderId
+        )
+        const disputeStatus = obj?.status
+        if (targetOrderId && disputeStatus === "lost") {
+          const disputeId = typeof obj?.id === "string" ? obj.id : targetOrderId
+          const disputeAmountCents =
+            typeof obj?.amount === "number" ? obj.amount : 0
+          await client.query(
+            `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
+             VALUES ('accounting.issue_credit_note', $1, $2::jsonb, now(), 5)
+             ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+            [
+              `accounting.issue_credit_note:dispute:${disputeId}`,
+              JSON.stringify({
+                orderId: targetOrderId,
+                disputeId,
+                refundAmountCents: disputeAmountCents,
+                isFullRefund: true,
+                reason: "dispute_lost",
+              }),
+            ]
+          )
+        }
+        responseBody = {
+          received: true,
+          disputeClosed: Boolean(targetOrderId),
+          status: disputeStatus ?? null,
+        }
+        break
+      }
+
+      default:
+        break
     }
 
-    default:
-      return NextResponse.json({ received: true, fulfilled: false })
+    if (payload.id) {
+      await client.query(
+        `UPDATE ops.stripe_webhook_event
+         SET status = 'processed',
+             processed_at = now(),
+             last_error = NULL
+         WHERE event_id = $1`,
+        [payload.id]
+      )
+    }
+
+    return NextResponse.json(responseBody)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (payload.id) {
+      try {
+        await client.query(
+          `UPDATE ops.stripe_webhook_event
+           SET status = 'failed',
+               last_error = $2
+           WHERE event_id = $1`,
+          [payload.id, msg.slice(0, 500)]
+        )
+      } catch {
+        // Best-effort failure record
+      }
+    }
+
+    return NextResponse.json(
+      { error: "Stripe webhook processing failed" },
+      { status: 500 }
+    )
   }
 }

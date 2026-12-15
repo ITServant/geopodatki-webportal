@@ -3,7 +3,7 @@ import {
   evaluatePreemptionRights,
   findMunicipalityBySlugOrName,
   formatBoundaryStatusLabelSl,
-  isCityMunicipalityName,
+  getDeepOpnEligibility,
 } from "@itservant/mod-cadastre"
 import { CheckCircle2, Download, FileDown, Lock } from "lucide-react"
 import type { Metadata } from "next"
@@ -21,6 +21,7 @@ import {
 } from "@/lib/analiza-export-gate"
 import { getSessionSSR } from "@/lib/auth"
 import { formatAreaM2, formatDateSI, formatDecimalSI } from "@/lib/format-si"
+import { getGeoPool } from "@/lib/geo-db"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { formatUtilityOperatorLabel } from "@/lib/gurs-wfs"
 import { Link } from "@/lib/navigation"
@@ -153,11 +154,15 @@ export default async function AnalizaPage({
   }
 
   const reqHeaders = await headers()
+  let effectiveOrderToken = orderToken
   if (orderId) {
-    await reconcileOrderOnReturn(orderId, {
+    const reconcileRes = await reconcileOrderOnReturn(orderId, {
       sessionId: stripeSessionId,
       requestHeaders: reqHeaders,
     })
+    if (!effectiveOrderToken && reconcileRes.accessToken) {
+      effectiveOrderToken = reconcileRes.accessToken
+    }
   }
 
   const cookieStore = await cookies()
@@ -171,6 +176,17 @@ export default async function AnalizaPage({
     sessionUserId = null
   }
 
+  const targetEids = Array.from(
+    new Set(
+      [
+        summary.eid,
+        ...(summary.linkedParcels ?? []).map(
+          (lp) => (lp as { eid?: string }).eid
+        ),
+      ].filter((eid): eid is string => Boolean(eid))
+    )
+  )
+
   const [
     parcelReport,
     consumerSegment,
@@ -178,13 +194,14 @@ export default async function AnalizaPage({
     pdfEntitlement,
     cadEntitlement,
     spatialExtras,
+    deepOpnEligibility,
   ] = await Promise.all([
     buildParcelReportFromSummary(summary),
     loadActivePricingSegment("consumer"),
     assertEntitlement(
       {
         orderId,
-        orderToken,
+        orderToken: effectiveOrderToken,
         parcelKey,
         entitlementCookie,
         sessionUserId,
@@ -195,7 +212,7 @@ export default async function AnalizaPage({
     assertEntitlement(
       {
         orderId,
-        orderToken,
+        orderToken: effectiveOrderToken,
         parcelKey,
         entitlementCookie,
         sessionUserId,
@@ -206,7 +223,7 @@ export default async function AnalizaPage({
     assertEntitlement(
       {
         orderId,
-        orderToken,
+        orderToken: effectiveOrderToken,
         parcelKey,
         entitlementCookie,
         sessionUserId,
@@ -215,6 +232,7 @@ export default async function AnalizaPage({
       summary.eid
     ),
     loadParcelSpatialExtras(summary),
+    getDeepOpnEligibility(getGeoPool(), targetEids),
   ])
   const analysis = parcelReport.legacyReport
   const unlocked = entitlement.allowed
@@ -226,10 +244,12 @@ export default async function AnalizaPage({
   )
 
   const hasDeepOpnCoverage =
-    spatialExtras.hasDeepOpnCoverage &&
-    spatialExtras.opnArticles.length > 0 &&
-    analysis.zoning.opnRules.some((r) => r.confidence === "verbatim") &&
-    isCityMunicipalityName(summary.municipality)
+    deepOpnEligibility.status === "eligible" ||
+    deepOpnEligibility.status === "partial"
+  const deepOpnUnavailableReason =
+    deepOpnEligibility.status === "unknown"
+      ? "Preverjanje pokritosti OPN/EUP trenutno ni dosegljivo — poskusite čez trenutek ali izberite Celoten paket (19,90 €)."
+      : "Za izbrano parcelo (ali njeno EUP) verificirana določila OPN še niso na voljo — izberite Celoten paket (19,90 €)."
 
   const bundleParcelNumbers =
     summary.linkedParcels && summary.linkedParcels.length > 0
@@ -270,7 +290,7 @@ export default async function AnalizaPage({
         : "Razširjena OPN/EUP analiza za mestne občine, DRSV nevarnosti ter DXF in GPKG.",
       disabled: !hasDeepOpnCoverage,
       unavailableReason: !hasDeepOpnCoverage
-        ? "Za izbrano parcelo (ali njeno EUP) verificirana določila OPN še niso na voljo — izberite Celoten paket (19,90 €)."
+        ? deepOpnUnavailableReason
         : undefined,
       coverageNote: isPartialDeepOpn
         ? `Verificirana EUP pokritost za: ${coveredParcels.join(", ")}. Izven EUP / brez OPN določil: ${uncoveredParcels.join(", ")}.`
@@ -284,7 +304,7 @@ export default async function AnalizaPage({
   const downloadParams = new URLSearchParams()
   if (parcelsParam) downloadParams.set("parcels", parcelsParam)
   if (orderId) downloadParams.set("orderId", orderId)
-  if (orderToken) downloadParams.set("token", orderToken)
+  if (effectiveOrderToken) downloadParams.set("token", effectiveOrderToken)
   const baseDownloadQs = downloadParams.toString()
   const baseDownloadQuery = baseDownloadQs ? `?${baseDownloadQs}` : ""
   const dxfParams = new URLSearchParams(downloadParams)

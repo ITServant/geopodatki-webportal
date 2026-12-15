@@ -35,6 +35,17 @@ export {
   type PriceVersionDisplay,
 } from "./pricing/catalog.js"
 export {
+  markOrderPaid,
+  runInPaymentTransaction,
+  type MarkedOrderRow,
+  type MarkOrderPaidFailureReason,
+  type MarkOrderPaidResult,
+  type PaymentEvidence,
+  type PaymentPoolClient,
+  type PaymentPoolLike,
+  type PaymentSqlClient,
+} from "./commands/mark-order-paid.js"
+export {
   COMMAND_SET_V1,
   evaluateCommandApproval,
   executeModOpsCommand,

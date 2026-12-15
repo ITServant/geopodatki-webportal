@@ -8,6 +8,9 @@ export async function register() {
   if (runtime === "nodejs") {
     const { loadMonorepoRootEnv } = await import("@/lib/load-root-env")
     loadMonorepoRootEnv()
+    const { assertLiveProductionSecrets } =
+      await import("@/lib/live-secrets-guard")
+    assertLiveProductionSecrets(process.env)
   }
 
   if (runtime === "nodejs" || runtime === "edge") {

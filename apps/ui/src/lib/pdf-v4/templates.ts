@@ -7,9 +7,20 @@ import {
 } from "@itservant/mod-cadastre"
 
 import type { PdfBlock, PdfSection, ReportV4Input } from "./types"
+import { sanitizePdfV4Text } from "./typography"
 
 function fmtDecimal(val: number, decimals = 1): string {
-  return val.toFixed(decimals).replace(".", ",")
+  return val.toLocaleString("sl-SI", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })
+}
+
+function fmtAreaM2(val: number): string {
+  return `${val.toLocaleString("sl-SI", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })} m²`
 }
 
 function safeStr(
@@ -17,7 +28,7 @@ function safeStr(
   fallback = "Podatek ni na voljo"
 ): string {
   if (!val) return fallback
-  const trimmed = val.trim()
+  const trimmed = sanitizePdfV4Text(val)
   if (
     !trimmed ||
     trimmed === "UNKNOWN" ||
@@ -176,7 +187,7 @@ export function buildReportV4Sections(
         tableCells: [
           unit.officialUsableLabelSl,
           unit.officialUsableAreaM2 != null
-            ? `${fmtDecimal(unit.officialUsableAreaM2, 1)} m²`
+            ? fmtAreaM2(unit.officialUsableAreaM2)
             : "Ni podatka",
         ],
       })
@@ -187,7 +198,7 @@ export function buildReportV4Sections(
           datasetKey: "GURS_KN_DELI_STAVB",
           tableCells: [
             "Neto tlorisna površina",
-            `${fmtDecimal(unit.officialNetAreaM2, 1)} m²`,
+            fmtAreaM2(unit.officialNetAreaM2),
           ],
         })
       }
@@ -200,7 +211,7 @@ export function buildReportV4Sections(
             datasetKey: "GURS_KN_PROSTORI",
             tableCells: [
               safeStr(room.roomLabelSl),
-              room.areaM2 != null ? `${fmtDecimal(room.areaM2, 1)} m²` : "—",
+              room.areaM2 != null ? fmtAreaM2(room.areaM2) : "—",
             ],
           })
         }
@@ -364,8 +375,8 @@ export function buildReportV4Sections(
       input.parcelAreaM2 != null
         ? input.buildableAreaM2 != null &&
           Math.abs(input.buildableAreaM2 - input.parcelAreaM2) >= 0.5
-          ? `${fmtDecimal(input.parcelAreaM2, 1)} m² (zazidljivi del NRP: ${fmtDecimal(input.buildableAreaM2, 1)} m²)`
-          : `${fmtDecimal(input.parcelAreaM2, 1)} m²`
+          ? `${fmtAreaM2(input.parcelAreaM2)} (zazidljivi del NRP: ${fmtAreaM2(input.buildableAreaM2)})`
+          : fmtAreaM2(input.parcelAreaM2)
         : "Podatek ni na voljo"
 
     const landBlocks: PdfBlock[] = [
@@ -394,7 +405,7 @@ export function buildReportV4Sections(
         datasetKey: "MNVP_OPN_NRP",
         tableCells: [
           "Včrtani pravokotnik (celoten / prost)",
-          `${input.buildableRectAreaM2 != null ? `${fmtDecimal(input.buildableRectAreaM2, 1)} m²` : "—"} / ${input.freeRectAreaM2 != null ? `${fmtDecimal(input.freeRectAreaM2, 1)} m²` : "—"}`,
+          `${input.buildableRectAreaM2 != null ? fmtAreaM2(input.buildableRectAreaM2) : "—"} / ${input.freeRectAreaM2 != null ? fmtAreaM2(input.freeRectAreaM2) : "—"}`,
         ],
       },
     ]
@@ -459,9 +470,7 @@ export function buildReportV4Sections(
             safeStr(b.typeLabelSl, "Stavba"),
             b.yearBuilt ? `zgrajena ${String(b.yearBuilt)}` : null,
             b.floors != null && b.floors > 0 ? formatFloorsSl(b.floors) : null,
-            b.footprintM2 != null
-              ? `tloris ${fmtDecimal(b.footprintM2, 1)} m²`
-              : null,
+            b.footprintM2 != null ? `tloris ${fmtAreaM2(b.footprintM2)}` : null,
           ]
             .filter(Boolean)
             .join(" · ")

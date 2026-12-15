@@ -473,14 +473,34 @@ export function OpsConsolePanel({
     }
   }
 
-  async function markOrderPaid(orderId: string) {
+  async function markOrderPaid(
+    orderId: string,
+    expectedAmountCents: number,
+    defaultRef?: string | null
+  ) {
+    const bankReference =
+      typeof window !== "undefined"
+        ? window
+            .prompt(
+              "Vnesite bančno referenco / Revolut ID nakazila:",
+              defaultRef ?? `SI00 ${orderId.slice(0, 8).toUpperCase()}`
+            )
+            ?.trim()
+        : (defaultRef ?? `SI00 ${orderId.slice(0, 8).toUpperCase()}`)
+    if (!bankReference) return
+
     setConfirmingOrderId(orderId)
     setOrderFeedback(null)
     try {
       const res = await fetch("/api/ops/orders", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ orderId, action: "mark_paid" }),
+        body: JSON.stringify({
+          orderId,
+          action: "mark_paid",
+          expectedAmountCents,
+          bankReference,
+        }),
       })
       if (res.ok) {
         setOrderFeedback("Naročilo je označeno kot plačano.")
@@ -1081,7 +1101,11 @@ export function OpsConsolePanel({
                                   type="button"
                                   disabled={confirmingOrderId === ord.order_id}
                                   onClick={() =>
-                                    void markOrderPaid(ord.order_id)
+                                    void markOrderPaid(
+                                      ord.order_id,
+                                      Number(ord.unit_amount_cents ?? 0),
+                                      ord.revolut_tx_id
+                                    )
                                   }
                                   className="rounded bg-[var(--gp-accent)] px-2 py-1 text-[10px] font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent-strong)] disabled:opacity-50"
                                 >

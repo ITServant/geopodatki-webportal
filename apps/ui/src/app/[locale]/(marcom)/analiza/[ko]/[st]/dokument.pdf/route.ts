@@ -383,6 +383,7 @@ export async function GET(
       "Content-Disposition": `attachment; filename="porocilo-${String(koId)}-${safeFileParcel}.pdf"`,
       ETag: `"${cacheKey}"`,
       "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
     },
   })
   if (entitlement.updatedPromoCookie) {

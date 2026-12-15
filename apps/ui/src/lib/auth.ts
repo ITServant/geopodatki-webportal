@@ -464,7 +464,7 @@ export const auth = betterAuth({
           process.env.EMAIL_FROM?.trim() ||
           process.env.SMTP_FROM?.trim() ||
           "geopodatki.si <podpora@geopodatki.si>"
-        const subject = "Prijava v vaš poslovni račun geopodatki.si"
+        const subject = "Prijava v vaš račun geopodatki.si"
         const html = `
           <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1f2937;">
             <h2 style="margin-bottom: 12px;">Enoklikna prijava v geopodatki.si</h2>

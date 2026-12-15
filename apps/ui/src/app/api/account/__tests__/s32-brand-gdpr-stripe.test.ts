@@ -174,15 +174,55 @@ describe("Sprint S32: Partner Brand, Persistent Stripe Webhooks & GDPR Delete", 
   })
 
   it("deduplicates Stripe webhook events persistently via ops.stripe_webhook_event", async () => {
-    const seenEvents = new Set<string>()
+    const seenEvents = new Map<string, string>()
+    let orderPaid = false
     mockAppQuery.mockImplementation(
       async (text: string, params?: unknown[]) => {
         if (text.includes("INSERT INTO ops.stripe_webhook_event")) {
           const eventId = String(params?.[0] ?? "")
-          if (seenEvents.has(eventId)) return { rows: [] }
-          seenEvents.add(eventId)
+          const existingStatus = seenEvents.get(eventId)
+          if (existingStatus) return { rows: [{ status: existingStatus }] }
+          seenEvents.set(eventId, "received")
 
-          return { rows: [{ event_id: eventId }] }
+          return { rows: [{ status: "received" }] }
+        }
+        if (text.includes("UPDATE ops.stripe_webhook_event")) {
+          const eventId = String(params?.[0] ?? "")
+          seenEvents.set(eventId, "processed")
+
+          return { rows: [] }
+        }
+        if (text.includes("FROM ops.order_ext o")) {
+          return {
+            rows: [
+              {
+                order_id: String(params?.[0] ?? ""),
+                user_id: null,
+                company_id: null,
+                parcel_eid: null,
+                payment_method: "card",
+                payment_state: orderPaid ? "paid" : "pending",
+                stripe_session_id: null,
+                email_sent_at: null,
+                is_test_mode: true,
+                amount_charged_cents: 1990,
+                unit_amount_cents: 1990,
+                buyer_email: null,
+                sku: "bundle_pdf_dxf",
+              },
+            ],
+          }
+        }
+        if (text.includes("INSERT INTO ops.payment_event")) {
+          return { rows: [{ id: 1 }] }
+        }
+        if (
+          text.includes("UPDATE ops.order_ext") &&
+          text.includes("SET payment_state = 'paid'")
+        ) {
+          orderPaid = true
+
+          return { rows: [{ order_id: String(params?.[0] ?? "") }] }
         }
 
         return { rows: [] }

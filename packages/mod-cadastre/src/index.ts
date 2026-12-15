@@ -397,3 +397,10 @@ export {
   type S55DerivedMetricsResult,
   type UtilityAccessibilityClass,
 } from "./evaluator/s55-derived-metrics.js"
+export {
+  getDeepOpnEligibility,
+  type DeepOpnEligibilityResult,
+  type DeepOpnOverallStatus,
+  type DeepOpnParcelStatus,
+  type ParcelDeepOpnEligibility,
+} from "./opn/deep-opn-eligibility.js"

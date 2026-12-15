@@ -76,16 +76,19 @@ describe("Sprint S31 dynamic pricing & atomic B2B quotas", () => {
 
   it("enforces Deep OPN 39,90 EUR eligibility server-side and returns 400 outside covered mestne občine", async () => {
     mockGetSessionSSR.mockResolvedValue(null)
-    mockGeoQuery
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            eid: "100100000999999999",
-            municipality: "Domžale",
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ rows: [{ cnt: 0 }] })
+    mockGeoQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          parcel_eid: "100100000999999999",
+          status: "ineligible",
+          reason_codes: ["NON_CITY_MUNI"],
+          primary_eup_code: null,
+          eup_codes: [],
+          coverage_share: 0,
+          verbatim_articles: 0,
+        },
+      ],
+    })
 
     const invalidUrbanRes = await checkoutPost(
       new NextRequest("http://localhost/api/checkout", {
@@ -103,16 +106,19 @@ describe("Sprint S31 dynamic pricing & atomic B2B quotas", () => {
     )
     expect(invalidUrbanRes.status).toBe(400)
 
-    mockGeoQuery
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            eid: "100100000277540800",
-            municipality: "Ljubljana",
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ rows: [{ cnt: 3 }] })
+    mockGeoQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          parcel_eid: "100100000277540800",
+          status: "eligible",
+          reason_codes: [],
+          primary_eup_code: "TR-133",
+          eup_codes: ["TR-133"],
+          coverage_share: 1,
+          verbatim_articles: 3,
+        },
+      ],
+    })
 
     mockAppQuery
       .mockResolvedValueOnce({

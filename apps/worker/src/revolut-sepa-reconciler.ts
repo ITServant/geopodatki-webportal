@@ -1,5 +1,10 @@
 import type { SqlExecutor } from "@itservant/core/worker"
-import { enqueueEmailJob, type MinimalPgQueryClient } from "@itservant/mod-ops"
+import {
+  enqueueEmailJob,
+  markOrderPaid,
+  type MinimalPgQueryClient,
+  type PaymentSqlClient,
+} from "@itservant/mod-ops"
 
 export interface RevolutReconcileResult {
   skipped: boolean
@@ -68,12 +73,12 @@ export async function reconcileRevolutSepaTransactions(input: {
 
   const pendingOrders = await input.sql<PendingSepaOrderRow>(
     `SELECT o.order_id,
-            COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
+            COALESCE(o.amount_charged_cents, COALESCE(ROUND(pv.amount * 100)::int, 0)) AS unit_amount_cents,
             o.acquisition->>'buyerEmail' AS buyer_email
      FROM ops.order_ext o
      LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
      WHERE o.payment_method = 'bank_transfer'
-       AND o.payment_state = 'awaiting_bank_transfer'
+       AND o.payment_state IN ('awaiting_bank_transfer', 'expired_unpaid')
        AND COALESCE(o.is_test_mode, false) = false`
   )
 
@@ -124,29 +129,19 @@ export async function reconcileRevolutSepaTransactions(input: {
       continue
     }
 
-    await input.sql(
-      `UPDATE ops.order_ext
-       SET payment_state = 'paid',
-           revolut_tx_id = $2
-       WHERE order_id = $1
-         AND payment_state = 'awaiting_bank_transfer'`,
-      [order.order_id, tx.id]
+    const markResult = await markOrderPaid(
+      pgClient as unknown as PaymentSqlClient,
+      order.order_id,
+      {
+        kind: "revolut_tx",
+        txId: tx.id,
+        amountCents: txCents,
+        reference: refSource.trim(),
+      }
     )
-
-    await input.sql(
-      `INSERT INTO ops.accounting_outbox (
-         order_id, idempotency_key, payment_method, tax_regime,
-         amount_eur, revolut_tx_id, status
-       )
-       VALUES ($1, $2, 'bank_transfer', 'non_vat', $3, $4, 'pending')
-       ON CONFLICT (idempotency_key) DO NOTHING`,
-      [
-        order.order_id,
-        `sepa:${order.order_id}`,
-        (expectedCents / 100).toFixed(2),
-        tx.id,
-      ]
-    )
+    if (!markResult.transitioned) {
+      continue
+    }
 
     if (order.buyer_email) {
       await enqueueEmailJob(

@@ -359,7 +359,7 @@ export async function checkAnalizaEntitlement(input: {
 
   if (input.orderId && UUID_RE.test(input.orderId)) {
     const tokenValid =
-      !input.orderToken ||
+      Boolean(input.orderToken?.trim()) &&
       candidateEids.some((eid) =>
         verifyOrderAccessToken(input.orderToken, input.orderId!, eid)
       )
@@ -372,16 +372,7 @@ export async function checkAnalizaEntitlement(input: {
            WHERE o.order_id = $1
              AND o.payment_state = 'paid'
              AND pv.sku = ANY($3)
-             AND (
-               o.parcel_eid = ANY($2::text[])
-               OR (
-                 o.parcel_eid IS NULL
-                 AND pv.sku NOT IN (
-                   'pdf_report', 'pdf_report_investor', 'dxf_only', 'bundle_pdf_dxf', 'bundle_deep_opn',
-                   'topup_pro_single', 'topup_pro_plus_single', 'topup_studio_single'
-                 )
-               )
-             )
+             AND o.parcel_eid = ANY($2::text[])
            LIMIT 1`,
           [input.orderId, candidateEids, [...input.allowedSkus]]
         )
