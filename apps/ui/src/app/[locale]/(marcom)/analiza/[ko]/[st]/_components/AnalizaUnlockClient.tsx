@@ -67,7 +67,9 @@ export function AnalizaUnlockClient({
   const [selectedSku, setSelectedSku] = useState(
     initialSku && unlockOptions.some((o) => o.sku === initialSku)
       ? initialSku
-      : (unlockOptions[2]?.sku ?? "bundle_pdf_dxf")
+      : (unlockOptions.find((o) => o.sku === "pdf_report")?.sku ??
+          unlockOptions[0]?.sku ??
+          "pdf_report")
   )
   const [paymentMethod, setPaymentMethod] = useState<"card" | "bank_transfer">(
     "card"
@@ -219,6 +221,14 @@ export function AnalizaUnlockClient({
     setCheckoutError(null)
     setCheckoutResult(null)
     try {
+      const returnSearch = new URLSearchParams(window.location.search)
+      returnSearch.delete("checkout")
+      returnSearch.delete("order")
+      returnSearch.delete("orderId")
+      returnSearch.delete("token")
+      const cleanQs = returnSearch.toString()
+      const returnPath = `${window.location.pathname}${cleanQs ? `?${cleanQs}` : ""}`
+
       const res = await fetch("/api/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -231,6 +241,7 @@ export function AnalizaUnlockClient({
           saveCompanyToBook: false,
           zvpot1WaiverAccepted,
           promoCode: appliedCheckoutPromo?.code ?? undefined,
+          returnPath,
           upgradeFromOrderId: isDeltaUpgradeEligible
             ? existingSingleOrder?.orderId
             : undefined,

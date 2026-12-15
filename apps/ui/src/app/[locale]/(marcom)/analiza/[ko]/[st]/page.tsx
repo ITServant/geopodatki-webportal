@@ -104,12 +104,22 @@ export default async function AnalizaPage({
   searchParams,
 }: {
   params: Promise<{ locale: Locale; ko: string; st: string }>
-  searchParams?: Promise<{ parcels?: string; orderId?: string; sku?: string }>
+  searchParams?: Promise<{
+    parcels?: string
+    orderId?: string
+    order?: string
+    token?: string
+    checkout?: string
+    sku?: string
+  }>
 }) {
   const { locale, ko, st } = await params
   const resolvedSearch = searchParams ? await searchParams : {}
   const parcelsParam = resolvedSearch.parcels?.trim() || undefined
-  const orderId = resolvedSearch.orderId?.trim() || null
+  const orderId =
+    resolvedSearch.orderId?.trim() || resolvedSearch.order?.trim() || null
+  const orderToken = resolvedSearch.token?.trim() || null
+  const checkoutSuccess = resolvedSearch.checkout === "success"
   const initialSku = resolvedSearch.sku?.trim() || null
   setRequestLocale(locale)
 
@@ -131,6 +141,8 @@ export default async function AnalizaPage({
     const redirParams = new URLSearchParams()
     if (parcelsParam) redirParams.set("parcels", parcelsParam)
     if (orderId) redirParams.set("orderId", orderId)
+    if (orderToken) redirParams.set("token", orderToken)
+    if (checkoutSuccess) redirParams.set("checkout", "success")
     const redirQs = redirParams.toString()
     permanentRedirect(
       `/analiza/${String(summary.newKoId)}/${encodeURIComponent(summary.newParcelNumber.replaceAll("/", "-"))}${redirQs ? `?${redirQs}` : ""}`
@@ -161,6 +173,7 @@ export default async function AnalizaPage({
     assertEntitlement(
       {
         orderId,
+        orderToken,
         parcelKey,
         entitlementCookie,
         sessionUserId,
@@ -171,6 +184,7 @@ export default async function AnalizaPage({
     assertEntitlement(
       {
         orderId,
+        orderToken,
         parcelKey,
         entitlementCookie,
         sessionUserId,
@@ -181,6 +195,7 @@ export default async function AnalizaPage({
     assertEntitlement(
       {
         orderId,
+        orderToken,
         parcelKey,
         entitlementCookie,
         sessionUserId,
@@ -240,6 +255,7 @@ export default async function AnalizaPage({
   const downloadParams = new URLSearchParams()
   if (parcelsParam) downloadParams.set("parcels", parcelsParam)
   if (orderId) downloadParams.set("orderId", orderId)
+  if (orderToken) downloadParams.set("token", orderToken)
   const baseDownloadQs = downloadParams.toString()
   const baseDownloadQuery = baseDownloadQs ? `?${baseDownloadQs}` : ""
   const dxfParams = new URLSearchParams(downloadParams)
@@ -261,6 +277,19 @@ export default async function AnalizaPage({
             ← Nazaj na zemljevid
           </Link>
         </div>
+
+        {checkoutSuccess && unlocked ? (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-950">
+            <p className="font-semibold">
+              Plačilo je potrjeno! Vaša analiza in prenosi za to parcelo so
+              odklenjeni.
+            </p>
+            <p className="mt-0.5 text-xs text-emerald-900/90">
+              Potrdilo naročila in povezavo za dostop smo poslali tudi na vaš
+              e-poštni naslov.
+            </p>
+          </div>
+        ) : null}
 
         <div className="space-y-1 pt-1">
           <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-[var(--gp-accent)] uppercase">

@@ -11,6 +11,9 @@ import { enqueueEmailJob, type MinimalPgQueryClient } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 
+import { getGeoPool } from "@/lib/geo-db"
+import { signOrderAccessToken } from "@/lib/order-access-token"
+
 interface DrizzleSessionClient {
   query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
 }
@@ -203,11 +206,16 @@ export async function POST(req: NextRequest) {
 
       type MaybeOrderEmailRow =
         | undefined
-        | { buyer_email?: string | null; amount_cents?: number | string | null }
+        | {
+            buyer_email?: string | null
+            parcel_eid?: string | null
+            amount_cents?: number | string | null
+          }
       let orderRow: MaybeOrderEmailRow
       try {
         const orderInfo = await client.query(
           `SELECT o.acquisition->>'buyerEmail' AS buyer_email,
+                  o.parcel_eid,
                   COALESCE(pv.unit_amount_cents, 0) AS amount_cents
            FROM ops.order_ext o
            LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
@@ -312,6 +320,31 @@ export async function POST(req: NextRequest) {
       if (buyerEmail) {
         const appUrl =
           process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+        let pdfUrl = `${appUrl}/racun`
+        if (orderRow?.parcel_eid?.trim()) {
+          const geo = getGeoPool()
+          if (geo) {
+            try {
+              const pRes = await geo.query<{
+                ko_id: number
+                parcel_no: string
+              }>(
+                `SELECT ko_id, parcel_no FROM cadastre.parcels WHERE parcel_eid = $1 LIMIT 1`,
+                [orderRow.parcel_eid.trim()]
+              )
+              const pRow = pRes.rows[0]
+              if (pRow) {
+                const token = signOrderAccessToken(
+                  validOrderId,
+                  orderRow.parcel_eid.trim()
+                )
+                pdfUrl = `${appUrl}/analiza/${String(pRow.ko_id)}/${encodeURIComponent(pRow.parcel_no.replaceAll("/", "-"))}?order=${validOrderId}&token=${encodeURIComponent(token)}`
+              }
+            } catch {
+              // Fall back to /racun
+            }
+          }
+        }
         await enqueueEmailJob(
           client as unknown as MinimalPgQueryClient,
           {
@@ -320,7 +353,7 @@ export async function POST(req: NextRequest) {
               template: "order_confirmed_b2c",
               orderId: validOrderId,
               amountEurCents: amountCents,
-              pdfUrl: `${appUrl}/racun`,
+              pdfUrl,
             },
           },
           `order-confirmed:${validOrderId}`

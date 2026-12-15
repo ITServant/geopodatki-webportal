@@ -20,6 +20,8 @@ import {
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 
+import { verifyOrderAccessToken } from "@/lib/order-access-token"
+
 import {
   extractZkgjiUtilityDistances,
   fetchZkgjiVectorLinesForSummary,
@@ -162,6 +164,7 @@ export function archetypeAllows(
 
 export interface EntitlementPrincipal {
   orderId: string | null
+  orderToken?: string | null
   parcelKey?: string
   entitlementCookie?: string | null
   sessionUserId?: string | null
@@ -198,6 +201,7 @@ export async function assertEntitlement(
   const allowedSkus = getAllowedSkusForArtifact(artifact, archetype)
   const check = await checkAnalizaEntitlement({
     orderId: principal.orderId,
+    orderToken: principal.orderToken,
     parcelEid,
     parcelKey: principal.parcelKey,
     allowedSkus,
@@ -231,6 +235,7 @@ export async function assertEntitlement(
 
 export async function checkAnalizaEntitlement(input: {
   orderId: string | null
+  orderToken?: string | null
   parcelEid: string
   parcelKey?: string
   allowedSkus: readonly string[]
@@ -270,32 +275,37 @@ export async function checkAnalizaEntitlement(input: {
   }
 
   if (input.orderId && UUID_RE.test(input.orderId)) {
-    try {
-      const res = await client.query(
-        `SELECT o.order_id
-         FROM ops.order_ext o
-         JOIN pricing.price_version pv ON pv.id = o.price_version_id
-         WHERE o.order_id = $1
-           AND o.payment_state = 'paid'
-           AND pv.sku = ANY($3)
-           AND (
-             o.parcel_eid = $2
-             OR (
-               o.parcel_eid IS NULL
-               AND pv.sku NOT IN (
-                 'pdf_report', 'pdf_report_investor', 'dxf_only', 'bundle_pdf_dxf', 'bundle_deep_opn',
-                 'topup_pro_single', 'topup_pro_plus_single', 'topup_studio_single'
+    const tokenInvalid =
+      Boolean(input.orderToken) &&
+      !verifyOrderAccessToken(input.orderToken, input.orderId, input.parcelEid)
+    if (!tokenInvalid) {
+      try {
+        const res = await client.query(
+          `SELECT o.order_id
+           FROM ops.order_ext o
+           JOIN pricing.price_version pv ON pv.id = o.price_version_id
+           WHERE o.order_id = $1
+             AND o.payment_state = 'paid'
+             AND pv.sku = ANY($3)
+             AND (
+               o.parcel_eid = $2
+               OR (
+                 o.parcel_eid IS NULL
+                 AND pv.sku NOT IN (
+                   'pdf_report', 'pdf_report_investor', 'dxf_only', 'bundle_pdf_dxf', 'bundle_deep_opn',
+                   'topup_pro_single', 'topup_pro_plus_single', 'topup_studio_single'
+                 )
                )
              )
-           )
-         LIMIT 1`,
-        [input.orderId, input.parcelEid, [...input.allowedSkus]]
-      )
-      if (res.rows.length > 0) {
-        return { unlocked: true }
+           LIMIT 1`,
+          [input.orderId, input.parcelEid, [...input.allowedSkus]]
+        )
+        if (res.rows.length > 0) {
+          return { unlocked: true }
+        }
+      } catch {
+        // Fall through to subscription check
       }
-    } catch {
-      // Fall through to subscription check
     }
   }
 

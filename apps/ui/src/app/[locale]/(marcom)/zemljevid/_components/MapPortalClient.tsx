@@ -1805,14 +1805,48 @@ export function MapPortalClient({
 
           if (useVectorPmtiles && map.getSource("hazards-pmtiles")) {
             if (!map.getLayer(fillLyrId) && isActive) {
+              const fillColor =
+                overlay.sourceLayer === "arso_seismic"
+                  ? ([
+                      "match",
+                      ["get", "severity"],
+                      1,
+                      "#FEF9C3",
+                      2,
+                      "#FDE047",
+                      3,
+                      "#FB923C",
+                      4,
+                      "#EF4444",
+                      5,
+                      "#991B1B",
+                      "#FDE047",
+                    ] as unknown as string)
+                  : overlay.sourceLayer === "geozs_landslide"
+                    ? ([
+                        "match",
+                        ["get", "severity"],
+                        1,
+                        "#E9D5FF",
+                        2,
+                        "#C084FC",
+                        3,
+                        "#9333EA",
+                        4,
+                        "#581C87",
+                        "#9333EA",
+                      ] as unknown as string)
+                    : overlay.swatch
+
               map.addLayer({
                 id: fillLyrId,
                 type: "fill",
                 source: "hazards-pmtiles",
                 "source-layer": overlay.sourceLayer,
                 paint: {
-                  "fill-color": overlay.swatch,
-                  "fill-opacity": 0.28,
+                  "fill-color": fillColor,
+                  "fill-opacity":
+                    overlay.sourceLayer === "arso_seismic" ? 0.34 : 0.28,
                 },
               })
             }
@@ -3346,7 +3380,7 @@ export function MapPortalClient({
               href={analizaHref}
               className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2 text-center text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
             >
-              Odprite poročilo ali CAD (od {formatEur(14.9)})
+              Odprite poročilo ({formatEur(14.9)}) ali CAD ({formatEur(9.9)})
             </Link>
             <Link
               href={povzetekHref}

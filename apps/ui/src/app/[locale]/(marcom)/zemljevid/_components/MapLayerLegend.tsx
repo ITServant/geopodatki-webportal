@@ -151,11 +151,10 @@ const OVERLAY_LEGENDS: {
     section: {
       title: "Plazovitost GeoZS",
       items: [
-        { label: "2019", color: "#FF0000" },
-        { label: "2020–2023", color: "#55FF00" },
-        { label: "2024", color: "#A900E6" },
-        { label: "2025", color: "#005CE6" },
-        { label: "2026", color: "#FFAA00" },
+        { label: "Majhna", color: "#E9D5FF" },
+        { label: "Srednja", color: "#C084FC" },
+        { label: "Velika", color: "#9333EA" },
+        { label: "Zelo velika", color: "#581C87" },
       ],
     },
   },

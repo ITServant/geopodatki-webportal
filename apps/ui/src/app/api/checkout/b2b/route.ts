@@ -58,6 +58,8 @@ const B2B_SKUS = [
 ]
 
 const CREDIT_PACK_QUOTA_BY_SKU: Record<string, number> = {
+  pack_5: 5,
+  pack_10: 10,
   credit_pack_10: 10,
   credit_pack_25: 25,
   credit_pack_50: 50,

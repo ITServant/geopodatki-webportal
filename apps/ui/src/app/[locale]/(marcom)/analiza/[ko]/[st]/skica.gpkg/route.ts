@@ -46,10 +46,14 @@ export async function GET(
     sessionUserId = null
   }
 
-  const orderId = req.nextUrl.searchParams.get("orderId")
+  const orderId =
+    req.nextUrl.searchParams.get("orderId") ||
+    req.nextUrl.searchParams.get("order")
+  const orderToken = req.nextUrl.searchParams.get("token")
   const entitlement = await assertEntitlement(
     {
       orderId,
+      orderToken,
       parcelKey: `${String(summary.koId)}:${summary.parcelNumber}`,
       entitlementCookie: req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value,
       sessionUserId,

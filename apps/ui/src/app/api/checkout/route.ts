@@ -26,6 +26,7 @@ import { z } from "zod"
 import { getSessionSSR } from "@/lib/auth"
 import { normalizeCompanyName } from "@/lib/company-lookup"
 import { getGeoPool } from "@/lib/geo-db"
+import { signOrderAccessToken } from "@/lib/order-access-token"
 import {
   assertStripeKeyMatchesPaymentMode,
   SandboxKeyMismatchError,
@@ -84,6 +85,7 @@ const CheckoutRequestSchema = z.object({
     .nullable(),
   municipality: z.string().max(160).optional().nullable(),
   promoCode: z.string().max(64).optional().nullable(),
+  returnPath: z.string().max(500).optional().nullable(),
   acquisition: z
     .object({
       utmSource: z.string().max(120).optional(),
@@ -171,6 +173,7 @@ export async function POST(req: NextRequest) {
     archetype,
     municipality,
     promoCode,
+    returnPath,
     acquisition,
   } = parsed.data
 
@@ -768,10 +771,51 @@ export async function POST(req: NextRequest) {
         catalogItem.segment === "business" &&
         sku !== PREPAID_PRO_SEPA_OPTION.sku &&
         !topupRule
+
+      let successUrl = `${appUrl}/racun?checkout=success&order=${orderId}`
+      if (SINGLE_PARCEL_SKUS.has(sku)) {
+        const orderToken = signOrderAccessToken(orderId, parcelEid)
+        let targetPath: string | null = null
+        if (
+          returnPath &&
+          /^\/(?:sl|en)?\/?analiza\/\d+\/[^?#]+(?:\?[^#]*)?$/.test(
+            returnPath.trim()
+          )
+        ) {
+          targetPath = returnPath.trim()
+        } else if (parcelEid?.trim()) {
+          const geo = getGeoPool()
+          if (geo) {
+            try {
+              const pRes = await geo.query<{
+                ko_id: number
+                parcel_no: string
+              }>(
+                `SELECT ko_id, parcel_no FROM cadastre.parcels WHERE parcel_eid = $1 LIMIT 1`,
+                [parcelEid.trim()]
+              )
+              const pRow = pRes.rows[0]
+              if (pRow) {
+                targetPath = `/analiza/${String(pRow.ko_id)}/${encodeURIComponent(pRow.parcel_no.replaceAll("/", "-"))}`
+              }
+            } catch {
+              // Fall back to /racun if geo lookup fails
+            }
+          }
+        }
+        if (targetPath) {
+          const parsedUrl = new URL(targetPath, appUrl)
+          parsedUrl.searchParams.set("checkout", "success")
+          parsedUrl.searchParams.set("order", orderId)
+          parsedUrl.searchParams.set("token", orderToken)
+          successUrl = parsedUrl.href
+        }
+      }
+
       const params = new URLSearchParams({
         mode: isSubscription ? "subscription" : "payment",
         locale: "sl",
-        success_url: `${appUrl}/racun?checkout=success&order=${orderId}`,
+        success_url: successUrl,
         cancel_url: `${appUrl}/cenik?checkout=cancelled`,
         "line_items[0][quantity]": "1",
         "line_items[0][price_data][currency]": "eur",

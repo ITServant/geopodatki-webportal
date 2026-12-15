@@ -411,8 +411,13 @@ async function main() {
   const client = new Client({ connectionString: dbUrl })
   await client.connect()
 
+  const sloveniaBorderGeoJson = fs.readFileSync(
+    path.join(process.cwd(), "scripts/geo/slovenia-border.geojson"),
+    "utf8"
+  )
+
   const features: GeoFeature[] = []
-  const queries: { layer: string; sql: string }[] = [
+  const queries: { layer: string; sql: string; params?: unknown[] }[] = [
     {
       layer: "drsv_flood",
       sql: `SELECT label_sl AS label, severity_rank AS severity, ST_AsGeoJSON(ST_SimplifyPreserveTopology(ST_Transform(geom, 4326), 0.00005)) AS gj FROM cadastre.drsv_flood`,
@@ -427,31 +432,56 @@ async function main() {
     },
     {
       layer: "arso_seismic",
-      sql: `SELECT
-              CASE severity_rank
-                WHEN 1 THEN 'Potresna nevarnost: nizka (PGA < 0,125 g)'
-                WHEN 2 THEN 'Potresna nevarnost: zmerna (PGA 0,125–0,20 g)'
-                WHEN 3 THEN 'Potresna nevarnost: srednja (PGA 0,20–0,25 g)'
-                ELSE 'Potresna nevarnost: visoka (PGA >= 0,25 g)'
+      sql: `WITH si_border AS (
+              SELECT ST_MakeValid(ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326), 3794)) AS geom
+            ),
+            banded AS (
+              SELECT
+                CASE
+                  WHEN pga_g < 0.10 THEN 1
+                  WHEN pga_g < 0.15 THEN 2
+                  WHEN pga_g < 0.20 THEN 3
+                  WHEN pga_g < 0.25 THEN 4
+                  ELSE 5
+                END AS pga_band,
+                geom
+              FROM cadastre.arso_seismic
+            ),
+            smoothed AS (
+              SELECT
+                pga_band,
+                ST_MakeValid(
+                  ST_ChaikinSmoothing(
+                    ST_MakeValid(ST_UnaryUnion(ST_Collect(ST_SnapToGrid(geom, 0.5)))),
+                    2,
+                    false
+                  )
+                ) AS geom
+              FROM banded
+              GROUP BY pga_band
+            )
+            SELECT
+              CASE s.pga_band
+                WHEN 1 THEN 'Potresna nevarnost: < 0,10 g'
+                WHEN 2 THEN 'Potresna nevarnost: 0,10–0,15 g'
+                WHEN 3 THEN 'Potresna nevarnost: 0,15–0,20 g'
+                WHEN 4 THEN 'Potresna nevarnost: 0,20–0,25 g'
+                ELSE 'Potresna nevarnost: ≥ 0,25 g'
               END AS label,
-              severity_rank AS severity,
+              s.pga_band AS severity,
               ST_AsGeoJSON(
                 ST_SimplifyPreserveTopology(
                   ST_Transform(
-                    ST_MakeValid(
-                      ST_ChaikinSmoothing(
-                        ST_MakeValid(ST_UnaryUnion(ST_Collect(ST_SnapToGrid(geom, 0.5)))),
-                        2,
-                        false
-                      )
-                    ),
+                    ST_MakeValid(ST_Intersection(s.geom, b.geom)),
                     4326
                   ),
                   0.0001
                 )
               ) AS gj
-            FROM cadastre.arso_seismic
-            GROUP BY severity_rank`,
+            FROM smoothed s
+            CROSS JOIN si_border b
+            WHERE NOT ST_IsEmpty(ST_Intersection(s.geom, b.geom))`,
+      params: [sloveniaBorderGeoJson],
     },
     {
       layer: "zces2_road_corridors",
@@ -465,7 +495,7 @@ async function main() {
         label: string
         severity: number
         gj: string
-      }>(q.sql)
+      }>(q.sql, q.params)
       let layerCount = 0
       for (const row of res.rows) {
         if (row.gj) {

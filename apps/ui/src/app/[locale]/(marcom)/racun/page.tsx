@@ -32,7 +32,12 @@ export default async function RacunPage({
   searchParams,
 }: {
   params: Promise<{ locale: Locale }>
-  searchParams: Promise<{ plan?: string; billing?: string }>
+  searchParams: Promise<{
+    plan?: string
+    billing?: string
+    checkout?: string
+    order?: string
+  }>
 }) {
   const [{ locale }, query] = await Promise.all([params, searchParams])
   setRequestLocale(locale)
@@ -70,6 +75,8 @@ export default async function RacunPage({
     <RacunClient
       initialPlan={normalizedPlan}
       initialBilling={query.billing === "annual" ? "annual" : "monthly"}
+      checkoutSuccess={query.checkout === "success"}
+      checkoutOrderId={query.order ?? null}
       planOptions={planOptions}
     />
   )

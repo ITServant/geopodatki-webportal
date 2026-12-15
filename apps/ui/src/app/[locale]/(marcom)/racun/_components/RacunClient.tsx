@@ -136,10 +136,14 @@ const STORAGE_MERGED_GROUPS_KEY = "gp_workspace_merged_groups_v1"
 export function RacunClient({
   initialPlan,
   initialBilling,
+  checkoutSuccess = false,
+  checkoutOrderId = null,
   planOptions,
 }: {
   readonly initialPlan: string | null
   readonly initialBilling: "monthly" | "annual"
+  readonly checkoutSuccess?: boolean
+  readonly checkoutOrderId?: string | null
   readonly planOptions: readonly PlanOption[]
 }) {
   const [signedIn, setSignedIn] = useState(false)
@@ -148,6 +152,49 @@ export function RacunClient({
   const [loginPassword, setLoginPassword] = useState("")
   const [authBusy, setAuthBusy] = useState(false)
   const [authMessage, setAuthMessage] = useState<string | null>(null)
+  const [magicLinkEmail, setMagicLinkEmail] = useState("")
+  const [magicLinkBusy, setMagicLinkBusy] = useState(false)
+
+  const handleSendMagicLink = async () => {
+    const clean = (magicLinkEmail || loginEmail).trim()
+    if (!clean || !clean.includes("@")) {
+      setAuthMessage(
+        "Vnesite e-poštni naslov, uporabljen pri naročilu, za pošiljanje povezave za prijavo."
+      )
+
+      return
+    }
+    setMagicLinkBusy(true)
+    setAuthMessage(null)
+    try {
+      const api = authClient as unknown as {
+        signIn?: {
+          magicLink?: (opts: {
+            email: string
+            callbackURL?: string
+          }) => Promise<{ error?: { message?: string } }>
+        }
+      }
+      const res = await api.signIn?.magicLink?.({
+        email: clean,
+        callbackURL: "/racun",
+      })
+      if (res?.error) {
+        setAuthMessage(
+          res.error.message ??
+            "Pošiljanje čarobne povezave ni uspelo. Poskusite znova."
+        )
+      } else {
+        setAuthMessage(
+          `Povezava za enoklik prijavo je bila poslana na ${clean}. Preverite e-poštni predal.`
+        )
+      }
+    } catch {
+      setAuthMessage("Pošiljanje čarobne povezave ni uspelo.")
+    } finally {
+      setMagicLinkBusy(false)
+    }
+  }
 
   const [orders, setOrders] = useState<WorkspaceOrder[]>([])
   const [savedParcels] = useState<SavedParcel[]>(() => {
@@ -680,6 +727,46 @@ export function RacunClient({
                 in API ključev.
               </p>
             </div>
+
+            {checkoutSuccess ? (
+              <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+                <div>
+                  <p className="font-semibold">
+                    Plačilo je uspešno zaključeno!
+                  </p>
+                  <p className="mt-0.5 text-xs text-emerald-900/90">
+                    Naročilo{" "}
+                    {checkoutOrderId
+                      ? `#${checkoutOrderId.slice(0, 8).toUpperCase()} `
+                      : ""}
+                    je potrjeno. Povezavo za dostop smo poslali na vaš e-poštni
+                    naslov.
+                  </p>
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="email"
+                    value={magicLinkEmail}
+                    onChange={(e) => {
+                      setMagicLinkEmail(e.target.value)
+                    }}
+                    placeholder="E-pošta naročila (za ponovno povezavo)"
+                    className="min-w-0 flex-1 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
+                  />
+                  <button
+                    type="button"
+                    disabled={magicLinkBusy}
+                    onClick={() => {
+                      void handleSendMagicLink()
+                    }}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
+                  >
+                    <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                    {magicLinkBusy ? "Pošiljam..." : "Pošlji prijavno povezavo"}
+                  </button>
+                </div>
+              </div>
+            ) : null}
 
             {requestedPlanOption ? (
               <div className="rounded-xl border border-[var(--gp-accent)] bg-[var(--gp-surface-muted)] p-4 text-sm">
