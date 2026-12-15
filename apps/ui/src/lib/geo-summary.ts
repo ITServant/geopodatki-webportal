@@ -3,7 +3,6 @@ import { createHash } from "node:crypto"
 import {
   computeCanonicalMergedFz,
   parseAddressLocality,
-  parseTrailingHouseNumber,
   PhotonFallbackClient,
   PRIMER_PRIKAZA_PARCELS,
   type InscribedRectResult,
@@ -35,6 +34,8 @@ export interface AddressSuggestion {
   source: "gurs" | "photon"
   kind?: "house" | "street" | "settlement" | "parcel"
   street?: string | null
+  settlement?: string | null
+  postalCode?: string | null
   housenumber?: string | null
   stavbaEid?: string | null
   stStavbe?: string | null
@@ -106,26 +107,303 @@ export function normalizeSlDiacritics(input: string): string {
     .trim()
 }
 
+const ROMAN_1_TO_25 = [
+  "",
+  "i",
+  "ii",
+  "iii",
+  "iv",
+  "v",
+  "vi",
+  "vii",
+  "viii",
+  "ix",
+  "x",
+  "xi",
+  "xii",
+  "xiii",
+  "xiv",
+  "xv",
+  "xvi",
+  "xvii",
+  "xviii",
+  "xix",
+  "xx",
+  "xxi",
+  "xxii",
+  "xxiii",
+  "xxiv",
+  "xxv",
+] as const
+
+const ROMAN_TO_ARABIC = new Map<string, string>(
+  ROMAN_1_TO_25.slice(1).map((r, idx) => [r, String(idx + 1)])
+)
+
+function normalizeAddressAbbreviations(input: string): string {
+  return input
+    .replaceAll(/\bsv\.(?=\s|$)/gi, "sveti")
+    .replaceAll(/\bul\.(?=\s|$)/gi, "ulica")
+    .replaceAll(/\bc\.(?=\s|$)/gi, "cesta")
+    .replaceAll(/\s+/g, " ")
+    .trim()
+}
+
+function expandOrdinalVariants(normalized: string): string[] {
+  const variants = new Set<string>()
+  const addVariant = (v: string) => {
+    const clean = v.replaceAll(/\s+/g, " ").trim()
+    if (!clean) return
+    variants.add(clean)
+    const noComma = clean.replaceAll(",", "").replaceAll(/\s+/g, " ").trim()
+    if (noComma) variants.add(noComma)
+  }
+
+  addVariant(normalized)
+
+  // Dotted ordinal: 2. <-> ii.
+  const dottedToRoman = normalized.replaceAll(/\b(\d{1,2})\./g, (m, dStr) => {
+    const n = Number(dStr)
+    const roman = n >= 1 && n <= 25 ? ROMAN_1_TO_25[n] : undefined
+
+    return roman ? `${roman}.` : m
+  })
+  addVariant(dottedToRoman)
+
+  const dottedToArabic = normalized.replaceAll(
+    /\b([ivx]+)\./g,
+    (m, rStr: string) => {
+      const arabic = ROMAN_TO_ARABIC.get(rStr)
+
+      return arabic ? `${arabic}.` : m
+    }
+  )
+  addVariant(dottedToArabic)
+
+  // Street ordinal: cesta/trata 1..25 <-> cesta/trata i..xxv
+  const streetToRoman = normalized.replaceAll(
+    /\b(cesta|trata)\s+(\d{1,2})\b/g,
+    (m, prefix: string, dStr: string) => {
+      const n = Number(dStr)
+      const roman = n >= 1 && n <= 25 ? ROMAN_1_TO_25[n] : undefined
+
+      return roman ? `${prefix} ${roman}` : m
+    }
+  )
+  addVariant(streetToRoman)
+
+  const streetToArabic = normalized.replaceAll(
+    /\b(cesta|trata)\s+([ivx]+)\b/g,
+    (m, prefix: string, rStr: string) => {
+      const arabic = ROMAN_TO_ARABIC.get(rStr)
+
+      return arabic ? `${prefix} ${arabic}` : m
+    }
+  )
+  addVariant(streetToArabic)
+
+  return [...variants]
+}
+
+interface ParsedSmartAddress {
+  streetNorm: string
+  houseNorm: string | null
+  postalCode: string | null
+  localityNorm: string | null
+  isTrailingStreetOrdinal: boolean
+}
+
+function parseSmartAddressQuery(raw: string): ParsedSmartAddress {
+  const expanded = normalizeAddressAbbreviations(raw)
+  const commaParts = expanded
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean)
+
+  let streetAndHouse = expanded
+  let cityPart = ""
+
+  if (commaParts.length >= 2) {
+    const lastPart = commaParts.at(-1) ?? ""
+    const isStreetOrdinalContinuation =
+      commaParts.length === 2 &&
+      /^(?:cesta|trata|pot|ulica)\s+[ivx\d]+(?:\s+\d+[a-z]?)?$/i.test(lastPart)
+    if (!isStreetOrdinalContinuation) {
+      cityPart = lastPart
+      streetAndHouse = commaParts.slice(0, -1).join(", ")
+    }
+  }
+
+  const { postalCode, locality } = parseAddressLocality(cityPart)
+  const localityNorm = locality
+    ? normalizeSlDiacritics(locality).toLowerCase().trim()
+    : null
+
+  const streetAndHouseNorm = normalizeSlDiacritics(streetAndHouse)
+    .toLowerCase()
+    .trim()
+  const trailingMatch = /^(.*?)\s+(\d{1,4}(?:\s*[a-z])?)$/i.exec(
+    streetAndHouseNorm
+  )
+
+  let streetNorm = streetAndHouseNorm
+  let houseNorm: string | null = null
+  let isTrailingStreetOrdinal = false
+
+  if (trailingMatch) {
+    const candidateStreet = (trailingMatch[1] ?? "").trim()
+    const candidateHouseRaw = (trailingMatch[2] ?? "")
+      .toLowerCase()
+      .replaceAll(/\s+/g, "")
+    const isPostalCode = /^[1-9]\d{3}$/.test(candidateHouseRaw)
+    if (candidateStreet && !isPostalCode) {
+      streetNorm = candidateStreet
+      houseNorm = candidateHouseRaw
+      const streetOrdinalMatch = /\b(?:cesta|trata)\s+(\d{1,2})$/i.exec(
+        streetAndHouseNorm
+      )
+      if (streetOrdinalMatch) {
+        const n = Number(streetOrdinalMatch[1])
+        if (n >= 1 && n <= 25) {
+          isTrailingStreetOrdinal = true
+        }
+      }
+    }
+  }
+
+  return {
+    streetNorm,
+    houseNorm,
+    postalCode,
+    localityNorm,
+    isTrailingStreetOrdinal,
+  }
+}
+
+export interface StructuredHouseLookupParams {
+  street?: string | null
+  settlement?: string | null
+  postalCode?: string | null
+  housenumber: string
+  limit?: number
+}
+
+export async function searchStructuredHouseSuggestions(
+  params: StructuredHouseLookupParams
+): Promise<AddressSuggestion[]> {
+  const normHn = normalizeSlDiacritics(params.housenumber)
+    .toLowerCase()
+    .replaceAll(/\s+/g, "")
+  const streetClean = params.street?.trim() ?? ""
+  const settlementClean = params.settlement?.trim() ?? ""
+
+  if (!normHn || (!streetClean && !settlementClean)) {
+    return []
+  }
+
+  const postalClean = params.postalCode?.trim() ?? ""
+  const maxItems = Math.min(Math.max(params.limit ?? 10, 1), 20)
+
+  const pool = getGeoPool()
+  if (!pool) return []
+
+  try {
+    const res = await pool.query<{
+      eid: string | null
+      ko_id: number | null
+      ko_name: string | null
+      parcel_number: string | null
+      stavba_eid: string | null
+      st_stavbe: string | null
+      street: string | null
+      settlement: string | null
+      postal_code: string | null
+      house_number: string | null
+      search_text: string
+      centroid_x: number | null
+      centroid_y: number | null
+    }>(
+      `SELECT
+         a.parcel_eid AS eid,
+         a.ko_id,
+         p.ko_name,
+         a.parcel_number,
+         a.stavba_eid,
+         a.st_stavbe,
+         a.street,
+         a.settlement,
+         a.postal_code,
+         a.house_number,
+         a.search_text,
+         ST_X(a.centroid) AS centroid_x,
+         ST_Y(a.centroid) AS centroid_y
+       FROM cadastre.address_search a
+       LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid
+       WHERE (
+           ($1::text <> '' AND lower(COALESCE(a.street, '')) = lower($1))
+           OR ($1::text = '' AND a.street IS NULL)
+         )
+         AND ($2::text = '' OR lower(COALESCE(a.settlement, '')) = lower($2))
+         AND ($3::text = '' OR a.postal_code = $3)
+         AND (
+           lower(replace(a.house_number, ' ', '')) = $4
+           OR lower(replace(a.house_number, ' ', '')) LIKE $4 || '%'
+         )
+       ORDER BY
+         (lower(replace(a.house_number, ' ', '')) = $4) DESC,
+         length(a.house_number) ASC,
+         a.house_number ASC
+       LIMIT $5`,
+      [
+        streetClean,
+        settlementClean,
+        postalClean,
+        normHn,
+        Math.max(maxItems * 2, 12),
+      ]
+    )
+
+    return res.rows.slice(0, maxItems).map((r) => ({
+      source: "gurs",
+      kind: "house",
+      street: r.street,
+      settlement: r.settlement,
+      postalCode: r.postal_code,
+      housenumber: r.house_number,
+      stavbaEid: r.stavba_eid,
+      stStavbe: r.st_stavbe,
+      eid: r.eid,
+      koId: r.ko_id,
+      koName: r.ko_name,
+      parcelNumber: r.parcel_number,
+      addressLabel: r.search_text,
+      centroid:
+        r.centroid_x !== null && r.centroid_y !== null
+          ? [r.centroid_x, r.centroid_y]
+          : null,
+    }))
+  } catch {
+    return []
+  }
+}
+
 export async function searchAddressSuggestions(
   query: string,
   limit = 8
 ): Promise<AddressSuggestion[]> {
   const clean = query.trim()
   if (!clean) return []
-  const normalized = normalizeSlDiacritics(clean).toLowerCase()
-  const parsedAddress = parseTrailingHouseNumber(clean)
-  const streetNorm = normalizeSlDiacritics(parsedAddress.streetPart)
-    .toLowerCase()
-    .trim()
-  const houseNorm = parsedAddress.houseNumber
-    ? normalizeSlDiacritics(parsedAddress.houseNumber)
-        .toLowerCase()
-        .replaceAll(/\s+/g, "")
-    : null
-  const { postalCode, locality } = parseAddressLocality(parsedAddress.cityPart)
-  const localityNorm = locality
-    ? normalizeSlDiacritics(locality).toLowerCase().trim()
-    : null
+  const normalized = normalizeSlDiacritics(
+    normalizeAddressAbbreviations(clean)
+  ).toLowerCase()
+  const parsedAddress = parseSmartAddressQuery(clean)
+  const { streetNorm, houseNorm, postalCode, localityNorm } = parsedAddress
+  const streetVariants = expandOrdinalVariants(streetNorm || normalized)
+  const streetPatterns = streetVariants.map((v) => `%${v}%`)
+  const streetPrefixPatterns = streetVariants.map((v) => `${v}%`)
+  const rawVariants = expandOrdinalVariants(normalized)
+  const rawPatterns = rawVariants.map((v) => `%${v}%`)
+  const rawPrefixPatterns = rawVariants.map((v) => `${v}%`)
 
   const results: AddressSuggestion[] = []
   const seenLabels = new Set<string>()
@@ -139,6 +417,77 @@ export async function searchAddressSuggestions(
   const pool = getGeoPool()
   if (pool) {
     try {
+      if (parsedAddress.isTrailingStreetOrdinal) {
+        const ordinalRes = await pool.query<{
+          street: string | null
+          settlement: string | null
+          postal_code: string | null
+          search_text: string
+          centroid_x: number | null
+          centroid_y: number | null
+        }>(
+          `SELECT
+             NULLIF(COALESCE(a.street, ''), '') AS street,
+             MIN(a.settlement) AS settlement,
+             a.postal_code,
+             trim(both ', ' from concat_ws(', ',
+               COALESCE(NULLIF(a.street, ''), MIN(a.settlement)),
+               NULLIF(concat_ws(' ', a.postal_code, MIN(a.settlement)), '')
+             )) AS search_text,
+             AVG(ST_X(a.centroid)) AS centroid_x,
+             AVG(ST_Y(a.centroid)) AS centroid_y
+           FROM cadastre.address_search a
+           WHERE (
+               a.search_normalized ILIKE ANY($1)
+               OR replace(a.search_normalized, ',', '') ILIKE ANY($1)
+             )
+             AND ($2::text IS NULL OR a.postal_code = $2 OR a.search_normalized ILIKE '%' || $2 || '%')
+             AND ($3::text IS NULL OR a.search_normalized ILIKE '%' || $3 || '%')
+           GROUP BY
+             COALESCE(a.street, ''),
+             lower(a.settlement),
+             a.postal_code
+           ORDER BY
+             (public.sl_unaccent(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))) = ANY($4)) DESC,
+             (public.sl_unaccent(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))) LIKE ANY($5)) DESC,
+             length(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))) ASC,
+             similarity(public.sl_unaccent(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))), $6) DESC,
+             MIN(a.settlement) ASC
+           LIMIT $7`,
+          [
+            rawPatterns,
+            postalCode,
+            localityNorm,
+            rawVariants,
+            rawPrefixPatterns,
+            normalized,
+            limit,
+          ]
+        )
+
+        for (const r of ordinalRes.rows) {
+          pushUnique({
+            source: "gurs",
+            kind: r.street ? "street" : "settlement",
+            street: r.street,
+            settlement: r.settlement,
+            postalCode: r.postal_code,
+            housenumber: null,
+            stavbaEid: null,
+            stStavbe: null,
+            eid: null,
+            koId: null,
+            koName: null,
+            parcelNumber: null,
+            addressLabel: r.search_text,
+            centroid:
+              r.centroid_x !== null && r.centroid_y !== null
+                ? [r.centroid_x, r.centroid_y]
+                : null,
+          })
+        }
+      }
+
       if (houseNorm) {
         const res = await pool.query<{
           eid: string | null
@@ -148,6 +497,8 @@ export async function searchAddressSuggestions(
           stavba_eid: string | null
           st_stavbe: string | null
           street: string | null
+          settlement: string | null
+          postal_code: string | null
           house_number: string | null
           search_text: string
           centroid_x: number | null
@@ -161,13 +512,18 @@ export async function searchAddressSuggestions(
              a.stavba_eid,
              a.st_stavbe,
              a.street,
+             a.settlement,
+             a.postal_code,
              a.house_number,
              a.search_text,
              ST_X(a.centroid) AS centroid_x,
              ST_Y(a.centroid) AS centroid_y
            FROM cadastre.address_search a
            LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid
-           WHERE a.search_normalized ILIKE '%' || $1 || '%'
+           WHERE (
+               a.search_normalized ILIKE ANY($1)
+               OR replace(a.search_normalized, ',', '') ILIKE ANY($1)
+             )
              AND (
                lower(replace(a.house_number, ' ', '')) = $2
                OR lower(replace(a.house_number, ' ', '')) LIKE $2 || '%'
@@ -176,18 +532,19 @@ export async function searchAddressSuggestions(
              AND ($4::text IS NULL OR a.search_normalized ILIKE '%' || $4 || '%')
            ORDER BY
              (lower(replace(a.house_number, ' ', '')) = $2) DESC,
-             (a.street IS NOT NULL AND public.sl_unaccent(a.street) LIKE $1 || '%') DESC,
+             (a.street IS NOT NULL AND public.sl_unaccent(a.street) LIKE ANY($5)) DESC,
              ($3::text IS NOT NULL AND a.postal_code = $3) DESC,
              length(a.house_number) ASC,
              a.house_number ASC,
              length(COALESCE(a.street, a.settlement)) ASC,
              a.settlement ASC
-           LIMIT $5`,
+           LIMIT $6`,
           [
-            streetNorm || normalized,
+            streetPatterns,
             houseNorm,
             postalCode,
             localityNorm,
+            streetPrefixPatterns,
             Math.max(limit * 2, 12),
           ]
         )
@@ -197,6 +554,8 @@ export async function searchAddressSuggestions(
             source: "gurs",
             kind: r.house_number ? "house" : r.street ? "street" : "settlement",
             street: r.street,
+            settlement: r.settlement,
+            postalCode: r.postal_code,
             housenumber: r.house_number,
             stavbaEid: r.stavba_eid,
             stStavbe: r.st_stavbe,
@@ -214,33 +573,49 @@ export async function searchAddressSuggestions(
       } else {
         const res = await pool.query<{
           street: string | null
+          settlement: string | null
+          postal_code: string | null
           search_text: string
           centroid_x: number | null
           centroid_y: number | null
         }>(
           `SELECT
-             MIN(a.street) AS street,
+             NULLIF(COALESCE(a.street, ''), '') AS street,
+             MIN(a.settlement) AS settlement,
+             a.postal_code,
              trim(both ', ' from concat_ws(', ',
-               COALESCE(MIN(a.street), MIN(a.settlement)),
+               COALESCE(NULLIF(a.street, ''), MIN(a.settlement)),
                NULLIF(concat_ws(' ', a.postal_code, MIN(a.settlement)), '')
              )) AS search_text,
              AVG(ST_X(a.centroid)) AS centroid_x,
              AVG(ST_Y(a.centroid)) AS centroid_y
            FROM cadastre.address_search a
-           WHERE a.search_normalized ILIKE '%' || $1 || '%'
+           WHERE (
+               a.search_normalized ILIKE ANY($1)
+               OR replace(a.search_normalized, ',', '') ILIKE ANY($1)
+             )
              AND ($2::text IS NULL OR a.postal_code = $2 OR a.search_normalized ILIKE '%' || $2 || '%')
              AND ($3::text IS NULL OR a.search_normalized ILIKE '%' || $3 || '%')
            GROUP BY
-             lower(COALESCE(a.street, a.settlement)),
-             a.postal_code,
-             lower(a.settlement)
+             COALESCE(a.street, ''),
+             lower(a.settlement),
+             a.postal_code
            ORDER BY
-             (public.sl_unaccent(COALESCE(MIN(a.street), MIN(a.settlement))) LIKE $1 || '%') DESC,
-             (public.sl_unaccent(COALESCE(MIN(a.street), MIN(a.settlement))) = $1) DESC,
-             length(COALESCE(MIN(a.street), MIN(a.settlement))) ASC,
+             (public.sl_unaccent(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))) = ANY($4)) DESC,
+             (public.sl_unaccent(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))) LIKE ANY($5)) DESC,
+             length(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))) ASC,
+             similarity(public.sl_unaccent(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))), $6) DESC,
              MIN(a.settlement) ASC
-           LIMIT $4`,
-          [streetNorm || normalized, postalCode, localityNorm, limit]
+           LIMIT $7`,
+          [
+            streetPatterns,
+            postalCode,
+            localityNorm,
+            streetVariants,
+            streetPrefixPatterns,
+            streetNorm || normalized,
+            limit,
+          ]
         )
 
         for (const r of res.rows) {
@@ -248,6 +623,8 @@ export async function searchAddressSuggestions(
             source: "gurs",
             kind: r.street ? "street" : "settlement",
             street: r.street,
+            settlement: r.settlement,
+            postalCode: r.postal_code,
             housenumber: null,
             stavbaEid: null,
             stStavbe: null,
@@ -376,8 +753,7 @@ export async function searchAddressSuggestions(
   }
 
   if (results.length > 0) {
-    const hasDigits = /\d/.test(clean)
-    if (!hasDigits) {
+    if (!houseNorm || parsedAddress.isTrailingStreetOrdinal) {
       results.sort((a, b) => {
         const aIsLocality =
           a.kind === "street" || a.kind === "settlement" ? 0 : 1
@@ -386,7 +762,7 @@ export async function searchAddressSuggestions(
 
         return aIsLocality - bIsLocality
       })
-    } else if (houseNorm) {
+    } else {
       const houseTier = (item: AddressSuggestion): number => {
         if (item.kind !== "house") return 3
         const cand = item.housenumber

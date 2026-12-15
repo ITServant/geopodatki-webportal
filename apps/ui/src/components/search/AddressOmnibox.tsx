@@ -9,6 +9,8 @@ export interface OmniboxSuggestion {
   source: "gurs" | "photon"
   kind?: "house" | "street" | "settlement" | "parcel"
   street?: string | null
+  settlement?: string | null
+  postalCode?: string | null
   housenumber?: string | null
   stavbaEid?: string | null
   stStavbe?: string | null

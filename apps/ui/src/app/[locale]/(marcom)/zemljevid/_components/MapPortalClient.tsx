@@ -119,6 +119,9 @@ interface PendingLocation {
   coords: [number, number] | null
   isStreetOnly?: boolean
   streetBase?: string
+  street?: string | null
+  settlement?: string | null
+  postalCode?: string | null
 }
 
 function syncUrlState(params: {
@@ -352,22 +355,6 @@ function findSampleParcel(
   )
 
   return fromExample?.parcel ?? null
-}
-
-function haversineKm(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number
-): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180
-  const dLat = toRad(lat2 - lat1)
-  const dLon = toRad(lon2 - lon1)
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
-
-  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
 function formatSelectedParcelsCount(count: number): string {
@@ -1615,6 +1602,9 @@ export function MapPortalClient({
         coords: item.centroid ? toWgs84(item.centroid) : null,
         isStreetOnly,
         streetBase,
+        street: item.street ?? null,
+        settlement: item.settlement ?? null,
+        postalCode: item.postalCode ?? null,
       })
       syncUrlState({
         q: item.addressLabel,
@@ -1644,73 +1634,37 @@ export function MapPortalClient({
       e.preventDefault()
       const num = houseNumberInput.trim()
       const base = pendingLocation?.streetBase?.trim()
-      if (!num || !base) return
+      if (!num || (!base && !pendingLocation?.settlement)) return
       setHouseSearchBusy(true)
       setHouseSearchError(null)
       try {
-        const rawLabel = pendingLocation?.label?.trim() || base
-        const commaIdx = rawLabel.indexOf(",")
-        const houseQuery =
-          commaIdx === -1
-            ? `${rawLabel} ${num}`
-            : (() => {
-                const streetPart = rawLabel.slice(0, commaIdx).trim()
-                const restPart = rawLabel.slice(commaIdx + 1).trim()
-
-                return restPart
-                  ? `${streetPart} ${num}, ${restPart}`
-                  : `${streetPart} ${num}`
-              })()
         const params = new URLSearchParams({
-          q: houseQuery,
+          housenumber: num,
           limit: "10",
         })
-        if (pendingLocation?.coords) {
-          params.set("lon", String(pendingLocation.coords[0]))
-          params.set("lat", String(pendingLocation.coords[1]))
-          params.set("maxDistKm", "5")
+        if (pendingLocation?.street) {
+          params.set("street", pendingLocation.street)
+        }
+        if (pendingLocation?.settlement) {
+          params.set("settlement", pendingLocation.settlement)
+        }
+        if (pendingLocation?.postalCode) {
+          params.set("postalCode", pendingLocation.postalCode)
+        }
+        if (!pendingLocation?.street && !pendingLocation?.settlement && base) {
+          params.set("street", base)
         }
         const res = await fetch(`/api/search/suggest?${params.toString()}`)
         if (res.ok) {
           const data = (await res.json()) as {
             suggestions?: OmniboxSuggestion[]
           }
-          const mainToken =
-            base
-              .toLowerCase()
-              .split(/\s+/)
-              .find((t) => t.length >= 3) ?? base.toLowerCase()
-          const validCandidates = (data.suggestions ?? []).filter(
-            (candidate) => {
-              const hasHouse =
-                candidate.kind === "house" ||
-                Boolean(candidate.housenumber?.trim())
-              if (!hasHouse) return false
-              const candidateText =
-                `${candidate.street ?? ""} ${candidate.addressLabel}`.toLowerCase()
-              if (mainToken && !candidateText.includes(mainToken)) {
-                return false
-              }
-              if (pendingLocation?.coords && candidate.centroid) {
-                const candWgs = toWgs84(candidate.centroid)
-                const dist = haversineKm(
-                  pendingLocation.coords[1],
-                  pendingLocation.coords[0],
-                  candWgs[1],
-                  candWgs[0]
-                )
-                if (dist > 5) return false
-              }
-
-              return true
-            }
+          const enteredHouseNorm = num.replaceAll(/\s+/g, "").toLowerCase()
+          const matched = (data.suggestions ?? []).find(
+            (candidate) =>
+              candidate.housenumber?.replaceAll(/\s+/g, "").toLowerCase() ===
+              enteredHouseNorm
           )
-          const enteredHouseNorm = num.trim().toLowerCase()
-          const matched =
-            validCandidates.find(
-              (candidate) =>
-                candidate.housenumber?.trim().toLowerCase() === enteredHouseNorm
-            ) ?? validCandidates[0]
 
           if (matched) {
             handleSelectSuggestion(matched)
@@ -1719,7 +1673,7 @@ export function MapPortalClient({
           }
         }
         setHouseSearchError(
-          `Hišne številke ${num} na tej lokaciji nismo našli — približajte zemljevid ali kliknite neposredno na parcelo.`
+          `Hišna številka ${num} na tej lokaciji ni bila najdena — preverite številko ali kliknite neposredno na parcelo.`
         )
       } finally {
         setHouseSearchBusy(false)

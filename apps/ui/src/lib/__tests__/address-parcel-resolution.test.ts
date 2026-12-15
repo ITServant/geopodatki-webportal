@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import * as geoDb from "../geo-db"
-import { searchAddressSuggestions } from "../geo-summary"
+import {
+  searchAddressSuggestions,
+  searchStructuredHouseSuggestions,
+} from "../geo-summary"
 import {
   isUnconfirmedHouseLookup,
   lookupParcelByCoords,
@@ -571,5 +574,206 @@ describe("deterministic GURS address-to-parcel resolution pipeline", () => {
     expect(queryMock).toHaveBeenCalled()
     expect(String(queryMock.mock.calls[0]?.[0])).toContain("LIKE $2 || '%'")
     expect(hits.map((h) => h.housenumber)).toEqual(["35", "35A", "35B"])
+  })
+
+  it("supports structured house-number lookup for multi-comma streets, streetless villages, and spaced suffixes", async () => {
+    const queryMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            eid: "100100000000000109",
+            ko_id: 1720,
+            ko_name: "Vič",
+            parcel_number: "201/1",
+            stavba_eid: "100200000000000109",
+            st_stavbe: "109",
+            street: "Vrhovci, cesta XVIII",
+            settlement: "Ljubljana",
+            postal_code: "1000",
+            house_number: "9",
+            search_text: "Vrhovci, cesta XVIII 9, 1000 Ljubljana",
+            centroid_x: 458100,
+            centroid_y: 99800,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            eid: "100100000000000212",
+            ko_id: 1456,
+            ko_name: "Koroška vas",
+            parcel_number: "305/2",
+            stavba_eid: "100200000000000212",
+            st_stavbe: "12",
+            street: null,
+            settlement: "Koroška vas",
+            postal_code: "8000",
+            house_number: "12",
+            search_text: "Koroška vas 12, 8000 Novo mesto",
+            centroid_x: 512000,
+            centroid_y: 72000,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            eid: "100100000000000304",
+            ko_id: 9999,
+            ko_name: "Testna KO",
+            parcel_number: "404/1",
+            stavba_eid: "100200000000000304",
+            st_stavbe: "4",
+            street: "Prešernova cesta",
+            settlement: "Ljubljana",
+            postal_code: "1000",
+            house_number: "4A",
+            search_text: "Prešernova cesta 4A, 1000 Ljubljana",
+            centroid_x: 461520,
+            centroid_y: 100510,
+          },
+        ],
+      })
+    vi.spyOn(geoDb, "getGeoPool").mockReturnValue({
+      query: queryMock,
+    } as never)
+
+    const commaHits = await searchStructuredHouseSuggestions({
+      street: "Vrhovci, cesta XVIII",
+      settlement: "Ljubljana",
+      postalCode: "1000",
+      housenumber: "9",
+    })
+    expect(commaHits[0]?.street).toBe("Vrhovci, cesta XVIII")
+    expect(commaHits[0]?.housenumber).toBe("9")
+
+    const villageHits = await searchStructuredHouseSuggestions({
+      street: null,
+      settlement: "Koroška vas",
+      postalCode: "8000",
+      housenumber: "12",
+    })
+    expect(queryMock.mock.calls[1]?.[1]).toEqual([
+      "",
+      "Koroška vas",
+      "8000",
+      "12",
+      20,
+    ])
+    expect(villageHits[0]?.street).toBeNull()
+    expect(villageHits[0]?.settlement).toBe("Koroška vas")
+
+    const suffixHits = await searchStructuredHouseSuggestions({
+      street: "Prešernova cesta",
+      settlement: "Ljubljana",
+      postalCode: "1000",
+      housenumber: "4 a",
+    })
+    expect(queryMock.mock.calls[2]?.[1]).toEqual([
+      "Prešernova cesta",
+      "Ljubljana",
+      "1000",
+      "4a",
+      20,
+    ])
+    expect(suffixHits[0]?.housenumber).toBe("4A")
+  })
+
+  it("keeps dotted date streets in street mode until a real house number is typed", async () => {
+    const queryMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            street: "Ulica 1. maja",
+            settlement: "Domžale",
+            postal_code: "1230",
+            search_text: "Ulica 1. maja, 1230 Domžale",
+            centroid_x: 468100,
+            centroid_y: 110100,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            eid: "100100000000000505",
+            ko_id: 1966,
+            ko_name: "Domžale",
+            parcel_number: "505/1",
+            stavba_eid: "100200000000000505",
+            st_stavbe: "5",
+            street: "Ulica 1. maja",
+            settlement: "Domžale",
+            postal_code: "1230",
+            house_number: "5",
+            search_text: "Ulica 1. maja 5, 1230 Domžale",
+            centroid_x: 468120,
+            centroid_y: 110120,
+          },
+        ],
+      })
+    vi.spyOn(geoDb, "getGeoPool").mockReturnValue({
+      query: queryMock,
+    } as never)
+
+    const streetHits = await searchAddressSuggestions("Ulica 1. maja", 5)
+    expect(streetHits[0]?.kind).toBe("street")
+    expect(streetHits[0]?.housenumber).toBeNull()
+    expect(String(queryMock.mock.calls[0]?.[0])).toContain("GROUP BY")
+
+    const houseHits = await searchAddressSuggestions("Ulica 1. maja 5", 5)
+    expect(houseHits[0]?.kind).toBe("house")
+    expect(houseHits[0]?.housenumber).toBe("5")
+    expect(queryMock.mock.calls[1]?.[1]?.[1]).toBe("5")
+  })
+
+  it("expands Roman and Arabic ordinal street names (2. prekomorske, Trata 14)", async () => {
+    const queryMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            street: "II. prekomorske brigade",
+            settlement: "Ljubljana",
+            postal_code: "1000",
+            search_text: "II. prekomorske brigade, 1000 Ljubljana",
+            centroid_x: 461500,
+            centroid_y: 100500,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            street: "Trata XIV",
+            settlement: "Škofja Loka",
+            postal_code: "4220",
+            search_text: "Trata XIV, 4220 Škofja Loka",
+            centroid_x: 446500,
+            centroid_y: 113500,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+    vi.spyOn(geoDb, "getGeoPool").mockReturnValue({
+      query: queryMock,
+    } as never)
+
+    const brigadeHits = await searchAddressSuggestions(
+      "2. prekomorske brigade",
+      5
+    )
+    expect(queryMock.mock.calls[0]?.[1]?.[0]).toContain(
+      "%ii. prekomorske brigade%"
+    )
+    expect(brigadeHits[0]?.street).toBe("II. prekomorske brigade")
+
+    const trataHits = await searchAddressSuggestions("Trata 14", 5)
+    expect(queryMock.mock.calls[1]?.[1]?.[0]).toContain("%trata xiv%")
+    expect(trataHits[0]?.kind).toBe("street")
+    expect(trataHits[0]?.street).toBe("Trata XIV")
   })
 })

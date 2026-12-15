@@ -10,6 +10,7 @@ import { enforceOpsApiKeyBurstLimit } from "@/lib/api-key-auth"
 import {
   normalizeSlDiacritics,
   searchAddressSuggestions,
+  searchStructuredHouseSuggestions,
   type AddressSuggestion,
 } from "@/lib/geo-summary"
 import { getTrustedClientIp } from "@/lib/rate-limit"
@@ -379,7 +380,17 @@ export async function GET(req: NextRequest) {
   }
 
   const q = req.nextUrl.searchParams.get("q")?.trim() ?? ""
-  if (q.length < 2) {
+  const streetParam = req.nextUrl.searchParams.get("street")?.trim() ?? ""
+  const settlementParam =
+    req.nextUrl.searchParams.get("settlement")?.trim() ?? ""
+  const postalCodeParam =
+    req.nextUrl.searchParams.get("postalCode")?.trim() ?? ""
+  const housenumberParam =
+    req.nextUrl.searchParams.get("housenumber")?.trim() ?? ""
+  const isStructuredHouseLookup = Boolean(
+    housenumberParam && (streetParam || settlementParam)
+  )
+  if (!isStructuredHouseLookup && q.length < 2) {
     return NextResponse.json({ suggestions: [], items: [] })
   }
 
@@ -390,6 +401,38 @@ export async function GET(req: NextRequest) {
   const biasLat = parseFiniteFloat(req.nextUrl.searchParams.get("lat"))
   const biasLon = parseFiniteFloat(req.nextUrl.searchParams.get("lon"))
   const maxDistKm = parseFiniteFloat(req.nextUrl.searchParams.get("maxDistKm"))
+
+  if (isStructuredHouseLookup) {
+    let structured = await withTimeout(
+      searchStructuredHouseSuggestions({
+        street: streetParam || null,
+        settlement: settlementParam || null,
+        postalCode: postalCodeParam || null,
+        housenumber: housenumberParam,
+        limit: maxItems,
+      }),
+      SUGGEST_TIMEOUT_MS,
+      []
+    )
+    if (
+      biasLat !== null &&
+      biasLon !== null &&
+      maxDistKm !== null &&
+      maxDistKm > 0
+    ) {
+      structured = structured.filter((item) => {
+        if (!item.centroid) return false
+
+        return (
+          haversineKm(biasLat, biasLon, item.centroid[1], item.centroid[0]) <=
+          maxDistKm
+        )
+      })
+    }
+    structured = structured.slice(0, maxItems)
+
+    return NextResponse.json({ suggestions: structured, items: structured })
+  }
 
   const internalGeocoderUrl =
     process.env.GEOCODER_INTERNAL_URL?.trim() ||
