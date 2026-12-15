@@ -1648,9 +1648,22 @@ export function MapPortalClient({
       setHouseSearchBusy(true)
       setHouseSearchError(null)
       try {
+        const rawLabel = pendingLocation?.label?.trim() || base
+        const commaIdx = rawLabel.indexOf(",")
+        const houseQuery =
+          commaIdx === -1
+            ? `${rawLabel} ${num}`
+            : (() => {
+                const streetPart = rawLabel.slice(0, commaIdx).trim()
+                const restPart = rawLabel.slice(commaIdx + 1).trim()
+
+                return restPart
+                  ? `${streetPart} ${num}, ${restPart}`
+                  : `${streetPart} ${num}`
+              })()
         const params = new URLSearchParams({
-          q: `${base} ${num}`,
-          limit: "5",
+          q: houseQuery,
+          limit: "10",
         })
         if (pendingLocation?.coords) {
           params.set("lon", String(pendingLocation.coords[0]))
@@ -1667,29 +1680,37 @@ export function MapPortalClient({
               .toLowerCase()
               .split(/\s+/)
               .find((t) => t.length >= 3) ?? base.toLowerCase()
-          const matched = (data.suggestions ?? []).find((candidate) => {
-            const hasHouse =
-              candidate.kind === "house" ||
-              Boolean(candidate.housenumber?.trim())
-            if (!hasHouse) return false
-            const candidateText =
-              `${candidate.street ?? ""} ${candidate.addressLabel}`.toLowerCase()
-            if (mainToken && !candidateText.includes(mainToken)) {
-              return false
-            }
-            if (pendingLocation?.coords && candidate.centroid) {
-              const candWgs = toWgs84(candidate.centroid)
-              const dist = haversineKm(
-                pendingLocation.coords[1],
-                pendingLocation.coords[0],
-                candWgs[1],
-                candWgs[0]
-              )
-              if (dist > 5) return false
-            }
+          const validCandidates = (data.suggestions ?? []).filter(
+            (candidate) => {
+              const hasHouse =
+                candidate.kind === "house" ||
+                Boolean(candidate.housenumber?.trim())
+              if (!hasHouse) return false
+              const candidateText =
+                `${candidate.street ?? ""} ${candidate.addressLabel}`.toLowerCase()
+              if (mainToken && !candidateText.includes(mainToken)) {
+                return false
+              }
+              if (pendingLocation?.coords && candidate.centroid) {
+                const candWgs = toWgs84(candidate.centroid)
+                const dist = haversineKm(
+                  pendingLocation.coords[1],
+                  pendingLocation.coords[0],
+                  candWgs[1],
+                  candWgs[0]
+                )
+                if (dist > 5) return false
+              }
 
-            return true
-          })
+              return true
+            }
+          )
+          const enteredHouseNorm = num.trim().toLowerCase()
+          const matched =
+            validCandidates.find(
+              (candidate) =>
+                candidate.housenumber?.trim().toLowerCase() === enteredHouseNorm
+            ) ?? validCandidates[0]
 
           if (matched) {
             handleSelectSuggestion(matched)

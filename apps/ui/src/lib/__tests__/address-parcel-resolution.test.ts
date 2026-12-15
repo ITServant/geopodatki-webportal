@@ -461,4 +461,115 @@ describe("deterministic GURS address-to-parcel resolution pipeline", () => {
     expect(result).toBeNull()
     expect(fetchSpy).toHaveBeenCalled()
   })
+
+  it("ranks street and settlement results ahead of house hits when query has no digits", async () => {
+    vi.spyOn(geoDb, "getGeoPool").mockReturnValue(null)
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            properties: {
+              ULICA_NAZIV: "Prešernova cesta",
+              HS_STEVILKA: 1,
+              HS_DODATEK: null,
+              POSTNI_OKOLIS_SIFRA: 1000,
+              POSTNI_OKOLIS_NAZIV: "Ljubljana",
+              NASELJE_NAZIV: "Ljubljana",
+              OBCINA_NAZIV: "Ljubljana",
+              E: 461520,
+              N: 100510,
+              KO_ID: 9999,
+              ST_STAVBE: 42,
+              EID_STAVBA: "100200000999999042",
+            },
+          },
+          {
+            type: "Feature",
+            properties: {
+              ULICA_NAZIV: "Prešernova cesta",
+              HS_STEVILKA: null,
+              HS_DODATEK: null,
+              POSTNI_OKOLIS_SIFRA: 1230,
+              POSTNI_OKOLIS_NAZIV: "Domžale",
+              NASELJE_NAZIV: "Domžale",
+              OBCINA_NAZIV: "Domžale",
+              E: 468000,
+              N: 110000,
+            },
+          },
+        ],
+      })
+    )
+
+    const hits = await searchAddressSuggestions("Prešernova cesta", 5)
+
+    const firstHouseIdx = hits.findIndex((h) => h.kind === "house")
+    let lastStreetIdx = -1
+    for (const [idx, hit] of hits.entries()) {
+      if (hit.kind === "street" || hit.kind === "settlement") {
+        lastStreetIdx = idx
+      }
+    }
+
+    expect(hits.length).toBeGreaterThanOrEqual(2)
+    expect(lastStreetIdx).toBeGreaterThanOrEqual(0)
+    expect(firstHouseIdx).toBeGreaterThan(lastStreetIdx)
+  })
+
+  it("ranks exact house_number ahead of prefix/suffix variants when query contains digits", async () => {
+    const queryMock = vi.fn().mockResolvedValueOnce({
+      rows: [
+        {
+          eid: "100100000000000036",
+          ko_id: 9999,
+          ko_name: "Testna KO",
+          parcel_number: "102/2",
+          stavba_eid: "100200000999999036",
+          st_stavbe: "36",
+          street: "Prešernova cesta",
+          house_number: "35A",
+          search_text: "Prešernova cesta 35A, 1000 Ljubljana",
+          centroid_x: 461525,
+          centroid_y: 100515,
+        },
+        {
+          eid: "100100000000000037",
+          ko_id: 9999,
+          ko_name: "Testna KO",
+          parcel_number: "102/3",
+          stavba_eid: "100200000999999037",
+          st_stavbe: "37",
+          street: "Prešernova cesta",
+          house_number: "35B",
+          search_text: "Prešernova cesta 35B, 1000 Ljubljana",
+          centroid_x: 461528,
+          centroid_y: 100518,
+        },
+        {
+          eid: "100100000000000035",
+          ko_id: 9999,
+          ko_name: "Testna KO",
+          parcel_number: "102/1",
+          stavba_eid: "100200000999999035",
+          st_stavbe: "35",
+          street: "Prešernova cesta",
+          house_number: "35",
+          search_text: "Prešernova cesta 35, 1000 Ljubljana",
+          centroid_x: 461520,
+          centroid_y: 100510,
+        },
+      ],
+    })
+    vi.spyOn(geoDb, "getGeoPool").mockReturnValue({
+      query: queryMock,
+    } as never)
+
+    const hits = await searchAddressSuggestions("Prešernova cesta 35", 5)
+
+    expect(queryMock).toHaveBeenCalled()
+    expect(String(queryMock.mock.calls[0]?.[0])).toContain("LIKE $2 || '%'")
+    expect(hits.map((h) => h.housenumber)).toEqual(["35", "35A", "35B"])
+  })
 })

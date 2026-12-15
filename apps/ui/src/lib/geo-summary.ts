@@ -168,16 +168,28 @@ export async function searchAddressSuggestions(
            FROM cadastre.address_search a
            LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid
            WHERE a.search_normalized ILIKE '%' || $1 || '%'
-             AND lower(replace(a.house_number, ' ', '')) = $2
+             AND (
+               lower(replace(a.house_number, ' ', '')) = $2
+               OR lower(replace(a.house_number, ' ', '')) LIKE $2 || '%'
+             )
              AND ($3::text IS NULL OR a.postal_code = $3 OR a.search_normalized ILIKE '%' || $3 || '%')
              AND ($4::text IS NULL OR a.search_normalized ILIKE '%' || $4 || '%')
            ORDER BY
+             (lower(replace(a.house_number, ' ', '')) = $2) DESC,
              (a.street IS NOT NULL AND public.sl_unaccent(a.street) LIKE $1 || '%') DESC,
              ($3::text IS NOT NULL AND a.postal_code = $3) DESC,
+             length(a.house_number) ASC,
+             a.house_number ASC,
              length(COALESCE(a.street, a.settlement)) ASC,
              a.settlement ASC
            LIMIT $5`,
-          [streetNorm || normalized, houseNorm, postalCode, localityNorm, limit]
+          [
+            streetNorm || normalized,
+            houseNorm,
+            postalCode,
+            localityNorm,
+            Math.max(limit * 2, 12),
+          ]
         )
 
         for (const r of res.rows) {
@@ -364,6 +376,32 @@ export async function searchAddressSuggestions(
   }
 
   if (results.length > 0) {
+    const hasDigits = /\d/.test(clean)
+    if (!hasDigits) {
+      results.sort((a, b) => {
+        const aIsLocality =
+          a.kind === "street" || a.kind === "settlement" ? 0 : 1
+        const bIsLocality =
+          b.kind === "street" || b.kind === "settlement" ? 0 : 1
+
+        return aIsLocality - bIsLocality
+      })
+    } else if (houseNorm) {
+      const houseTier = (item: AddressSuggestion): number => {
+        if (item.kind !== "house") return 3
+        const cand = item.housenumber
+          ? normalizeSlDiacritics(item.housenumber)
+              .toLowerCase()
+              .replaceAll(/\s+/g, "")
+          : ""
+        if (cand === houseNorm) return 0
+        if (cand.startsWith(houseNorm)) return 1
+
+        return 2
+      }
+      results.sort((a, b) => houseTier(a) - houseTier(b))
+    }
+
     return results.slice(0, limit)
   }
 
