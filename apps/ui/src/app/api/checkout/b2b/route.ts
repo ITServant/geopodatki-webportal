@@ -503,7 +503,9 @@ export async function POST(req: NextRequest) {
   const params = new URLSearchParams({
     mode: isSubscription ? "subscription" : "payment",
     locale: "sl",
-    success_url: `${appUrl}/racun?checkout=success&order=${orderId}`,
+    success_url:
+      `${appUrl}/racun?checkout=success&order=${orderId}` +
+      "&session_id={CHECKOUT_SESSION_ID}",
     cancel_url: `${appUrl}/narocilo/b2b?plan=${encodeURIComponent(sku)}`,
     "line_items[0][quantity]": "1",
     "line_items[0][price_data][currency]": "eur",

@@ -30,7 +30,7 @@ export async function runBillingDunningTick(input: {
             COALESCE(o.dunning_stage, 0) AS dunning_stage,
             o.dunning_last_sent_at::text AS dunning_last_sent_at,
             o.created_at::text AS created_at,
-            COALESCE(pv.unit_amount_cents, 0) AS unit_amount_cents,
+            COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
             o.acquisition->>'buyerEmail' AS buyer_email
      FROM ops.order_ext o
      LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id

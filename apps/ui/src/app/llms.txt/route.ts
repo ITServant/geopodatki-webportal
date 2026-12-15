@@ -31,7 +31,7 @@ const LLMS_TXT = [
   "- CAD paket (DXF + GPKG): 9,90 € / parcelo (ni na voljo za stanovanja).",
   "- Poročilo o nepremičnini (PARCELA, HIŠA, STANOVANJE): 14,90 € / predmet.",
   "- Celoten paket (Poročilo + DXF + GPKG): 19,90 € / parcelo (za STANOVANJE je na voljo Poročilo za 14,90 €).",
-  "- Globinski OPN (12 mestnih občin): 39,00 €.",
+  "- Globinski OPN (12 mestnih občin): 39,90 €.",
   "",
   "## Ključne povezave",
   "- [Zemljevid](https://geopodatki.si/)",

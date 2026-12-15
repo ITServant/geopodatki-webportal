@@ -216,7 +216,7 @@ export async function POST(req: NextRequest) {
         const orderInfo = await client.query(
           `SELECT o.acquisition->>'buyerEmail' AS buyer_email,
                   o.parcel_eid,
-                  COALESCE(pv.unit_amount_cents, 0) AS amount_cents
+                  COALESCE(ROUND(pv.amount * 100)::int, 0) AS amount_cents
            FROM ops.order_ext o
            LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
            WHERE o.order_id = $1
@@ -327,9 +327,9 @@ export async function POST(req: NextRequest) {
             try {
               const pRes = await geo.query<{
                 ko_id: number
-                parcel_no: string
+                parcel_number: string
               }>(
-                `SELECT ko_id, parcel_no FROM cadastre.parcels WHERE parcel_eid = $1 LIMIT 1`,
+                `SELECT ko_id, parcel_number FROM cadastre.parcels WHERE eid = $1 LIMIT 1`,
                 [orderRow.parcel_eid.trim()]
               )
               const pRow = pRes.rows[0]
@@ -338,7 +338,7 @@ export async function POST(req: NextRequest) {
                   validOrderId,
                   orderRow.parcel_eid.trim()
                 )
-                pdfUrl = `${appUrl}/analiza/${String(pRow.ko_id)}/${encodeURIComponent(pRow.parcel_no.replaceAll("/", "-"))}?order=${validOrderId}&token=${encodeURIComponent(token)}`
+                pdfUrl = `${appUrl}/analiza/${String(pRow.ko_id)}/${encodeURIComponent(pRow.parcel_number.replaceAll("/", "-"))}?order=${validOrderId}&token=${encodeURIComponent(token)}`
               }
             } catch {
               // Fall back to /racun
@@ -471,7 +471,7 @@ export async function POST(req: NextRequest) {
         const failedOrderInfo = await client.query(
           `SELECT o.order_id,
                   o.acquisition->>'buyerEmail' AS buyer_email,
-                  COALESCE(pv.unit_amount_cents, 0) AS amount_cents
+                  COALESCE(ROUND(pv.amount * 100)::int, 0) AS amount_cents
            FROM ops.order_ext o
            LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
            WHERE o.stripe_subscription_id = $1

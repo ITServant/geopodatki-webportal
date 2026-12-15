@@ -42,15 +42,15 @@ async function resolveOrderAccessUrl(
     return `${appUrl}/racun`
   }
   try {
-    const pRes = await geo.query<{ ko_id: number; parcel_no: string }>(
-      `SELECT ko_id, parcel_no FROM cadastre.parcels WHERE parcel_eid = $1 LIMIT 1`,
+    const pRes = await geo.query<{ ko_id: number; parcel_number: string }>(
+      `SELECT ko_id, parcel_number FROM cadastre.parcels WHERE eid = $1 LIMIT 1`,
       [parcelEid.trim()]
     )
     const pRow = pRes.rows[0]
     if (pRow) {
       const token = signOrderAccessToken(orderId, parcelEid.trim())
 
-      return `${appUrl}/analiza/${String(pRow.ko_id)}/${encodeURIComponent(pRow.parcel_no.replaceAll("/", "-"))}?checkout=success&order=${orderId}&token=${encodeURIComponent(token)}`
+      return `${appUrl}/analiza/${String(pRow.ko_id)}/${encodeURIComponent(pRow.parcel_number.replaceAll("/", "-"))}?checkout=success&order=${orderId}&token=${encodeURIComponent(token)}`
     }
   } catch {
     // Fall back to /racun
@@ -102,7 +102,7 @@ export async function reconcileOrderOnReturn(
               o.email_sent_at::text AS email_sent_at,
               o.acquisition->>'buyerEmail' AS buyer_email,
               pv.sku,
-              COALESCE(pv.unit_amount_cents, ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents
+              COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents
        FROM ops.order_ext o
        LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
        WHERE o.order_id = $1
@@ -110,7 +110,9 @@ export async function reconcileOrderOnReturn(
       [orderId]
     )
     row = res.rows[0] as OrderRow | undefined
-  } catch {
+  } catch (err) {
+    console.error("[reconcile-stripe-order] order query failed", err)
+
     return { paid: false, sku: null }
   }
 
@@ -202,7 +204,11 @@ export async function reconcileOrderOnReturn(
           isPaid = true
         }
       }
-    } catch {
+    } catch (err) {
+      console.error(
+        "[reconcile-stripe-order] Stripe reconciliation failed",
+        err
+      )
       // Best-effort Stripe reconciliation; webhook will still handle fulfillment
     }
   }
@@ -257,7 +263,8 @@ export async function reconcileOrderOnReturn(
           }
         }
       }
-    } catch {
+    } catch (err) {
+      console.error("[reconcile-stripe-order] email dispatch failed", err)
       // Best-effort email dispatch
     }
   }

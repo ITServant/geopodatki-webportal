@@ -226,8 +226,12 @@ export function RacunClient({
   const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">(
     initialBilling
   )
+  const [companyId, setCompanyId] = useState<string | null>(null)
   const [companyName, setCompanyName] = useState("")
   const [taxNumber, setTaxNumber] = useState("")
+  const [companyAddress, setCompanyAddress] = useState("")
+  const [companyPostalCode, setCompanyPostalCode] = useState("")
+  const [companyCity, setCompanyCity] = useState("")
   const [planBusy, setPlanBusy] = useState(false)
   const [planError, setPlanError] = useState<string | null>(null)
   const [planResult, setPlanResult] = useState<string | null>(null)
@@ -623,8 +627,12 @@ export function RacunClient({
           paymentMethod,
           billingCycle,
           buyerEmail: userEmail ?? (loginEmail.trim() || undefined),
+          companyId: companyId ?? undefined,
           companyName: companyName.trim() || undefined,
           taxNumber: taxNumber.trim() || undefined,
+          companyAddress: companyAddress.trim() || undefined,
+          companyPostalCode: companyPostalCode.trim() || undefined,
+          companyCity: companyCity.trim() || undefined,
         }),
       })
       const data = (await res.json()) as {
@@ -1065,21 +1073,31 @@ export function RacunClient({
                   </select>
 
                   <div className="grid gap-2 sm:grid-cols-2">
-                    <input
-                      type="text"
+                    <CompanyAutocomplete
                       value={companyName}
-                      onChange={(e) => {
-                        setCompanyName(e.target.value)
+                      onValueChange={(val) => {
+                        setCompanyName(val)
+                        setCompanyId(null)
                       }}
+                      onSelect={(c: CompanyCandidate) => {
+                        setCompanyId(c.id ?? null)
+                        setCompanyName(c.name)
+                        setTaxNumber(c.isVatPayer ? `SI${c.taxId}` : c.taxId)
+                        setCompanyAddress(c.address ?? "")
+                        setCompanyPostalCode(c.postalCode ?? "")
+                        setCompanyCity(c.city ?? "")
+                      }}
+                      hideLabel
+                      ariaLabel="Naziv podjetja"
                       placeholder="Naziv podjetja (za račun)"
-                      aria-label="Naziv podjetja"
-                      className="rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-xs outline-none focus:border-[var(--gp-accent)]"
+                      inputClassName="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] py-2 pr-8 pl-9 text-xs outline-none focus:border-[var(--gp-accent)]"
                     />
                     <input
                       type="text"
                       value={taxNumber}
                       onChange={(e) => {
                         setTaxNumber(e.target.value)
+                        setCompanyId(null)
                       }}
                       placeholder="Davčna številka (npr. SI12345678)"
                       aria-label="Davčna številka"
@@ -1173,6 +1191,9 @@ export function RacunClient({
                       const isUnpaid =
                         order.paymentState === "pending" ||
                         order.paymentState === "awaiting_bank_transfer"
+                      const isProforma =
+                        order.paymentMethod === "bank_transfer" ||
+                        order.paymentState === "awaiting_bank_transfer"
                       const isEditing = editingOrderId === order.orderId
                       const billingLabel =
                         order.billingSnapshot?.billingMode === "company" &&
@@ -1191,7 +1212,7 @@ export function RacunClient({
                                 <p className="font-semibold">
                                   {order.invoiceNumber
                                     ? `Račun ${order.invoiceNumber}`
-                                    : isUnpaid
+                                    : isProforma && isUnpaid
                                       ? `Predračun ${order.orderId.slice(0, 8)}`
                                       : `Naročilo ${order.orderId.slice(0, 8)}`}
                                 </p>
@@ -1230,6 +1251,9 @@ export function RacunClient({
                                         : order.paymentState === "failed"
                                           ? "Neuspešno"
                                           : order.paymentState}{" "}
+                                {order.koId && order.parcelNumber
+                                  ? `· Parcela ${order.parcelNumber} (k.o. ${String(order.koId)}) `
+                                  : ""}
                                 · {formatDateTimeSI(order.createdAt)} · Plačnik:{" "}
                                 {billingLabel}
                               </p>
@@ -1267,11 +1291,13 @@ export function RacunClient({
                                   Popravi plačnika
                                 </button>
                               ) : null}
-                              {order.koId && order.parcelNumber ? (
+                              {order.paymentState === "paid" &&
+                              order.koId &&
+                              order.parcelNumber ? (
                                 <>
                                   {order.sku !== "dxf_only" ? (
                                     <a
-                                      href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/dokument.pdf?orderId=${order.orderId}`}
+                                      href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber.replaceAll("/", "-"))}/dokument.pdf?orderId=${order.orderId}`}
                                       className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
                                     >
                                       PDF
@@ -1281,13 +1307,13 @@ export function RacunClient({
                                   order.sku !== "pdf_report_investor" ? (
                                     <>
                                       <a
-                                        href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/skica.dxf?orderId=${order.orderId}`}
+                                        href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber.replaceAll("/", "-"))}/skica.dxf?orderId=${order.orderId}`}
                                         className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
                                       >
                                         DXF
                                       </a>
                                       <a
-                                        href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber)}/skica.gpkg?orderId=${order.orderId}`}
+                                        href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber.replaceAll("/", "-"))}/skica.gpkg?orderId=${order.orderId}`}
                                         className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
                                       >
                                         GPKG

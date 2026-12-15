@@ -97,10 +97,12 @@ export function AddressOmnibox({
 
   const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery)
   const [query, setQuery] = useState(initialQuery)
+  const [settledQuery, setSettledQuery] = useState("")
   const [suggestions, setSuggestions] = useState<OmniboxSuggestion[]>([])
   const [isOpen, setIsOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
+  const requestSeqRef = useRef(0)
 
   if (prevInitialQuery !== initialQuery) {
     setPrevInitialQuery(initialQuery)
@@ -111,11 +113,12 @@ export function AddressOmnibox({
 
   useEffect(() => {
     const trimmed = query.trim()
-    if (trimmed.length < 2) {
+    if (!isOpen || trimmed.length < 2) {
       return
     }
 
     let cancelled = false
+    const seq = ++requestSeqRef.current
     const controller = new AbortController()
     const timer = setTimeout(() => {
       setIsLoading(true)
@@ -126,8 +129,9 @@ export function AddressOmnibox({
             { signal: controller.signal }
           )
           if (!res.ok) {
-            if (!cancelled) {
+            if (!cancelled && seq === requestSeqRef.current) {
               setSuggestions([])
+              setSettledQuery(trimmed)
             }
 
             return
@@ -135,16 +139,22 @@ export function AddressOmnibox({
           const data = (await res.json()) as {
             suggestions?: OmniboxSuggestion[]
           }
-          if (!cancelled) {
+          if (!cancelled && seq === requestSeqRef.current) {
             setSuggestions(data.suggestions ?? [])
+            setSettledQuery(trimmed)
             setActiveIndex(-1)
           }
         } catch {
-          if (!cancelled && !controller.signal.aborted) {
+          if (
+            !cancelled &&
+            !controller.signal.aborted &&
+            seq === requestSeqRef.current
+          ) {
             setSuggestions([])
+            setSettledQuery(trimmed)
           }
         } finally {
-          if (!cancelled) {
+          if (!cancelled && seq === requestSeqRef.current) {
             setIsLoading(false)
           }
         }
@@ -157,7 +167,7 @@ export function AddressOmnibox({
       controller.abort()
       clearTimeout(timer)
     }
-  }, [query])
+  }, [isOpen, query])
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -203,7 +213,7 @@ export function AddressOmnibox({
       const trimmed = query.trim()
       if (!trimmed) return
       setIsOpen(false)
-      if (suggestions[0]) {
+      if (settledQuery === trimmed && suggestions[0]) {
         handleSelect(suggestions[0])
 
         return
@@ -215,7 +225,16 @@ export function AddressOmnibox({
       }
       onSubmitQuery?.(trimmed)
     },
-    [activeIndex, handleSelect, mode, onSubmitQuery, query, router, suggestions]
+    [
+      activeIndex,
+      handleSelect,
+      mode,
+      onSubmitQuery,
+      query,
+      router,
+      settledQuery,
+      suggestions,
+    ]
   )
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -288,10 +307,12 @@ export function AddressOmnibox({
             setQuery(next)
             if (next.trim().length < 2) {
               setSuggestions([])
+              setSettledQuery("")
               setIsLoading(false)
               setActiveIndex(-1)
               setIsOpen(false)
             } else {
+              setIsLoading(true)
               setIsOpen(true)
             }
           }}
@@ -329,7 +350,8 @@ export function AddressOmnibox({
 
       {isOpen && query.trim().length >= 2 ? (
         <div className="absolute right-0 left-0 z-50 mt-2 overflow-hidden rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] shadow-xl">
-          {isLoading && suggestions.length === 0 ? (
+          {(isLoading || settledQuery !== query.trim()) &&
+          suggestions.length === 0 ? (
             <p className="px-4 py-3 text-sm text-[var(--gp-ink-muted)]">
               Iščemo naslove in parcele...
             </p>

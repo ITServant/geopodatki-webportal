@@ -1,6 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server"
 
-import { assertEntitlement } from "@/lib/analiza-export-gate"
+import {
+  assertEntitlement,
+  resolveBuildingLinkedParcels,
+} from "@/lib/analiza-export-gate"
 import { getSessionSSR } from "@/lib/auth"
 import {
   buildReportV4InputFromBuilding,
@@ -53,13 +56,33 @@ export async function GET(
     sessionUserId = null
   }
 
-  const orderId = req.nextUrl.searchParams.get("orderId")?.trim() || null
+  const orderId =
+    req.nextUrl.searchParams.get("orderId")?.trim() ||
+    req.nextUrl.searchParams.get("order")?.trim() ||
+    null
+  const orderToken = req.nextUrl.searchParams.get("token")?.trim() || null
   const entitlementCookie =
     req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value ?? null
+  const linked = await resolveBuildingLinkedParcels(
+    koId,
+    stavbaId,
+    subject.stavbaEid,
+    subject.parcelEid,
+    subject.parcelNumber
+  )
+  const alternateParcelKeys = Array.from(
+    new Set([
+      ...linked.parcelKeys,
+      ...bundleParcels.map((p) => `${String(koId)}:${p}`),
+    ])
+  )
   const gate = await assertEntitlement(
     {
       orderId,
+      orderToken,
       parcelKey: subject.subjectKey,
+      alternateParcelEids: linked.parcelEids,
+      alternateParcelKeys,
       entitlementCookie,
       sessionUserId,
     },
@@ -82,7 +105,7 @@ export async function GET(
   const v4Input = buildReportV4InputFromBuilding(subject)
   const built = await buildReportPdfV4(v4Input, { cacheDb: geoPool })
 
-  return new NextResponse(Buffer.from(built.pdfBytes), {
+  const res = new NextResponse(Buffer.from(built.pdfBytes), {
     status: 200,
     headers: {
       "Content-Type": "application/pdf",
@@ -91,4 +114,15 @@ export async function GET(
       "X-Report-Cache-Hit": built.cacheHit ? "1" : "0",
     },
   })
+  if (gate.updatedPromoCookie) {
+    res.cookies.set(BETA_ENTITLEMENT_COOKIE, gate.updatedPromoCookie, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 30,
+    })
+  }
+
+  return res
 }

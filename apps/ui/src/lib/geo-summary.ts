@@ -308,22 +308,7 @@ export async function searchStructuredHouseSuggestions(
   if (!pool) return []
 
   try {
-    const res = await pool.query<{
-      eid: string | null
-      ko_id: number | null
-      ko_name: string | null
-      parcel_number: string | null
-      stavba_eid: string | null
-      st_stavbe: string | null
-      street: string | null
-      settlement: string | null
-      postal_code: string | null
-      house_number: string | null
-      search_text: string
-      centroid_x: number | null
-      centroid_y: number | null
-    }>(
-      `SELECT
+    const selectCols = `SELECT
          a.parcel_eid AS eid,
          a.ko_id,
          p.ko_name,
@@ -338,30 +323,76 @@ export async function searchStructuredHouseSuggestions(
          ST_X(a.centroid) AS centroid_x,
          ST_Y(a.centroid) AS centroid_y
        FROM cadastre.address_search a
-       LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid
-       WHERE (
-           ($1::text <> '' AND lower(COALESCE(a.street, '')) = lower($1))
-           OR ($1::text = '' AND a.street IS NULL)
-         )
-         AND ($2::text = '' OR lower(COALESCE(a.settlement, '')) = lower($2))
-         AND ($3::text = '' OR a.postal_code = $3)
-         AND (
-           lower(replace(a.house_number, ' ', '')) = $4
-           OR lower(replace(a.house_number, ' ', '')) LIKE $4 || '%'
-         )
-       ORDER BY
-         (lower(replace(a.house_number, ' ', '')) = $4) DESC,
-         length(a.house_number) ASC,
-         a.house_number ASC
-       LIMIT $5`,
-      [
-        streetClean,
-        settlementClean,
-        postalClean,
-        normHn,
-        Math.max(maxItems * 2, 12),
-      ]
-    )
+       LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid`
+
+    type StructuredRow = {
+      eid: string | null
+      ko_id: number | null
+      ko_name: string | null
+      parcel_number: string | null
+      stavba_eid: string | null
+      st_stavbe: string | null
+      street: string | null
+      settlement: string | null
+      postal_code: string | null
+      house_number: string | null
+      search_text: string
+      centroid_x: number | null
+      centroid_y: number | null
+    }
+
+    let res: { rows: StructuredRow[] }
+    if (streetClean !== "") {
+      res = await pool.query<StructuredRow>(
+        `${selectCols}
+         WHERE lower(a.street) = lower($1)
+           AND ($2::text = '' OR lower(a.settlement) = lower($2))
+           AND ($3::text = '' OR a.postal_code = $3)
+           AND (
+             lower(replace(a.house_number, ' ', '')) = $4
+             OR lower(replace(a.house_number, ' ', '')) LIKE $4 || '%'
+           )
+         ORDER BY
+           (lower(replace(a.house_number, ' ', '')) = $4) DESC,
+           length(a.house_number) ASC,
+           a.house_number ASC
+         LIMIT $5`,
+        [
+          streetClean,
+          settlementClean,
+          postalClean,
+          normHn,
+          Math.max(maxItems * 2, 12),
+        ]
+      )
+    } else {
+      const settlementNorm = normalizeSlDiacritics(settlementClean)
+        .toLowerCase()
+        .trim()
+      res = await pool.query<StructuredRow>(
+        `${selectCols}
+         WHERE a.street IS NULL
+           AND a.search_normalized ILIKE '%' || $1 || '%'
+           AND lower(a.settlement) = lower($2)
+           AND ($3::text = '' OR a.postal_code = $3)
+           AND (
+             lower(replace(a.house_number, ' ', '')) = $4
+             OR lower(replace(a.house_number, ' ', '')) LIKE $4 || '%'
+           )
+         ORDER BY
+           (lower(replace(a.house_number, ' ', '')) = $4) DESC,
+           length(a.house_number) ASC,
+           a.house_number ASC
+         LIMIT $5`,
+        [
+          settlementNorm,
+          settlementClean,
+          postalClean,
+          normHn,
+          Math.max(maxItems * 2, 12),
+        ]
+      )
+    }
 
     return res.rows.slice(0, maxItems).map((r) => ({
       source: "gurs",
@@ -437,10 +468,7 @@ export async function searchAddressSuggestions(
              AVG(ST_X(a.centroid)) AS centroid_x,
              AVG(ST_Y(a.centroid)) AS centroid_y
            FROM cadastre.address_search a
-           WHERE (
-               a.search_normalized ILIKE ANY($1)
-               OR replace(a.search_normalized, ',', '') ILIKE ANY($1)
-             )
+           WHERE a.search_normalized ILIKE ANY($1)
              AND ($2::text IS NULL OR a.postal_code = $2 OR a.search_normalized ILIKE '%' || $2 || '%')
              AND ($3::text IS NULL OR a.search_normalized ILIKE '%' || $3 || '%')
            GROUP BY
@@ -520,10 +548,7 @@ export async function searchAddressSuggestions(
              ST_Y(a.centroid) AS centroid_y
            FROM cadastre.address_search a
            LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid
-           WHERE (
-               a.search_normalized ILIKE ANY($1)
-               OR replace(a.search_normalized, ',', '') ILIKE ANY($1)
-             )
+           WHERE a.search_normalized ILIKE ANY($1)
              AND (
                lower(replace(a.house_number, ' ', '')) = $2
                OR lower(replace(a.house_number, ' ', '')) LIKE $2 || '%'
@@ -590,10 +615,7 @@ export async function searchAddressSuggestions(
              AVG(ST_X(a.centroid)) AS centroid_x,
              AVG(ST_Y(a.centroid)) AS centroid_y
            FROM cadastre.address_search a
-           WHERE (
-               a.search_normalized ILIKE ANY($1)
-               OR replace(a.search_normalized, ',', '') ILIKE ANY($1)
-             )
+           WHERE a.search_normalized ILIKE ANY($1)
              AND ($2::text IS NULL OR a.postal_code = $2 OR a.search_normalized ILIKE '%' || $2 || '%')
              AND ($3::text IS NULL OR a.search_normalized ILIKE '%' || $3 || '%')
            GROUP BY

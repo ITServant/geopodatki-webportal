@@ -29,7 +29,10 @@ import {
 } from "./atlas-snapshots"
 import { getGeoPool } from "./geo-db"
 import { getFreeParcelSummary } from "./geo-summary"
-import { trackParcelInEntitlementCookie } from "./promo-entitlement"
+import {
+  trackParcelInEntitlementCookie,
+  verifyEntitlementCookieValue,
+} from "./promo-entitlement"
 
 export type GeoParcelFound = Extract<
   NonNullable<Awaited<ReturnType<typeof getFreeParcelSummary>>>,
@@ -166,6 +169,8 @@ export interface EntitlementPrincipal {
   orderId: string | null
   orderToken?: string | null
   parcelKey?: string
+  alternateParcelEids?: readonly string[]
+  alternateParcelKeys?: readonly string[]
   entitlementCookie?: string | null
   sessionUserId?: string | null
   consumeQuota?: boolean
@@ -204,6 +209,8 @@ export async function assertEntitlement(
     orderToken: principal.orderToken,
     parcelEid,
     parcelKey: principal.parcelKey,
+    alternateParcelEids: principal.alternateParcelEids,
+    alternateParcelKeys: principal.alternateParcelKeys,
     allowedSkus,
     entitlementCookie: principal.entitlementCookie,
     sessionUserId: principal.sessionUserId,
@@ -233,21 +240,97 @@ export async function assertEntitlement(
   }
 }
 
+export async function resolveBuildingLinkedParcels(
+  koId: number,
+  stavbaId: number,
+  stavbaEid: string,
+  fallbackParcelEid?: string | null,
+  fallbackParcelNumber?: string | null
+): Promise<{ parcelEids: string[]; parcelKeys: string[] }> {
+  const eidSet = new Set<string>()
+  const keySet = new Set<string>()
+  if (fallbackParcelEid?.trim()) eidSet.add(fallbackParcelEid.trim())
+  if (fallbackParcelNumber?.trim()) {
+    keySet.add(`${String(koId)}:${fallbackParcelNumber.trim()}`)
+  }
+
+  const geo = getGeoPool()
+  if (geo) {
+    try {
+      const res = await geo.query<{
+        parcel_eid: string | null
+        ko_id: number | null
+        parcel_number: string | null
+      }>(
+        `SELECT DISTINCT
+           COALESCE(bp.parcel_eid, p.eid) AS parcel_eid,
+           bp.ko_id,
+           bp.parcel_number
+         FROM cadastre.building_parcels bp
+         LEFT JOIN cadastre.parcels p
+           ON p.ko_id = bp.ko_id AND p.parcel_number = bp.parcel_number
+         WHERE bp.stavba_eid = $1
+            OR (bp.ko_id = $2 AND bp.st_stavbe = $3)`,
+        [stavbaEid, koId, String(stavbaId)]
+      )
+      for (const row of res.rows) {
+        if (row.parcel_eid?.trim()) eidSet.add(row.parcel_eid.trim())
+        if (row.ko_id && row.parcel_number?.trim()) {
+          keySet.add(`${String(row.ko_id)}:${row.parcel_number.trim()}`)
+        }
+      }
+    } catch {
+      // Best-effort lookup; keep fallback parcel
+    }
+  }
+
+  return {
+    parcelEids: Array.from(eidSet),
+    parcelKeys: Array.from(keySet),
+  }
+}
+
 export async function checkAnalizaEntitlement(input: {
   orderId: string | null
   orderToken?: string | null
   parcelEid: string
   parcelKey?: string
+  alternateParcelEids?: readonly string[]
+  alternateParcelKeys?: readonly string[]
   allowedSkus: readonly string[]
   entitlementCookie?: string | null
   sessionUserId?: string | null
   consumeQuota?: boolean
   requireGodModeForPromo?: boolean
 }): Promise<{ unlocked: boolean; updatedPromoCookie?: string }> {
+  const candidateEids = Array.from(
+    new Set(
+      [input.parcelEid, ...(input.alternateParcelEids ?? [])]
+        .map((e) => e.trim())
+        .filter(Boolean)
+    )
+  )
+  const primaryKey = input.parcelKey ?? input.parcelEid
+  const candidateKeys = Array.from(
+    new Set([...(input.alternateParcelKeys ?? []), primaryKey].filter(Boolean))
+  )
+
   if (input.entitlementCookie) {
+    const verifiedCookie = verifyEntitlementCookieValue(input.entitlementCookie)
+    if (
+      verifiedCookie.valid &&
+      (!input.requireGodModeForPromo || verifiedCookie.godMode) &&
+      (verifiedCookie.godMode ||
+        candidateKeys.some((k) =>
+          (verifiedCookie.unlockedParcels ?? []).includes(k)
+        ))
+    ) {
+      return { unlocked: true }
+    }
+
     const cookieCheck = trackParcelInEntitlementCookie(
       input.entitlementCookie,
-      input.parcelKey ?? input.parcelEid
+      primaryKey
     )
     if (
       cookieCheck.valid &&
@@ -275,10 +358,12 @@ export async function checkAnalizaEntitlement(input: {
   }
 
   if (input.orderId && UUID_RE.test(input.orderId)) {
-    const tokenInvalid =
-      Boolean(input.orderToken) &&
-      !verifyOrderAccessToken(input.orderToken, input.orderId, input.parcelEid)
-    if (!tokenInvalid) {
+    const tokenValid =
+      !input.orderToken ||
+      candidateEids.some((eid) =>
+        verifyOrderAccessToken(input.orderToken, input.orderId!, eid)
+      )
+    if (tokenValid) {
       try {
         const res = await client.query(
           `SELECT o.order_id
@@ -288,7 +373,7 @@ export async function checkAnalizaEntitlement(input: {
              AND o.payment_state = 'paid'
              AND pv.sku = ANY($3)
              AND (
-               o.parcel_eid = $2
+               o.parcel_eid = ANY($2::text[])
                OR (
                  o.parcel_eid IS NULL
                  AND pv.sku NOT IN (
@@ -298,7 +383,7 @@ export async function checkAnalizaEntitlement(input: {
                )
              )
            LIMIT 1`,
-          [input.orderId, input.parcelEid, [...input.allowedSkus]]
+          [input.orderId, candidateEids, [...input.allowedSkus]]
         )
         if (res.rows.length > 0) {
           return { unlocked: true }
@@ -311,6 +396,21 @@ export async function checkAnalizaEntitlement(input: {
 
   if (input.sessionUserId) {
     try {
+      const b2cRes = await client.query(
+        `SELECT o.order_id
+         FROM ops.order_ext o
+         JOIN pricing.price_version pv ON pv.id = o.price_version_id
+         WHERE o.user_id = $1
+           AND o.payment_state = 'paid'
+           AND pv.sku = ANY($2)
+           AND o.parcel_eid = ANY($3::text[])
+         LIMIT 1`,
+        [input.sessionUserId, [...input.allowedSkus], candidateEids]
+      )
+      if (b2cRes.rows.length > 0) {
+        return { unlocked: true }
+      }
+
       const subRes = await client.query(
         `SELECT o.order_id, o.company_id, pv.sku
          FROM ops.order_ext o
@@ -359,9 +459,9 @@ export async function checkAnalizaEntitlement(input: {
               ),
               client.query(
                 `SELECT 1 FROM ops.b2b_usage_parcel_log
-                 WHERE company_id = $1 AND period_ym = $2 AND parcel_eid = $3
+                 WHERE company_id = $1 AND period_ym = $2 AND parcel_eid = ANY($3::text[])
                  LIMIT 1`,
-                [sub.company_id, ym, input.parcelEid]
+                [sub.company_id, ym, candidateEids]
               ),
             ])
             const used = Number(
@@ -508,6 +608,12 @@ export async function buildParcelReportFromSummary(
         municipality: summary.municipality,
         centroidD96TM: [summary.centroidD96X, summary.centroidD96Y],
         nrpCodes: summary.nrpSplit.map((n) => n.code),
+        koId: summary.koId,
+        parcelEids: [summary.eid],
+        parcelNumbers:
+          summary.linkedParcels && summary.linkedParcels.length > 0
+            ? summary.linkedParcels.map((lp) => lp.parcelNumber).filter(Boolean)
+            : [summary.parcelNumber],
       }),
       urszrAdapter.lookupByParcel(summary.eid),
       getLegalizationCutoffMeta(),

@@ -400,7 +400,8 @@ function buildBuildabilitySummary(parcel: ParcelSummaryV1): string {
 
 async function fetchStreetHouseChips(
   streetBase: string,
-  coords: [number, number] | null
+  coords: [number, number] | null,
+  signal?: AbortSignal
 ): Promise<OmniboxSuggestion[]> {
   const params = new URLSearchParams({ q: streetBase, limit: "10" })
   if (coords) {
@@ -408,7 +409,9 @@ async function fetchStreetHouseChips(
     params.set("lat", String(coords[1]))
     params.set("maxDistKm", "5")
   }
-  const res = await fetch(`/api/search/suggest?${params.toString()}`)
+  const res = await fetch(`/api/search/suggest?${params.toString()}`, {
+    signal,
+  })
   if (!res.ok) return []
   const data = (await res.json()) as { suggestions?: OmniboxSuggestion[] }
   const seenNums = new Set<string>()
@@ -690,7 +693,7 @@ function updateSelectedSketch(
 export function MapPortalClient({
   dofArchiveEnabled: _dofArchiveEnabled,
   bundlePriceEur = 19.9,
-  deepOpnPriceEur = 39,
+  deepOpnPriceEur = 39.9,
   dxfPriceEur = 9.9,
 }: {
   readonly dofArchiveEnabled: boolean
@@ -1169,6 +1172,8 @@ export function MapPortalClient({
   )
   const [searchInputQuery, setSearchInputQuery] = useState(initialQuery)
   const houseInputRef = useRef<HTMLInputElement | null>(null)
+  const houseLookupAbortRef = useRef<AbortController | null>(null)
+  const houseLookupSeqRef = useRef(0)
   const pendingGeoRef = useRef<ParcelLookupResult | null>(null)
   const initialMountRef = useRef({
     initialKo,
@@ -1635,6 +1640,10 @@ export function MapPortalClient({
       const num = houseNumberInput.trim()
       const base = pendingLocation?.streetBase?.trim()
       if (!num || (!base && !pendingLocation?.settlement)) return
+      houseLookupAbortRef.current?.abort()
+      const controller = new AbortController()
+      houseLookupAbortRef.current = controller
+      const seq = ++houseLookupSeqRef.current
       setHouseSearchBusy(true)
       setHouseSearchError(null)
       try {
@@ -1654,29 +1663,41 @@ export function MapPortalClient({
         if (!pendingLocation?.street && !pendingLocation?.settlement && base) {
           params.set("street", base)
         }
-        const res = await fetch(`/api/search/suggest?${params.toString()}`)
+        const res = await fetch(`/api/search/suggest?${params.toString()}`, {
+          signal: controller.signal,
+        })
+        let matchedSuggestion: OmniboxSuggestion | undefined
         if (res.ok) {
           const data = (await res.json()) as {
             suggestions?: OmniboxSuggestion[]
           }
           const enteredHouseNorm = num.replaceAll(/\s+/g, "").toLowerCase()
-          const matched = (data.suggestions ?? []).find(
+          matchedSuggestion = (data.suggestions ?? []).find(
             (candidate) =>
               candidate.housenumber?.replaceAll(/\s+/g, "").toLowerCase() ===
               enteredHouseNorm
           )
-
-          if (matched) {
-            handleSelectSuggestion(matched)
-
-            return
+        }
+        if (seq === houseLookupSeqRef.current) {
+          if (matchedSuggestion) {
+            handleSelectSuggestion(matchedSuggestion)
+          } else {
+            setHouseSearchError(
+              `Hišna številka ${num} na tej lokaciji ni bila najdena — preverite številko ali kliknite neposredno na parcelo.`
+            )
           }
+        }
+      } catch {
+        if (controller.signal.aborted || seq !== houseLookupSeqRef.current) {
+          return
         }
         setHouseSearchError(
           `Hišna številka ${num} na tej lokaciji ni bila najdena — preverite številko ali kliknite neposredno na parcelo.`
         )
       } finally {
-        setHouseSearchBusy(false)
+        if (seq === houseLookupSeqRef.current) {
+          setHouseSearchBusy(false)
+        }
       }
     },
     [handleSelectSuggestion, houseNumberInput, pendingLocation]
@@ -1731,16 +1752,20 @@ export function MapPortalClient({
     }, 60)
 
     let cancelled = false
+    const chipsController = new AbortController()
 
     const loadChips = async () => {
       try {
         const chips = await fetchStreetHouseChips(
           streetBase,
-          pendingLocation.coords
+          pendingLocation.coords,
+          chipsController.signal
         )
         if (!cancelled) setStreetHouseChips(chips)
       } catch {
-        if (!cancelled) setStreetHouseChips([])
+        if (!cancelled && !chipsController.signal.aborted) {
+          setStreetHouseChips([])
+        }
       }
     }
 
@@ -1748,6 +1773,8 @@ export function MapPortalClient({
 
     return () => {
       cancelled = true
+      chipsController.abort()
+      houseLookupAbortRef.current?.abort()
       clearTimeout(timer)
     }
   }, [pendingLocation])
@@ -3025,12 +3052,14 @@ export function MapPortalClient({
             </span>
 
             {isOpnSupported ? (
-              <span
+              <Link
+                href={`/analiza/${String(matchedParcel.koId)}/${encodeURIComponent(urlParcelSlug)}?sku=bundle_deep_opn`}
                 data-testid="opn-supported-badge"
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-300"
+                title="Odpri globinski OPN / EUP paket za to parcelo"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-800 transition hover:border-emerald-500/50 hover:bg-emerald-500/20 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-300"
               >
                 ✓ OPN / EUP podprt
-              </span>
+              </Link>
             ) : null}
 
             {(() => {

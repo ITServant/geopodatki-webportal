@@ -1095,6 +1095,16 @@ export function buildReportV4InputFromParcelSummary(
   const linkedNums = summary.linkedParcels?.map((lp) => lp.parcelNumber) ?? []
   const parcelLabel =
     linkedNums.length > 1 ? linkedNums.join(" + ") : summary.parcelNumber
+  const linkedAreaSum =
+    summary.linkedParcels && summary.linkedParcels.length > 1
+      ? summary.linkedParcels.reduce(
+          (acc, lp) =>
+            acc + (Number.isFinite(lp.areaOfficialM2) ? lp.areaOfficialM2 : 0),
+          0
+        )
+      : 0
+  const effectiveParcelAreaM2 =
+    linkedAreaSum > 0 ? linkedAreaSum : summary.areaOfficialM2
 
   const twoRow = evaluateTwoRowLegalization({
     archetype,
@@ -1242,8 +1252,8 @@ export function buildReportV4InputFromParcelSummary(
     buildableRectAreaM2: summary.inscribedRect?.areaM2 ?? null,
     freeRectAreaM2:
       freeInscribedRect?.areaM2 ?? summary.inscribedRect?.areaM2 ?? null,
-    buildableAreaM2: summary.areaOfficialM2,
-    parcelAreaM2: summary.areaOfficialM2,
+    buildableAreaM2: effectiveParcelAreaM2,
+    parcelAreaM2: effectiveParcelAreaM2,
     nrpSplit: summary.nrpSplit.map((n) => ({
       code: n.code,
       labelSl: n.label,

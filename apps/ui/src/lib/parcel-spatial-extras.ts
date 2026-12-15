@@ -19,6 +19,8 @@ export interface ParcelSpatialExtras {
   uradniListRef: string | null
   isCityMunicipality: boolean
   hasDeepOpnCoverage: boolean
+  deepOpnCoveredParcels: string[]
+  deepOpnUncoveredParcels: string[]
   seismicZone: null | {
     pgaG: number
     labelSl: string
@@ -146,11 +148,19 @@ export async function loadParcelSpatialExtras(
     })(),
     (async () => {
       try {
+        const parcelNumbers =
+          summary.linkedParcels && summary.linkedParcels.length > 0
+            ? summary.linkedParcels.map((lp) => lp.parcelNumber).filter(Boolean)
+            : [summary.parcelNumber]
+
         return await resolveDeepOpnForParcel({
           geoSql,
           municipality: summary.municipality,
           centroidD96TM,
           nrpCodes,
+          koId: summary.koId,
+          parcelEids: [summary.eid],
+          parcelNumbers,
         })
       } catch {
         return null
@@ -196,6 +206,8 @@ export async function loadParcelSpatialExtras(
     uradniListRef: opnResult?.uradniListRef ?? null,
     isCityMunicipality: opnResult?.isCityMunicipality ?? false,
     hasDeepOpnCoverage: opnResult?.hasDeepOpnCoverage ?? false,
+    deepOpnCoveredParcels: opnResult?.coveredParcelNumbers ?? [],
+    deepOpnUncoveredParcels: opnResult?.uncoveredParcelNumbers ?? [],
     seismicZone: seismicResult,
     opnParameters: extractOpnParameters(opnArticles),
   }

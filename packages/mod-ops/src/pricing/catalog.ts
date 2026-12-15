@@ -98,7 +98,7 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
     sku: "bundle_deep_opn",
     segment: "consumer",
     nameSl: "Celoten paket z globinskim OPN (mestne občine)",
-    amountEur: 39,
+    amountEur: 39.9,
     taxRegime: "non_vat",
     vatRate: null,
     billingPeriod: "one_off",

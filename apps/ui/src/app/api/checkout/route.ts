@@ -79,8 +79,10 @@ const CheckoutRequestSchema = z.object({
   zvpot1WaiverAccepted: z.boolean().optional(),
   upgradeFromOrderId: z.string().uuid().optional().nullable(),
   parcelEid: z.string().max(64).optional().nullable(),
+  parcelEids: z.array(z.string().max(64)).max(10).optional(),
   koId: z.number().int().positive().optional().nullable(),
   parcelNumber: z.string().max(64).optional().nullable(),
+  parcelNumbers: z.array(z.string().max(64)).max(10).optional(),
   archetype: z
     .enum(["PARCELA", "HISA", "STANOVANJE", "KMETIJSKO", "POSLOVNO"])
     .optional()
@@ -172,8 +174,10 @@ export async function POST(req: NextRequest) {
     zvpot1WaiverAccepted,
     upgradeFromOrderId,
     parcelEid,
+    parcelEids,
     koId: bodyKoId,
     parcelNumber: bodyParcelNumber,
+    parcelNumbers: bodyParcelNumbers,
     archetype,
     municipality,
     promoCode,
@@ -285,33 +289,62 @@ export async function POST(req: NextRequest) {
     let resolvedMuni = municipality?.trim() || ""
     let hasCoverage = false
     const geoPool = getGeoPool()
-    if (geoPool && parcelEid?.trim()) {
+    const allParcelEids = Array.from(
+      new Set(
+        [
+          ...(parcelEid?.trim() ? [parcelEid.trim()] : []),
+          ...(parcelEids ?? []).map((e) => e.trim()).filter(Boolean),
+        ].filter(Boolean)
+      )
+    )
+    const allParcelNumbers = Array.from(
+      new Set(
+        [
+          ...(bodyParcelNumber?.trim() ? [bodyParcelNumber.trim()] : []),
+          ...(bodyParcelNumbers ?? []).map((n) => n.trim()).filter(Boolean),
+        ].filter(Boolean)
+      )
+    )
+
+    if (
+      geoPool &&
+      (allParcelEids.length > 0 || (bodyKoId && allParcelNumbers.length > 0))
+    ) {
       try {
         const parcelRes = await geoPool.query<{
+          eid: string
           municipality: string
-          centroid_d96_x: number
-          centroid_d96_y: number
         }>(
-          `SELECT municipality, centroid_d96_x, centroid_d96_y
+          `SELECT eid, municipality
            FROM cadastre.parcels
-           WHERE eid = $1
-           LIMIT 1`,
-          [parcelEid.trim()]
+           WHERE (COALESCE(array_length($1::text[], 1), 0) > 0 AND eid = ANY($1::text[]))
+              OR ($2::int IS NOT NULL AND COALESCE(array_length($3::text[], 1), 0) > 0 AND ko_id = $2 AND parcel_number = ANY($3::text[]))`,
+          [allParcelEids, bodyKoId ?? null, allParcelNumbers]
         )
-        const pRow = parcelRes.rows[0]
-        if (pRow) {
-          resolvedMuni = pRow.municipality
+        const resolvedEids = parcelRes.rows.map((r) => r.eid)
+        const cityMuniRow = parcelRes.rows.find((r) =>
+          isCityMunicipalityName(r.municipality)
+        )
+        if (cityMuniRow) {
+          resolvedMuni = cityMuniRow.municipality
+        } else if (parcelRes.rows[0]) {
+          resolvedMuni = parcelRes.rows[0].municipality
+        }
+        if (resolvedEids.length > 0) {
           const covRes = await geoPool.query<{ cnt: string | number }>(
             `SELECT COUNT(*)::int AS cnt
-             FROM cadastre.opn_eup_zones z
+             FROM cadastre.parcels p
+             JOIN cadastre.opn_eup_zones z
+               ON (ST_Intersects(z.geom, p.geom) OR ST_DWithin(z.geom, p.geom, 1.0))
              JOIN cadastre.opn_decree_articles a
-               ON a.municipality_code = z.municipality_code
+               ON (a.municipality_code = z.municipality_code
+                   OR ltrim(a.municipality_code, '0') = ltrim(z.municipality_code, '0'))
               AND (a.eup_code IS NULL OR a.eup_code = z.eup_code)
-             WHERE ST_Intersects(z.geom, ST_SetSRID(ST_Point($1, $2), 3794))
+             WHERE p.eid = ANY($1::text[])
                AND z.is_city_municipality = true
                AND a.confidence = 'verbatim'
                AND (a.valid_to IS NULL OR a.valid_to >= CURRENT_DATE)`,
-            [pRow.centroid_d96_x, pRow.centroid_d96_y]
+            [resolvedEids]
           )
           hasCoverage = Number(covRes.rows[0]?.cnt ?? 0) > 0
         }
@@ -436,6 +469,9 @@ export async function POST(req: NextRequest) {
       }
       priceVersionId = row.id
       taxRegime = row.tax_regime
+      if (!isAnnual && Number.isFinite(row.amount_eur)) {
+        amountEur = row.amount_eur
+      }
 
       // 7-day Bundle Delta Upgrade: pdf_report (14.90) or dxf_only (9.90) -> bundle_pdf_dxf (19.90)
       if (sku === "bundle_pdf_dxf" && parcelEid?.trim()) {
@@ -776,7 +812,9 @@ export async function POST(req: NextRequest) {
         sku !== PREPAID_PRO_SEPA_OPTION.sku &&
         !topupRule
 
-      let successUrl = `${appUrl}/racun?checkout=success&order=${orderId}`
+      let successUrl =
+        `${appUrl}/racun?checkout=success&order=${orderId}` +
+        "&session_id={CHECKOUT_SESSION_ID}"
       if (SINGLE_PARCEL_SKUS.has(sku)) {
         const orderToken = signOrderAccessToken(orderId, parcelEid)
         let targetPath: string | null = null
@@ -795,14 +833,14 @@ export async function POST(req: NextRequest) {
             try {
               const pRes = await geo.query<{
                 ko_id: number
-                parcel_no: string
+                parcel_number: string
               }>(
-                `SELECT ko_id, parcel_no FROM cadastre.parcels WHERE parcel_eid = $1 LIMIT 1`,
+                `SELECT ko_id, parcel_number FROM cadastre.parcels WHERE eid = $1 LIMIT 1`,
                 [parcelEid.trim()]
               )
               const pRow = pRes.rows[0]
               if (pRow) {
-                targetPath = `/analiza/${String(pRow.ko_id)}/${encodeURIComponent(pRow.parcel_no.replaceAll("/", "-"))}`
+                targetPath = `/analiza/${String(pRow.ko_id)}/${encodeURIComponent(pRow.parcel_number.replaceAll("/", "-"))}`
               }
             } catch {
               // Fall back to /racun if geo lookup fails
@@ -814,7 +852,7 @@ export async function POST(req: NextRequest) {
           parsedUrl.searchParams.set("checkout", "success")
           parsedUrl.searchParams.set("order", orderId)
           parsedUrl.searchParams.set("token", orderToken)
-          successUrl = parsedUrl.href
+          successUrl = parsedUrl.href + "&session_id={CHECKOUT_SESSION_ID}"
         }
       }
 

@@ -94,7 +94,9 @@ const UTILITY_LABEL_SL: Record<string, string> = {
   electricity: "Elektrika",
   road: "Cestni priključek",
   gas: "Plinovod",
+  district_heating: "Daljinsko ogrevanje",
   telecom: "Telekomunikacije",
+  other: "Ostala infrastruktura",
 }
 
 export interface BuiltTemplateSections {

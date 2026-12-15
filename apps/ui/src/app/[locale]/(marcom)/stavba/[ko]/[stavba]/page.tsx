@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { cookies, headers } from "next/headers"
 import { notFound } from "next/navigation"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
@@ -6,16 +7,27 @@ import { setRequestLocale } from "next-intl/server"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { PreemptionRightsCard } from "@/components/report/PreemptionRightsCard"
+import {
+  assertEntitlement,
+  resolveBuildingLinkedParcels,
+} from "@/lib/analiza-export-gate"
+import { getSessionSSR } from "@/lib/auth"
 import { resolveBuildingSubject } from "@/lib/canonical-subject"
 import { formatAreaM2, formatDecimalSI } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
+import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 import { safeJsonLd } from "@/lib/safe-json-ld"
 
 export const dynamic = "force-dynamic"
 
 interface PageProps {
   params: Promise<{ locale: Locale; ko: string; stavba: string }>
-  searchParams?: Promise<{ parcels?: string }>
+  searchParams?: Promise<{
+    parcels?: string
+    orderId?: string
+    order?: string
+    token?: string
+  }>
 }
 
 export async function generateMetadata({
@@ -63,8 +75,57 @@ export default async function CanonicalBuildingPage({
     notFound()
   }
 
-  const pdfHref = `/stavba/${String(koId)}/${String(stavbaId)}/dokument.pdf${parcelsRaw ? `?parcels=${encodeURIComponent(parcelsRaw)}` : ""}`
+  const pdfParams = new URLSearchParams()
+  if (parcelsRaw) pdfParams.set("parcels", parcelsRaw)
+  const orderId =
+    resolvedSearch.orderId?.trim() || resolvedSearch.order?.trim() || null
+  const orderToken = resolvedSearch.token?.trim() || null
+  if (orderId) pdfParams.set("orderId", orderId)
+  if (orderToken) pdfParams.set("token", orderToken)
+  const pdfQs = pdfParams.toString()
+  const pdfHref = `/stavba/${String(koId)}/${String(stavbaId)}/dokument.pdf${pdfQs ? `?${pdfQs}` : ""}`
   const cenikHref = `/cenik?archetype=${subject.archetype}&subject=${encodeURIComponent(subject.subjectKey)}`
+  const unlockHref = subject.parcelNumber
+    ? `/analiza/${String(koId)}/${encodeURIComponent(subject.parcelNumber.replaceAll("/", "-"))}`
+    : cenikHref
+
+  const [cookieStore, reqHeaders] = await Promise.all([cookies(), headers()])
+  let sessionUserId: string | null
+  try {
+    const session = await getSessionSSR(reqHeaders)
+    sessionUserId = session?.user?.id ?? null
+  } catch {
+    sessionUserId = null
+  }
+  const entitlementCookie =
+    cookieStore.get(BETA_ENTITLEMENT_COOKIE)?.value ?? null
+  const linked = await resolveBuildingLinkedParcels(
+    koId,
+    stavbaId,
+    subject.stavbaEid,
+    subject.parcelEid,
+    subject.parcelNumber
+  )
+  const alternateParcelKeys = Array.from(
+    new Set([
+      ...linked.parcelKeys,
+      ...bundleParcels.map((p) => `${String(koId)}:${p}`),
+    ])
+  )
+  const gate = await assertEntitlement(
+    {
+      orderId,
+      orderToken,
+      parcelKey: subject.subjectKey,
+      alternateParcelEids: linked.parcelEids,
+      alternateParcelKeys,
+      entitlementCookie,
+      sessionUserId,
+    },
+    "pdf_report",
+    subject.stavbaEid,
+    subject.archetype
+  )
   const canonicalUrl = `https://geopodatki.si/stavba/${String(koId)}/${String(stavbaId)}`
 
   const jsonLd = {
@@ -147,14 +208,23 @@ export default async function CanonicalBuildingPage({
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <a
-                href={pdfHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center rounded-lg bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-white hover:opacity-95"
-              >
-                Prenesi PDF poročilo (v4)
-              </a>
+              {gate.allowed ? (
+                <a
+                  href={pdfHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center rounded-lg bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-white hover:opacity-95"
+                >
+                  Prenesi PDF poročilo (v4)
+                </a>
+              ) : (
+                <Link
+                  href={unlockHref}
+                  className="inline-flex items-center rounded-lg bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-white hover:opacity-95"
+                >
+                  Odkleni PDF poročilo
+                </Link>
+              )}
               <Link
                 href={cenikHref}
                 className="inline-flex items-center rounded-lg border border-[var(--gp-border)] bg-[var(--gp-paper)] px-4 py-2 text-sm font-medium hover:bg-black/5"

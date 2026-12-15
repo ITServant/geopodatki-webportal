@@ -72,7 +72,7 @@ export async function runSepaProformaLifecycle(input: {
             o.created_at::text AS created_at,
             o.expires_at::text AS expires_at,
             o.reminder_sent_at::text AS reminder_sent_at,
-            COALESCE(pv.unit_amount_cents, 0) AS unit_amount_cents,
+            COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
             COALESCE(o.billing_snapshot_json->>'email', o.acquisition->>'buyerEmail') AS buyer_email
      FROM ops.order_ext o
      LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id

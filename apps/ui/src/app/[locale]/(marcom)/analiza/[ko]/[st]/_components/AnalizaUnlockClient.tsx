@@ -20,6 +20,9 @@ interface UnlockOption {
   title: string
   price: number
   desc: string
+  disabled?: boolean
+  unavailableReason?: string
+  coverageNote?: string
 }
 
 type PromoDiscountType = "percent" | "fixed_eur" | "free_100"
@@ -47,6 +50,7 @@ function computePromoPrice(
 export function AnalizaUnlockClient({
   koId,
   parcelNumber,
+  parcelNumbers,
   parcelEid,
   unlockOptions,
   initialSku,
@@ -54,6 +58,7 @@ export function AnalizaUnlockClient({
 }: {
   readonly koId: number
   readonly parcelNumber: string
+  readonly parcelNumbers?: readonly string[]
   readonly parcelEid: string
   readonly unlockOptions: readonly UnlockOption[]
   readonly initialSku?: string | null
@@ -64,13 +69,28 @@ export function AnalizaUnlockClient({
   }
 }) {
   const router = useRouter()
-  const [selectedSku, setSelectedSku] = useState(
-    initialSku && unlockOptions.some((o) => o.sku === initialSku)
-      ? initialSku
-      : (unlockOptions.find((o) => o.sku === "pdf_report")?.sku ??
-          unlockOptions[0]?.sku ??
-          "pdf_report")
-  )
+  const [selectedSku, setSelectedSku] = useState(() => {
+    const requested = initialSku
+      ? unlockOptions.find((o) => o.sku === initialSku)
+      : undefined
+    if (requested && !requested.disabled) {
+      return requested.sku
+    }
+    if (requested?.disabled) {
+      return (
+        unlockOptions.find((o) => o.sku === "bundle_pdf_dxf" && !o.disabled)
+          ?.sku ??
+        unlockOptions.find((o) => !o.disabled)?.sku ??
+        "bundle_pdf_dxf"
+      )
+    }
+
+    return (
+      unlockOptions.find((o) => o.sku === "pdf_report" && !o.disabled)?.sku ??
+      unlockOptions.find((o) => !o.disabled)?.sku ??
+      "pdf_report"
+    )
+  })
   const [paymentMethod, setPaymentMethod] = useState<"card" | "bank_transfer">(
     "card"
   )
@@ -202,7 +222,7 @@ export function AnalizaUnlockClient({
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!activeOption) return
+    if (!activeOption || activeOption.disabled) return
     if (!buyerEmail.trim() || !buyerEmail.includes("@")) {
       setCheckoutError(
         "Vnesite veljaven e-poštni naslov kupca za dostavo dokumentacije."
@@ -239,6 +259,10 @@ export function AnalizaUnlockClient({
           parcelEid,
           koId,
           parcelNumber,
+          parcelNumbers:
+            parcelNumbers && parcelNumbers.length > 0
+              ? parcelNumbers
+              : undefined,
           buyerEmail: buyerEmail.trim(),
           saveCompanyToBook: false,
           zvpot1WaiverAccepted,
@@ -303,26 +327,31 @@ export function AnalizaUnlockClient({
         className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
       >
         {mainUnlockOptions.map((item) => {
-          const selected = item.sku === selectedSku
+          const isDisabled = Boolean(item.disabled)
+          const selected = !isDisabled && item.sku === selectedSku
 
           return (
             <div
               key={item.sku}
               role="radio"
               aria-checked={selected}
-              tabIndex={0}
+              aria-disabled={isDisabled}
+              tabIndex={isDisabled ? -1 : 0}
               onClick={() => {
-                setSelectedSku(item.sku)
+                if (!isDisabled) setSelectedSku(item.sku)
               }}
               onKeyDown={(e) => {
+                if (isDisabled) return
                 if (e.key !== "Enter" && e.key !== " ") return
                 e.preventDefault()
                 setSelectedSku(item.sku)
               }}
-              className={`gp-price flex cursor-pointer flex-col justify-between rounded-xl border p-5 transition ${
-                selected
-                  ? "border-[var(--gp-accent-strong)] bg-[var(--gp-surface)] ring-2 ring-[var(--gp-accent-strong)]/25"
-                  : "border-[var(--gp-line)] bg-[var(--gp-surface)] hover:border-[var(--gp-accent)]"
+              className={`gp-price flex flex-col justify-between rounded-xl border p-5 transition ${
+                isDisabled
+                  ? "cursor-not-allowed border-[var(--gp-line)] bg-[var(--gp-surface)] opacity-60"
+                  : selected
+                    ? "cursor-pointer border-[var(--gp-accent-strong)] bg-[var(--gp-surface)] ring-2 ring-[var(--gp-accent-strong)]/25"
+                    : "cursor-pointer border-[var(--gp-line)] bg-[var(--gp-surface)] hover:border-[var(--gp-accent)]"
               }`}
             >
               <div>
@@ -335,15 +364,31 @@ export function AnalizaUnlockClient({
                 <p className="mt-3 text-sm text-[var(--gp-ink-muted)]">
                   {item.desc}
                 </p>
+                {isDisabled && item.unavailableReason ? (
+                  <p className="mt-2 rounded-lg border border-amber-300/70 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                    {item.unavailableReason}
+                  </p>
+                ) : null}
+                {!isDisabled && item.coverageNote ? (
+                  <p className="mt-2 rounded-lg border border-sky-300/70 bg-sky-50 px-2.5 py-1.5 text-xs text-sky-900">
+                    {item.coverageNote}
+                  </p>
+                ) : null}
               </div>
               <span
                 className={`mt-5 inline-flex justify-center rounded-full px-4 py-2 text-sm font-semibold transition ${
-                  selected
-                    ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
-                    : "border border-[var(--gp-line-control)] bg-[var(--gp-bg)] text-[var(--gp-ink)]"
+                  isDisabled
+                    ? "border border-[var(--gp-line)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]"
+                    : selected
+                      ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
+                      : "border border-[var(--gp-line-control)] bg-[var(--gp-bg)] text-[var(--gp-ink)]"
                 }`}
               >
-                {selected ? "Izbrano" : "Izberite paket"}
+                {isDisabled
+                  ? "Ni na voljo za to parcelo"
+                  : selected
+                    ? "Izbrano"
+                    : "Izberite paket"}
               </span>
             </div>
           )

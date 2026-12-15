@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto"
 
 import {
+  d96tmToWgs84,
   parseTrailingHouseNumber,
   PhotonFallbackClient,
 } from "@itservant/mod-cadastre"
@@ -414,6 +415,36 @@ export async function GET(req: NextRequest) {
       SUGGEST_TIMEOUT_MS,
       []
     )
+    if (structured.length === 0) {
+      const basePart = streetParam
+        ? `${streetParam} ${housenumberParam}`
+        : `${settlementParam} ${housenumberParam}`
+      const locPart = [postalCodeParam, settlementParam]
+        .filter(Boolean)
+        .join(" ")
+      const fallbackQ = [basePart, locPart].filter(Boolean).join(", ")
+      if (fallbackQ) {
+        structured = await withTimeout(
+          searchAddressSuggestions(fallbackQ, maxItems),
+          SUGGEST_TIMEOUT_MS,
+          []
+        )
+        if (structured.length === 0) {
+          structured = await withTimeout(
+            fetchPublicPhoton(fallbackQ, maxItems, biasLat, biasLon),
+            2000,
+            []
+          )
+        }
+        if (structured.length === 0) {
+          structured = await withTimeout(
+            fetchNominatimFallback(fallbackQ, maxItems),
+            2000,
+            []
+          )
+        }
+      }
+    }
     if (
       biasLat !== null &&
       biasLon !== null &&
@@ -422,11 +453,13 @@ export async function GET(req: NextRequest) {
     ) {
       structured = structured.filter((item) => {
         if (!item.centroid) return false
+        const [rawX, rawY] = item.centroid
+        const [lon, lat] =
+          Math.abs(rawX) > 180 || Math.abs(rawY) > 90
+            ? d96tmToWgs84(rawX, rawY)
+            : [rawX, rawY]
 
-        return (
-          haversineKm(biasLat, biasLon, item.centroid[1], item.centroid[0]) <=
-          maxDistKm
-        )
+        return haversineKm(biasLat, biasLon, lat, lon) <= maxDistKm
       })
     }
     structured = structured.slice(0, maxItems)
@@ -552,11 +585,13 @@ export async function GET(req: NextRequest) {
   ) {
     suggestions = suggestions.filter((item) => {
       if (!item.centroid) return false
+      const [rawX, rawY] = item.centroid
+      const [lon, lat] =
+        Math.abs(rawX) > 180 || Math.abs(rawY) > 90
+          ? d96tmToWgs84(rawX, rawY)
+          : [rawX, rawY]
 
-      return (
-        haversineKm(biasLat, biasLon, item.centroid[1], item.centroid[0]) <=
-        maxDistKm
-      )
+      return haversineKm(biasLat, biasLon, lat, lon) <= maxDistKm
     })
   }
 

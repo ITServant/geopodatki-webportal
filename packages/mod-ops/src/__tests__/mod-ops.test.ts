@@ -121,7 +121,7 @@ describe("mod-ops Phase 1.5 core", () => {
   it("exposes single-source non-VAT rate cards and monotonic B2B quotas with zero rollover", () => {
     expect(NON_VAT_PRICE_LABEL).toBe("Cena je končna. Nismo zavezanci za DDV.")
     expect(CONSUMER_RATE_CARD.map((p) => p.amountEur)).toEqual([
-      0, 9.9, 14.9, 19.9, 19.9, 39,
+      0, 9.9, 14.9, 19.9, 19.9, 39.9,
     ])
     expect(CREDIT_PACK_RATE_CARD.map((p) => p.amountEur)).toEqual([79, 139])
     expect(BUSINESS_RATE_CARD.map((p) => p.amountEur)).toEqual([49, 99, 199])

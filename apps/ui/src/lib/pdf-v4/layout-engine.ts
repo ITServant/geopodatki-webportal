@@ -1036,6 +1036,7 @@ export async function renderReportPdfV4(
           electricity: rgb(0.8, 0.16, 0.16),
           road: rgb(0.35, 0.38, 0.42),
           gas: rgb(0.82, 0.62, 0.08),
+          district_heating: rgb(0.76, 0.18, 0.32),
           telecom: rgb(0.5, 0.25, 0.72),
         }
         for (const feat of mapItem.zkgjiFeatures) {
@@ -1181,7 +1182,7 @@ export async function renderReportPdfV4(
       situation:
         "Legenda: ortofoto DOF025 (GURS) · meja parcele (rumena) · stavbe (temno siva) · včrtani okvir (zelena)",
       utilities:
-        "Legenda ZKGJI: vodovod (modra) · kanalizacija (rjava) · elektrika (rdeča) · plinovod (rumena) · TK (vijolična) · ceste (siva)",
+        "Legenda ZKGJI: vodovod (modra) · kanalizacija (rjava) · elektrika (rdeča) · plinovod (rumena) · daljinsko ogrevanje (škrlatna) · TK (vijolična) · ceste (siva)",
       heritage:
         "Legenda režimov: meja parcele · varstveni režimi eVRD / ZVKD, poplavna in VVO območja (DRSV), potresna/okoljska območja (ARSO)",
     }

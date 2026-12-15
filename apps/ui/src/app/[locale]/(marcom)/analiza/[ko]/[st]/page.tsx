@@ -231,6 +231,17 @@ export default async function AnalizaPage({
     analysis.zoning.opnRules.some((r) => r.confidence === "verbatim") &&
     isCityMunicipalityName(summary.municipality)
 
+  const bundleParcelNumbers =
+    summary.linkedParcels && summary.linkedParcels.length > 0
+      ? summary.linkedParcels.map((lp) => lp.parcelNumber).filter(Boolean)
+      : [summary.parcelNumber]
+  const coveredParcels = spatialExtras.deepOpnCoveredParcels
+  const uncoveredParcels = spatialExtras.deepOpnUncoveredParcels
+  const isPartialDeepOpn =
+    hasDeepOpnCoverage &&
+    coveredParcels.length > 0 &&
+    uncoveredParcels.length > 0
+
   const unlockOptions = [
     {
       sku: "pdf_report",
@@ -253,10 +264,17 @@ export default async function AnalizaPage({
     {
       sku: "bundle_deep_opn",
       title: "Celoten paket z globinskim OPN",
-      price: priceBySku.get("bundle_deep_opn") ?? 39,
+      price: priceBySku.get("bundle_deep_opn") ?? 39.9,
       desc: hasDeepOpnCoverage
         ? "Vključuje verificirana določila odloka OPN in EUP, DRSV nevarnosti ter DXF in GPKG."
         : "Razširjena OPN/EUP analiza za mestne občine, DRSV nevarnosti ter DXF in GPKG.",
+      disabled: !hasDeepOpnCoverage,
+      unavailableReason: !hasDeepOpnCoverage
+        ? "Za izbrano parcelo (ali njeno EUP) verificirana določila OPN še niso na voljo — izberite Celoten paket (19,90 €)."
+        : undefined,
+      coverageNote: isPartialDeepOpn
+        ? `Verificirana EUP pokritost za: ${coveredParcels.join(", ")}. Izven EUP / brez OPN določil: ${uncoveredParcels.join(", ")}.`
+        : undefined,
     },
   ]
 
@@ -330,6 +348,24 @@ export default async function AnalizaPage({
                 </>
               ) : null}
             </div>
+          </div>
+        ) : checkoutSuccess && !unlocked ? (
+          <div className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-semibold">
+                Preverjamo potrditev plačila pri Stripe …
+              </p>
+              <p className="mt-0.5 text-xs text-amber-900/90">
+                Če se dostop ne odklene v nekaj sekundah, osvežite stran ali
+                preverite e-poštni predal za povezavo do poročila.
+              </p>
+            </div>
+            <a
+              href=""
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 transition hover:bg-amber-100"
+            >
+              Osveži stran
+            </a>
           </div>
         ) : null}
 
@@ -515,7 +551,7 @@ export default async function AnalizaPage({
                 <h2 className="text-base font-bold">Evidentirane stavbe</h2>
                 {analysis.buildings[0]?.stStavbe ? (
                   <Link
-                    href={`/stavba/${String(summary.koId)}/${encodeURIComponent(analysis.buildings[0].stStavbe)}`}
+                    href={`/stavba/${String(summary.koId)}/${encodeURIComponent(analysis.buildings[0].stStavbe)}${baseDownloadQuery}`}
                     className="text-xs font-semibold text-[var(--gp-accent)] hover:underline"
                   >
                     Odprite profil stavbe ({analysis.buildings[0].stStavbe}) →
@@ -547,7 +583,7 @@ export default async function AnalizaPage({
                           <td className="py-2 pr-3 font-medium">
                             {b.stStavbe ? (
                               <Link
-                                href={`/stavba/${String(summary.koId)}/${encodeURIComponent(b.stStavbe)}`}
+                                href={`/stavba/${String(summary.koId)}/${encodeURIComponent(b.stStavbe)}${baseDownloadQuery}`}
                                 className="font-semibold text-[var(--gp-accent)] hover:underline"
                               >
                                 Stavba {b.stStavbe}
@@ -1500,6 +1536,7 @@ export default async function AnalizaPage({
           <AnalizaUnlockClient
             koId={summary.koId}
             parcelNumber={summary.parcelNumber}
+            parcelNumbers={bundleParcelNumbers}
             parcelEid={summary.eid}
             unlockOptions={unlockOptions}
             initialSku={initialSku}

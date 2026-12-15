@@ -656,7 +656,7 @@ describe("deterministic GURS address-to-parcel resolution pipeline", () => {
       housenumber: "12",
     })
     expect(queryMock.mock.calls[1]?.[1]).toEqual([
-      "",
+      "koroska vas",
       "Koroška vas",
       "8000",
       "12",

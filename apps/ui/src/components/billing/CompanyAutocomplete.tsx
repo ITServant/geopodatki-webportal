@@ -34,13 +34,24 @@ export function CompanyAutocomplete({
   placeholder = "Vnesite naziv podjetja ali 8-mestno davčno številko...",
   initialQuery = "",
   label = "Poiščite podjetje (FURS / VIES)",
+  value,
+  onValueChange,
+  hideLabel = false,
+  ariaLabel,
+  inputClassName,
 }: {
   readonly onSelect: (company: CompanyCandidate) => void
   readonly placeholder?: string
   readonly initialQuery?: string
   readonly label?: string
+  readonly value?: string
+  readonly onValueChange?: (val: string) => void
+  readonly hideLabel?: boolean
+  readonly ariaLabel?: string
+  readonly inputClassName?: string
 }) {
-  const [query, setQuery] = useState(initialQuery)
+  const [internalQuery, setInternalQuery] = useState(initialQuery)
+  const query = value ?? internalQuery
   const [results, setResults] = useState<CompanyCandidate[]>([])
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
@@ -155,9 +166,11 @@ export function CompanyAutocomplete({
 
   return (
     <div ref={containerRef} className="relative space-y-1">
-      <label className="block text-xs font-medium text-[var(--gp-ink-muted)]">
-        {label}
-      </label>
+      {!hideLabel ? (
+        <label className="block text-xs font-medium text-[var(--gp-ink-muted)]">
+          {label}
+        </label>
+      ) : null}
       <div className="relative">
         <Search
           className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[var(--gp-ink-muted)]"
@@ -166,10 +179,12 @@ export function CompanyAutocomplete({
         <input
           type="text"
           value={query}
+          aria-label={ariaLabel ?? label}
           onChange={(e) => {
             const next = e.target.value
             selectedNameRef.current = null
-            setQuery(next)
+            setInternalQuery(next)
+            onValueChange?.(next)
             if (next.trim().length < 2) {
               setResults([])
               setErrorMsg(null)
@@ -188,7 +203,10 @@ export function CompanyAutocomplete({
             setOpen(false)
           }}
           placeholder={placeholder}
-          className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] py-2 pr-9 pl-9 text-sm text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
+          className={
+            inputClassName ??
+            "w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] py-2 pr-9 pl-9 text-sm text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
+          }
         />
         {loading ? (
           <Loader2
@@ -224,7 +242,8 @@ export function CompanyAutocomplete({
                   selectedNameRef.current = item.name.trim()
                   setResults([])
                   setOpen(false)
-                  setQuery(item.name)
+                  setInternalQuery(item.name)
+                  onValueChange?.(item.name)
                   onSelect(item)
                 }}
                 className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition hover:bg-[var(--gp-surface-muted)]"

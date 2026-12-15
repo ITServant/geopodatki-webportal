@@ -22,7 +22,7 @@ describe("S55 Single-Source Package Config & SKU × Archetype × Artifact Matrix
     expect(SKU_ARCHETYPE_MATRIX.pdf_report_investor.priceLookupSku).toBe(
       "bundle_pdf_dxf"
     )
-    expect(SKU_ARCHETYPE_MATRIX.bundle_deep_opn.amountEur).toBe(39)
+    expect(SKU_ARCHETYPE_MATRIX.bundle_deep_opn.amountEur).toBe(39.9)
 
     expect(SKU_ARCHETYPE_MATRIX.b2b_pro_monthly.amountEur).toBe(49)
     expect(SKU_ARCHETYPE_MATRIX.b2b_pro_monthly.monthlyCredits).toBe(7)

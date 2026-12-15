@@ -22,7 +22,11 @@ function extractPdfStreamsText(pdfBytes: Uint8Array): string {
         const inflated = inflateSync(Buffer.from(body, "latin1")).toString(
           "utf8"
         )
-        if (inflated.includes("BT") && inflated.includes("Tj")) {
+        if (
+          !inflated.includes("\0") &&
+          inflated.includes("BT") &&
+          inflated.includes("Tj")
+        ) {
           chunks.push(inflated)
         }
       } catch {

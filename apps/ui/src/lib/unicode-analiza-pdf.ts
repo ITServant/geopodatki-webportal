@@ -816,8 +816,8 @@ export async function buildUnicodeAnalizaPdf(
 
   const doc = await PDFDocument.create()
   doc.registerFontkit(fontkit)
-  const regular = await doc.embedFont(fonts.regular, { subset: true })
-  const bold = await doc.embedFont(fonts.bold, { subset: true })
+  const regular = await doc.embedFont(fonts.regular, { subset: false })
+  const bold = await doc.embedFont(fonts.bold, { subset: false })
   regular.encodeText("0123456789")
   bold.encodeText("0123456789")
 

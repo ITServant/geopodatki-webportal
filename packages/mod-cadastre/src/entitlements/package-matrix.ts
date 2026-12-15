@@ -162,7 +162,7 @@ export const SKU_ARCHETYPE_MATRIX: Record<CanonicalSku, SkuMatrixEntry> = {
     sku: "bundle_deep_opn",
     segment: "consumer",
     nameSl: "Celoten paket z globinskim OPN (mestne občine)",
-    amountEur: 39,
+    amountEur: 39.9,
     billingPeriod: "one_off",
     priceLookupSku: "bundle_deep_opn",
     allowedArchetypes: LAND_AND_BUILDING_ARCHETYPES,

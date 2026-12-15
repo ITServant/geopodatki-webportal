@@ -130,6 +130,8 @@ export interface DeepOpnResolution {
   uradniListRef: string | null
   opnRules: ElaborateOpnRuleInput[]
   decreeArticles: OpnDecreeArticleItem[]
+  coveredParcelNumbers?: string[]
+  uncoveredParcelNumbers?: string[]
 }
 
 export async function resolveDeepOpnForParcel(input: {
@@ -137,6 +139,9 @@ export async function resolveDeepOpnForParcel(input: {
   municipality: string
   centroidD96TM: readonly [number, number]
   nrpCodes?: readonly string[]
+  koId?: number | null
+  parcelEids?: readonly string[]
+  parcelNumbers?: readonly string[]
 }): Promise<DeepOpnResolution> {
   const isCityMuni = isCityMunicipalityName(input.municipality)
 
@@ -155,31 +160,68 @@ export async function resolveDeepOpnForParcel(input: {
   }
 
   try {
-    const zoneRes = await input.geoSql.query<{
-      municipality_code: string
-      municipality_name: string
-      is_city_municipality: boolean
-      eup_code: string
-      eup_name: string | null
-      nrp_code: string
-      opn_act_ref: string
-      uradni_list_ref: string | null
-      source_url: string | null
-    }>(
-      `SELECT municipality_code, municipality_name, is_city_municipality,
-              eup_code, eup_name, nrp_code, opn_act_ref, uradni_list_ref, source_url
-       FROM cadastre.opn_eup_zones
-       WHERE ST_Intersects(
-         geom,
-         CASE
-           WHEN $1 < 1000 AND $2 < 1000
-             THEN ST_Transform(ST_SetSRID(ST_MakePoint($1, $2), 4326), 3794)
-           ELSE ST_SetSRID(ST_Point($1, $2), 3794)
-         END
-       )
-       LIMIT 3`,
-      [input.centroidD96TM[0], input.centroidD96TM[1]]
-    )
+    const cleanEids = (input.parcelEids ?? [])
+      .map((e) => e.trim())
+      .filter(Boolean)
+    const cleanParcelNums = (input.parcelNumbers ?? [])
+      .map((n) => n.trim())
+      .filter(Boolean)
+    const hasParcelScope =
+      cleanEids.length > 0 ||
+      (typeof input.koId === "number" && cleanParcelNums.length > 0)
+    const zoneRes = hasParcelScope
+      ? await input.geoSql.query<{
+          municipality_code: string
+          municipality_name: string
+          is_city_municipality: boolean
+          eup_code: string
+          eup_name: string | null
+          nrp_code: string
+          opn_act_ref: string
+          uradni_list_ref: string | null
+          source_url: string | null
+          parcel_number: string | null
+        }>(
+          `SELECT z.municipality_code, z.municipality_name, z.is_city_municipality,
+                  z.eup_code, z.eup_name, z.nrp_code, z.opn_act_ref, z.uradni_list_ref, z.source_url,
+                  p.parcel_number
+           FROM cadastre.parcels p
+           JOIN cadastre.opn_eup_zones z
+             ON (ST_Intersects(z.geom, p.geom) OR ST_DWithin(z.geom, p.geom, 1.0))
+           WHERE (COALESCE(array_length($1::text[], 1), 0) > 0 AND p.eid = ANY($1::text[]))
+              OR ($2::int IS NOT NULL AND COALESCE(array_length($3::text[], 1), 0) > 0 AND p.ko_id = $2 AND p.parcel_number = ANY($3::text[]))
+           ORDER BY ST_Intersects(z.geom, p.geom) DESC,
+                    ST_Area(ST_Intersection(z.geom, p.geom)) DESC
+           LIMIT 10`,
+          [cleanEids, input.koId ?? null, cleanParcelNums]
+        )
+      : await input.geoSql.query<{
+          municipality_code: string
+          municipality_name: string
+          is_city_municipality: boolean
+          eup_code: string
+          eup_name: string | null
+          nrp_code: string
+          opn_act_ref: string
+          uradni_list_ref: string | null
+          source_url: string | null
+          parcel_number: string | null
+        }>(
+          `SELECT municipality_code, municipality_name, is_city_municipality,
+                    eup_code, eup_name, nrp_code, opn_act_ref, uradni_list_ref, source_url,
+                    NULL::text AS parcel_number
+             FROM cadastre.opn_eup_zones
+             WHERE ST_Intersects(
+               geom,
+               CASE
+                 WHEN $1 < 1000 AND $2 < 1000
+                   THEN ST_Transform(ST_SetSRID(ST_MakePoint($1, $2), 4326), 3794)
+                 ELSE ST_SetSRID(ST_Point($1, $2), 3794)
+               END
+             )
+             LIMIT 3`,
+          [input.centroidD96TM[0], input.centroidD96TM[1]]
+        )
 
     const primaryZone = zoneRes.rows[0]
     const fallbackMuniCode = resolveCityMuniCode(input.municipality)
@@ -326,9 +368,26 @@ export async function resolveDeepOpnForParcel(input: {
       })
     )
 
+    const hasVerbatimArticle = decreeArticles.some(
+      (a) => a.confidence === "verbatim"
+    )
     const hasDeepOpnCoverage =
+      Boolean(primaryZone) &&
       (isCityMuni || (primaryZone?.is_city_municipality ?? false)) &&
-      decreeArticles.length > 0
+      hasVerbatimArticle
+
+    const matchedParcelNums = new Set(
+      zoneRes.rows
+        .map((r) => r.parcel_number)
+        .filter((pn): pn is string => Boolean(pn))
+    )
+    const inputParcelNums = input.parcelNumbers ?? []
+    const coveredParcelNumbers = hasDeepOpnCoverage
+      ? inputParcelNums.filter((pn) => matchedParcelNums.has(pn))
+      : []
+    const uncoveredParcelNumbers = hasDeepOpnCoverage
+      ? inputParcelNums.filter((pn) => !matchedParcelNums.has(pn))
+      : [...inputParcelNums]
 
     return {
       isCityMunicipality:
@@ -345,6 +404,8 @@ export async function resolveDeepOpnForParcel(input: {
         null,
       opnRules: [...opnRulesFromArticles, ...opnRulesFromMeta],
       decreeArticles,
+      coveredParcelNumbers,
+      uncoveredParcelNumbers,
     }
   } catch {
     return {

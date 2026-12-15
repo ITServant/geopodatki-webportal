@@ -74,15 +74,14 @@ describe("Sprint S31 dynamic pricing & atomic B2B quotas", () => {
     expect(nonSubRes.status).toBe(403)
   })
 
-  it("enforces Deep OPN 39,00 EUR eligibility server-side and returns 400 outside covered mestne občine", async () => {
+  it("enforces Deep OPN 39,90 EUR eligibility server-side and returns 400 outside covered mestne občine", async () => {
     mockGetSessionSSR.mockResolvedValue(null)
     mockGeoQuery
       .mockResolvedValueOnce({
         rows: [
           {
+            eid: "100100000999999999",
             municipality: "Domžale",
-            centroid_d96_x: 468000,
-            centroid_d96_y: 112000,
           },
         ],
       })
@@ -108,9 +107,8 @@ describe("Sprint S31 dynamic pricing & atomic B2B quotas", () => {
       .mockResolvedValueOnce({
         rows: [
           {
+            eid: "100100000277540800",
             municipality: "Ljubljana",
-            centroid_d96_x: 459889,
-            centroid_d96_y: 100607,
           },
         ],
       })
@@ -118,7 +116,7 @@ describe("Sprint S31 dynamic pricing & atomic B2B quotas", () => {
 
     mockAppQuery
       .mockResolvedValueOnce({
-        rows: [{ id: "pv-deep-39", amount_eur: 39, tax_regime: "non_vat" }],
+        rows: [{ id: "pv-deep-3990", amount_eur: 39.9, tax_regime: "non_vat" }],
       })
       .mockResolvedValueOnce({ rows: [] })
 
@@ -138,7 +136,7 @@ describe("Sprint S31 dynamic pricing & atomic B2B quotas", () => {
     )
     expect(validUrbanRes.status).toBe(200)
     const json = (await validUrbanRes.json()) as { amountEur: number }
-    expect(json.amountEur).toBe(39)
+    expect(json.amountEur).toBe(39.9)
   })
 
   it("deducts monthly B2B quota strictly once per parcel per month via recordB2bParcelUnlock", async () => {
