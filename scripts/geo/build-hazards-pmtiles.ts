@@ -359,7 +359,7 @@ function writePmTilesV3(
   out[98] = Compression.Gzip
   out[99] = TileType.Mvt
   out[100] = 6 // minZoom
-  out[101] = 15 // maxZoom
+  out[101] = 13 // maxZoom
   // Slovenia bbox: 13.3, 45.4 .. 16.6, 46.9 (1e-7 deg)
   view.setInt32(102, Math.round(13.3 * 1e7), true)
   view.setInt32(106, Math.round(45.4 * 1e7), true)
@@ -442,34 +442,41 @@ async function main() {
         severity: number
         gj: string
       }>(q.sql)
+      let layerCount = 0
       for (const row of res.rows) {
-        const parsed = JSON.parse(row.gj) as {
-          type?: string
-          coordinates?: unknown
-        }
-        const rings = extractRingsFromGeoJson(parsed)
-        if (rings.length > 0) {
-          let minX = Infinity
-          let minY = Infinity
-          let maxX = -Infinity
-          let maxY = -Infinity
-          for (const ring of rings) {
-            for (const [x, y] of ring) {
-              if (x < minX) minX = x
-              if (y < minY) minY = y
-              if (x > maxX) maxX = x
-              if (y > maxY) maxY = y
-            }
+        if (row.gj) {
+          const parsed = JSON.parse(row.gj) as {
+            type?: string
+            coordinates?: unknown
           }
-          features.push({
-            layer: q.layer,
-            label: row.label,
-            severity: Number(row.severity) || 2,
-            rings,
-            bbox: [minX, minY, maxX, maxY],
-          })
+          const rings = extractRingsFromGeoJson(parsed)
+          if (rings.length > 0) {
+            let minX = Infinity
+            let minY = Infinity
+            let maxX = -Infinity
+            let maxY = -Infinity
+            for (const ring of rings) {
+              for (const [x, y] of ring) {
+                if (x < minX) minX = x
+                if (y < minY) minY = y
+                if (x > maxX) maxX = x
+                if (y > maxY) maxY = y
+              }
+            }
+            features.push({
+              layer: q.layer,
+              label: row.label,
+              severity: Number(row.severity) || 2,
+              rings,
+              bbox: [minX, minY, maxX, maxY],
+            })
+            layerCount++
+          }
         }
       }
+      console.info(
+        `[S62b] Layer ${q.layer}: ${String(layerCount)} features queued.`
+      )
     }
   } finally {
     await client.end()

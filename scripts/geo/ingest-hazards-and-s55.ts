@@ -28,6 +28,11 @@ const require = createRequire(
 const { Client } = require("pg") as typeof PgMod
 
 const USER_AGENT = "geopodatki.si/1.0 (+https://geopodatki.si)"
+const CURL_USER_AGENT =
+  "Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/133.0"
+
+const EFEHR_ESHM20_URL =
+  "https://efehr-services.ethz.ch/hazard/api/v1/maps/area?lon_min=13.3&lat_min=45.4&lon_max=16.6&lat_max=46.9&modelid=81&imt=PGA&poe=0.002103&timespan=1&aggregationtype=ordinal&aggregationlevel=0.5"
 
 const OSDC_JSON_URL =
   "https://podatki.gov.si/dataset/1b2268f8-a269-4587-b844-736bd2d9b308/resource/1daae66f-7fd9-40e3-8a3a-5cfa7bb2f7a3/download/osdc2026.json"
@@ -243,6 +248,46 @@ async function ingestZces2FromPodatkiGov(
   return upserted
 }
 
+function landslideClassFromDn(dn: number): null | {
+  hazardClass: string
+  labelSl: string
+  severityRank: number
+} {
+  switch (dn) {
+    case 2:
+      return {
+        hazardClass: "geozs_landslide_low",
+        labelSl:
+          "Opozorilna karta plazovitosti – majhna verjetnost (GeoZS/DRSV)",
+        severityRank: 1,
+      }
+    case 3:
+      return {
+        hazardClass: "geozs_landslide_medium",
+        labelSl:
+          "Opozorilna karta plazovitosti – srednja verjetnost (GeoZS/DRSV)",
+        severityRank: 2,
+      }
+    case 4:
+      return {
+        hazardClass: "geozs_landslide_high",
+        labelSl:
+          "Opozorilna karta plazovitosti – velika verjetnost (GeoZS/DRSV)",
+        severityRank: 3,
+      }
+    case 5:
+      return {
+        hazardClass: "geozs_landslide_very_high",
+        labelSl:
+          "Opozorilna karta plazovitosti – zelo velika verjetnost (GeoZS/DRSV)",
+        severityRank: 4,
+      }
+
+    default:
+      return null
+  }
+}
+
 async function insertGeoJsonFeatures(
   client: PgMod.Client,
   item: (typeof DRSV_ARCHIVES)[number],
@@ -251,67 +296,175 @@ async function insertGeoJsonFeatures(
   const fc = JSON.parse(fs.readFileSync(geojsonPath, "utf8")) as {
     features?: { geometry?: unknown; properties?: Record<string, unknown> }[]
   }
+  const features = fc.features ?? []
+  const batchSize = 250
   let count = 0
-  for (const [idx, feat] of (fc.features ?? []).entries()) {
-    if (!feat.geometry) continue
-    const fid = `${item.key}-${String(idx)}`
+
+  for (let i = 0; i < features.length; i += batchSize) {
+    const chunk = features.slice(i, i + batchSize)
+    const fids: string[] = []
+    const layerKeys: string[] = []
+    const classes: string[] = []
+    const labels: string[] = []
+    const ranks: number[] = []
+    const geojsons: string[] = []
+
+    for (const [offset, feat] of chunk.entries()) {
+      if (feat.geometry) {
+        const idx = i + offset
+        let hazardClass: string = item.key
+        let labelSl: string = item.labelSl
+        let severityRank: number = item.severityRank
+        let includeFeature = true
+
+        if (item.key === "geozs_landslide_opk") {
+          const dn = Number(feat.properties?.DN ?? 0)
+          const mapped = landslideClassFromDn(dn)
+          if (mapped) {
+            hazardClass = mapped.hazardClass
+            labelSl = mapped.labelSl
+            severityRank = mapped.severityRank
+          } else {
+            includeFeature = false
+          }
+        }
+
+        if (includeFeature) {
+          fids.push(`${item.key}-${String(idx)}`)
+          layerKeys.push(item.key)
+          classes.push(hazardClass)
+          labels.push(labelSl)
+          ranks.push(severityRank)
+          geojsons.push(JSON.stringify(feat.geometry))
+        }
+      }
+    }
+
+    if (fids.length === 0) continue
+
     await client.query(
-      `INSERT INTO cadastre.${item.table} (feature_id, layer_key, ${item.table === "drsv_vvo" ? "vvo_zone" : "hazard_class"}, label_sl, severity_rank, geom)
-       VALUES ($1, $2, $3, $4, $5, ST_Multi(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($6), 3794))))
+      `INSERT INTO cadastre.${item.table} (
+         feature_id, layer_key, ${item.table === "drsv_vvo" ? "vvo_zone" : "hazard_class"}, label_sl, severity_rank, geom
+       )
+       SELECT
+         u.feature_id,
+         u.layer_key,
+         u.hazard_class,
+         u.label_sl,
+         u.severity_rank,
+         ST_Multi(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(u.geojson), 3794)))
+       FROM unnest(
+         $1::text[], $2::text[], $3::text[], $4::text[], $5::integer[], $6::text[]
+       ) AS u(feature_id, layer_key, hazard_class, label_sl, severity_rank, geojson)
        ON CONFLICT (feature_id) DO NOTHING`,
-      [
-        fid,
-        item.key,
-        item.key,
-        item.labelSl,
-        item.severityRank,
-        JSON.stringify(feat.geometry),
-      ]
+      [fids, layerKeys, classes, labels, ranks, geojsons]
     )
-    count++
+    count += fids.length
   }
 
   return count
 }
 
-async function tryDownloadDrsvArchives(client: PgMod.Client): Promise<void> {
+function resolveLocalDir(): string | null {
+  const args = process.argv.slice(2)
+  for (let i = 0; i < args.length; i++) {
+    const arg = args.at(i)
+    const nextArg = args.at(i + 1)
+    if (arg === "--local-dir" && nextArg) {
+      return path.resolve(nextArg)
+    }
+    if (arg?.startsWith("--local-dir=")) {
+      return path.resolve(arg.slice("--local-dir=".length))
+    }
+  }
+  const envDir = process.env.HAZARDS_LOCAL_DIR?.trim()
+
+  return envDir ? path.resolve(envDir) : null
+}
+
+function downloadWithCurl(url: string, destPath: string): void {
+  execFileSync(
+    "/usr/bin/curl",
+    [
+      "-fsSL",
+      "--http1.1",
+      "-k",
+      "-A",
+      CURL_USER_AGENT,
+      "--max-time",
+      "60",
+      "-o",
+      destPath,
+      url,
+    ],
+    { stdio: "pipe" }
+  )
+}
+
+async function tryDownloadDrsvArchives(
+  client: PgMod.Client,
+  localDir: string | null
+): Promise<void> {
   const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), "s62b-hazards-"))
   try {
     for (const item of DRSV_ARCHIVES) {
       try {
-        const res = await fetch(item.url, {
-          headers: { "user-agent": USER_AGENT },
-          signal: AbortSignal.timeout(8000),
-          redirect: "follow",
-        })
-        if (!res.ok) {
-          console.warn(
-            `[S62b] ${item.key} skipped (HTTP ${String(res.status)} from ${res.url})`
-          )
-          continue
-        }
         const zipPath = path.join(scratchDir, `${item.key}.zip`)
-        const buf = Buffer.from(await res.arrayBuffer())
-        fs.writeFileSync(zipPath, buf)
+        const parsedUrl = new URL(item.url)
+        const urlFilename = path.basename(parsedUrl.pathname)
+        const localCandidates = localDir
+          ? [
+              path.join(localDir, `${item.key}.zip`),
+              path.join(localDir, urlFilename),
+            ]
+          : []
+        const existingLocal = localCandidates.find((p) => fs.existsSync(p))
+
+        if (existingLocal) {
+          fs.copyFileSync(existingLocal, zipPath)
+          console.info(
+            `[S62b] ${item.key} using local archive ${existingLocal}`
+          )
+        } else {
+          downloadWithCurl(item.url, zipPath)
+        }
+
         const geojsonPath = path.join(scratchDir, `${item.key}.geojson`)
-        execFileSync(
-          "/usr/bin/docker",
-          [
-            "run",
-            "--rm",
-            "-v",
-            `${scratchDir}:/data`,
-            "ghcr.io/osgeo/gdal:alpine-small-latest",
-            "ogr2ogr",
-            "-f",
-            "GeoJSON",
-            "-t_srs",
-            "EPSG:3794",
-            `/data/${item.key}.geojson`,
-            `/vsizip//data/${item.key}.zip`,
-          ],
-          { stdio: "pipe" }
-        )
+        if (item.key === "geozs_landslide_opk") {
+          execFileSync(
+            "/usr/bin/docker",
+            [
+              "run",
+              "--rm",
+              "-v",
+              `${scratchDir}:/data`,
+              "ghcr.io/osgeo/gdal:alpine-small-latest",
+              "sh",
+              "-c",
+              `gdalwarp -q -tr 250 250 -r mode /vsizip//data/${item.key}.zip/DRSV_Opk_Plazovi_skupna/Slovenija_SKUPNA.tif /data/${item.key}_down.tif && gdal raster polygonize -f GeoJSON /data/${item.key}_down.tif /data/${item.key}.geojson`,
+            ],
+            { stdio: "pipe" }
+          )
+        } else {
+          execFileSync(
+            "/usr/bin/docker",
+            [
+              "run",
+              "--rm",
+              "-v",
+              `${scratchDir}:/data`,
+              "ghcr.io/osgeo/gdal:alpine-small-latest",
+              "ogr2ogr",
+              "-f",
+              "GeoJSON",
+              "-t_srs",
+              "EPSG:3794",
+              `/data/${item.key}.geojson`,
+              `/vsizip//data/${item.key}.zip`,
+            ],
+            { stdio: "pipe" }
+          )
+        }
         if (fs.existsSync(geojsonPath)) {
           const count = await insertGeoJsonFeatures(client, item, geojsonPath)
           console.info(
@@ -324,6 +477,107 @@ async function tryDownloadDrsvArchives(client: PgMod.Client): Promise<void> {
         )
       }
     }
+  } finally {
+    fs.rmSync(scratchDir, { recursive: true, force: true })
+  }
+}
+
+interface EfehrMapPoint {
+  lon: number
+  lat: number
+  value: number
+}
+
+function seismicSeverityRank(pgaG: number): number {
+  if (pgaG >= 0.25) return 4
+  if (pgaG >= 0.2) return 3
+  if (pgaG >= 0.125) return 2
+
+  return 1
+}
+
+async function ingestArsoSeismic(client: PgMod.Client): Promise<number> {
+  console.info(
+    "[S62b] Fetching ESHM20 seismic hazard PGA grid (475-yr return period, EC8)..."
+  )
+  const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), "s62b-seismic-"))
+  try {
+    const outPath = path.join(scratchDir, "eshm20-pga.json")
+    downloadWithCurl(EFEHR_ESHM20_URL, outPath)
+    const payload = JSON.parse(fs.readFileSync(outPath, "utf8")) as {
+      points?: EfehrMapPoint[]
+    }
+    const points = (payload.points ?? []).filter(
+      (p) =>
+        Number.isFinite(p.lon) &&
+        Number.isFinite(p.lat) &&
+        Number.isFinite(p.value)
+    )
+    if (points.length === 0) {
+      console.warn("[S62b] ESHM20 seismic grid returned 0 points.")
+
+      return 0
+    }
+
+    const batchSize = 200
+    let upserted = 0
+    for (let i = 0; i < points.length; i += batchSize) {
+      const chunk = points.slice(i, i + batchSize)
+      const fids: string[] = []
+      const pgas: number[] = []
+      const labels: string[] = []
+      const ranks: number[] = []
+      const minLons: number[] = []
+      const minLats: number[] = []
+      const maxLons: number[] = []
+      const maxLats: number[] = []
+
+      for (const p of chunk) {
+        const pga = Math.round(p.value * 10_000) / 10_000
+        fids.push(`eshm20-pga-${p.lat.toFixed(2)}-${p.lon.toFixed(2)}`)
+        pgas.push(pga)
+        labels.push(`Potresna nevarnost (ESHM20 PGA ${pga.toFixed(3)} g)`)
+        ranks.push(seismicSeverityRank(pga))
+        minLons.push(p.lon - 0.05)
+        minLats.push(p.lat - 0.05)
+        maxLons.push(p.lon + 0.05)
+        maxLats.push(p.lat + 0.05)
+      }
+
+      await client.query(
+        `INSERT INTO cadastre.arso_seismic (
+           feature_id, layer_key, pga_g, label_sl, severity_rank, geom
+         )
+         SELECT
+           u.feature_id,
+           'arso_seismic',
+           u.pga_g,
+           u.label_sl,
+           u.severity_rank,
+           ST_Multi(ST_Transform(ST_MakeEnvelope(u.min_lon, u.min_lat, u.max_lon, u.max_lat, 4326), 3794))
+         FROM unnest(
+           $1::text[], $2::double precision[], $3::text[], $4::integer[],
+           $5::double precision[], $6::double precision[], $7::double precision[], $8::double precision[]
+         ) AS u(feature_id, pga_g, label_sl, severity_rank, min_lon, min_lat, max_lon, max_lat)
+         ON CONFLICT (feature_id) DO UPDATE SET
+           pga_g = EXCLUDED.pga_g,
+           label_sl = EXCLUDED.label_sl,
+           severity_rank = EXCLUDED.severity_rank,
+           geom = EXCLUDED.geom,
+           as_of = CURRENT_DATE,
+           updated_at = now()`,
+        [fids, pgas, labels, ranks, minLons, minLats, maxLons, maxLats]
+      )
+      upserted += fids.length
+    }
+
+    return upserted
+  } catch (err) {
+    console.warn(
+      `[S62b] arso_seismic upstream unreachable (${(err as Error).message})`
+    )
+
+    return 0
   } finally {
     fs.rmSync(scratchDir, { recursive: true, force: true })
   }
@@ -343,7 +597,10 @@ async function main() {
       "[S62b] Ensured 0010_s62b_hazard_layers.sql tables & GIST indexes."
     )
 
-    await tryDownloadDrsvArchives(client)
+    const localDir = resolveLocalDir()
+    await tryDownloadDrsvArchives(client, localDir)
+    const seismicCount = await ingestArsoSeismic(client)
+    console.info(`[S62b] Upserted ${String(seismicCount)} seismic PGA cells.`)
     const roadCount = await ingestZces2FromPodatkiGov(client)
     console.info(`[S62b] Upserted ${String(roadCount)} ZCes-2 road corridors.`)
 
