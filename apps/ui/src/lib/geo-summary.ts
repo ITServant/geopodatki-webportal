@@ -427,7 +427,7 @@ export async function searchAddressSuggestions(
           centroid_y: number | null
         }>(
           `SELECT
-             NULLIF(COALESCE(a.street, ''), '') AS street,
+             NULLIF(a.street, '') AS street,
              MIN(a.settlement) AS settlement,
              a.postal_code,
              trim(both ', ' from concat_ws(', ',
@@ -444,14 +444,14 @@ export async function searchAddressSuggestions(
              AND ($2::text IS NULL OR a.postal_code = $2 OR a.search_normalized ILIKE '%' || $2 || '%')
              AND ($3::text IS NULL OR a.search_normalized ILIKE '%' || $3 || '%')
            GROUP BY
-             COALESCE(a.street, ''),
+             a.street,
              lower(a.settlement),
              a.postal_code
            ORDER BY
-             (public.sl_unaccent(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))) = ANY($4)) DESC,
-             (public.sl_unaccent(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))) LIKE ANY($5)) DESC,
-             length(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))) ASC,
-             similarity(public.sl_unaccent(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))), $6) DESC,
+             (public.sl_unaccent(COALESCE(NULLIF(a.street, ''), MIN(a.settlement))) = ANY($4)) DESC,
+             (public.sl_unaccent(COALESCE(NULLIF(a.street, ''), MIN(a.settlement))) LIKE ANY($5)) DESC,
+             length(COALESCE(NULLIF(a.street, ''), MIN(a.settlement))) ASC,
+             similarity(public.sl_unaccent(COALESCE(NULLIF(a.street, ''), MIN(a.settlement))), $6) DESC,
              MIN(a.settlement) ASC
            LIMIT $7`,
           [
@@ -580,7 +580,7 @@ export async function searchAddressSuggestions(
           centroid_y: number | null
         }>(
           `SELECT
-             NULLIF(COALESCE(a.street, ''), '') AS street,
+             NULLIF(a.street, '') AS street,
              MIN(a.settlement) AS settlement,
              a.postal_code,
              trim(both ', ' from concat_ws(', ',
@@ -597,14 +597,14 @@ export async function searchAddressSuggestions(
              AND ($2::text IS NULL OR a.postal_code = $2 OR a.search_normalized ILIKE '%' || $2 || '%')
              AND ($3::text IS NULL OR a.search_normalized ILIKE '%' || $3 || '%')
            GROUP BY
-             COALESCE(a.street, ''),
+             a.street,
              lower(a.settlement),
              a.postal_code
            ORDER BY
-             (public.sl_unaccent(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))) = ANY($4)) DESC,
-             (public.sl_unaccent(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))) LIKE ANY($5)) DESC,
-             length(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))) ASC,
-             similarity(public.sl_unaccent(COALESCE(NULLIF(COALESCE(a.street, ''), ''), MIN(a.settlement))), $6) DESC,
+             (public.sl_unaccent(COALESCE(NULLIF(a.street, ''), MIN(a.settlement))) = ANY($4)) DESC,
+             (public.sl_unaccent(COALESCE(NULLIF(a.street, ''), MIN(a.settlement))) LIKE ANY($5)) DESC,
+             length(COALESCE(NULLIF(a.street, ''), MIN(a.settlement))) ASC,
+             similarity(public.sl_unaccent(COALESCE(NULLIF(a.street, ''), MIN(a.settlement))), $6) DESC,
              MIN(a.settlement) ASC
            LIMIT $7`,
           [
@@ -640,8 +640,11 @@ export async function searchAddressSuggestions(
           })
         }
       }
-    } catch {
-      // Fallback to gurs_rpe / WFS / Photon when Geo DB is unreachable
+    } catch (error) {
+      console.warn(
+        "[geo-summary] cadastre.address_search query failed:",
+        error instanceof Error ? error.message : String(error)
+      )
     }
 
     if (results.length === 0) {
