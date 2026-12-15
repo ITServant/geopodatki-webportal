@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import { enforceOpsApiKeyBurstLimit } from "@/lib/api-key-auth"
 import {
+  isUnconfirmedHouseLookup,
   lookupParcelByCoords,
   lookupParcelByKoSt,
   lookupParcelByStavba,
@@ -84,12 +85,30 @@ export async function GET(req: NextRequest) {
     )
   }
 
-  const result = await lookupParcelByCoords(lon, lat)
+  const addressParam = req.nextUrl.searchParams.get("address")
+  const streetParam = req.nextUrl.searchParams.get("street")
+  const housenumberParam = req.nextUrl.searchParams.get("housenumber")
+  const postalCodeParam = req.nextUrl.searchParams.get("postalCode")
+  const isHouseParam = req.nextUrl.searchParams.get("isHouse")
+
+  const result = await lookupParcelByCoords(lon, lat, {
+    address: addressParam,
+    street: streetParam,
+    housenumber: housenumberParam,
+    postalCode: postalCodeParam,
+    isHouseAddress: isHouseParam === "1" || isHouseParam === "true",
+  })
   if (!result) {
     return NextResponse.json(
       { error: "Na tej lokaciji ni bilo najdene parcele." },
       { status: 404 }
     )
+  }
+
+  if (isUnconfirmedHouseLookup(result)) {
+    return NextResponse.json(result, {
+      headers: { "Cache-Control": "public, max-age=300" },
+    })
   }
 
   return NextResponse.json(result, {

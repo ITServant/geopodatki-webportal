@@ -36,6 +36,19 @@ export function parseTrailingHouseNumber(query: string): {
 } {
   const clean = query.trim().replaceAll(/\s+/g, " ")
   const commaIdx = clean.indexOf(",")
+  if (commaIdx === -1) {
+    const noCommaPostalMatch =
+      /^(.*?\D)\s+(\d+(?:\s*[a-zA-Z])?)\s+(\d{4}(?:\s+.*)?)$/.exec(clean)
+    if (noCommaPostalMatch) {
+      return {
+        streetPart: noCommaPostalMatch[1]!.trim(),
+        houseNumber: noCommaPostalMatch[2]!
+          .replaceAll(/\s+/g, "")
+          .toLowerCase(),
+        cityPart: noCommaPostalMatch[3]!.trim() || null,
+      }
+    }
+  }
   const primaryPart = (
     commaIdx !== -1 ? clean.slice(0, commaIdx) : clean
   ).trim()

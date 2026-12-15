@@ -137,6 +137,14 @@ export {
   type UrszrHazardLookup,
 } from "./adapters/urszr-hazards.js"
 export {
+  isPointInRingD96,
+  parseAddressLocality,
+  pointToRingDistanceM,
+  selectConfirmedHouseParcel,
+  type AddressMatchPrecision,
+  type ConfirmedHouseParcelCandidate,
+} from "./adapters/address-resolution.js"
+export {
   parseTrailingHouseNumber,
   PhotonFallbackClient,
   type PhotonHit,

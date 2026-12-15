@@ -1,9 +1,12 @@
 import {
   computeAggregateBuildingFzPct,
   d96tmToWgs84,
+  parseAddressLocality,
   parseTrailingHouseNumber,
+  selectConfirmedHouseParcel,
   solveRotatedMaxInscribedRect,
   wgs84ToD96tm,
+  type AddressMatchPrecision,
   type InscribedRectResult,
   type ParcelSummaryV1,
 } from "@itservant/mod-cadastre"
@@ -99,6 +102,36 @@ export interface ParcelLookupResult {
   regimes?: ParcelRegimesInfo
   parcelRingD96?: [number, number][]
   buildingRingsD96?: [number, number][][]
+  addressMatchPrecision?: AddressMatchPrecision
+}
+
+export interface LookupByCoordsOptions {
+  address?: string | null
+  street?: string | null
+  housenumber?: string | null
+  postalCode?: string | null
+  isHouseAddress?: boolean
+}
+
+export interface UnconfirmedHouseLookupResult {
+  unconfirmedHouseMatch: true
+  addressMatchPrecision: "approximate_area"
+  lon: number
+  lat: number
+}
+
+export type CoordsLookupResult =
+  | ParcelLookupResult
+  | UnconfirmedHouseLookupResult
+
+export function isUnconfirmedHouseLookup(
+  value: CoordsLookupResult | null | undefined
+): value is UnconfirmedHouseLookupResult {
+  return Boolean(
+    value &&
+    "unconfirmedHouseMatch" in value &&
+    value.unconfirmedHouseMatch === true
+  )
 }
 
 const GURS_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs"
@@ -1724,11 +1757,46 @@ async function enrichAndBuildResult(
   return result
 }
 
+function normalizeAddressToken(raw: string): string {
+  return raw
+    .normalize("NFD")
+    .replaceAll(/[\u{0300}-\u{036F}]/gu, "")
+    .replaceAll("đ", "d")
+    .replaceAll("Đ", "D")
+    .trim()
+    .toLowerCase()
+}
+
 export async function lookupParcelByCoords(
   lon: number,
-  lat: number
-): Promise<ParcelLookupResult | null> {
-  const key = `coords:${lon.toFixed(5)},${lat.toFixed(5)}`
+  lat: number,
+  options?: LookupByCoordsOptions
+): Promise<CoordsLookupResult | null> {
+  const parsedFromAddress = options?.address
+    ? parseTrailingHouseNumber(options.address)
+    : null
+  const streetRaw =
+    options?.street?.trim() || parsedFromAddress?.streetPart || null
+  const houseRaw =
+    options?.housenumber?.trim() || parsedFromAddress?.houseNumber || null
+  const parsedLocality = parseAddressLocality(
+    parsedFromAddress?.cityPart ?? null
+  )
+  const postalCode =
+    options?.postalCode?.trim() || parsedLocality.postalCode || null
+  const localityNorm = parsedLocality.locality
+    ? normalizeAddressToken(parsedLocality.locality)
+    : null
+  const streetNorm = streetRaw ? normalizeAddressToken(streetRaw) : null
+  const houseNorm = houseRaw
+    ? normalizeAddressToken(houseRaw).replaceAll(/\s+/g, "")
+    : null
+  const isHouseLookup = Boolean(options?.isHouseAddress || houseNorm)
+
+  const addrCachePart = isHouseLookup
+    ? `:house:${streetNorm ?? ""}:${houseNorm ?? ""}:${postalCode ?? ""}`
+    : ""
+  const key = `coords:${lon.toFixed(5)},${lat.toFixed(5)}${addrCachePart}`
   const cached = lookupCache.get(key)
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data
@@ -1736,13 +1804,135 @@ export async function lookupParcelByCoords(
 
   const [x, y] = wgs84ToD96tm(lon, lat)
   const pool = getGeoPool()
+
+  if (isHouseLookup && streetNorm && houseNorm) {
+    if (pool) {
+      try {
+        const rpeExact = await pool.query<{
+          ko_id: number
+          parcel_number: string
+        }>(
+          `SELECT a.ko_id, a.parcel_number
+           FROM cadastre.address_search a
+           WHERE translate(lower(COALESCE(a.street, '')), 'čšžćđ', 'cszcd') ILIKE '%' || $1 || '%'
+             AND lower(replace(COALESCE(a.house_number, ''), ' ', '')) = $2
+             AND ($3::text IS NULL OR a.postal_code = $3 OR a.search_normalized ILIKE '%' || $3 || '%')
+             AND ($4::text IS NULL OR a.search_normalized ILIKE '%' || $4 || '%')
+           ORDER BY
+             (a.postal_code = $3) DESC,
+             (translate(lower(COALESCE(a.street, '')), 'čšžćđ', 'cszcd') LIKE $1 || '%') DESC,
+             ST_Distance(a.centroid, ST_SetSRID(ST_Point($5, $6), 3794)) ASC
+           LIMIT 1`,
+          [streetNorm, houseNorm, postalCode, localityNorm, x, y]
+        )
+        const rpeHit = rpeExact.rows[0]
+        if (rpeHit) {
+          const res = await lookupParcelByKoSt(
+            rpeHit.ko_id,
+            rpeHit.parcel_number
+          )
+          if (res) {
+            const exactRes: ParcelLookupResult = {
+              ...res,
+              addressMatchPrecision: "exact_rpe",
+            }
+            setBoundedCache(lookupCache, key, {
+              expiresAt: Date.now() + CACHE_TTL_MS,
+              data: exactRes,
+            })
+
+            return exactRes
+          }
+        }
+      } catch {
+        // Fall through to WFS / spatial snap guard
+      }
+    }
+
+    try {
+      const addressQuery =
+        options?.address?.trim() ||
+        [streetRaw, houseRaw, postalCode].filter(Boolean).join(" ")
+      const wfsAddrHits = await searchGursWfsAddresses(addressQuery, 5)
+      const exactWfsHit = wfsAddrHits.find(
+        (item) =>
+          item.kind === "house" &&
+          item.housenumber?.replaceAll(/\s+/g, "").toLowerCase() ===
+            houseNorm &&
+          (item.stavbaEid || (item.koId !== null && item.stStavbe))
+      )
+      if (exactWfsHit) {
+        const res = await lookupParcelByStavba({
+          stavbaEid: exactWfsHit.stavbaEid,
+          koId: exactWfsHit.koId,
+          stStavbe: exactWfsHit.stStavbe,
+        })
+        if (res) {
+          const exactRes: ParcelLookupResult = {
+            ...res,
+            addressMatchPrecision: "exact_rpe",
+          }
+          setBoundedCache(lookupCache, key, {
+            expiresAt: Date.now() + CACHE_TTL_MS,
+            data: exactRes,
+          })
+
+          return exactRes
+        }
+      }
+    } catch {
+      // Fall through to coordinate fallback with Building-Parcel Snap Guard
+    }
+  }
+
   if (pool) {
     try {
+      // 1. Check GURS RPE house-number point within <= 8 m ONLY if it explicitly matches the searched house number
+      if (isHouseLookup && streetNorm && houseNorm) {
+        const rpeNear = await pool.query<{
+          ko_id: number
+          parcel_number: string
+        }>(
+          `SELECT a.ko_id, a.parcel_number
+             FROM cadastre.address_search a
+             WHERE a.centroid IS NOT NULL
+               AND ST_DWithin(a.centroid, ST_SetSRID(ST_Point($1, $2), 3794), 8)
+               AND translate(lower(COALESCE(a.street, '')), 'čšžćđ', 'cszcd') ILIKE '%' || $3 || '%'
+               AND lower(replace(COALESCE(a.house_number, ''), ' ', '')) = $4
+             ORDER BY ST_Distance(a.centroid, ST_SetSRID(ST_Point($1, $2), 3794)) ASC
+             LIMIT 1`,
+          [x, y, streetNorm, houseNorm]
+        )
+        const nearRpeHit = rpeNear.rows[0]
+        if (nearRpeHit) {
+          const res = await lookupParcelByKoSt(
+            nearRpeHit.ko_id,
+            nearRpeHit.parcel_number
+          )
+          if (res) {
+            const exactRes: ParcelLookupResult = {
+              ...res,
+              addressMatchPrecision: "exact_rpe",
+            }
+            setBoundedCache(lookupCache, key, {
+              expiresAt: Date.now() + CACHE_TTL_MS,
+              data: exactRes,
+            })
+
+            return exactRes
+          }
+        }
+      }
+
       const dbMatch = await pool.query<{
         ko_id: number
         parcel_number: string
+        has_building: boolean
       }>(
-        `SELECT p.ko_id, p.parcel_number
+        `SELECT p.ko_id, p.parcel_number,
+                EXISTS (
+                  SELECT 1 FROM cadastre.buildings b WHERE b.parcel_eid = p.eid
+                ) AS has_building
          FROM cadastre.parcels p
          WHERE p.geom IS NOT NULL
            AND (
@@ -1750,45 +1940,63 @@ export async function lookupParcelByCoords(
              OR ST_DWithin(p.geom, ST_SetSRID(ST_Point($1, $2), 3794), 15)
            )
          ORDER BY ST_Contains(p.geom, ST_SetSRID(ST_Point($1, $2), 3794)) DESC,
+                  has_building DESC,
                   ST_Distance(p.geom, ST_SetSRID(ST_Point($1, $2), 3794)) ASC
          LIMIT 1`,
         [x, y]
       )
       const hit = dbMatch.rows[0]
+
+      if (isHouseLookup && (!hit || !hit.has_building)) {
+        // Never snap to a neighboring parcel; return approximate_area so UI pans without selecting a parcel
+        return {
+          unconfirmedHouseMatch: true,
+          addressMatchPrecision: "approximate_area",
+          lon,
+          lat,
+        }
+      }
+
       if (hit) {
         const res = await lookupParcelByKoSt(hit.ko_id, hit.parcel_number)
         if (res) {
+          const finalRes: ParcelLookupResult = isHouseLookup
+            ? { ...res, addressMatchPrecision: "building_snap" }
+            : res
           setBoundedCache(lookupCache, key, {
             expiresAt: Date.now() + CACHE_TTL_MS,
-            data: res,
+            data: finalRes,
           })
 
-          return res
+          return finalRes
         }
       }
-      const bldgMatch = await pool.query<{
-        ko_id: number
-        parcel_number: string
-      }>(
-        `SELECT p.ko_id, p.parcel_number
-         FROM cadastre.buildings b
-         JOIN cadastre.parcels p ON p.eid = b.parcel_eid
-         WHERE b.geom IS NOT NULL
-           AND ST_DWithin(b.geom, ST_SetSRID(ST_Point($1, $2), 3794), 20)
-         ORDER BY ST_Distance(b.geom, ST_SetSRID(ST_Point($1, $2), 3794)) ASC
-         LIMIT 1`,
-        [x, y]
-      )
-      const bHit = bldgMatch.rows[0]
-      if (bHit) {
-        const res = await lookupParcelByKoSt(bHit.ko_id, bHit.parcel_number)
-        if (res) {
-          setBoundedCache(lookupCache, key, {
-            expiresAt: Date.now() + CACHE_TTL_MS,
-            data: res,
-          })
 
-          return res
+      if (!isHouseLookup) {
+        const bldgMatch = await pool.query<{
+          ko_id: number
+          parcel_number: string
+        }>(
+          `SELECT p.ko_id, p.parcel_number
+           FROM cadastre.buildings b
+           JOIN cadastre.parcels p ON p.eid = b.parcel_eid
+           WHERE b.geom IS NOT NULL
+             AND ST_DWithin(b.geom, ST_SetSRID(ST_Point($1, $2), 3794), 20)
+           ORDER BY ST_Distance(b.geom, ST_SetSRID(ST_Point($1, $2), 3794)) ASC
+           LIMIT 1`,
+          [x, y]
+        )
+        const bHit = bldgMatch.rows[0]
+        if (bHit) {
+          const res = await lookupParcelByKoSt(bHit.ko_id, bHit.parcel_number)
+          if (res) {
+            setBoundedCache(lookupCache, key, {
+              expiresAt: Date.now() + CACHE_TTL_MS,
+              data: res,
+            })
+
+            return res
+          }
         }
       }
     } catch {
@@ -1802,17 +2010,118 @@ export async function lookupParcelByCoords(
     `&typeNames=SI.GURS.KN:PARCELE&bbox=${encodeURIComponent(bbox)}` +
     `&srsName=EPSG:3794&count=15&outputFormat=application/json`
 
-  const rawParcels = await fetchWfsJson<RawWfsParcelFeature>(url, 4000)
+  const bldgBbox = `${String(x - 30)},${String(y - 30)},${String(x + 30)},${String(y + 30)},EPSG:3794`
+  const bldgUrl =
+    `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+    `&typeNames=SI.GURS.KN:STAVBE&bbox=${encodeURIComponent(bldgBbox)}` +
+    `&srsName=EPSG:3794&count=25&outputFormat=application/json`
+
+  const hsBbox = `${String(x - 15)},${String(y - 15)},${String(x + 15)},${String(y + 15)},EPSG:3794`
+  const hsUrl =
+    `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+    `&typeNames=SI.GURS.KN:NASLOVI_HS&bbox=${encodeURIComponent(hsBbox)}` +
+    `&srsName=EPSG:3794&count=15&outputFormat=application/json`
+
+  const [rawParcels, rawBuildings, rawNearHs] = await Promise.all([
+    fetchWfsJson<RawWfsParcelFeature>(url, 4000),
+    isHouseLookup
+      ? fetchWfsJson<RawWfsBuildingFeature>(bldgUrl, 3500)
+      : Promise.resolve([] as RawWfsBuildingFeature[]),
+    isHouseLookup && houseNorm
+      ? fetchWfsJson<RawGursNaslovHsFeature>(hsUrl, 2500)
+      : Promise.resolve([] as RawGursNaslovHsFeature[]),
+  ])
+
   const parsed = rawParcels
     .map(parseParcelFeature)
     .filter((item): item is NonNullable<typeof item> => item !== null)
 
   if (parsed.length === 0) {
+    if (isHouseLookup) {
+      return {
+        unconfirmedHouseMatch: true,
+        addressMatchPrecision: "approximate_area",
+        lon,
+        lat,
+      }
+    }
+
     return null
   }
 
-  let matched = parsed.find((item) => pointInRing(x, y, item.ringD96))
+  let matched: (typeof parsed)[number] | undefined
+  let wfsPrecision: AddressMatchPrecision | undefined
+
+  if (isHouseLookup) {
+    const bldgPoints: [number, number][] = []
+    for (const b of rawBuildings) {
+      const bp = b.properties
+      if (
+        bp &&
+        typeof bp.E_CEN === "number" &&
+        typeof bp.N_CEN === "number" &&
+        Number.isFinite(bp.E_CEN) &&
+        Number.isFinite(bp.N_CEN)
+      ) {
+        bldgPoints.push([bp.E_CEN, bp.N_CEN])
+      }
+    }
+
+    const confirmedHsPoints: [number, number][] = []
+    if (houseNorm) {
+      for (const hs of rawNearHs) {
+        const hp = hs.properties
+        if (!hp || typeof hp.E !== "number" || typeof hp.N !== "number")
+          continue
+        const hsNum =
+          hp.HS_STEVILKA !== null && hp.HS_STEVILKA !== undefined
+            ? String(hp.HS_STEVILKA).trim()
+            : ""
+        const hsAdd = hp.HS_DODATEK?.trim() ?? ""
+        const fullHs = `${hsNum}${hsAdd}`.toLowerCase()
+        if (fullHs === houseNorm && Math.hypot(hp.E - x, hp.N - y) <= 8) {
+          confirmedHsPoints.push([hp.E, hp.N])
+        }
+      }
+    }
+
+    const candidates = parsed.map((item) => ({
+      item,
+      ringD96: item.ringD96,
+      hasBuilding: bldgPoints.some(([bx, by]) =>
+        pointInRing(bx, by, item.ringD96)
+      ),
+      matchesHouseNumber: confirmedHsPoints.some(([hx, hy]) =>
+        pointInRing(hx, hy, item.ringD96)
+      ),
+    }))
+    const snapped = selectConfirmedHouseParcel(x, y, candidates, 8)
+    if (
+      !snapped.candidate ||
+      snapped.addressMatchPrecision === "approximate_area"
+    ) {
+      return {
+        unconfirmedHouseMatch: true,
+        addressMatchPrecision: "approximate_area",
+        lon,
+        lat,
+      }
+    }
+    matched = snapped.candidate.item
+    wfsPrecision = snapped.addressMatchPrecision
+  } else {
+    matched = parsed.find((item) => pointInRing(x, y, item.ringD96))
+  }
+
   if (!matched) {
+    if (isHouseLookup) {
+      return {
+        unconfirmedHouseMatch: true,
+        addressMatchPrecision: "approximate_area",
+        lon,
+        lat,
+      }
+    }
     let bestDist = 90
     for (const item of parsed) {
       const dist = Math.hypot(
@@ -1828,12 +2137,15 @@ export async function lookupParcelByCoords(
   if (!matched) return null
 
   const result = await enrichAndBuildResult(matched, [x, y], parsed)
+  const finalResult: ParcelLookupResult = wfsPrecision
+    ? { ...result, addressMatchPrecision: wfsPrecision }
+    : result
   setBoundedCache(lookupCache, key, {
     expiresAt: Date.now() + CACHE_TTL_MS,
-    data: result,
+    data: finalResult,
   })
 
-  return result
+  return finalResult
 }
 
 export async function lookupParcelByStavba(opts: {
@@ -1862,7 +2174,11 @@ export async function lookupParcelByStavba(opts: {
       )
       const hit = res.rows[0]
       if (hit) {
-        return await lookupParcelByKoSt(hit.ko_id, hit.parcel_number)
+        const resByKo = await lookupParcelByKoSt(hit.ko_id, hit.parcel_number)
+
+        return resByKo
+          ? { ...resByKo, addressMatchPrecision: "exact_rpe" }
+          : null
       }
     } catch {
       // Fall through to WFS
@@ -1927,7 +2243,9 @@ export async function lookupParcelByStavba(opts: {
       const matched =
         parsed.find((item) => pointInRing(bx!, by!, item.ringD96)) ?? parsed[0]
       if (matched) {
-        return enrichAndBuildResult(matched, [bx, by], parsed)
+        const res = await enrichAndBuildResult(matched, [bx, by], parsed)
+
+        return { ...res, addressMatchPrecision: "exact_rpe" }
       }
     }
   }
@@ -2759,9 +3077,19 @@ export async function searchGursWfsAddresses(
   const streetEsc = escapeCqlLiteral(streetPart)
   if (streetEsc.length < 2) return []
 
-  const cityFilter = cityPart
-    ? ` AND (NASELJE_NAZIV ILIKE '%${escapeCqlLiteral(cityPart)}%' OR OBCINA_NAZIV ILIKE '%${escapeCqlLiteral(cityPart)}%')`
-    : ""
+  const { postalCode, locality } = parseAddressLocality(cityPart)
+  const localityEsc = locality ? escapeCqlLiteral(locality) : ""
+  const cityFilterParts: string[] = []
+  if (localityEsc.length >= 2) {
+    cityFilterParts.push(
+      `(NASELJE_NAZIV ILIKE '%${localityEsc}%' OR OBCINA_NAZIV ILIKE '%${localityEsc}%' OR POSTNI_OKOLIS_NAZIV ILIKE '%${localityEsc}%')`
+    )
+  }
+  if (postalCode && !localityEsc) {
+    cityFilterParts.push(`POSTNI_OKOLIS_SIFRA=${postalCode}`)
+  }
+  const cityFilter =
+    cityFilterParts.length > 0 ? ` AND ${cityFilterParts.join(" AND ")}` : ""
 
   if (houseNumber) {
     const hsMatch = /^(\d+)([a-zA-Z]*)$/.exec(houseNumber)
@@ -2771,11 +3099,12 @@ export async function searchGursWfsAddresses(
       ? ` AND HS_DODATEK ILIKE '${escapeCqlLiteral(hsMatch[2])}'`
       : ""
 
+    const fetchLimit = postalCode ? Math.max(limit * 3, 15) : limit
     const cqlStreet = `ULICA_NAZIV ILIKE '%${streetEsc}%' AND HS_STEVILKA=${hsNum}${hsAdd}${cityFilter}`
     const urlStreet =
       `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
       `&typeNames=SI.GURS.KN:NASLOVI_HS&CQL_FILTER=${encodeURIComponent(cqlStreet)}` +
-      `&count=${String(limit)}&outputFormat=application/json`
+      `&count=${String(fetchLimit)}&outputFormat=application/json`
 
     let rows = await fetchWfsJson<RawGursNaslovHsFeature>(urlStreet, 3500)
     if (rows.length === 0) {
@@ -2783,14 +3112,46 @@ export async function searchGursWfsAddresses(
       const urlNaselje =
         `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
         `&typeNames=SI.GURS.KN:NASLOVI_HS&CQL_FILTER=${encodeURIComponent(cqlNaselje)}` +
-        `&count=${String(limit)}&outputFormat=application/json`
+        `&count=${String(fetchLimit)}&outputFormat=application/json`
       rows = await fetchWfsJson<RawGursNaslovHsFeature>(urlNaselje, 3500)
     }
+    if (rows.length === 0) {
+      const urlRpeHs =
+        `${GURS_RPE_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+        `&typeNames=SI.GURS.RPE:HISNE_STEVILKE&CQL_FILTER=${encodeURIComponent(cqlStreet)}` +
+        `&srsName=EPSG:3794&count=${String(fetchLimit)}&outputFormat=application/json`
+      rows = await fetchWfsJson<RawGursNaslovHsFeature>(urlRpeHs, 3500)
+    }
 
-    return rows
-      .map(mapNaslovHsFeature)
-      .filter((item): item is GursWfsAddressHit => item !== null)
-      .slice(0, limit)
+    const mapped = rows
+      .map((row) => ({
+        row,
+        hit: mapNaslovHsFeature(row),
+      }))
+      .filter(
+        (
+          entry
+        ): entry is { row: RawGursNaslovHsFeature; hit: GursWfsAddressHit } =>
+          entry.hit !== null
+      )
+
+    const targetAdd = hsMatch[2]?.toLowerCase() ?? ""
+    mapped.sort((a, b) => {
+      const aPost = String(a.row.properties?.POSTNI_OKOLIS_SIFRA ?? "").trim()
+      const bPost = String(b.row.properties?.POSTNI_OKOLIS_SIFRA ?? "").trim()
+      const aPostScore = postalCode && aPost === postalCode ? 1 : 0
+      const bPostScore = postalCode && bPost === postalCode ? 1 : 0
+      if (aPostScore !== bPostScore) return bPostScore - aPostScore
+
+      const aAdd = (a.row.properties?.HS_DODATEK ?? "").trim().toLowerCase()
+      const bAdd = (b.row.properties?.HS_DODATEK ?? "").trim().toLowerCase()
+      const aAddScore = aAdd === targetAdd ? 1 : 0
+      const bAddScore = bAdd === targetAdd ? 1 : 0
+
+      return bAddScore - aAddScore
+    })
+
+    return mapped.map((entry) => entry.hit).slice(0, limit)
   }
 
   const cqlHsStreet = `ULICA_NAZIV ILIKE '%${streetEsc}%'${cityFilter}`

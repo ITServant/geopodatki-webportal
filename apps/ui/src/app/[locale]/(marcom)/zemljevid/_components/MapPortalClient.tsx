@@ -3,6 +3,7 @@
 import {
   computeCanonicalMergedFz,
   formatBoundaryStatusLabelSl,
+  type AddressMatchPrecision,
   type InscribedRectResult,
   type ParcelSummaryV1,
   wgs84ToD96tm,
@@ -859,6 +860,8 @@ export function MapPortalClient({
   const [matchedBuildings, setMatchedBuildings] = useState<
     BuildingSummaryItem[] | null
   >(null)
+  const [addressMatchPrecision, setAddressMatchPrecision] =
+    useState<AddressMatchPrecision | null>(null)
   const [unitSelectorData, setUnitSelectorData] =
     useState<BuildingUnitsPayload | null>(null)
   const [matchedLinkedParcels, setMatchedLinkedParcels] = useState<
@@ -1254,6 +1257,10 @@ export function MapPortalClient({
         | {
             lon: number
             lat: number
+            address?: string
+            street?: string
+            housenumber?: string
+            isHouse?: boolean
             preserveLabel?: string
             suppressNotFoundError?: boolean
           }
@@ -1282,6 +1289,10 @@ export function MapPortalClient({
         } else if ("lon" in query) {
           params.set("lon", String(query.lon))
           params.set("lat", String(query.lat))
+          if (query.address) params.set("address", query.address)
+          if (query.street) params.set("street", query.street)
+          if (query.housenumber) params.set("housenumber", query.housenumber)
+          if (query.isHouse) params.set("isHouse", "1")
         } else {
           if (query.stavbaEid) params.set("stavbaEid", query.stavbaEid)
           if (query.ko !== undefined) params.set("ko", String(query.ko))
@@ -1300,10 +1311,34 @@ export function MapPortalClient({
           return null
         }
         if (seq !== lookupSeqRef.current) return null
+        const rawPayload = (await res.json()) as
+          | ParcelLookupResult
+          | {
+              unconfirmedHouseMatch: true
+              addressMatchPrecision: "approximate_area"
+              lon: number
+              lat: number
+            }
+        if (
+          "unconfirmedHouseMatch" in rawPayload &&
+          rawPayload.unconfirmedHouseMatch
+        ) {
+          setMatchedParcel(null)
+          setMatchedBuildings(null)
+          setAddressMatchPrecision("approximate_area")
+          updateActiveParcelGeo(mapRef.current, null, [], [])
+          flyToCoordinates([rawPayload.lon, rawPayload.lat], 17.5)
+          setHouseSearchError(
+            "Točne parcelne povezave za hišno številko ni bilo mogoče samodejno potrditi — kliknite ustrezno parcelo na zemljevidu."
+          )
+
+          return null
+        }
         resolvedOk = true
-        const data = (await res.json()) as ParcelLookupResult
+        const data = rawPayload as ParcelLookupResult
         setMatchedParcel(data.parcel)
         setMatchedBuildings(data.buildings)
+        setAddressMatchPrecision(data.addressMatchPrecision ?? null)
         const firstBldg = data.buildings[0]
         if (firstBldg?.stStavbe || firstBldg?.stavbaEid) {
           const bldgEid =
@@ -1512,17 +1547,23 @@ export function MapPortalClient({
             item.stavbaEid || (item.koId !== null && item.stStavbe)
           )
           try {
-            let lookupResult = await lookupAndHighlightParcel({
-              lon,
-              lat,
-              preserveLabel: item.addressLabel,
-              suppressNotFoundError: hasStavbaFallback,
-            })
-            if (!lookupResult && hasStavbaFallback) {
+            let lookupResult: ParcelLookupResult | null = hasStavbaFallback
+              ? await lookupAndHighlightParcel({
+                  stavbaEid: item.stavbaEid ?? undefined,
+                  ko: item.koId ?? undefined,
+                  stStavbe: item.stStavbe ?? undefined,
+                  preserveLabel: item.addressLabel,
+                  suppressNotFoundError: true,
+                })
+              : null
+            if (!lookupResult) {
               lookupResult = await lookupAndHighlightParcel({
-                stavbaEid: item.stavbaEid ?? undefined,
-                ko: item.koId ?? undefined,
-                stStavbe: item.stStavbe ?? undefined,
+                lon,
+                lat,
+                address: item.addressLabel,
+                street: item.street ?? undefined,
+                housenumber: item.housenumber ?? undefined,
+                isHouse: true,
                 preserveLabel: item.addressLabel,
               })
             }
@@ -1665,6 +1706,7 @@ export function MapPortalClient({
     setIsResolvingParcel(false)
     setMatchedParcel(null)
     setMatchedBuildings(null)
+    setAddressMatchPrecision(null)
     setMatchedLinkedParcels([])
     setMatchedInscribedRect(null)
     setMatchedDejanskaRaba([])
@@ -2549,6 +2591,7 @@ export function MapPortalClient({
         void lookupAndHighlightParcel({
           lon: wgsLon,
           lat: wgsLat,
+          address: init.initialQuery || undefined,
           preserveLabel: init.initialQuery || undefined,
         })
       }
@@ -3157,6 +3200,17 @@ export function MapPortalClient({
                       ? `1 stavba${matchedBuildings[0]?.yearBuilt ? ` (leto ${String(matchedBuildings[0].yearBuilt)})` : ""}`
                       : `${formatBuildingsCountSl(matchedBuildings.length)} na parceli`}
               </p>
+              {addressMatchPrecision === "approximate_area" &&
+              matchedBuildings?.length === 0 ? (
+                <p className="mt-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                  Točne parcelne povezave za hišno številko ni bilo mogoče
+                  samodejno potrditi — kliknite ustrezno parcelo na zemljevidu.
+                </p>
+              ) : addressMatchPrecision === "building_snap" ? (
+                <p className="mt-1 text-[11px] text-[var(--gp-ink-muted)]">
+                  Potrjeno na parcelo z evidentirano stavbo.
+                </p>
+              ) : null}
             </div>
           </div>
 

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 
 import {
   computeCanonicalMergedFz,
+  parseAddressLocality,
   parseTrailingHouseNumber,
   PhotonFallbackClient,
   PRIMER_PRIKAZA_PARCELS,
@@ -121,8 +122,9 @@ export async function searchAddressSuggestions(
         .toLowerCase()
         .replaceAll(/\s+/g, "")
     : null
-  const cityNorm = parsedAddress.cityPart
-    ? normalizeSlDiacritics(parsedAddress.cityPart).toLowerCase().trim()
+  const { postalCode, locality } = parseAddressLocality(parsedAddress.cityPart)
+  const localityNorm = locality
+    ? normalizeSlDiacritics(locality).toLowerCase().trim()
     : null
 
   const results: AddressSuggestion[] = []
@@ -164,17 +166,23 @@ export async function searchAddressSuggestions(
              WHERE (
                translate(lower(COALESCE(a.street, '')), 'čšžćđ', 'cszcd') ILIKE '%' || $1 || '%'
                AND lower(replace(COALESCE(a.house_number, ''), ' ', '')) = $2
-               AND ($3::text IS NULL OR a.search_normalized ILIKE '%' || $3 || '%')
+               AND ($3::text IS NULL OR a.postal_code = $3 OR a.search_normalized ILIKE '%' || $3 || '%')
+               AND ($4::text IS NULL OR a.search_normalized ILIKE '%' || $4 || '%')
              )
-                OR a.search_normalized % $4
-                OR a.search_normalized ILIKE '%' || $4 || '%'
-                OR translate(lower(a.search_text), 'čšžćđ', 'cszcd') ILIKE '%' || $4 || '%'
+                OR a.search_normalized % $5
+                OR a.search_normalized ILIKE '%' || $5 || '%'
+                OR translate(lower(a.search_text), 'čšžćđ', 'cszcd') ILIKE '%' || $5 || '%'
              ORDER BY
+               (
+                 translate(lower(COALESCE(a.street, '')), 'čšžćđ', 'cszcd') ILIKE '%' || $1 || '%'
+                 AND lower(replace(COALESCE(a.house_number, ''), ' ', '')) = $2
+                 AND ($3::text IS NULL OR a.postal_code = $3)
+               ) DESC,
                (lower(replace(COALESCE(a.house_number, ''), ' ', '')) = $2) DESC,
                (translate(lower(COALESCE(a.street, '')), 'čšžćđ', 'cszcd') LIKE $1 || '%') DESC,
-               similarity(a.search_normalized, $4) DESC
-             LIMIT $5`,
-            [streetNorm, houseNorm, cityNorm, normalized, limit]
+               similarity(a.search_normalized, $5) DESC
+             LIMIT $6`,
+            [streetNorm, houseNorm, postalCode, localityNorm, normalized, limit]
           )
         : await pool.query<{
             eid: string
@@ -272,7 +280,17 @@ export async function searchAddressSuggestions(
     }
   }
 
-  if (results.length < 3) {
+  const hasExactHouseMatch =
+    houseNorm !== null &&
+    results.some(
+      (item) =>
+        item.housenumber?.replaceAll(/\s+/g, "").toLowerCase() === houseNorm &&
+        normalizeSlDiacritics(item.street ?? "")
+          .toLowerCase()
+          .includes(streetNorm)
+    )
+
+  if (results.length < 3 || (houseNorm !== null && !hasExactHouseMatch)) {
     try {
       const wfsHits = await searchGursWfsAddresses(clean, limit)
       for (const hit of wfsHits) {
