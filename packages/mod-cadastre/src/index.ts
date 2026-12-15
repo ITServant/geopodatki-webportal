@@ -52,6 +52,11 @@ export {
   type ParcelReportWaveB,
 } from "./contracts/parcel-report-v1.js"
 export {
+  computeCanonicalMergedFz,
+  type CanonicalFzParcelInput,
+  type CanonicalFzResult,
+} from "./evaluator/canonical-fz.js"
+export {
   PARCEL_REPORT_ALGO_VERSION,
   buildCanonicalUtilityProfile,
   buildParcelReport,

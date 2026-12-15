@@ -449,6 +449,8 @@ export function buildParcelReportFromData(
       utilityDistances,
       hazardClasses,
       derivedMetrics,
+      existingFz: elaborate.geometry.existingFz,
+      elevM: input.terrain.elevM,
       slopeDeg: input.terrain.slopeDeg,
       aspect: input.terrain.aspect,
       etnMarketMedian: input.etnMarketMedian,
@@ -545,6 +547,14 @@ function isStaleCachedParcelReport(report: ParcelReportV1): boolean {
     hasRoadUtility &&
     (report.waveB?.knockoutFlags ?? []).some((f) =>
       `${f.code} ${f.labelSl}`.includes("Brez neposrednega cestnega dostopa")
+    )
+  ) {
+    return true
+  }
+
+  if (
+    report.waveB?.compositeIndices.some((c) =>
+      c.inputs.some((i) => i.earnedPts > i.weightPts)
     )
   ) {
     return true

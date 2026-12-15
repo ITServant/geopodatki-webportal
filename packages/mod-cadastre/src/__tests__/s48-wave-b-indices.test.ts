@@ -7,6 +7,7 @@ import {
   WAVE_B_PUBLISHED_FORMULAS,
   applyEtnSampleGuard,
   buildParcelReport,
+  computeCanonicalMergedFz,
   computeWaveBCompositeIndices,
   type BuildParcelReportDataInput,
 } from "../index.js"
@@ -338,8 +339,8 @@ describe("S48.1 & S48.5 — ETN n >= 5 Guard & Wave B Composite Indices", () => 
   })
 
   it("populates ParcelReportV1 with algoVersion = wave_b_v1 from SQL Wave B tables", async () => {
-    expect(PARCEL_REPORT_ALGO_VERSION).toBe("wave_b_v1")
-    expect(WAVE_B_ALGO_VERSION).toBe("wave_b_v1")
+    expect(PARCEL_REPORT_ALGO_VERSION).toBe("wave_b_v2")
+    expect(WAVE_B_ALGO_VERSION).toBe("wave_b_v2")
 
     const sql = {
       query: async <T = Record<string, unknown>>(
@@ -410,8 +411,8 @@ describe("S48.1 & S48.5 — ETN n >= 5 Guard & Wave B Composite Indices", () => 
     })
 
     const parsed = ParcelReportV1Schema.parse(report)
-    expect(parsed.algoVersion).toBe("wave_b_v1")
-    expect(parsed.waveB?.algoVersion).toBe("wave_b_v1")
+    expect(parsed.algoVersion).toBe("wave_b_v2")
+    expect(parsed.waveB?.algoVersion).toBe("wave_b_v2")
     expect(parsed.waveB?.etnMarketMedian?.medianEurM2).toBe(345.5)
     expect(parsed.waveB?.etnMarketMedian?.suppressedDueToSmallSample).toBe(
       false
@@ -420,5 +421,51 @@ describe("S48.1 & S48.5 — ETN n >= 5 Guard & Wave B Composite Indices", () => 
     expect(parsed.waveB?.lidarSolar?.estimatedRoofPvKwp).toBe(10.8)
     expect(parsed.waveB?.telecom?.ftthAvailable).toBe(true)
     expect(parsed.waveB?.compositeIndices).toHaveLength(3)
+  })
+
+  it("S64b: computes canonical merged FZ with deduplicated buildings and clamps composite sub-scores", () => {
+    const fz = computeCanonicalMergedFz([
+      {
+        areaOfficialM2: 500,
+        buildings: [{ stavbaEid: "b1", areaM2: 120 }],
+      },
+      {
+        areaOfficialM2: 500,
+        buildings: [
+          { stavbaEid: "b1", areaM2: 120 },
+          { stavbaEid: "b2", areaM2: 80 },
+        ],
+      },
+    ])
+    expect(fz.totalAreaM2).toBe(1000)
+    expect(fz.buildingFootprintM2).toBe(200)
+    expect(fz.fzPct).toBe(20)
+
+    const [gradbeni] = computeWaveBCompositeIndices({
+      areaOfficialM2: 1000,
+      boundaryStatus: "UREJENA",
+      nrpBreakdown: [
+        { nrpCode: "SSse", nrpLabel: "Stanovanja", sharePct: 100 },
+      ],
+      utilityDistances: [],
+      hazardClasses: [],
+      derivedMetrics: null,
+      existingFz: 0.2,
+      elevM: null,
+      slopeDeg: null,
+      lidarSolar: null,
+    })
+    for (const inp of gradbeni.inputs) {
+      expect(inp.earnedPts).toBeLessThanOrEqual(inp.weightPts)
+      expect(inp.earnedPts).toBeGreaterThanOrEqual(0)
+    }
+    const fzInput = gradbeni.inputs.find((i) => i.key === "fz_headroom")
+    expect(fzInput?.available).toBe(true)
+    expect(fzInput?.earnedPts).toBeGreaterThan(0)
+    const terrainInput = gradbeni.inputs.find(
+      (i) => i.key === "terrain_suitability"
+    )
+    expect(terrainInput?.available).toBe(false)
+    expect(terrainInput?.earnedPts).toBe(0)
   })
 })

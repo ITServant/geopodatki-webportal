@@ -124,7 +124,7 @@ describe("mod-ops Phase 1.5 core", () => {
       0, 9.9, 14.9, 19.9, 19.9, 39,
     ])
     expect(CREDIT_PACK_RATE_CARD.map((p) => p.amountEur)).toEqual([79, 139])
-    expect(BUSINESS_RATE_CARD.map((p) => p.amountEur)).toEqual([49, 99, 189])
+    expect(BUSINESS_RATE_CARD.map((p) => p.amountEur)).toEqual([49, 99, 199])
     expect(PREPAID_PRO_SEPA_OPTION.amountEur).toBe(249)
     expect(PREPAID_PRO_SEPA_OPTION.noteSl).toContain(
       "SEPA nakazila na račun podjetja"

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 
 import {
+  computeCanonicalMergedFz,
   parseTrailingHouseNumber,
   PhotonFallbackClient,
   PRIMER_PRIKAZA_PARCELS,
@@ -861,20 +862,9 @@ export async function getMergedFreeParcelSummary(
       }
     }
   }
-  const fzFromParcels = found.reduce(
-    (acc, s) =>
-      acc + (s.existingFz !== null ? s.existingFz * s.areaOfficialM2 : 0),
-    0
-  )
-  const fzFromRings = buildingRingsD96.reduce(
-    (acc, ring) => acc + computeRingAreaM2(ring),
-    0
-  )
-  const totalBuildingFootprint = fzFromParcels > 0 ? fzFromParcels : fzFromRings
+  const canonicalFz = computeCanonicalMergedFz(found)
   const existingFz =
-    areaOfficialM2 > 0 && totalBuildingFootprint > 0
-      ? totalBuildingFootprint / areaOfficialM2
-      : primaryRes.existingFz
+    canonicalFz.fzRatio !== null ? canonicalFz.fzRatio : primaryRes.existingFz
 
   const drWeighted = new Map<string, { label: string; areaM2: number }>()
   for (const s of found) {

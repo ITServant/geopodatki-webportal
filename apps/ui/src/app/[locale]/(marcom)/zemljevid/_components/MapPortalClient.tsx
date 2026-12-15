@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  computeCanonicalMergedFz,
   formatBoundaryStatusLabelSl,
   type InscribedRectResult,
   type ParcelSummaryV1,
@@ -162,7 +163,13 @@ interface MergedParcelItem {
   st: string
   area: number
   areaGeom?: number
+  existingFzPct?: number | null
   buildingFootprintM2?: number
+  buildings?: {
+    stavbaEid?: string | null
+    stStavbe?: string | null
+    areaM2?: number | null
+  }[]
   geometry?: GeoJsonPolygonFeature | null
 }
 
@@ -2160,10 +2167,13 @@ export function MapPortalClient({
               )
               if (!r.ok) return
               const data = (await r.json()) as ParcelLookupResult
-              const bArea = (data.buildings ?? []).reduce(
-                (acc, b) => acc + (b.areaM2 ?? 0),
-                0
-              )
+              const bArea =
+                data.existingFzPct !== null && data.existingFzPct !== undefined
+                  ? (data.existingFzPct / 100) * data.parcel.areaOfficialM2
+                  : (data.buildings ?? []).reduce(
+                      (acc, b) => acc + (b.areaM2 ?? 0),
+                      0
+                    )
               setMergedParcels((prev) => {
                 const updated = prev.map((p) =>
                   p.ko === String(koProp) && p.st === stProp
@@ -2171,6 +2181,8 @@ export function MapPortalClient({
                         ...p,
                         area: data.parcel.areaOfficialM2,
                         areaGeom: data.totalAreaGeomM2,
+                        existingFzPct: data.existingFzPct,
+                        buildings: data.buildings,
                         buildingFootprintM2: bArea,
                         geometry: data.parcelGeometry,
                       }
@@ -2215,16 +2227,21 @@ export function MapPortalClient({
               )
               if (!r.ok) return
               const data = (await r.json()) as ParcelLookupResult
-              const bArea = (data.buildings ?? []).reduce(
-                (acc, b) => acc + (b.areaM2 ?? 0),
-                0
-              )
+              const bArea =
+                data.existingFzPct !== null && data.existingFzPct !== undefined
+                  ? (data.existingFzPct / 100) * data.parcel.areaOfficialM2
+                  : (data.buildings ?? []).reduce(
+                      (acc, b) => acc + (b.areaM2 ?? 0),
+                      0
+                    )
               toggleMergedItem({
                 id: data.parcel.eid,
                 ko: String(data.parcel.koId),
                 st: data.parcel.parcelNumber,
                 area: data.parcel.areaOfficialM2,
                 areaGeom: data.totalAreaGeomM2,
+                existingFzPct: data.existingFzPct,
+                buildings: data.buildings,
                 buildingFootprintM2: bArea,
                 geometry: data.parcelGeometry,
               })
@@ -2617,15 +2634,17 @@ export function MapPortalClient({
 
   const renderInspectorContent = () => {
     if (showMergedSummary && (mergedParcels.length > 0 || isResolvingParcel)) {
-      const sumOfficial = mergedParcels.reduce((acc, p) => acc + p.area, 0)
-      const sumBuildings = mergedParcels.reduce(
-        (acc, p) => acc + (p.buildingFootprintM2 ?? 0),
-        0
+      const canonicalFz = computeCanonicalMergedFz(
+        mergedParcels.map((p) => ({
+          areaOfficialM2: p.area,
+          existingFzPct: p.existingFzPct,
+          buildingFootprintM2: p.buildingFootprintM2,
+          buildings: p.buildings,
+        }))
       )
-      const combinedFzPct =
-        sumOfficial > 0 && sumBuildings > 0
-          ? (sumBuildings / sumOfficial) * 100
-          : null
+      const sumOfficial = canonicalFz.totalAreaM2
+      const sumBuildings = canonicalFz.buildingFootprintM2
+      const combinedFzPct = canonicalFz.fzPct
 
       return (
         <div className="space-y-4">

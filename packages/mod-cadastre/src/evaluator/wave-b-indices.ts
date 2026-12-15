@@ -19,7 +19,7 @@ import type {
   ParcelReportWaveB,
 } from "../contracts/parcel-report-v1.js"
 
-export const WAVE_B_ALGO_VERSION = "wave_b_v1"
+export const WAVE_B_ALGO_VERSION = "wave_b_v2"
 export const ETN_MIN_SAMPLE_SIZE = 5
 export const ETN_SOURCE_LICENSE = "CC BY 4.0"
 export const REN_SOURCE_ATTRIBUTION = "GURS REN (CC BY 4.0)"
@@ -297,6 +297,8 @@ export interface WaveBIndicesInput {
   utilityDistances: readonly ParcelReportUtility[]
   hazardClasses: readonly ParcelReportHazardClass[]
   derivedMetrics: ParcelReportV1["derivedMetrics"]
+  existingFz?: number | null
+  elevM?: number | null
   slopeDeg?: number | null
   aspect?: string | null
   accessibility?: ParcelReportAccessibility | null
@@ -454,7 +456,11 @@ function buildIndexResult(
   score: number,
   inputs: ParcelReportCompositeIndex["inputs"]
 ): ParcelReportCompositeIndex {
-  const availableWeight = inputs
+  const clampedInputs = inputs.map((i) => ({
+    ...i,
+    earnedPts: i.available ? round1(clamp(i.earnedPts, 0, i.weightPts)) : 0,
+  }))
+  const availableWeight = clampedInputs
     .filter((i) => i.available)
     .reduce((acc, i) => acc + i.weightPts, 0)
   const coveragePct = Math.round(clamp(availableWeight, 0, 100))
@@ -467,7 +473,7 @@ function buildIndexResult(
     coveragePct,
     lowCoverageNoticeSl: coveragePct < 50 ? LOW_COVERAGE_NOTICE_SL : null,
     formulaSl,
-    inputs,
+    inputs: clampedInputs,
   }
 }
 
@@ -496,16 +502,40 @@ export function computeWaveBCompositeIndices(
   }
 
   const dm = input.derivedMetrics
-  const hasFz = dm?.fzHeadroomM2 !== null && dm?.fzHeadroomM2 !== undefined
+  const hasFzHeadroom =
+    dm?.fzHeadroomM2 !== null && dm?.fzHeadroomM2 !== undefined
+  const canonicalFz =
+    input.existingFz !== null &&
+    input.existingFz !== undefined &&
+    Number.isFinite(input.existingFz)
+      ? input.existingFz
+      : (input.existingFootprintM2 ?? 0) > 0 && input.areaOfficialM2 > 0
+        ? (input.existingFootprintM2 ?? 0) / input.areaOfficialM2
+        : null
+  const hasFz =
+    hasFzHeadroom || (canonicalFz !== null && input.areaOfficialM2 > 0)
   let fzPts = 0
   let fzRaw = "OPN FZ ni digitaliziran"
-  if (hasFz && dm?.fzHeadroomM2 !== null && dm?.fzHeadroomM2 !== undefined) {
+  if (
+    hasFzHeadroom &&
+    dm?.fzHeadroomM2 !== null &&
+    dm?.fzHeadroomM2 !== undefined
+  ) {
     const refMax = Math.max(input.areaOfficialM2 * 0.4, 1)
     fzPts =
       dm.fzHeadroomM2 <= 0
         ? 0
         : round1(clamp(dm.fzHeadroomM2 / refMax, 0, 1) * 25)
     fzRaw = `${dm.fzHeadroomM2.toFixed(1).replace(".", ",")} m² rezerve`
+  } else if (canonicalFz !== null && input.areaOfficialM2 > 0) {
+    const refFzCeiling = 0.4
+    const headroomM2 = Math.max(
+      0,
+      (refFzCeiling - canonicalFz) * input.areaOfficialM2
+    )
+    const refMax = Math.max(input.areaOfficialM2 * refFzCeiling, 1)
+    fzPts = round1(clamp(headroomM2 / refMax, 0, 1) * 25)
+    fzRaw = `Obstoječi FZ ${(canonicalFz * 100).toFixed(1).replace(".", ",")} % (ocena do 40 %)`
   }
 
   const hasEnv =
@@ -525,7 +555,11 @@ export function computeWaveBCompositeIndices(
   const hasLidar =
     input.lidarSolar?.slopeGt15Pct !== null &&
     input.lidarSolar?.slopeGt15Pct !== undefined
-  const hasSlopeDeg = input.slopeDeg !== null && input.slopeDeg !== undefined
+  const hasSlopeDeg =
+    input.slopeDeg !== null &&
+    input.slopeDeg !== undefined &&
+    Number.isFinite(input.slopeDeg) &&
+    (input.slopeDeg > 0 || (input.elevM !== null && input.elevM !== undefined))
   const hasTerrain = hasLidar || hasSlopeDeg
   let terrainPts = 0
   let terrainRaw = "Ni LiDAR / DMR podatka"
