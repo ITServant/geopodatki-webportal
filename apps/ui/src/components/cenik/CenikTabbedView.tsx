@@ -347,6 +347,14 @@ export function CenikTabbedView({
                   billingCycle === "annual"
                     ? (item.annualMonthlyEur ?? item.amountEur)
                     : item.amountEur
+                const basePlanName = item.nameSl.replace(
+                  /\s*\((mesečno|letno)\)$/i,
+                  ""
+                )
+                const planDisplayName =
+                  billingCycle === "annual"
+                    ? `${basePlanName} (letno)`
+                    : `${basePlanName} (mesečno)`
                 const b2bOrderHref = `/narocilo/b2b?plan=${item.sku}${
                   billingCycle === "annual" ? "&billing=annual" : ""
                 }`
@@ -380,7 +388,7 @@ export function CenikTabbedView({
                     ) : null}
                     <div>
                       <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
-                        {item.nameSl}
+                        {planDisplayName}
                       </h2>
                       <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
                         {formatEur(effectiveMonthlyEur)}{" "}
@@ -419,7 +427,7 @@ export function CenikTabbedView({
                           : "border border-stone-300 bg-white text-stone-900 hover:bg-stone-50"
                       }`}
                     >
-                      Izberite {item.nameSl}
+                      Izberite {planDisplayName}
                     </Link>
                   </div>
                 )

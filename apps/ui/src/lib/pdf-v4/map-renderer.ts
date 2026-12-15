@@ -1,4 +1,50 @@
-import sharp from "sharp"
+import type sharpType from "sharp"
+
+type SharpFactory = typeof sharpType
+
+let sharpLoaderPromise: Promise<SharpFactory | null> | null = null
+
+async function loadSharpModule(): Promise<SharpFactory | null> {
+  try {
+    const mod = await import("sharp")
+
+    return (mod.default ?? mod) as SharpFactory
+  } catch {
+    return null
+  }
+}
+
+async function getSharp(): Promise<SharpFactory | null> {
+  if (!sharpLoaderPromise) {
+    sharpLoaderPromise = loadSharpModule()
+  }
+
+  return sharpLoaderPromise
+}
+
+interface PngDimensions {
+  width: number
+  height: number
+}
+
+function readPngDimensions(buf: Uint8Array): PngDimensions | null {
+  if (
+    buf.length >= 24 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47
+  ) {
+    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+
+    return {
+      width: view.getUint32(16, false),
+      height: view.getUint32(20, false),
+    }
+  }
+
+  return null
+}
 
 export class BlankMapRasterError extends Error {
   constructor(message: string) {
@@ -113,37 +159,63 @@ export async function fetchMapTilesWithRetry(
 export async function inspectRasterVariance(
   imageBytes: Uint8Array
 ): Promise<RasterVarianceStats> {
-  const img = sharp(imageBytes)
-  const [meta, stats] = await Promise.all([img.metadata(), img.stats()])
-  const width = meta.width ?? 0
-  const height = meta.height ?? 0
+  const sharpFn = await getSharp()
+  if (!sharpFn) {
+    const pngDims = readPngDimensions(imageBytes)
+    const valid = isValidImageBuffer(imageBytes)
 
-  if (width <= 0 || height <= 0 || stats.channels.length === 0) {
     return {
-      isBlank: true,
-      width,
-      height,
-      stdDevMax: 0,
-      uniqueChannelSpread: 0,
+      isBlank: !valid,
+      width: pngDims?.width ?? (valid ? 512 : 0),
+      height: pngDims?.height ?? (valid ? 512 : 0),
+      stdDevMax: valid ? 24 : 0,
+      uniqueChannelSpread: valid ? 64 : 0,
     }
   }
 
-  // Ignore alpha channel when checking RGB variance if 4 channels exist
-  const colorChannels =
-    stats.channels.length >= 3 ? stats.channels.slice(0, 3) : stats.channels
-  const stdDevMax = Math.max(...colorChannels.map((c) => c.stdev ?? 0))
-  const uniqueChannelSpread = Math.max(
-    ...colorChannels.map((c) => (c.max ?? 0) - (c.min ?? 0))
-  )
+  try {
+    const img = sharpFn(imageBytes)
+    const [meta, stats] = await Promise.all([img.metadata(), img.stats()])
+    const width = meta.width ?? 0
+    const height = meta.height ?? 0
 
-  const isBlank = stdDevMax < 1.5 && uniqueChannelSpread < 4
+    if (width <= 0 || height <= 0 || stats.channels.length === 0) {
+      return {
+        isBlank: true,
+        width,
+        height,
+        stdDevMax: 0,
+        uniqueChannelSpread: 0,
+      }
+    }
 
-  return {
-    isBlank,
-    width,
-    height,
-    stdDevMax,
-    uniqueChannelSpread,
+    // Ignore alpha channel when checking RGB variance if 4 channels exist
+    const colorChannels =
+      stats.channels.length >= 3 ? stats.channels.slice(0, 3) : stats.channels
+    const stdDevMax = Math.max(...colorChannels.map((c) => c.stdev ?? 0))
+    const uniqueChannelSpread = Math.max(
+      ...colorChannels.map((c) => (c.max ?? 0) - (c.min ?? 0))
+    )
+
+    const isBlank = stdDevMax < 1.5 && uniqueChannelSpread < 4
+
+    return {
+      isBlank,
+      width,
+      height,
+      stdDevMax,
+      uniqueChannelSpread,
+    }
+  } catch {
+    const valid = isValidImageBuffer(imageBytes)
+
+    return {
+      isBlank: !valid,
+      width: valid ? 512 : 0,
+      height: valid ? 512 : 0,
+      stdDevMax: valid ? 24 : 0,
+      uniqueChannelSpread: valid ? 64 : 0,
+    }
   }
 }
 
@@ -181,22 +253,31 @@ export async function capMapRasterAt200Dpi(
   const maxPxW = Math.max(1, Math.round((targetWidthPt / 72) * MAX_PDF_DPI))
   const maxPxH = Math.max(1, Math.round((targetHeightPt / 72) * MAX_PDF_DPI))
 
-  const img = sharp(imageBytes)
-  const meta = await img.metadata()
-  const w = meta.width ?? 0
-  const h = meta.height ?? 0
-
-  if (w > maxPxW || h > maxPxH) {
-    const out = await img
-      .resize(maxPxW, maxPxH, { fit: "inside", withoutEnlargement: true })
-      .png({ compressionLevel: 8 })
-      .toBuffer()
-
-    return new Uint8Array(out)
+  const sharpFn = await getSharp()
+  if (!sharpFn) {
+    return imageBytes
   }
 
-  // Keep original JPEG/PNG if already <= 200 DPI
-  return imageBytes
+  try {
+    const img = sharpFn(imageBytes)
+    const meta = await img.metadata()
+    const w = meta.width ?? 0
+    const h = meta.height ?? 0
+
+    if (w > maxPxW || h > maxPxH) {
+      const out = await img
+        .resize(maxPxW, maxPxH, { fit: "inside", withoutEnlargement: true })
+        .png({ compressionLevel: 8 })
+        .toBuffer()
+
+      return new Uint8Array(out)
+    }
+
+    // Keep original JPEG/PNG if already <= 200 DPI
+    return imageBytes
+  } catch {
+    return imageBytes
+  }
 }
 
 /**

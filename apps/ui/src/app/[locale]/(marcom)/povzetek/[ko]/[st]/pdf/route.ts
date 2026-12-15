@@ -172,7 +172,7 @@ export async function GET(
       parcelRingD96: summary.parcelRingD96,
       buildingRingsD96: summary.buildingRingsD96,
     },
-    { drsvSummaryText, opnEupSummaryText, regimesSummaryText }
+    { drsvSummaryText, opnEupSummaryText, regimesSummaryText, parcelsParam }
   )
 
   const safeSlug = parcelNumber.replaceAll("/", "-")

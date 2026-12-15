@@ -1131,8 +1131,19 @@ export function RacunClient({
                               </div>
                               <p className="text-xs text-[var(--gp-ink-muted)]">
                                 {order.productName ?? order.sku ?? "Paket"} ·{" "}
-                                {order.paymentState} ·{" "}
-                                {formatDateTimeSI(order.createdAt)} · Plačnik:{" "}
+                                {order.paymentState === "paid"
+                                  ? "Plačano"
+                                  : order.paymentState === "pending"
+                                    ? "V obdelavi"
+                                    : order.paymentState ===
+                                        "awaiting_bank_transfer"
+                                      ? "Čaka SEPA plačilo"
+                                      : order.paymentState === "refunded"
+                                        ? "Povrnjeno"
+                                        : order.paymentState === "failed"
+                                          ? "Neuspešno"
+                                          : order.paymentState}{" "}
+                                · {formatDateTimeSI(order.createdAt)} · Plačnik:{" "}
                                 {billingLabel}
                               </p>
                             </div>

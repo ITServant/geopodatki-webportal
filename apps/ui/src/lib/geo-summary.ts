@@ -879,17 +879,20 @@ export async function getMergedFreeParcelSummary(
   const drWeighted = new Map<string, { label: string; areaM2: number }>()
   for (const s of found) {
     for (const r of s.dejanskaRaba ?? []) {
-      const key = r.label.trim()
-      const prev = drWeighted.get(key)
-      const partArea =
-        r.areaM2 > 0 ? r.areaM2 : (s.areaOfficialM2 * r.pct) / 100
-      if (prev) {
-        prev.areaM2 += partArea
-      } else {
-        drWeighted.set(key, {
-          label: key,
-          areaM2: partArea,
-        })
+      const displayLabel = r.label.trim()
+      if (displayLabel) {
+        const key = displayLabel.toLowerCase()
+        const prev = drWeighted.get(key)
+        const partArea =
+          r.areaM2 > 0 ? r.areaM2 : (s.areaOfficialM2 * r.pct) / 100
+        if (prev) {
+          prev.areaM2 += partArea
+        } else {
+          drWeighted.set(key, {
+            label: displayLabel,
+            areaM2: partArea,
+          })
+        }
       }
     }
   }

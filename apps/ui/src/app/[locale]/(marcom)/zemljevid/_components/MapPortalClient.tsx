@@ -1809,7 +1809,10 @@ export function MapPortalClient({
                 },
               })
             }
-            if (!map.getLayer(lineLyrId) && isActive) {
+            const skipZoneBorder =
+              overlay.sourceLayer === "arso_seismic" ||
+              overlay.sourceLayer === "geozs_landslide"
+            if (!skipZoneBorder && !map.getLayer(lineLyrId) && isActive) {
               map.addLayer({
                 id: lineLyrId,
                 type: "line",
@@ -1821,6 +1824,9 @@ export function MapPortalClient({
                   "line-opacity": 0.85,
                 },
               })
+            }
+            if (skipZoneBorder && map.getLayer(lineLyrId)) {
+              map.removeLayer(lineLyrId)
             }
             if (map.getLayer(fillLyrId)) {
               map.setLayoutProperty(

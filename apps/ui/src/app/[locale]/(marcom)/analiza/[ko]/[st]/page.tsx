@@ -148,24 +148,52 @@ export default async function AnalizaPage({
     sessionUserId = null
   }
 
-  const [parcelReport, consumerSegment, entitlement, spatialExtras] =
-    await Promise.all([
-      buildParcelReportFromSummary(summary),
-      loadActivePricingSegment("consumer"),
-      assertEntitlement(
-        {
-          orderId,
-          parcelKey,
-          entitlementCookie,
-          sessionUserId,
-        },
-        "analiza_web",
-        summary.eid
-      ),
-      loadParcelSpatialExtras(summary),
-    ])
+  const [
+    parcelReport,
+    consumerSegment,
+    entitlement,
+    pdfEntitlement,
+    cadEntitlement,
+    spatialExtras,
+  ] = await Promise.all([
+    buildParcelReportFromSummary(summary),
+    loadActivePricingSegment("consumer"),
+    assertEntitlement(
+      {
+        orderId,
+        parcelKey,
+        entitlementCookie,
+        sessionUserId,
+      },
+      "analiza_web",
+      summary.eid
+    ),
+    assertEntitlement(
+      {
+        orderId,
+        parcelKey,
+        entitlementCookie,
+        sessionUserId,
+      },
+      "pdf_report",
+      summary.eid
+    ),
+    assertEntitlement(
+      {
+        orderId,
+        parcelKey,
+        entitlementCookie,
+        sessionUserId,
+      },
+      "dxf",
+      summary.eid
+    ),
+    loadParcelSpatialExtras(summary),
+  ])
   const analysis = parcelReport.legacyReport
   const unlocked = entitlement.allowed
+  const pdfUnlocked = pdfEntitlement.allowed
+  const cadUnlocked = cadEntitlement.allowed
 
   const priceBySku = new Map(
     consumerSegment.map((item) => [item.sku, item.amountEur])
@@ -198,7 +226,7 @@ export default async function AnalizaPage({
     },
     {
       sku: "bundle_deep_opn",
-      title: "Celosten paket z globinskim OPN",
+      title: "Celoten paket z globinskim OPN",
       price: priceBySku.get("bundle_deep_opn") ?? 39,
       desc: hasDeepOpnCoverage
         ? "Vključuje verificirana določila odloka OPN in EUP, DRSV nevarnosti ter DXF in GPKG."
@@ -278,33 +306,55 @@ export default async function AnalizaPage({
                 Prenosi poročila in CAD/GIS datotek
               </h2>
               <div className="mt-3 flex flex-wrap gap-3">
-                <a
-                  href={`/analiza/${String(summary.koId)}/${primarySlug}/dokument.pdf${baseDownloadQuery}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
-                >
-                  <FileDown className="h-4 w-4" aria-hidden="true" />
-                  Poročilo o nepremičnini (PDF)
-                </a>
-                <a
-                  href={`/analiza/${String(summary.koId)}/${primarySlug}/skica.dxf${dxfDownloadQuery}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
-                >
-                  <FileDown className="h-4 w-4" aria-hidden="true" />
-                  DXF (EPSG:3794 · 100 m pas)
-                </a>
-                <a
-                  href={`/analiza/${String(summary.koId)}/${primarySlug}/skica.gpkg${baseDownloadQuery}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
-                >
-                  <FileDown className="h-4 w-4" aria-hidden="true" />
-                  GeoPackage (.gpkg)
-                </a>
+                {pdfUnlocked ? (
+                  <a
+                    href={`/analiza/${String(summary.koId)}/${primarySlug}/dokument.pdf${baseDownloadQuery}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
+                  >
+                    <FileDown className="h-4 w-4" aria-hidden="true" />
+                    Poročilo o nepremičnini (PDF)
+                  </a>
+                ) : (
+                  <Link
+                    href={`/cenik/zasebniki?sku=bundle_pdf_dxf&ko=${String(summary.koId)}&st=${primarySlug}`}
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink-muted)] hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
+                  >
+                    <Lock className="h-4 w-4" aria-hidden="true" />
+                    Poročilo o nepremičnini (PDF · nadgradnja paketa)
+                  </Link>
+                )}
+                {cadUnlocked ? (
+                  <>
+                    <a
+                      href={`/analiza/${String(summary.koId)}/${primarySlug}/skica.dxf${dxfDownloadQuery}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
+                    >
+                      <FileDown className="h-4 w-4" aria-hidden="true" />
+                      DXF (EPSG:3794 · 100 m pas)
+                    </a>
+                    <a
+                      href={`/analiza/${String(summary.koId)}/${primarySlug}/skica.gpkg${baseDownloadQuery}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
+                    >
+                      <FileDown className="h-4 w-4" aria-hidden="true" />
+                      GeoPackage (.gpkg)
+                    </a>
+                  </>
+                ) : (
+                  <Link
+                    href={`/cenik/zasebniki?sku=bundle_pdf_dxf&ko=${String(summary.koId)}&st=${primarySlug}`}
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink-muted)] hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
+                  >
+                    <Lock className="h-4 w-4" aria-hidden="true" />
+                    DXF / GeoPackage (nadgradnja paketa)
+                  </Link>
+                )}
                 {entitlementCookie ? <ResetBetaButton /> : null}
               </div>
             </section>
@@ -628,6 +678,13 @@ export default async function AnalizaPage({
                     label: string
                     detail: string | null
                   }[] = []
+                  if (spatialExtras.seismicZone) {
+                    regimeFallbacks.push({
+                      key: "arso-seismic-pga",
+                      label: `Potresna nevarnost (Eurocode 8 · ARSO/ESHM20): ag = ${formatDecimalSI(spatialExtras.seismicZone.pgaG, 3)} g`,
+                      detail: spatialExtras.seismicZone.labelSl,
+                    })
+                  }
                   if (
                     spatialExtras.drsvHazards.length === 0 &&
                     summary.regimes
@@ -682,6 +739,26 @@ export default async function AnalizaPage({
                   if (spatialExtras.drsvHazards.length > 0) {
                     return (
                       <ul className="space-y-2 text-xs">
+                        {spatialExtras.seismicZone ? (
+                          <li className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-[var(--gp-ink)]">
+                                Potresna nevarnost (Eurocode 8 · ARSO/ESHM20)
+                              </span>
+                              <span className="gp-num font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                                ag ={" "}
+                                {formatDecimalSI(
+                                  spatialExtras.seismicZone.pgaG,
+                                  3
+                                )}{" "}
+                                g
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[var(--gp-ink-muted)]">
+                              {spatialExtras.seismicZone.labelSl}
+                            </p>
+                          </li>
+                        ) : null}
                         {spatialExtras.drsvHazards.map((h) => (
                           <li
                             key={`${h.serviceLayerKey}-${h.sourceObjectId}`}
@@ -1008,20 +1085,30 @@ export default async function AnalizaPage({
                           ) : null}
                         </div>
                         <p className="gp-num font-mono text-[var(--gp-ink)]">
-                          <strong>
-                            {formatDecimalSI(
-                              parcelReport.waveB.utilityConnectionBand
-                                .totalMinEur,
-                              0
-                            )}{" "}
-                            € –{" "}
-                            {formatDecimalSI(
-                              parcelReport.waveB.utilityConnectionBand
-                                .totalMaxEur,
-                              0
-                            )}{" "}
-                            €
-                          </strong>
+                          {parcelReport.waveB.utilityConnectionBand
+                            .totalMinEur === 0 &&
+                          parcelReport.waveB.utilityConnectionBand
+                            .totalMaxEur === 0 ? (
+                            <span className="font-sans text-[var(--gp-ink-muted)]">
+                              Ni ocene (obstoječi priključki ali manjkajoči
+                              podatki)
+                            </span>
+                          ) : (
+                            <strong>
+                              {formatDecimalSI(
+                                parcelReport.waveB.utilityConnectionBand
+                                  .totalMinEur,
+                                0
+                              )}{" "}
+                              € –{" "}
+                              {formatDecimalSI(
+                                parcelReport.waveB.utilityConnectionBand
+                                  .totalMaxEur,
+                                0
+                              )}{" "}
+                              €
+                            </strong>
+                          )}
                         </p>
                         <p className="text-[11px] text-[var(--gp-ink-muted)]">
                           {
@@ -1109,11 +1196,14 @@ export default async function AnalizaPage({
                                 {parcelReport.waveB.valuationRen.labelSl}:
                               </strong>{" "}
                               {parcelReport.waveB.valuationRen
-                                .generalizedValueEur !== null
+                                .generalizedValueEur !== null &&
+                              parcelReport.waveB.valuationRen
+                                .generalizedValueEur > 0
                                 ? `${formatDecimalSI(parcelReport.waveB.valuationRen.generalizedValueEur, 0)} €`
-                                : "—"}
+                                : "Ni zabeleženih primerljivih poslov v zadnjih 2 letih"}
                               {parcelReport.waveB.valuationRen.valueEurM2 !==
-                              null
+                                null &&
+                              parcelReport.waveB.valuationRen.valueEurM2 > 0
                                 ? ` (${formatDecimalSI(parcelReport.waveB.valuationRen.valueEurM2, 0)} €/m²)`
                                 : ""}{" "}
                               ·{" "}
@@ -1127,9 +1217,10 @@ export default async function AnalizaPage({
                       ) : (
                         <p className="gp-num mt-1 font-mono text-[var(--gp-ink)]">
                           {parcelReport.waveB.etnMarketMedian.medianEurM2 !==
-                          null
+                            null &&
+                          parcelReport.waveB.etnMarketMedian.medianEurM2 > 0
                             ? `${formatDecimalSI(parcelReport.waveB.etnMarketMedian.medianEurM2, 0)} €/m²`
-                            : "—"}{" "}
+                            : "Ni zabeleženih primerljivih poslov v zadnjih 2 letih"}{" "}
                           (n = {parcelReport.waveB.etnMarketMedian.sampleCount})
                           · {parcelReport.waveB.etnMarketMedian.sourceLicense}
                         </p>
@@ -1141,10 +1232,14 @@ export default async function AnalizaPage({
                         </p>
                         <p className="gp-num font-mono text-[var(--gp-ink-muted)]">
                           {parcelReport.waveB.valuationRen
-                            .generalizedValueEur !== null
+                            .generalizedValueEur !== null &&
+                          parcelReport.waveB.valuationRen.generalizedValueEur >
+                            0
                             ? `${formatDecimalSI(parcelReport.waveB.valuationRen.generalizedValueEur, 0)} €`
-                            : "—"}
-                          {parcelReport.waveB.valuationRen.valueEurM2 !== null
+                            : "Ni zabeleženih primerljivih poslov v zadnjih 2 letih"}
+                          {parcelReport.waveB.valuationRen.valueEurM2 !==
+                            null &&
+                          parcelReport.waveB.valuationRen.valueEurM2 > 0
                             ? ` (${formatDecimalSI(parcelReport.waveB.valuationRen.valueEurM2, 0)} €/m²)`
                             : ""}
                           {parcelReport.waveB.valuationRen.valuationZone
@@ -1211,7 +1306,7 @@ export default async function AnalizaPage({
                       </div>
                     ) : (
                       <p className="mt-1 text-[var(--gp-ink-muted)]">
-                        Izohrone še niso izračunane
+                        Podatek še ni izračunan
                       </p>
                     )}
                   </div>
@@ -1243,7 +1338,7 @@ export default async function AnalizaPage({
 
                   <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs">
                     <p className="font-semibold text-[var(--gp-ink)]">
-                      AKOS optično omrežje (FTTH)
+                      AKOS optična omrežja (FTTH)
                     </p>
                     {parcelReport.waveB.telecom ? (
                       <p className="gp-num mt-1 text-[var(--gp-ink-muted)]">
@@ -1253,7 +1348,7 @@ export default async function AnalizaPage({
                       </p>
                     ) : (
                       <p className="mt-1 text-[var(--gp-ink-muted)]">
-                        AKOS podatek ni na voljo
+                        Podatki AKOS niso na voljo
                       </p>
                     )}
                   </div>

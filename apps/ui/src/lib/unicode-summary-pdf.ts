@@ -276,6 +276,7 @@ export interface UnicodeSummaryPdfExtras {
   drsvSummaryText?: string
   opnEupSummaryText?: string
   regimesSummaryText?: string
+  parcelsParam?: string | null
   branding?: PdfWhiteLabelBranding | null
 }
 
@@ -582,7 +583,12 @@ export async function buildUnicodeSummaryPdf(
     input.linkedParcels && input.linkedParcels.length > 0
       ? input.linkedParcels[0]!.parcelNumber
       : input.parcelNumber.split("+", 1)[0]!.trim()
-  const ctaUrl = `https://geopodatki.si/analiza/${String(input.koId)}/${encodeURIComponent(primaryParcelForUrl.replaceAll("/", "-"))}`
+  const resolvedParcelsParam =
+    extras?.parcelsParam?.trim() ||
+    (input.linkedParcels && input.linkedParcels.length > 1
+      ? input.linkedParcels.map((lp) => lp.parcelNumber).join(",")
+      : "")
+  const ctaUrl = `https://geopodatki.si/analiza/${String(input.koId)}/${encodeURIComponent(primaryParcelForUrl.replaceAll("/", "-"))}${resolvedParcelsParam ? `?parcels=${encodeURIComponent(resolvedParcelsParam)}` : ""}`
   const drawSectionBlock = (
     block: { heading: string; lines: string[] },
     x: number,

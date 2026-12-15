@@ -581,8 +581,9 @@ export async function POST(req: NextRequest) {
         `INSERT INTO ops.order_ext (
            order_id, parent_order_id, user_id, parcel_eid, tax_regime, payment_method, payment_state,
            price_version_id, acquisition, company_id, billing_company_id, billing_snapshot_json,
-           deep_opn_applied, is_test_mode, paid_at, proforma_status, promo_code_id, promo_code
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18)`,
+           deep_opn_applied, is_test_mode, paid_at, proforma_status, promo_code_id, promo_code,
+           subscription_status
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18, $19)`,
         [
           orderId,
           parentOrderId,
@@ -602,6 +603,9 @@ export async function POST(req: NextRequest) {
           isZeroEurPromo ? "not_applicable" : null,
           appliedPromo?.promoCodeId ?? null,
           appliedPromo?.code ?? null,
+          isZeroEurPromo && catalogItem.segment === "business"
+            ? "active"
+            : null,
         ]
       )
     } catch (err) {

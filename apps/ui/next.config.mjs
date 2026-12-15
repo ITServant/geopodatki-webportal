@@ -27,6 +27,13 @@ const nextConfig = {
     ignoreBuildErrors: true,
   },
   transpilePackages: ["@repo/design-system", "@itservant/mod-admin-ui"],
+  outputFileTracingIncludes: {
+    "/**": [
+      "../../node_modules/.pnpm/@img+sharp-linux-x64@*/node_modules/@img/sharp-linux-x64/**",
+      "../../node_modules/.pnpm/@img+sharp-libvips-linux-x64@*/node_modules/@img/sharp-libvips-linux-x64/**",
+      "../../node_modules/.pnpm/sharp@*/node_modules/sharp/**",
+    ],
+  },
   serverExternalPackages: [
     "sharp",
     "pino",

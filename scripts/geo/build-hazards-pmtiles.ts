@@ -427,7 +427,31 @@ async function main() {
     },
     {
       layer: "arso_seismic",
-      sql: `SELECT label_sl AS label, severity_rank AS severity, ST_AsGeoJSON(ST_SimplifyPreserveTopology(ST_Transform(geom, 4326), 0.00005)) AS gj FROM cadastre.arso_seismic`,
+      sql: `SELECT
+              CASE severity_rank
+                WHEN 1 THEN 'Potresna nevarnost: nizka (PGA < 0,125 g)'
+                WHEN 2 THEN 'Potresna nevarnost: zmerna (PGA 0,125–0,20 g)'
+                WHEN 3 THEN 'Potresna nevarnost: srednja (PGA 0,20–0,25 g)'
+                ELSE 'Potresna nevarnost: visoka (PGA >= 0,25 g)'
+              END AS label,
+              severity_rank AS severity,
+              ST_AsGeoJSON(
+                ST_SimplifyPreserveTopology(
+                  ST_Transform(
+                    ST_MakeValid(
+                      ST_ChaikinSmoothing(
+                        ST_MakeValid(ST_UnaryUnion(ST_Collect(ST_SnapToGrid(geom, 0.5)))),
+                        2,
+                        false
+                      )
+                    ),
+                    4326
+                  ),
+                  0.0001
+                )
+              ) AS gj
+            FROM cadastre.arso_seismic
+            GROUP BY severity_rank`,
     },
     {
       layer: "zces2_road_corridors",

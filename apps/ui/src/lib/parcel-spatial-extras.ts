@@ -19,6 +19,11 @@ export interface ParcelSpatialExtras {
   uradniListRef: string | null
   isCityMunicipality: boolean
   hasDeepOpnCoverage: boolean
+  seismicZone: null | {
+    pgaG: number
+    labelSl: string
+    severityRank: number
+  }
   opnParameters: null | {
     fzMax?: OpnParamScalar
     fiMax?: OpnParamScalar
@@ -91,7 +96,7 @@ export async function loadParcelSpatialExtras(
       }
     : null
 
-  const [drsvResult, opnResult] = await Promise.all([
+  const [drsvResult, opnResult, seismicResult] = await Promise.all([
     (async () => {
       if (
         !geoSql ||
@@ -151,6 +156,33 @@ export async function loadParcelSpatialExtras(
         return null
       }
     })(),
+    (async () => {
+      if (!geoSql) return null
+      try {
+        const res = await geoSql.query<{
+          pga_g: number
+          label_sl: string
+          severity_rank: number
+        }>(
+          `SELECT pga_g, label_sl, severity_rank
+           FROM cadastre.arso_seismic
+           WHERE ST_Intersects(geom, ST_SetSRID(ST_Point($1, $2), 3794))
+           ORDER BY severity_rank DESC, pga_g DESC
+           LIMIT 1`,
+          centroidD96TM
+        )
+        const row = res.rows[0]
+        if (!row || !Number.isFinite(Number(row.pga_g))) return null
+
+        return {
+          pgaG: Number(row.pga_g),
+          labelSl: row.label_sl,
+          severityRank: Number(row.severity_rank) || 1,
+        }
+      } catch {
+        return null
+      }
+    })(),
   ])
 
   const opnArticles = opnResult?.decreeArticles ?? []
@@ -164,6 +196,7 @@ export async function loadParcelSpatialExtras(
     uradniListRef: opnResult?.uradniListRef ?? null,
     isCityMunicipality: opnResult?.isCityMunicipality ?? false,
     hasDeepOpnCoverage: opnResult?.hasDeepOpnCoverage ?? false,
+    seismicZone: seismicResult,
     opnParameters: extractOpnParameters(opnArticles),
   }
 }
