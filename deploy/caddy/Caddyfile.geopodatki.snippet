@@ -1,0 +1,48 @@
+# OPNsense Caddy v2 Edge Maintenance & Zero-502 Fallback Snippet for geopodatki.si
+#
+# Place `maintenance.html` at `/usr/local/etc/caddy/geopodatki-maintenance.html`
+# (or update `root *` below to match your OPNsense Caddy static directory).
+#
+# Behavior:
+# 1. Optional manual maintenance flag: touch `/var/db/caddy/geopodatki-maintenance.flag`
+#    to serve `maintenance.html` with HTTP 503 + `Retry-After: 120` while keeping
+#    `/api/health` reachable for monitoring.
+# 2. Automatic `handle_errors` fallback: if the Coolify Next.js upstream returns
+#    502, 503, or 504 (e.g. during container restart/redeploy), Caddy serves
+#    `maintenance.html` with HTTP 503 + `Retry-After: 120` instead of a raw 502 page.
+
+geopodatki.si {
+	# Optional manual edge maintenance flag (remove flag file to resume)
+	@maintenance {
+		file /var/db/caddy/geopodatki-maintenance.flag
+		not path /api/health /api/health/*
+	}
+	handle @maintenance {
+		root * /usr/local/etc/caddy
+		rewrite * /geopodatki-maintenance.html
+		header Retry-After "120"
+		header Cache-Control "no-store, max-age=0"
+		file_server {
+			status 503
+		}
+	}
+
+	reverse_proxy 192.168.200.242:3000 {
+		health_uri /api/health
+		health_interval 10s
+		health_timeout 3s
+	}
+
+	handle_errors {
+		@upstream_down expression `{http.error.status_code} in [502, 503, 504]`
+		handle @upstream_down {
+			root * /usr/local/etc/caddy
+			rewrite * /geopodatki-maintenance.html
+			header Retry-After "120"
+			header Cache-Control "no-store, max-age=0"
+			file_server {
+				status 503
+			}
+		}
+	}
+}

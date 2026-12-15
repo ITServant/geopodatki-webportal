@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="sl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Vzdrževanje sistema | geopodatki.si</title>
+  <style>
+    :root {
+      --gp-bg: #f7f6f2;
+      --gp-surface: #ffffff;
+      --gp-surface-muted: #f1efe9;
+      --gp-ink: #14181f;
+      --gp-ink-muted: #525b68;
+      --gp-line: #e2dfd6;
+      --gp-accent: #0f766e;
+      --gp-accent-contrast: #ffffff;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --gp-bg: #0f1318;
+        --gp-surface: #171c23;
+        --gp-surface-muted: #1e252e;
+        --gp-ink: #f3f4f6;
+        --gp-ink-muted: #9ca3af;
+        --gp-line: #2a323d;
+        --gp-accent: #14b8a6;
+        --gp-accent-contrast: #062420;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--gp-bg);
+      color: var(--gp-ink);
+    }
+    .card {
+      width: 100%;
+      max-width: 560px;
+      background: var(--gp-surface);
+      border: 1px solid var(--gp-line);
+      border-radius: 24px;
+      padding: 36px 32px;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+      margin-bottom: 20px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(245, 158, 11, 0.14);
+      color: #b45309;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      margin-bottom: 16px;
+    }
+    @media (prefers-color-scheme: dark) {
+      .badge { color: #fcd34d; }
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f59e0b;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: 24px;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+    p {
+      margin: 0 0 20px;
+      font-size: 15px;
+      line-height: 1.6;
+      color: var(--gp-ink-muted);
+    }
+    .note {
+      background: var(--gp-surface-muted);
+      border: 1px solid var(--gp-line);
+      border-radius: 14px;
+      padding: 12px 16px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--gp-ink-muted);
+      text-align: left;
+      margin-bottom: 24px;
+    }
+    .note strong { color: var(--gp-ink); }
+    button {
+      appearance: none;
+      border: 0;
+      border-radius: 999px;
+      background: var(--gp-accent);
+      color: var(--gp-accent-contrast);
+      font-weight: 600;
+      font-size: 14px;
+      padding: 12px 24px;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.92; }
+    footer {
+      margin-top: 20px;
+      font-size: 12px;
+      color: var(--gp-ink-muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="2" y="2" width="20" height="20" rx="6" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-width="1.6" />
+        <path d="M7 15.5L10.5 9L14 13L17 8.5" stroke="#0f766e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <span>geopodatki.si</span>
+    </div>
+    <br />
+    <div class="badge"><span class="dot" aria-hidden="true"></span>Načrtovano vzdrževanje sistema</div>
+    <h1>Portal se posodablja</h1>
+    <p>
+      Trenutno poteka kratka posodobitev strežniške infrastrukture ali prostorskih slojev.
+      Storitev bo znova na voljo v nekaj minutah.
+    </p>
+    <div class="note">
+      <strong>Status:</strong> Vaši obstoječi podatki, izdelana poročila in naročila so varno shranjeni.
+    </div>
+    <button type="button" onclick="window.location.reload()">Poskusi znova</button>
+  </main>
+  <footer>geopodatki.si · Prostorski podatki in analize parcel</footer>
+</body>
+</html>

@@ -8,6 +8,7 @@ import { basicAuth } from "@/lib/proxies/basicAuth"
 import { disabledModulesProxy } from "@/lib/proxies/disabledModules"
 import { dynamicRewrite } from "@/lib/proxies/dynamicRewrite"
 import { httpsRedirect } from "@/lib/proxies/httpsRedirect"
+import { maintenanceProxy } from "@/lib/proxies/maintenance"
 import { redirectsProxy } from "@/lib/proxies/redirects"
 import { withSecurityHeaders } from "@/lib/proxies/securityHeaders"
 
@@ -96,6 +97,7 @@ function normalizeSubparcelSlash(req: NextRequest): NextResponse | null {
 const proxies: ((
   req: NextRequest
 ) => NextResponse | null | Promise<NextResponse | null>)[] = [
+  maintenanceProxy,
   basicAuth,
   httpsRedirect,
   normalizeSubparcelSlash,
@@ -113,6 +115,9 @@ export default async function proxy(req: NextRequest) {
   for (const runProxy of proxies) {
     response = await runProxy(req)
     if (response) break
+  }
+  if (!response && req.nextUrl.pathname.startsWith("/api/")) {
+    response = NextResponse.next()
   }
   response ??= intlProxy(req)
 
@@ -132,6 +137,10 @@ export const config = {
     // Set a cookie to remember the previous locale for
     // all requests that have a locale prefix
     `/(sl)/:path*`,
+
+    // Match /API/checkout so CHECKOUT_PAUSED / MAINTENANCE_MODE can intercept it
+    "/api/checkout",
+    "/api/checkout/:path*",
 
     // Skip all paths that should not be internationalized
 

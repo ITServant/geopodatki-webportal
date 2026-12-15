@@ -788,6 +788,8 @@ export function MapPortalClient({
   const [extraLayersOpen, setExtraLayersOpen] = useState(false)
   const extraLayersRef = useRef<HTMLDivElement | null>(null)
   const [mergeMode, setMergeMode] = useState(false)
+  const [pmtilesFallbackActive, setPmtilesFallbackActive] = useState(false)
+  const [overlayUpstreamError, setOverlayUpstreamError] = useState(false)
 
   useEffect(() => {
     if (!extraLayersOpen) return
@@ -1764,10 +1766,23 @@ export function MapPortalClient({
     if (!map) return
 
     let cancelled = false
+    const probeController = new AbortController()
     const syncDrsvLayers = async () => {
       if (!map.isStyleLoaded()) return
-      const anyActive = DRSV_OVERLAYS.some((o) => activeDrsvOverlays[o.id])
-      const useVectorPmtiles = anyActive ? await checkHazardsPmtiles() : false
+      const activeOverlays = DRSV_OVERLAYS.filter(
+        (o) => activeDrsvOverlays[o.id]
+      )
+      const anyActive = activeOverlays.length > 0
+      const useVectorPmtiles =
+        anyActive && !pmtilesFallbackActive
+          ? await checkHazardsPmtiles()
+          : false
+      if (!useVectorPmtiles && anyActive && !pmtilesFallbackActive) {
+        setPmtilesFallbackActive(true)
+      }
+      if (!anyActive) {
+        setOverlayUpstreamError(false)
+      }
       if (!cancelled && map.isStyleLoaded()) {
         if (useVectorPmtiles && !map.getSource("hazards-pmtiles")) {
           map.addSource("hazards-pmtiles", {
@@ -1778,10 +1793,10 @@ export function MapPortalClient({
 
         for (const overlay of DRSV_OVERLAYS) {
           const isActive = activeDrsvOverlays[overlay.id]
+          const fillLyrId = `drsv-${overlay.id}-fill`
+          const lineLyrId = `drsv-${overlay.id}-line`
 
           if (useVectorPmtiles && map.getSource("hazards-pmtiles")) {
-            const fillLyrId = `drsv-${overlay.id}-fill`
-            const lineLyrId = `drsv-${overlay.id}-line`
             if (!map.getLayer(fillLyrId) && isActive) {
               map.addLayer({
                 id: fillLyrId,
@@ -1824,6 +1839,13 @@ export function MapPortalClient({
             continue
           }
 
+          if (map.getLayer(fillLyrId)) {
+            map.setLayoutProperty(fillLyrId, "visibility", "none")
+          }
+          if (map.getLayer(lineLyrId)) {
+            map.setLayoutProperty(lineLyrId, "visibility", "none")
+          }
+
           const rasterSrcId = `drsv-${overlay.id}-src`
           const rasterLyrId = `drsv-${overlay.id}-lyr`
 
@@ -1850,6 +1872,24 @@ export function MapPortalClient({
             )
           }
         }
+
+        if (!useVectorPmtiles && activeOverlays[0]) {
+          try {
+            const probeRes = await fetch(
+              `/api/layers/overlay?layer=${encodeURIComponent(activeOverlays[0].sourceLayer)}&bbox=1600000,5750000,1620000,5770000&width=128&height=128`,
+              { signal: probeController.signal }
+            )
+            if (!cancelled) {
+              setOverlayUpstreamError(
+                probeRes.headers.get("x-overlay-status") === "upstream-error"
+              )
+            }
+          } catch {
+            if (!cancelled) {
+              setOverlayUpstreamError(true)
+            }
+          }
+        }
       }
     }
 
@@ -1861,9 +1901,10 @@ export function MapPortalClient({
 
     return () => {
       cancelled = true
+      probeController.abort()
       map.off("styledata", onStyleData)
     }
-  }, [activeDrsvOverlays, mapRuntime, mapMode])
+  }, [activeDrsvOverlays, mapRuntime, mapMode, pmtilesFallbackActive])
 
   useEffect(() => {
     const container = mapContainerRef.current
@@ -1886,8 +1927,15 @@ export function MapPortalClient({
           : { bounds: SLOVENIA_BOUNDS, fitBoundsOptions: { padding: 28 } }),
     })
 
-    map.on("error", () => {
-      // Keep interactive fallback canvas resilient
+    map.on("error", (ev: unknown) => {
+      const errEv = ev as { sourceId?: string; error?: { message?: string } }
+      if (
+        errEv?.sourceId === "hazards-pmtiles" ||
+        errEv?.error?.message?.includes("hazards.pmtiles")
+      ) {
+        hazardsPmtilesAvailable = false
+        setPmtilesFallbackActive(true)
+      }
     })
     let viewportTimer: ReturnType<typeof setTimeout> | null = null
     let viewportAbort: AbortController | null = null
@@ -4091,6 +4139,36 @@ export function MapPortalClient({
                     Kliknite sosednje parcele za združitev (
                     {String(mergedParcels.length)}/5)
                   </span>
+                </div>
+              ) : null}
+
+              {pmtilesFallbackActive &&
+              DRSV_OVERLAYS.some((o) => activeDrsvOverlays[o.id]) ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="gp-map-overlay inline-flex items-center gap-2 rounded-full border border-amber-500/40 bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-medium text-[var(--gp-ink)] shadow-sm backdrop-blur-md"
+                >
+                  <span
+                    className="h-2 w-2 rounded-full bg-amber-500"
+                    aria-hidden="true"
+                  />
+                  Vektorski sloji začasno preklopili na rezervni vir
+                </div>
+              ) : null}
+
+              {overlayUpstreamError &&
+              DRSV_OVERLAYS.some((o) => activeDrsvOverlays[o.id]) ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="gp-map-overlay inline-flex items-center gap-2 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-medium text-[var(--gp-ink-muted)] shadow-sm backdrop-blur-md"
+                >
+                  <span
+                    className="h-2 w-2 rounded-full bg-[var(--gp-ink-muted)]"
+                    aria-hidden="true"
+                  />
+                  Izbrani zunanji sloj je trenutno nedosegljiv
                 </div>
               ) : null}
 
