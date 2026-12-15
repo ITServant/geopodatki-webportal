@@ -423,6 +423,7 @@ interface RawStavbeParcelFeature {
     ST_PARCELE?: string | null
     ST_STAVBE?: GeoFeatureId | null
     KO_ID?: number | null
+    POVRSINA?: number | null
   }
 }
 
@@ -2148,17 +2149,115 @@ export async function lookupParcelByCoords(
   return finalResult
 }
 
+async function appendExtraLinkedParcels(
+  primaryRes: ParcelLookupResult,
+  extraRefs: { koId: number; parcelNumber: string }[]
+): Promise<ParcelLookupResult> {
+  if (extraRefs.length === 0) return primaryRes
+
+  const existingKeys = new Set(
+    primaryRes.linkedParcels.map(
+      (lp) => `${String(lp.koId)}|${lp.parcelNumber}`
+    )
+  )
+  existingKeys.add(
+    `${String(primaryRes.parcel.koId)}|${primaryRes.parcel.parcelNumber}`
+  )
+
+  const missing = extraRefs
+    .filter(
+      (ref) => !existingKeys.has(`${String(ref.koId)}|${ref.parcelNumber}`)
+    )
+    .slice(0, 10)
+  if (missing.length === 0) return primaryRes
+
+  const extraResults = await Promise.all(
+    missing.map(async (ref) => {
+      try {
+        return await lookupParcelByKoSt(ref.koId, ref.parcelNumber)
+      } catch {
+        return null
+      }
+    })
+  )
+
+  const mergedLinked = [...primaryRes.linkedParcels]
+  for (const extra of extraResults) {
+    if (!extra?.parcelGeometry) continue
+    const key = `${String(extra.parcel.koId)}|${extra.parcel.parcelNumber}`
+    if (existingKeys.has(key)) continue
+    existingKeys.add(key)
+    mergedLinked.push({
+      eid: extra.parcel.eid,
+      koId: extra.parcel.koId,
+      koName: extra.parcel.koName,
+      parcelNumber: extra.parcel.parcelNumber,
+      areaOfficialM2: extra.parcel.areaOfficialM2,
+      boundaryStatus: extra.parcel.boundaryStatus,
+      geometry: extra.parcelGeometry,
+      ringD96: extra.parcelRingD96 ?? [],
+    })
+  }
+
+  return {
+    ...primaryRes,
+    linkedParcels: mergedLinked,
+  }
+}
+
 export async function lookupParcelByStavba(opts: {
   stavbaEid?: string | null
   koId?: number | null
   stStavbe?: string | null
 }): Promise<ParcelLookupResult | null> {
+  const stavbaEid = opts.stavbaEid?.trim() || null
+  const koId =
+    opts.koId !== null &&
+    opts.koId !== undefined &&
+    Number.isSafeInteger(opts.koId)
+      ? opts.koId
+      : null
+  const stStavbe = opts.stStavbe?.trim() || null
+
   const pool = getGeoPool()
   if (pool) {
     try {
-      const stavbaEid = opts.stavbaEid?.trim()
-      const koId = opts.koId
-      const stNum = opts.stStavbe ? Number(opts.stStavbe) : null
+      const bpRes = await pool.query<{
+        ko_id: number
+        parcel_number: string
+      }>(
+        `SELECT ko_id, parcel_number
+         FROM cadastre.building_parcels
+         WHERE ($1::text IS NOT NULL AND stavba_eid = $1)
+            OR ($2::int IS NOT NULL AND $3::text IS NOT NULL AND ko_id = $2 AND st_stavbe = $3)
+         ORDER BY is_primary DESC, overlap_m2 DESC NULLS LAST
+         LIMIT 50`,
+        [stavbaEid, koId, stStavbe]
+      )
+      const primaryBp = bpRes.rows[0]
+      if (primaryBp) {
+        const resByKo = await lookupParcelByKoSt(
+          primaryBp.ko_id,
+          primaryBp.parcel_number
+        )
+        if (resByKo) {
+          const withLinked = await appendExtraLinkedParcels(
+            resByKo,
+            bpRes.rows.slice(1).map((r) => ({
+              koId: r.ko_id,
+              parcelNumber: r.parcel_number,
+            }))
+          )
+
+          return { ...withLinked, addressMatchPrecision: "exact_rpe" }
+        }
+      }
+    } catch {
+      // Fall through to cadastre.buildings / WFS
+    }
+
+    try {
+      const stNum = stStavbe ? Number(stStavbe) : null
       const res = await pool.query<{ ko_id: number; parcel_number: string }>(
         `SELECT p.ko_id, p.parcel_number
          FROM cadastre.buildings b
@@ -2167,8 +2266,8 @@ export async function lookupParcelByStavba(opts: {
             OR ($2::int IS NOT NULL AND $3::int IS NOT NULL AND b.ko_id = $2 AND b.building_number = $3)
          LIMIT 1`,
         [
-          stavbaEid || null,
-          Number.isSafeInteger(koId) ? koId : null,
+          stavbaEid,
+          koId,
           stNum !== null && Number.isSafeInteger(stNum) ? stNum : null,
         ]
       )
@@ -2185,18 +2284,49 @@ export async function lookupParcelByStavba(opts: {
     }
   }
 
-  // Resolve building D96/TM centroid via GURS WFS STAVBE, then query PARCELE by BBOX
+  // Hardened live GURS WFS fallback:
+  // 1. Query SI.GURS.KN:STAVBE_PARCELE sorted by POVRSINA DESC before STAVBE centroid fallback
+  if (stavbaEid) {
+    const escapedEid = stavbaEid.replaceAll("'", "''")
+    const spUrl =
+      `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+      `&typeNames=SI.GURS.KN:STAVBE_PARCELE&CQL_FILTER=${encodeURIComponent(`EID_STAVBA='${escapedEid}'`)}` +
+      `&count=50&outputFormat=application/json`
+    const rows = await fetchWfsJson<RawStavbeParcelFeature>(spUrl, 4000)
+    const validRows = rows
+      .filter((r) => r.properties?.KO_ID && r.properties.ST_PARCELE)
+      .sort(
+        (a, b) =>
+          Number(b.properties?.POVRSINA ?? 0) -
+          Number(a.properties?.POVRSINA ?? 0)
+      )
+    const primaryRow = validRows[0]
+    if (primaryRow?.properties?.KO_ID && primaryRow.properties.ST_PARCELE) {
+      const resByKo = await lookupParcelByKoSt(
+        primaryRow.properties.KO_ID,
+        primaryRow.properties.ST_PARCELE
+      )
+      if (resByKo) {
+        const withLinked = await appendExtraLinkedParcels(
+          resByKo,
+          validRows.slice(1).map((r) => ({
+            koId: r.properties!.KO_ID!,
+            parcelNumber: r.properties!.ST_PARCELE!,
+          }))
+        )
+
+        return { ...withLinked, addressMatchPrecision: "exact_rpe" }
+      }
+    }
+  }
+
+  // 2. Fallback to SI.GURS.KN:STAVBE centroid with tight ±2 m hit-parcel bbox (never ?? parsed[0])
   const cqlParts: string[] = []
-  if (opts.stavbaEid?.trim()) {
-    cqlParts.push(`EID='${opts.stavbaEid.trim().replaceAll("'", "''")}'`)
-  } else if (
-    opts.koId !== null &&
-    opts.koId !== undefined &&
-    Number.isSafeInteger(opts.koId) &&
-    opts.stStavbe?.trim()
-  ) {
+  if (stavbaEid) {
+    cqlParts.push(`EID_STAVBA='${stavbaEid.replaceAll("'", "''")}'`)
+  } else if (koId !== null && stStavbe) {
     cqlParts.push(
-      `KO_ID=${String(opts.koId)} AND ST_STAVBE='${opts.stStavbe.trim().replaceAll("'", "''")}'`
+      `KO_ID=${String(koId)} AND ST_STAVBE='${stStavbe.replaceAll("'", "''")}'`
     )
   }
 
@@ -2228,38 +2358,42 @@ export async function lookupParcelByStavba(opts: {
       Number.isFinite(bx) &&
       Number.isFinite(by)
     ) {
-      const bbox = `${String(bx - 60)},${String(by - 60)},${String(bx + 60)},${String(by + 60)},EPSG:3794`
-      const parcelsUrl =
+      const hitBbox = `${String(bx - 2)},${String(by - 2)},${String(bx + 2)},${String(by + 2)},EPSG:3794`
+      const hitParcelsUrl =
         `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
-        `&typeNames=SI.GURS.KN:PARCELE&bbox=${encodeURIComponent(bbox)}` +
-        `&srsName=EPSG:3794&count=25&outputFormat=application/json`
-      const rawParcels = await fetchWfsJson<RawWfsParcelFeature>(
-        parcelsUrl,
+        `&typeNames=SI.GURS.KN:PARCELE&bbox=${encodeURIComponent(hitBbox)}` +
+        `&srsName=EPSG:3794&count=10&outputFormat=application/json`
+      const rawHitParcels = await fetchWfsJson<RawWfsParcelFeature>(
+        hitParcelsUrl,
         4000
       )
-      const parsed = rawParcels
+      const hitParsed = rawHitParcels
         .map(parseParcelFeature)
         .filter((item): item is NonNullable<typeof item> => item !== null)
-      const matched =
-        parsed.find((item) => pointInRing(bx!, by!, item.ringD96)) ?? parsed[0]
+      const matched = hitParsed.find((item) =>
+        pointInRing(bx!, by!, item.ringD96)
+      )
       if (matched) {
-        const res = await enrichAndBuildResult(matched, [bx, by], parsed)
+        const neighborBbox = `${String(bx - 60)},${String(by - 60)},${String(bx + 60)},${String(by + 60)},EPSG:3794`
+        const neighborUrl =
+          `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
+          `&typeNames=SI.GURS.KN:PARCELE&bbox=${encodeURIComponent(neighborBbox)}` +
+          `&srsName=EPSG:3794&count=25&outputFormat=application/json`
+        const rawNeighbors = await fetchWfsJson<RawWfsParcelFeature>(
+          neighborUrl,
+          4000
+        )
+        const neighborParsed = rawNeighbors
+          .map(parseParcelFeature)
+          .filter((item): item is NonNullable<typeof item> => item !== null)
+        const res = await enrichAndBuildResult(
+          matched,
+          [bx, by],
+          neighborParsed
+        )
 
         return { ...res, addressMatchPrecision: "exact_rpe" }
       }
-    }
-  }
-
-  if (opts.stavbaEid?.trim()) {
-    const escapedEid = opts.stavbaEid.trim().replaceAll("'", "''")
-    const spUrl =
-      `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
-      `&typeNames=SI.GURS.KN:STAVBE_PARCELE&CQL_FILTER=${encodeURIComponent(`EID_STAVBA='${escapedEid}'`)}` +
-      `&count=5&outputFormat=application/json`
-    const rows = await fetchWfsJson<RawStavbeParcelFeature>(spUrl, 4000)
-    const row = rows.find((r) => r.properties?.KO_ID && r.properties.ST_PARCELE)
-    if (row?.properties?.KO_ID && row.properties.ST_PARCELE) {
-      return lookupParcelByKoSt(row.properties.KO_ID, row.properties.ST_PARCELE)
     }
   }
 

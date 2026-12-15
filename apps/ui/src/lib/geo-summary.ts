@@ -139,104 +139,123 @@ export async function searchAddressSuggestions(
   const pool = getGeoPool()
   if (pool) {
     try {
-      const res = houseNorm
-        ? await pool.query<{
-            eid: string
-            ko_id: number
-            ko_name: string | null
-            parcel_number: string
-            street: string | null
-            house_number: string | null
-            search_text: string
-            centroid_x: number | null
-            centroid_y: number | null
-          }>(
-            `SELECT
-               a.parcel_eid AS eid,
-               a.ko_id,
-               p.ko_name,
-               a.parcel_number,
-               a.street,
-               a.house_number,
-               a.search_text,
-               ST_X(a.centroid) AS centroid_x,
-               ST_Y(a.centroid) AS centroid_y
-             FROM cadastre.address_search a
-             LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid
-             WHERE (
-               translate(lower(COALESCE(a.street, '')), 'čšžćđ', 'cszcd') ILIKE '%' || $1 || '%'
-               AND lower(replace(COALESCE(a.house_number, ''), ' ', '')) = $2
-               AND ($3::text IS NULL OR a.postal_code = $3 OR a.search_normalized ILIKE '%' || $3 || '%')
-               AND ($4::text IS NULL OR a.search_normalized ILIKE '%' || $4 || '%')
-             )
-                OR a.search_normalized % $5
-                OR a.search_normalized ILIKE '%' || $5 || '%'
-                OR translate(lower(a.search_text), 'čšžćđ', 'cszcd') ILIKE '%' || $5 || '%'
-             ORDER BY
-               (
-                 translate(lower(COALESCE(a.street, '')), 'čšžćđ', 'cszcd') ILIKE '%' || $1 || '%'
-                 AND lower(replace(COALESCE(a.house_number, ''), ' ', '')) = $2
-                 AND ($3::text IS NULL OR a.postal_code = $3)
-               ) DESC,
-               (lower(replace(COALESCE(a.house_number, ''), ' ', '')) = $2) DESC,
-               (translate(lower(COALESCE(a.street, '')), 'čšžćđ', 'cszcd') LIKE $1 || '%') DESC,
-               similarity(a.search_normalized, $5) DESC
-             LIMIT $6`,
-            [streetNorm, houseNorm, postalCode, localityNorm, normalized, limit]
-          )
-        : await pool.query<{
-            eid: string
-            ko_id: number
-            ko_name: string | null
-            parcel_number: string
-            street: string | null
-            house_number: string | null
-            search_text: string
-            centroid_x: number | null
-            centroid_y: number | null
-          }>(
-            `SELECT
-               a.parcel_eid AS eid,
-               a.ko_id,
-               p.ko_name,
-               a.parcel_number,
-               a.street,
-               a.house_number,
-               a.search_text,
-               ST_X(a.centroid) AS centroid_x,
-               ST_Y(a.centroid) AS centroid_y
-             FROM cadastre.address_search a
-             LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid
-             WHERE a.search_normalized % $1
-                OR a.search_normalized ILIKE '%' || $1 || '%'
-                OR translate(lower(a.search_text), 'čšžćđ', 'cszcd') ILIKE '%' || $1 || '%'
-             ORDER BY similarity(a.search_normalized, $1) DESC
-             LIMIT $2`,
-            [normalized, limit]
-          )
+      if (houseNorm) {
+        const res = await pool.query<{
+          eid: string | null
+          ko_id: number | null
+          ko_name: string | null
+          parcel_number: string | null
+          stavba_eid: string | null
+          st_stavbe: string | null
+          street: string | null
+          house_number: string | null
+          search_text: string
+          centroid_x: number | null
+          centroid_y: number | null
+        }>(
+          `SELECT
+             a.parcel_eid AS eid,
+             a.ko_id,
+             p.ko_name,
+             a.parcel_number,
+             a.stavba_eid,
+             a.st_stavbe,
+             a.street,
+             a.house_number,
+             a.search_text,
+             ST_X(a.centroid) AS centroid_x,
+             ST_Y(a.centroid) AS centroid_y
+           FROM cadastre.address_search a
+           LEFT JOIN cadastre.parcels p ON p.eid = a.parcel_eid
+           WHERE a.search_normalized ILIKE '%' || $1 || '%'
+             AND lower(replace(a.house_number, ' ', '')) = $2
+             AND ($3::text IS NULL OR a.postal_code = $3 OR a.search_normalized ILIKE '%' || $3 || '%')
+             AND ($4::text IS NULL OR a.search_normalized ILIKE '%' || $4 || '%')
+           ORDER BY
+             (a.street IS NOT NULL AND public.sl_unaccent(a.street) LIKE $1 || '%') DESC,
+             ($3::text IS NOT NULL AND a.postal_code = $3) DESC,
+             length(COALESCE(a.street, a.settlement)) ASC,
+             a.settlement ASC
+           LIMIT $5`,
+          [streetNorm || normalized, houseNorm, postalCode, localityNorm, limit]
+        )
 
-      for (const r of res.rows) {
-        pushUnique({
-          source: "gurs",
-          kind: r.house_number ? "house" : r.street ? "street" : undefined,
-          street: r.street,
-          housenumber: r.house_number,
-          eid: r.eid,
-          koId: r.ko_id,
-          koName: r.ko_name,
-          parcelNumber: r.parcel_number,
-          addressLabel: r.search_text,
-          centroid:
-            r.centroid_x !== null && r.centroid_y !== null
-              ? [r.centroid_x, r.centroid_y]
-              : null,
-        })
+        for (const r of res.rows) {
+          pushUnique({
+            source: "gurs",
+            kind: r.house_number ? "house" : r.street ? "street" : "settlement",
+            street: r.street,
+            housenumber: r.house_number,
+            stavbaEid: r.stavba_eid,
+            stStavbe: r.st_stavbe,
+            eid: r.eid,
+            koId: r.ko_id,
+            koName: r.ko_name,
+            parcelNumber: r.parcel_number,
+            addressLabel: r.search_text,
+            centroid:
+              r.centroid_x !== null && r.centroid_y !== null
+                ? [r.centroid_x, r.centroid_y]
+                : null,
+          })
+        }
+      } else {
+        const res = await pool.query<{
+          street: string | null
+          search_text: string
+          centroid_x: number | null
+          centroid_y: number | null
+        }>(
+          `SELECT
+             MIN(a.street) AS street,
+             trim(both ', ' from concat_ws(', ',
+               COALESCE(MIN(a.street), MIN(a.settlement)),
+               NULLIF(concat_ws(' ', a.postal_code, MIN(a.settlement)), '')
+             )) AS search_text,
+             AVG(ST_X(a.centroid)) AS centroid_x,
+             AVG(ST_Y(a.centroid)) AS centroid_y
+           FROM cadastre.address_search a
+           WHERE a.search_normalized ILIKE '%' || $1 || '%'
+             AND ($2::text IS NULL OR a.postal_code = $2 OR a.search_normalized ILIKE '%' || $2 || '%')
+             AND ($3::text IS NULL OR a.search_normalized ILIKE '%' || $3 || '%')
+           GROUP BY
+             lower(COALESCE(a.street, a.settlement)),
+             a.postal_code,
+             lower(a.settlement)
+           ORDER BY
+             (public.sl_unaccent(COALESCE(MIN(a.street), MIN(a.settlement))) LIKE $1 || '%') DESC,
+             (public.sl_unaccent(COALESCE(MIN(a.street), MIN(a.settlement))) = $1) DESC,
+             length(COALESCE(MIN(a.street), MIN(a.settlement))) ASC,
+             MIN(a.settlement) ASC
+           LIMIT $4`,
+          [streetNorm || normalized, postalCode, localityNorm, limit]
+        )
+
+        for (const r of res.rows) {
+          pushUnique({
+            source: "gurs",
+            kind: r.street ? "street" : "settlement",
+            street: r.street,
+            housenumber: null,
+            stavbaEid: null,
+            stStavbe: null,
+            eid: null,
+            koId: null,
+            koName: null,
+            parcelNumber: null,
+            addressLabel: r.search_text,
+            centroid:
+              r.centroid_x !== null && r.centroid_y !== null
+                ? [r.centroid_x, r.centroid_y]
+                : null,
+          })
+        }
       }
     } catch {
       // Fallback to gurs_rpe / WFS / Photon when Geo DB is unreachable
     }
 
-    if (results.length < 3) {
+    if (results.length === 0) {
       try {
         const rpeRes = await pool.query<{
           label: string
@@ -280,17 +299,7 @@ export async function searchAddressSuggestions(
     }
   }
 
-  const hasExactHouseMatch =
-    houseNorm !== null &&
-    results.some(
-      (item) =>
-        item.housenumber?.replaceAll(/\s+/g, "").toLowerCase() === houseNorm &&
-        normalizeSlDiacritics(item.street ?? "")
-          .toLowerCase()
-          .includes(streetNorm)
-    )
-
-  if (results.length < 3 || (houseNorm !== null && !hasExactHouseMatch)) {
+  if (results.length === 0) {
     try {
       const wfsHits = await searchGursWfsAddresses(clean, limit)
       for (const hit of wfsHits) {
@@ -314,7 +323,7 @@ export async function searchAddressSuggestions(
     }
   }
 
-  if (results.length < 3) {
+  if (results.length === 0) {
     const photonUrl = process.env.PHOTON_URL?.trim()
     if (photonUrl) {
       try {

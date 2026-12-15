@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import * as geoDb from "../geo-db"
+import { searchAddressSuggestions } from "../geo-summary"
 import {
   isUnconfirmedHouseLookup,
   lookupParcelByCoords,
+  lookupParcelByStavba,
   searchGursWfsAddresses,
 } from "../gurs-wfs"
 
@@ -155,5 +158,307 @@ describe("deterministic GURS address-to-parcel resolution pipeline", () => {
     if (isUnconfirmedHouseLookup(result)) {
       expect(result.addressMatchPrecision).toBe("approximate_area")
     }
+  })
+
+  it("prioritizes cadastre.building_parcels by is_primary and overlap_m2 and attaches multi-parcel linkedParcels", async () => {
+    const ring1 = [
+      [461490, 100495],
+      [461510, 100495],
+      [461510, 100525],
+      [461490, 100525],
+      [461490, 100495],
+    ]
+    const ring2 = [
+      [461510, 100495],
+      [461535, 100495],
+      [461535, 100525],
+      [461510, 100525],
+      [461510, 100495],
+    ]
+
+    const queryMock = vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql.includes("FROM cadastre.building_parcels")) {
+        expect(sql).toContain(
+          "ORDER BY is_primary DESC, overlap_m2 DESC NULLS LAST"
+        )
+        expect(params?.[0]).toBe("100200000999999042")
+
+        return {
+          rows: [
+            { ko_id: 9999, parcel_number: "101/2" },
+            { ko_id: 9999, parcel_number: "101/1" },
+          ],
+        }
+      }
+
+      return { rows: [] }
+    })
+    vi.spyOn(geoDb, "getGeoPool").mockReturnValue({
+      query: queryMock,
+    } as never)
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = decodeURIComponent(String(input))
+      if (url.includes("ST_PARCELE='101/2'")) {
+        return Response.json({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              properties: {
+                EID: "100100000000000002",
+                KO_ID: 9999,
+                KO_NAZIV: "Testna KO",
+                ST_PARCELE: "101/2",
+                OBCINA_NAZIV: "Ljubljana",
+                POVRSINA: 750,
+                E_CEN: 461522,
+                N_CEN: 100510,
+                UREJENOST: "DA",
+              },
+              geometry: { type: "Polygon", coordinates: [ring2] },
+            },
+          ],
+        })
+      }
+      if (url.includes("ST_PARCELE='101/1'")) {
+        return Response.json({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              properties: {
+                EID: "100100000000000001",
+                KO_ID: 9999,
+                KO_NAZIV: "Testna KO",
+                ST_PARCELE: "101/1",
+                OBCINA_NAZIV: "Ljubljana",
+                POVRSINA: 600,
+                E_CEN: 461500,
+                N_CEN: 100510,
+                UREJENOST: "DA",
+              },
+              geometry: { type: "Polygon", coordinates: [ring1] },
+            },
+          ],
+        })
+      }
+
+      return Response.json({ type: "FeatureCollection", features: [] })
+    })
+
+    const result = await lookupParcelByStavba({
+      stavbaEid: "100200000999999042",
+    })
+
+    expect(result).not.toBeNull()
+    expect(result?.parcel.parcelNumber).toBe("101/2")
+    expect(result?.addressMatchPrecision).toBe("exact_rpe")
+    expect(
+      result?.linkedParcels.some((lp) => lp.parcelNumber === "101/1")
+    ).toBe(true)
+  })
+
+  it("groups street-only queries across multiple municipalities without hitting WFS", async () => {
+    const queryMock = vi.fn(async (sql: string) => {
+      if (sql.includes("FROM cadastre.address_search")) {
+        expect(sql).toContain("GROUP BY")
+        expect(sql).toContain("a.postal_code")
+
+        return {
+          rows: [
+            {
+              street: "Testna cesta",
+              search_text: "Testna cesta, 1230 Domžale",
+              centroid_x: 468000,
+              centroid_y: 110000,
+            },
+            {
+              street: "Testna cesta",
+              search_text: "Testna cesta, 1000 Ljubljana",
+              centroid_x: 461500,
+              centroid_y: 100500,
+            },
+            {
+              street: "Testna cesta",
+              search_text: "Testna cesta, 4208 Šenčur",
+              centroid_x: 455000,
+              centroid_y: 123000,
+            },
+          ],
+        }
+      }
+
+      return { rows: [] }
+    })
+    vi.spyOn(geoDb, "getGeoPool").mockReturnValue({
+      query: queryMock,
+    } as never)
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+
+    const suggestions = await searchAddressSuggestions("Testna cesta", 8)
+
+    expect(suggestions).toHaveLength(3)
+    expect(suggestions.map((s) => s.addressLabel)).toEqual([
+      "Testna cesta, 1230 Domžale",
+      "Testna cesta, 1000 Ljubljana",
+      "Testna cesta, 4208 Šenčur",
+    ])
+    expect(suggestions.every((s) => s.kind === "street")).toBe(true)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it("orders WFS STAVBE_PARCELE by POVRSINA DESC before falling back to STAVBE centroid", async () => {
+    vi.spyOn(geoDb, "getGeoPool").mockReturnValue(null)
+    const ringPrimary = [
+      [461510, 100495],
+      [461535, 100495],
+      [461535, 100525],
+      [461510, 100525],
+      [461510, 100495],
+    ]
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) => {
+        const url = decodeURIComponent(String(input))
+        if (
+          url.includes("SI.GURS.KN:STAVBE_PARCELE") &&
+          url.includes("EID_STAVBA=")
+        ) {
+          return Response.json({
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                properties: {
+                  EID_STAVBA: "100200000999999042",
+                  KO_ID: 9999,
+                  ST_PARCELE: "200/1",
+                  POVRSINA: 12,
+                },
+              },
+              {
+                type: "Feature",
+                properties: {
+                  EID_STAVBA: "100200000999999042",
+                  KO_ID: 9999,
+                  ST_PARCELE: "200/2",
+                  POVRSINA: 185,
+                },
+              },
+            ],
+          })
+        }
+        if (url.includes("ST_PARCELE='200/2'")) {
+          return Response.json({
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                properties: {
+                  EID: "100100000000000202",
+                  KO_ID: 9999,
+                  KO_NAZIV: "Testna KO",
+                  ST_PARCELE: "200/2",
+                  OBCINA_NAZIV: "Ljubljana",
+                  POVRSINA: 650,
+                  E_CEN: 461522,
+                  N_CEN: 100510,
+                  UREJENOST: "DA",
+                },
+                geometry: { type: "Polygon", coordinates: [ringPrimary] },
+              },
+            ],
+          })
+        }
+
+        return Response.json({ type: "FeatureCollection", features: [] })
+      })
+
+    const result = await lookupParcelByStavba({
+      stavbaEid: "100200000999999042",
+    })
+
+    expect(result?.parcel.parcelNumber).toBe("200/2")
+    expect(result?.addressMatchPrecision).toBe("exact_rpe")
+    expect(
+      fetchSpy.mock.calls.some((call) =>
+        decodeURIComponent(String(call[0])).includes(
+          "SI.GURS.KN:STAVBE&CQL_FILTER"
+        )
+      )
+    ).toBe(false)
+  })
+
+  it("never falls back to parsed[0] when STAVBE centroid is outside returned parcel polygons", async () => {
+    vi.spyOn(geoDb, "getGeoPool").mockReturnValue(null)
+    const distantRing = [
+      [461600, 100600],
+      [461620, 100600],
+      [461620, 100620],
+      [461600, 100620],
+      [461600, 100600],
+    ]
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) => {
+        const url = decodeURIComponent(String(input))
+        if (url.includes("SI.GURS.KN:STAVBE_PARCELE")) {
+          return Response.json({ type: "FeatureCollection", features: [] })
+        }
+        if (url.includes("SI.GURS.KN:STAVBE")) {
+          expect(url).toContain("EID_STAVBA='100200000999999042'")
+
+          return Response.json({
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                properties: {
+                  EID: "100200000999999042",
+                  ST_STAVBE: 42,
+                  E_CEN: 461500,
+                  N_CEN: 100500,
+                },
+              },
+            ],
+          })
+        }
+        if (url.includes("SI.GURS.KN:PARCELE")) {
+          expect(url).toContain("461498,100498,461502,100502")
+
+          return Response.json({
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                properties: {
+                  EID: "100100000000000999",
+                  KO_ID: 9999,
+                  KO_NAZIV: "Testna KO",
+                  ST_PARCELE: "999/1",
+                  OBCINA_NAZIV: "Ljubljana",
+                  POVRSINA: 500,
+                  E_CEN: 461610,
+                  N_CEN: 100610,
+                  UREJENOST: "DA",
+                },
+                geometry: { type: "Polygon", coordinates: [distantRing] },
+              },
+            ],
+          })
+        }
+
+        return Response.json({ type: "FeatureCollection", features: [] })
+      })
+
+    const result = await lookupParcelByStavba({
+      stavbaEid: "100200000999999042",
+    })
+
+    expect(result).toBeNull()
+    expect(fetchSpy).toHaveBeenCalled()
   })
 })

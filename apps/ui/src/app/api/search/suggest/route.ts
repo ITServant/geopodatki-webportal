@@ -451,20 +451,12 @@ export async function GET(req: NextRequest) {
   let suggestions: AddressSuggestion[] = [...gursResults]
   let photonItems: AddressSuggestion[] = [...internalGeocoderItems]
 
-  if (gursResults.length < 5 && photonItems.length === 0) {
-    photonItems = await fetchPublicPhoton(
-      q,
-      Math.max(1, maxItems - gursResults.length),
-      biasLat,
-      biasLon
-    )
+  if (gursResults.length === 0 && photonItems.length === 0) {
+    photonItems = await fetchPublicPhoton(q, maxItems, biasLat, biasLon)
   }
 
-  if (gursResults.length < 5 && photonItems.length === 0) {
-    photonItems = await fetchNominatimFallback(
-      q,
-      Math.max(1, maxItems - gursResults.length)
-    )
+  if (gursResults.length === 0 && photonItems.length === 0) {
+    photonItems = await fetchNominatimFallback(q, maxItems)
   }
 
   if (photonItems.length > 0) {
