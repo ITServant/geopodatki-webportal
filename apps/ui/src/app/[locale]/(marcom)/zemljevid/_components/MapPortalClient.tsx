@@ -1508,8 +1508,11 @@ export function MapPortalClient({
     (item: OmniboxSuggestion) => {
       setHouseSearchError(null)
       setSearchInputQuery(item.addressLabel)
+      const isStreetOnly =
+        (item.kind === "street" || item.kind === "settlement") &&
+        !item.housenumber?.trim()
       if (item.centroid) {
-        flyToCoordinates(item.centroid, 17.2)
+        flyToCoordinates(item.centroid, isStreetOnly ? 16.2 : 17.2)
       }
       if (item.koId !== null && item.parcelNumber) {
         setSheetState("peek")
@@ -1522,9 +1525,6 @@ export function MapPortalClient({
 
         return
       }
-      const isStreetOnly =
-        (item.kind === "street" || item.kind === "settlement") &&
-        !item.housenumber?.trim()
       const isHouse = item.kind === "house" || Boolean(item.housenumber?.trim())
 
       if (isHouse && item.centroid) {
@@ -1620,7 +1620,11 @@ export function MapPortalClient({
         coords: item.centroid,
       })
       setSheetState("peek")
-      if (item.centroid) {
+      if (isStreetOnly) {
+        requestAnimationFrame(() => {
+          houseInputRef.current?.focus()
+        })
+      } else if (item.centroid) {
         const [lon, lat] = toWgs84(item.centroid)
         void lookupAndHighlightParcel({
           lon,
