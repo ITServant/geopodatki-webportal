@@ -133,6 +133,12 @@ export async function markOrderPaid(
 
   const order = lockedRes.rows[0] ?? null
   if (!order) {
+    console.error("[markOrderPaid] rejected transition", {
+      orderId,
+      reason: "NOT_FOUND",
+      kind: evidence.kind,
+    })
+
     return { transitioned: false, reason: "NOT_FOUND", order: null }
   }
 
@@ -141,6 +147,13 @@ export async function markOrderPaid(
   }
 
   if (!ALLOWED_UNPAID_STATES.has(order.payment_state)) {
+    console.error("[markOrderPaid] rejected transition", {
+      orderId,
+      reason: "INVALID_STATE",
+      kind: evidence.kind,
+      paymentState: order.payment_state,
+    })
+
     return { transitioned: false, reason: "INVALID_STATE", order }
   }
 
@@ -150,17 +163,45 @@ export async function markOrderPaid(
   )
 
   if (expectedAmountCents > 0 && evidenceAmountCents !== expectedAmountCents) {
+    console.error("[markOrderPaid] rejected transition", {
+      orderId,
+      reason: "AMOUNT_MISMATCH",
+      kind: evidence.kind,
+      expectedAmountCents,
+      evidenceAmountCents,
+    })
+
     return { transitioned: false, reason: "AMOUNT_MISMATCH", order }
   }
 
   if (evidence.kind === "stripe_session") {
     if (evidence.metadataOrderId !== orderId) {
+      console.error("[markOrderPaid] rejected transition", {
+        orderId,
+        reason: "ORDER_ID_MISMATCH",
+        metadataOrderId: evidence.metadataOrderId ?? null,
+      })
+
       return { transitioned: false, reason: "ORDER_ID_MISMATCH", order }
     }
     if (evidence.currency && evidence.currency.toLowerCase() !== "eur") {
+      console.error("[markOrderPaid] rejected transition", {
+        orderId,
+        reason: "CURRENCY_MISMATCH",
+        currency: evidence.currency,
+      })
+
       return { transitioned: false, reason: "CURRENCY_MISMATCH", order }
     }
-    if (evidence.livemode !== !order.is_test_mode) {
+    const orderIsTestMode = Boolean(order.is_test_mode)
+    if (evidence.livemode !== !orderIsTestMode) {
+      console.error("[markOrderPaid] rejected transition", {
+        orderId,
+        reason: "LIVEMODE_MISMATCH",
+        orderIsTestMode,
+        evidenceLivemode: evidence.livemode,
+      })
+
       return { transitioned: false, reason: "LIVEMODE_MISMATCH", order }
     }
   }
@@ -181,6 +222,12 @@ export async function markOrderPaid(
   )
 
   if (insertedEvent.rows.length === 0) {
+    console.error("[markOrderPaid] rejected transition", {
+      orderId,
+      reason: "DUPLICATE_EXTERNAL_PAYMENT",
+      externalId,
+    })
+
     return { transitioned: false, reason: "DUPLICATE_EXTERNAL_PAYMENT", order }
   }
 
@@ -234,6 +281,12 @@ export async function markOrderPaid(
   )
 
   if (updatedRes.rows.length === 0) {
+    console.error("[markOrderPaid] rejected transition", {
+      orderId,
+      reason: "INVALID_STATE",
+      paymentState: order.payment_state,
+    })
+
     return { transitioned: false, reason: "INVALID_STATE", order }
   }
 
@@ -302,13 +355,27 @@ export async function markOrderPaid(
     },
   ]
 
-  for (const job of jobDefs) {
-    await tx.query(
-      `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
-       VALUES ($1, $2, $3::jsonb, now(), 5)
-       ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
-      [job.queue, job.dedupeKey, JSON.stringify(job.payload)]
-    )
+  try {
+    await tx.query("SAVEPOINT job_queue_sp")
+    for (const job of jobDefs) {
+      await tx.query(
+        `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
+         VALUES ($1, $2, $3::jsonb, now(), 5)
+         ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+        [job.queue, job.dedupeKey, JSON.stringify(job.payload)]
+      )
+    }
+    await tx.query("RELEASE SAVEPOINT job_queue_sp")
+  } catch (err) {
+    try {
+      await tx.query("ROLLBACK TO SAVEPOINT job_queue_sp")
+    } catch {
+      // Ignore savepoint rollback error in mocked/non-PG clients
+    }
+    console.error("[markOrderPaid] core.job_queue enqueue failed", {
+      orderId,
+      error: err instanceof Error ? err.message : String(err),
+    })
   }
 
   return {
@@ -350,6 +417,9 @@ export async function runInPaymentTransaction<T>(
 
       return result
     } catch (err) {
+      console.error("[runInPaymentTransaction] transaction rolled back", {
+        error: err instanceof Error ? err.message : String(err),
+      })
       try {
         await client.query("ROLLBACK")
       } catch {

@@ -246,6 +246,7 @@ export function AnalizaUnlockClient({
       returnSearch.delete("order")
       returnSearch.delete("orderId")
       returnSearch.delete("token")
+      returnSearch.delete("session_id")
       const cleanQs = returnSearch.toString()
       const returnPath = `${window.location.pathname}${cleanQs ? `?${cleanQs}` : ""}`
 

@@ -828,7 +828,7 @@ export async function POST(req: NextRequest) {
         !topupRule
 
       let successUrl =
-        `${appUrl}/racun?checkout=success&order=${orderId}` +
+        `${appUrl}/racun?checkout=success&order=${encodeURIComponent(orderId)}` +
         "&session_id={CHECKOUT_SESSION_ID}"
       if (SINGLE_PARCEL_SKUS.has(sku)) {
         let targetPath: string | null = null
@@ -866,6 +866,7 @@ export async function POST(req: NextRequest) {
           parsedUrl.searchParams.set("checkout", "success")
           parsedUrl.searchParams.set("order", orderId)
           parsedUrl.searchParams.delete("token")
+          parsedUrl.searchParams.delete("session_id")
           successUrl = parsedUrl.href + "&session_id={CHECKOUT_SESSION_ID}"
         }
       }

@@ -32,6 +32,7 @@ vi.mock("@/lib/geo-db", () => ({
 import { POST as checkoutPost } from "@/app/api/checkout/route"
 import { POST as webhookPost } from "@/app/api/checkout/webhook/route"
 import { decodeBase64Bytes, sanitizePdfV4Text } from "@/lib/pdf-v4/typography"
+import { reconcileOrderOnReturn } from "@/lib/reconcile-stripe-order"
 import { buildReportPdfV4 } from "@/lib/unicode-analiza-pdf"
 
 function signStripe(rawBody: string, secret: string): string {
@@ -56,6 +57,7 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
 
   afterEach(() => {
     process.env = { ...origEnv }
+    vi.unstubAllGlobals()
   })
 
   it("returns 500 when webhook processing throws mid-way and succeeds on replay", async () => {
@@ -186,6 +188,176 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
       expect(built.extractedText).toContain(
         `Stran ${String(p)} od ${String(built.pageCount)}`
       )
+    }
+  })
+
+  it("reconcileOrderOnReturn marks PAYMENT_MODE=test order paid and returns fresh accessToken on refresh", async () => {
+    process.env.STRIPE_SECRET_KEY = "sk_test_mock_123"
+    process.env.BETTER_AUTH_SECRET = "test-secret-key-at-least-32-characters"
+    const orderId = "33333333-3333-4333-8333-333333333333"
+    const sessionId = "cs_test_a1b2c3d4"
+
+    const orderRow = {
+      order_id: orderId,
+      user_id: null,
+      company_id: null,
+      parcel_eid: "100100000001720",
+      payment_method: "card",
+      payment_state: "pending",
+      stripe_session_id: sessionId,
+      email_sent_at: null,
+      buyer_email: "kupec@example.com",
+      sku: "pdf_report",
+      unit_amount_cents: 1490,
+      amount_charged_cents: 1490,
+      is_test_mode: true,
+    }
+
+    // 1. Initial select in reconcileOrderOnReturn
+    // 2. BEGIN
+    // 3. SELECT ... FOR UPDATE OF o in markOrderPaid
+    // 4. INSERT INTO ops.payment_event
+    // 5. UPDATE ops.order_ext
+    // 6. INSERT INTO ops.accounting_outbox
+    // 7. SAVEPOINT + 3x core.job_queue + RELEASE SAVEPOINT
+    // 8. COMMIT
+    // 9. Claim email_sent_at
+    // 10. core.job_queue email.send (from enqueueEmailJob)
+    mockAppQuery
+      .mockResolvedValueOnce({ rows: [orderRow] })
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [orderRow] }) // FOR UPDATE
+      .mockResolvedValueOnce({ rows: [{ id: 1 }] }) // payment_event
+      .mockResolvedValueOnce({ rows: [{ order_id: orderId }] }) // update order_ext
+      .mockResolvedValueOnce({ rows: [] }) // accounting_outbox
+      .mockResolvedValueOnce({ rows: [] }) // SAVEPOINT
+      .mockResolvedValueOnce({ rows: [] }) // job 1
+      .mockResolvedValueOnce({ rows: [] }) // job 2
+      .mockResolvedValueOnce({ rows: [] }) // job 3
+      .mockResolvedValueOnce({ rows: [] }) // RELEASE SAVEPOINT
+      .mockResolvedValueOnce({ rows: [] }) // COMMIT
+      .mockResolvedValueOnce({ rows: [] }) // email_sent_at claim (0 rows ok)
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          payment_status: "paid",
+          payment_intent: "pi_test_1490",
+          customer: "cus_test_1",
+          livemode: false,
+          currency: "eur",
+          amount_total: 1490,
+          metadata: { order_id: orderId },
+        }),
+      })
+    )
+
+    const res = await reconcileOrderOnReturn(orderId, { sessionId })
+    expect(res.paid).toBe(true)
+    expect(res.sku).toBe("pdf_report")
+    expect(res.orderId).toBe(orderId)
+    expect(res.accessToken).toBeTruthy()
+
+    // Refresh when already paid + session_id in URL -> still returns fresh accessToken
+    mockAppQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          ...orderRow,
+          payment_state: "paid",
+          email_sent_at: "2026-12-16T21:00:00Z",
+        },
+      ],
+    })
+    const refreshRes = await reconcileOrderOnReturn(null, { sessionId })
+    expect(refreshRes.paid).toBe(true)
+    expect(refreshRes.orderId).toBe(orderId)
+    expect(refreshRes.accessToken).toBeTruthy()
+  })
+
+  it("checkout sets checkout=success, order, and session_id in success_url across single-parcel SKUs", async () => {
+    process.env.STRIPE_SECRET_KEY = "sk_test_mock_123"
+    process.env.APP_PUBLIC_URL = "https://geopodatki.si"
+
+    for (const sku of [
+      "pdf_report",
+      "bundle_pdf_dxf",
+      "dxf_only",
+      "bundle_deep_opn",
+    ] as const) {
+      vi.clearAllMocks()
+
+      let capturedBody = ""
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockImplementation(async (_url, init) => {
+          capturedBody = String((init as RequestInit)?.body ?? "")
+
+          return {
+            ok: true,
+            json: async () => ({
+              id: "cs_test_created",
+              url: "https://checkout.stripe.com/c/pay/cs_test_created",
+            }),
+          }
+        })
+      )
+
+      // pricing.price_version lookup + ops.order_ext insert + stripe_session_id update
+      mockAppQuery
+        .mockResolvedValueOnce({ rows: [{ id: "pv-1" }] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
+
+      if (sku === "bundle_deep_opn") {
+        mockGeoQuery.mockResolvedValueOnce({
+          rows: [
+            {
+              parcel_eid: "100100000001720",
+              dataset_version: "mnvp-2026",
+              status: "eligible",
+              reason_codes: [],
+              primary_eup_code: "EUP-1",
+              eup_codes: ["EUP-1"],
+              coverage_share: 1,
+              verbatim_articles: 3,
+            },
+          ],
+        })
+      }
+
+      const req = new NextRequest("http://localhost:3000/api/checkout", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          sku,
+          paymentMethod: "card",
+          buyerEmail: "kupec@example.com",
+          zvpot1WaiverAccepted: true,
+          parcelEid: "100100000001720",
+          koId: 1720,
+          parcelNumber: "19/4",
+          returnPath:
+            "/analiza/1720/19-4?session_id=cs_test_stale&token=oldtok",
+        }),
+      })
+
+      const res = await checkoutPost(req)
+      expect(res.status).toBe(200)
+
+      const formParams = new URLSearchParams(capturedBody)
+      const successUrl = formParams.get("success_url") ?? ""
+      const parsedSuccess = new URL(successUrl)
+      expect(parsedSuccess.pathname).toBe("/analiza/1720/19-4")
+      expect(parsedSuccess.searchParams.get("checkout")).toBe("success")
+      expect(parsedSuccess.searchParams.get("order")).toMatch(
+        /^[0-9a-f-]{36}$/i
+      )
+      expect(parsedSuccess.searchParams.getAll("session_id")).toEqual([
+        "{CHECKOUT_SESSION_ID}",
+      ])
+      expect(parsedSuccess.searchParams.has("token")).toBe(false)
     }
   })
 })

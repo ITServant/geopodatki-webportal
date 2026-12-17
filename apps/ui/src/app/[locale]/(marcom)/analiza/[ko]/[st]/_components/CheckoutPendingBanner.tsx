@@ -1,0 +1,89 @@
+"use client"
+
+import { useRouter } from "next/navigation"
+import { useEffect, useState } from "react"
+
+export function CheckoutPendingBanner({
+  orderId,
+  sessionId,
+}: {
+  readonly orderId: string | null
+  readonly sessionId: string | null
+}) {
+  const router = useRouter()
+  const [polling, setPolling] = useState(Boolean(orderId || sessionId))
+
+  useEffect(() => {
+    if (!orderId && !sessionId) {
+      return
+    }
+
+    let cancelled = false
+    let attempts = 0
+    const maxAttempts = 8 // 8 * 2.5s = 20s
+
+    const checkStatus = async () => {
+      attempts += 1
+      try {
+        const params = new URLSearchParams()
+        if (orderId) params.set("order", orderId)
+        if (sessionId) params.set("session_id", sessionId)
+        const res = await fetch(`/api/checkout/status?${params.toString()}`, {
+          cache: "no-store",
+        })
+        if (res.ok) {
+          const data = (await res.json()) as { paid?: boolean }
+          if (data.paid && !cancelled) {
+            setPolling(false)
+            router.refresh()
+
+            return
+          }
+        }
+      } catch {
+        // Ignore transient network error; next interval will retry
+      }
+      if (attempts >= maxAttempts && !cancelled) {
+        setPolling(false)
+      }
+    }
+
+    const timer = setInterval(() => {
+      if (attempts >= maxAttempts) {
+        clearInterval(timer)
+        if (!cancelled) setPolling(false)
+
+        return
+      }
+      void checkStatus()
+    }, 2500)
+
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [orderId, sessionId, router])
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <p className="font-semibold">
+          {polling
+            ? "Preverjamo potrditev plačila pri Stripe …"
+            : "Čakamo na potrditev plačila …"}
+        </p>
+        <p className="mt-0.5 text-xs text-amber-900/90">
+          Če se dostop ne odklene samodejno v nekaj sekundah, osvežite stran ali
+          preverite e-poštni predal za povezavo do poročila.
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={() => router.refresh()}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 transition hover:bg-amber-100"
+      >
+        Osveži stran
+      </button>
+    </div>
+  )
+}

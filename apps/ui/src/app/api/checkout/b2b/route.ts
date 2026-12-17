@@ -509,7 +509,7 @@ export async function POST(req: NextRequest) {
     locale: "sl",
     client_reference_id: orderId,
     success_url:
-      `${appUrl}/racun?checkout=success&order=${orderId}` +
+      `${appUrl}/racun?checkout=success&order=${encodeURIComponent(orderId)}` +
       "&session_id={CHECKOUT_SESSION_ID}",
     cancel_url: `${appUrl}/narocilo/b2b?plan=${encodeURIComponent(sku)}`,
     "line_items[0][quantity]": "1",

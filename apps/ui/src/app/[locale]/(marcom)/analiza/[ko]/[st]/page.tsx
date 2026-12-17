@@ -25,12 +25,16 @@ import { getGeoPool } from "@/lib/geo-db"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { formatUtilityOperatorLabel } from "@/lib/gurs-wfs"
 import { Link } from "@/lib/navigation"
-import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
+import {
+  loadParcelSpatialExtras,
+  type ParcelSpatialExtras,
+} from "@/lib/parcel-spatial-extras"
 import { loadActivePricingSegment } from "@/lib/pricing-loader"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 import { reconcileOrderOnReturn } from "@/lib/reconcile-stripe-order"
 
 import { AnalizaUnlockClient } from "./_components/AnalizaUnlockClient"
+import { CheckoutPendingBanner } from "./_components/CheckoutPendingBanner"
 import { PromoTrackClient } from "./_components/PromoTrackClient"
 import { ResetBetaButton } from "./_components/ResetBetaButton"
 
@@ -147,6 +151,7 @@ export default async function AnalizaPage({
     if (orderId) redirParams.set("orderId", orderId)
     if (orderToken) redirParams.set("token", orderToken)
     if (checkoutSuccess) redirParams.set("checkout", "success")
+    if (stripeSessionId) redirParams.set("session_id", stripeSessionId)
     const redirQs = redirParams.toString()
     permanentRedirect(
       `/analiza/${String(summary.newKoId)}/${encodeURIComponent(summary.newParcelNumber.replaceAll("/", "-"))}${redirQs ? `?${redirQs}` : ""}`
@@ -155,13 +160,21 @@ export default async function AnalizaPage({
 
   const reqHeaders = await headers()
   let effectiveOrderToken = orderToken
-  if (orderId) {
-    const reconcileRes = await reconcileOrderOnReturn(orderId, {
-      sessionId: stripeSessionId,
-      requestHeaders: reqHeaders,
-    })
-    if (!effectiveOrderToken && reconcileRes.accessToken) {
-      effectiveOrderToken = reconcileRes.accessToken
+  let reconciledOrderId = orderId
+  if (orderId || stripeSessionId) {
+    try {
+      const reconcileRes = await reconcileOrderOnReturn(orderId, {
+        sessionId: stripeSessionId,
+        requestHeaders: reqHeaders,
+      })
+      if (!reconciledOrderId && reconcileRes.orderId) {
+        reconciledOrderId = reconcileRes.orderId
+      }
+      if (!effectiveOrderToken && reconcileRes.accessToken) {
+        effectiveOrderToken = reconcileRes.accessToken
+      }
+    } catch (err) {
+      console.error("[analiza/page] reconcileOrderOnReturn failed", err)
     }
   }
 
@@ -187,6 +200,75 @@ export default async function AnalizaPage({
     )
   )
 
+  const safeAssertEntitlement = async (
+    kind: "analiza_web" | "pdf_report" | "dxf"
+  ) => {
+    try {
+      return await assertEntitlement(
+        {
+          orderId: reconciledOrderId,
+          orderToken: effectiveOrderToken,
+          parcelKey,
+          entitlementCookie,
+          sessionUserId,
+        },
+        kind,
+        summary.eid
+      )
+    } catch (err) {
+      console.error("[analiza/page] assertEntitlement failed", { kind, err })
+
+      return { allowed: false as const, reason: "error" }
+    }
+  }
+
+  const safeLoadPricing = async () => {
+    try {
+      return await loadActivePricingSegment("consumer")
+    } catch (err) {
+      console.error("[analiza/page] loadActivePricingSegment failed", err)
+
+      return []
+    }
+  }
+
+  const safeLoadSpatialExtras = async (): Promise<ParcelSpatialExtras> => {
+    try {
+      return await loadParcelSpatialExtras(summary)
+    } catch (err) {
+      console.error("[analiza/page] loadParcelSpatialExtras failed", err)
+
+      return {
+        drsvHazards: [],
+        opnArticles: [],
+        opnEupCode: null,
+        opnEupName: null,
+        opnActRef: null,
+        uradniListRef: null,
+        isCityMunicipality: false,
+        hasDeepOpnCoverage: false,
+        deepOpnCoveredParcels: [],
+        deepOpnUncoveredParcels: [],
+        seismicZone: null,
+        opnParameters: null,
+      }
+    }
+  }
+
+  const safeGetDeepOpnEligibility = async () => {
+    try {
+      return await getDeepOpnEligibility(getGeoPool(), targetEids)
+    } catch (err) {
+      console.error("[analiza/page] getDeepOpnEligibility failed", err)
+
+      return {
+        status: "unknown" as const,
+        perParcel: [],
+        datasetVersion: "unknown",
+      }
+    }
+  }
+
   const [
     parcelReport,
     consumerSegment,
@@ -197,42 +279,12 @@ export default async function AnalizaPage({
     deepOpnEligibility,
   ] = await Promise.all([
     buildParcelReportFromSummary(summary),
-    loadActivePricingSegment("consumer"),
-    assertEntitlement(
-      {
-        orderId,
-        orderToken: effectiveOrderToken,
-        parcelKey,
-        entitlementCookie,
-        sessionUserId,
-      },
-      "analiza_web",
-      summary.eid
-    ),
-    assertEntitlement(
-      {
-        orderId,
-        orderToken: effectiveOrderToken,
-        parcelKey,
-        entitlementCookie,
-        sessionUserId,
-      },
-      "pdf_report",
-      summary.eid
-    ),
-    assertEntitlement(
-      {
-        orderId,
-        orderToken: effectiveOrderToken,
-        parcelKey,
-        entitlementCookie,
-        sessionUserId,
-      },
-      "dxf",
-      summary.eid
-    ),
-    loadParcelSpatialExtras(summary),
-    getDeepOpnEligibility(getGeoPool(), targetEids),
+    safeLoadPricing(),
+    safeAssertEntitlement("analiza_web"),
+    safeAssertEntitlement("pdf_report"),
+    safeAssertEntitlement("dxf"),
+    safeLoadSpatialExtras(),
+    safeGetDeepOpnEligibility(),
   ])
   const analysis = parcelReport.legacyReport
   const unlocked = entitlement.allowed
@@ -303,7 +355,7 @@ export default async function AnalizaPage({
   )
   const downloadParams = new URLSearchParams()
   if (parcelsParam) downloadParams.set("parcels", parcelsParam)
-  if (orderId) downloadParams.set("orderId", orderId)
+  if (reconciledOrderId) downloadParams.set("orderId", reconciledOrderId)
   if (effectiveOrderToken) downloadParams.set("token", effectiveOrderToken)
   const baseDownloadQs = downloadParams.toString()
   const baseDownloadQuery = baseDownloadQs ? `?${baseDownloadQs}` : ""
@@ -369,24 +421,14 @@ export default async function AnalizaPage({
               ) : null}
             </div>
           </div>
-        ) : checkoutSuccess && !unlocked ? (
-          <div className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="font-semibold">
-                Preverjamo potrditev plačila pri Stripe …
-              </p>
-              <p className="mt-0.5 text-xs text-amber-900/90">
-                Če se dostop ne odklene v nekaj sekundah, osvežite stran ali
-                preverite e-poštni predal za povezavo do poročila.
-              </p>
-            </div>
-            <a
-              href=""
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 transition hover:bg-amber-100"
-            >
-              Osveži stran
-            </a>
-          </div>
+        ) : (checkoutSuccess ||
+            Boolean(reconciledOrderId) ||
+            Boolean(stripeSessionId)) &&
+          !unlocked ? (
+          <CheckoutPendingBanner
+            orderId={reconciledOrderId}
+            sessionId={stripeSessionId}
+          />
         ) : null}
 
         <div className="space-y-1 pt-1">

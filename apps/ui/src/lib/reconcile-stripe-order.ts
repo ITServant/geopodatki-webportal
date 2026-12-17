@@ -61,8 +61,20 @@ async function resolveOrderAccessUrl(
 export async function reconcileOrderOnReturn(
   orderId: string | null | undefined,
   opts?: { sessionId?: string | null; requestHeaders?: Headers }
-): Promise<{ paid: boolean; sku: string | null; accessToken?: string }> {
-  if (!orderId || !UUID_RE.test(orderId)) {
+): Promise<{
+  paid: boolean
+  sku: string | null
+  orderId?: string
+  accessToken?: string
+}> {
+  const cleanOrderId = orderId?.trim() || null
+  const cleanCallerSessionId = opts?.sessionId?.trim() || null
+  const hasValidOrderId = Boolean(cleanOrderId && UUID_RE.test(cleanOrderId))
+  const hasStripeSessionHint = Boolean(
+    cleanCallerSessionId && /^cs_(?:test|live)_\w+$/.test(cleanCallerSessionId)
+  )
+
+  if (!hasValidOrderId && !hasStripeSessionHint) {
     return { paid: false, sku: null }
   }
 
@@ -82,25 +94,45 @@ export async function reconcileOrderOnReturn(
 
   let row: OrderRow | undefined
   try {
-    const res = await client.query<OrderRow>(
-      `SELECT o.order_id,
-              o.user_id,
-              o.company_id,
-              o.parcel_eid,
-              o.payment_state,
-              o.stripe_session_id,
-              o.email_sent_at::text AS email_sent_at,
-              o.acquisition->>'buyerEmail' AS buyer_email,
-              pv.sku,
-              COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
-              o.amount_charged_cents,
-              COALESCE(o.is_test_mode, false) AS is_test_mode
-       FROM ops.order_ext o
-       LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
-       WHERE o.order_id = $1
-       LIMIT 1`,
-      [orderId]
-    )
+    const res = hasValidOrderId
+      ? await client.query<OrderRow>(
+          `SELECT o.order_id,
+                  o.user_id,
+                  o.company_id,
+                  o.parcel_eid,
+                  o.payment_state,
+                  o.stripe_session_id,
+                  o.email_sent_at::text AS email_sent_at,
+                  o.acquisition->>'buyerEmail' AS buyer_email,
+                  pv.sku,
+                  COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
+                  o.amount_charged_cents,
+                  COALESCE(o.is_test_mode, false) AS is_test_mode
+           FROM ops.order_ext o
+           LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+           WHERE o.order_id = $1
+           LIMIT 1`,
+          [cleanOrderId]
+        )
+      : await client.query<OrderRow>(
+          `SELECT o.order_id,
+                  o.user_id,
+                  o.company_id,
+                  o.parcel_eid,
+                  o.payment_state,
+                  o.stripe_session_id,
+                  o.email_sent_at::text AS email_sent_at,
+                  o.acquisition->>'buyerEmail' AS buyer_email,
+                  pv.sku,
+                  COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
+                  o.amount_charged_cents,
+                  COALESCE(o.is_test_mode, false) AS is_test_mode
+           FROM ops.order_ext o
+           LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+           WHERE o.stripe_session_id = $1
+           LIMIT 1`,
+          [cleanCallerSessionId]
+        )
     row = res.rows[0]
   } catch (err) {
     console.error("[reconcile-stripe-order] order query failed", err)
@@ -112,6 +144,7 @@ export async function reconcileOrderOnReturn(
     return { paid: false, sku: null }
   }
 
+  const resolvedOrderId = row.order_id
   let isPaid = row.payment_state === "paid"
   const stripeSessionId = row.stripe_session_id?.trim() || null
   const stripeSecret = process.env.STRIPE_SECRET_KEY?.trim()
@@ -120,7 +153,12 @@ export async function reconcileOrderOnReturn(
     if (!stripeSessionId) {
       return { paid: false, sku: null }
     }
-    if (stripeSecret) {
+    if (!stripeSecret) {
+      console.error(
+        "[reconcile-stripe-order] STRIPE_SECRET_KEY missing; cannot reconcile pending order",
+        { orderId: resolvedOrderId }
+      )
+    } else {
       try {
         const stripeRes = await fetch(
           `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(stripeSessionId)}`,
@@ -129,12 +167,22 @@ export async function reconcileOrderOnReturn(
             signal: AbortSignal.timeout(6000),
           }
         )
-        if (stripeRes.ok) {
+        if (!stripeRes.ok) {
+          console.error(
+            "[reconcile-stripe-order] Stripe session fetch failed",
+            {
+              orderId: resolvedOrderId,
+              stripeSessionId,
+              status: stripeRes.status,
+            }
+          )
+        } else {
           const session = (await stripeRes.json()) as {
             payment_status?: string
             customer?: string | null
             subscription?: string | null
             payment_intent?: string | null
+            client_reference_id?: string | null
             livemode?: boolean
             currency?: string | null
             amount_total?: number | null
@@ -155,9 +203,13 @@ export async function reconcileOrderOnReturn(
               typeof session.payment_intent === "string"
                 ? session.payment_intent
                 : null
+            const metadataOrderId =
+              session.metadata?.order_id ??
+              session.client_reference_id ??
+              undefined
 
             const markResult = await runInPaymentTransaction(client, (tx) =>
-              markOrderPaid(tx, orderId, {
+              markOrderPaid(tx, resolvedOrderId, {
                 kind: "stripe_session",
                 sessionId: stripeSessionId,
                 paymentIntentId,
@@ -169,7 +221,7 @@ export async function reconcileOrderOnReturn(
                   typeof session.livemode === "boolean"
                     ? session.livemode
                     : !row!.is_test_mode,
-                metadataOrderId: session.metadata?.order_id,
+                metadataOrderId,
               })
             )
 
@@ -178,7 +230,29 @@ export async function reconcileOrderOnReturn(
               markResult.reason === "ALREADY_PAID"
             ) {
               isPaid = true
+            } else {
+              console.error(
+                "[reconcile-stripe-order] markOrderPaid rejected transition",
+                {
+                  orderId: resolvedOrderId,
+                  reason: markResult.reason,
+                  stripeSessionId,
+                  sessionLivemode: session.livemode,
+                  orderIsTestMode: Boolean(row.is_test_mode),
+                  amountTotal: session.amount_total,
+                  expectedCents:
+                    row.amount_charged_cents ?? row.unit_amount_cents,
+                  metadataOrderId: metadataOrderId ?? null,
+                }
+              )
             }
+          } else {
+            console.error("[reconcile-stripe-order] Stripe session not paid", {
+              orderId: resolvedOrderId,
+              stripeSessionId,
+              paymentStatus: session.payment_status ?? null,
+              amountTotal: session.amount_total ?? null,
+            })
           }
         }
       } catch (err) {
@@ -201,14 +275,14 @@ export async function reconcileOrderOnReturn(
          SET email_sent_at = now()
          WHERE order_id = $1 AND email_sent_at IS NULL
          RETURNING order_id`,
-        [orderId]
+        [resolvedOrderId]
       )
       if (claimRes.rows.length > 0) {
         const cleanEmail = row.buyer_email.trim()
         const appUrl =
           process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
         const pdfUrl = await resolveOrderAccessUrl(
-          orderId,
+          resolvedOrderId,
           row.parcel_eid,
           appUrl
         )
@@ -218,12 +292,12 @@ export async function reconcileOrderOnReturn(
             to: cleanEmail,
             templatePayload: {
               template: "order_confirmed_b2c",
-              orderId,
+              orderId: resolvedOrderId,
               amountEurCents: chargedCents,
               pdfUrl,
             },
           },
-          `order-confirmed:${orderId}`
+          `order-confirmed:${resolvedOrderId}`
         )
       }
     } catch (err) {
@@ -234,14 +308,24 @@ export async function reconcileOrderOnReturn(
   const returnSessionMatches =
     isPaid &&
     Boolean(stripeSessionId) &&
-    Boolean(opts?.sessionId?.trim()) &&
-    opts?.sessionId?.trim() === stripeSessionId
+    Boolean(cleanCallerSessionId) &&
+    cleanCallerSessionId === stripeSessionId
 
-  return {
+  const result: {
+    paid: boolean
+    sku: string | null
+    orderId?: string
+    accessToken?: string
+  } = {
     paid: isPaid,
     sku: row.sku ?? null,
-    accessToken: returnSessionMatches
-      ? signOrderAccessToken(orderId, row.parcel_eid)
-      : undefined,
   }
+  if (isPaid || !hasValidOrderId) {
+    result.orderId = resolvedOrderId
+  }
+  if (returnSessionMatches) {
+    result.accessToken = signOrderAccessToken(resolvedOrderId, row.parcel_eid)
+  }
+
+  return result
 }
