@@ -274,4 +274,69 @@ describe("Order-paid core.job_queue handlers", () => {
       )
     ).resolves.toBeUndefined()
   })
+
+  it("email.order_paid sends order_confirmed_b2b for company orders and rolls back email_sent_at on 403 retryable error", async () => {
+    const orderId = "5519748b-0000-0000-0000-000000000777"
+    const queries: string[] = []
+    const sql = vi.fn(async (text: string) => {
+      queries.push(text)
+      if (text.includes("FROM ops.order_ext o")) {
+        return [
+          {
+            order_id: orderId,
+            payment_state: "paid",
+            parcel_eid: null,
+            company_id: "comp-1",
+            email_sent_at: null,
+            amount_charged_cents: 4900,
+            unit_amount_cents: 4900,
+            buyer_email_normalized: "b2b@podjetje.si",
+            buyer_email: null,
+            ko_id: null,
+            parcel_number: null,
+            company_name: "Geopodatki d.o.o.",
+            company_tax_number: "SI12345678",
+          },
+        ]
+      }
+      if (text.includes("SET email_sent_at = now()")) {
+        return [{ order_id: orderId }]
+      }
+
+      return []
+    })
+
+    sendTransactionalEmailMock.mockClear()
+    sendTransactionalEmailMock.mockResolvedValueOnce({
+      sent: false,
+      mode: "resend",
+      statusCode: 403,
+      retryable: true,
+      deadLetter: false,
+      suppressed: false,
+      error: "Resend 403 config/auth error: domain not verified",
+    })
+
+    const runner = createWorkerRunner(sql as unknown as SqlExecutor)
+    const handler = getRunnerInternals(runner).handlers.get("email.order_paid")!
+
+    await expect(
+      handler({ orderId }, { job: { id: "job-b2b-403", attempts: 1 } })
+    ).rejects.toThrow("Resend 403 config/auth error: domain not verified")
+
+    expect(sendTransactionalEmailMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "b2b@podjetje.si",
+        templatePayload: expect.objectContaining({
+          template: "order_confirmed_b2b",
+          companyName: "Geopodatki d.o.o.",
+          taxNumber: "SI12345678",
+        }),
+      }),
+      expect.any(Object)
+    )
+    expect(queries.some((q) => q.includes("SET email_sent_at = NULL"))).toBe(
+      true
+    )
+  })
 })

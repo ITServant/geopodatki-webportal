@@ -221,8 +221,6 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
     // 6. INSERT INTO ops.accounting_outbox
     // 7. SAVEPOINT + 3x core.job_queue + RELEASE SAVEPOINT
     // 8. COMMIT
-    // 9. Claim email_sent_at
-    // 10. core.job_queue email.send (from enqueueEmailJob)
     mockAppQuery
       .mockResolvedValueOnce({ rows: [orderRow] })
       .mockResolvedValueOnce({ rows: [] }) // BEGIN
@@ -236,7 +234,6 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
       .mockResolvedValueOnce({ rows: [] }) // job 3
       .mockResolvedValueOnce({ rows: [] }) // RELEASE SAVEPOINT
       .mockResolvedValueOnce({ rows: [] }) // COMMIT
-      .mockResolvedValueOnce({ rows: [] }) // email_sent_at claim (0 rows ok)
 
     vi.stubGlobal(
       "fetch",
@@ -259,6 +256,33 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
     expect(res.sku).toBe("pdf_report")
     expect(res.orderId).toBe(orderId)
     expect(res.accessToken).toBeTruthy()
+    expect(
+      mockAppQuery.mock.calls.some(([sql]) =>
+        String(sql).includes("SET email_sent_at = now()")
+      )
+    ).toBe(false)
+
+    // Refresh when already paid + email_sent_at is null -> enqueues email.order_paid idempotently
+    mockAppQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            ...orderRow,
+            payment_state: "paid",
+            email_sent_at: null,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+    const refreshUnstampedRes = await reconcileOrderOnReturn(null, {
+      sessionId,
+    })
+    expect(refreshUnstampedRes.paid).toBe(true)
+    expect(
+      mockAppQuery.mock.calls.some(([sql]) =>
+        String(sql).includes("VALUES ('email.order_paid'")
+      )
+    ).toBe(true)
 
     // Refresh when already paid + session_id in URL -> still returns fresh accessToken
     mockAppQuery.mockResolvedValueOnce({

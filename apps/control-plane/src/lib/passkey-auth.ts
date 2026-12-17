@@ -1,5 +1,8 @@
 import { passkey } from "@better-auth/passkey"
-import { renderEmailTemplate } from "@itservant/mod-ops"
+import {
+  renderEmailTemplate,
+  resolveResendSenderAddress,
+} from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { betterAuth, type BetterAuthPlugin } from "better-auth"
 import { magicLink } from "better-auth/plugins"
@@ -210,15 +213,12 @@ function createAuthInstance(
           }
           const resendKey = process.env.RESEND_API_KEY?.trim()
           if (!resendKey) return
-          const from =
-            process.env.EMAIL_FROM?.trim() ||
-            process.env.SMTP_FROM?.trim() ||
-            "geopodatki.si <obvestila@mail.geopodatki.si>"
+          const from = resolveResendSenderAddress()
           const rendered = renderEmailTemplate({
             template: "auth_admin_magic_link",
             magicLinkUrl: url,
           })
-          await fetch("https://api.resend.com/emails", {
+          const res = await fetch("https://api.resend.com/emails", {
             method: "POST",
             headers: {
               Authorization: `Bearer ${resendKey}`,
@@ -232,6 +232,21 @@ function createAuthInstance(
               text: rendered.text,
             }),
           })
+          if (!res.ok) {
+            let errText = ""
+            try {
+              errText = await res.text()
+            } catch {
+              // Ignore body read error
+            }
+            console.error(
+              "[passkey-auth] Resend magic-link non-2xx response:",
+              {
+                status: res.status,
+                body: errText.slice(0, 300),
+              }
+            )
+          }
         },
       }) as unknown as BetterAuthPlugin,
     ],

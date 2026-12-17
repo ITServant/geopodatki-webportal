@@ -453,6 +453,7 @@ export function createWorkerRunner(
         order_id: string
         payment_state: string
         parcel_eid: string | null
+        company_id: string | null
         email_sent_at: string | null
         amount_charged_cents: number | null
         unit_amount_cents: number | null
@@ -460,19 +461,25 @@ export function createWorkerRunner(
         buyer_email: string | null
         ko_id: string | null
         parcel_number: string | null
+        company_name: string | null
+        company_tax_number: string | null
       }>(
         `SELECT o.order_id,
                 o.payment_state,
                 o.parcel_eid,
+                o.company_id,
                 o.email_sent_at::text AS email_sent_at,
                 o.amount_charged_cents,
                 COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
                 o.buyer_email_normalized,
                 o.acquisition->>'buyerEmail' AS buyer_email,
                 o.acquisition->>'koId' AS ko_id,
-                o.acquisition->>'parcelNumber' AS parcel_number
+                o.acquisition->>'parcelNumber' AS parcel_number,
+                COALESCE(c.legal_name, o.billing_snapshot_json->>'legalName') AS company_name,
+                COALESCE(c.tax_number, o.billing_snapshot_json->>'taxNumber') AS company_tax_number
          FROM ops.order_ext o
          LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+         LEFT JOIN ops.company c ON c.id = o.company_id
          WHERE o.order_id = $1
          LIMIT 1`,
         [orderId]
@@ -585,16 +592,27 @@ export function createWorkerRunner(
             rows: [...(await sql(text, params))],
           }),
         }
+        const isB2bOrder = Boolean(order.company_id && order.company_name)
         const result = await sendTransactionalEmail(
           {
             to: buyerEmail,
-            templatePayload: {
-              template: "order_confirmed_b2c",
-              orderId,
-              amountEurCents,
-              parcelLabel,
-              pdfUrl: analizaUrl,
-            },
+            templatePayload: isB2bOrder
+              ? {
+                  template: "order_confirmed_b2b",
+                  orderId,
+                  amountEurCents,
+                  companyName: order.company_name!,
+                  taxNumber: order.company_tax_number ?? "",
+                  parcelLabel,
+                  pdfUrl: analizaUrl,
+                }
+              : {
+                  template: "order_confirmed_b2c",
+                  orderId,
+                  amountEurCents,
+                  parcelLabel,
+                  pdfUrl: analizaUrl,
+                },
           },
           {
             jobId: String(ctx.job?.id ?? orderId),

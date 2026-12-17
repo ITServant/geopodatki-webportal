@@ -78,6 +78,7 @@ export {
   enqueueEmailJob,
   isEmailSuppressed,
   recordEmailSuppression,
+  resolveResendSenderAddress,
   type EmailSendJobPayload,
   type MinimalPgQueryClient,
 } from "./email/enqueue.js"

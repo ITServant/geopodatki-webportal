@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { sendTransactionalEmail } from "../smtp-mailer.js"
+import {
+  resolveResendSenderAddress,
+  sendTransactionalEmail,
+} from "../smtp-mailer.js"
 import {
   formatLjubljanaDueDate15Days,
   renderEmailTemplate,
@@ -342,5 +345,59 @@ describe("mod-ops transactional email templates (S56 19-template suite)", () => 
     expect(res).toEqual({ sent: false, mode: "noop_unconfigured" })
     expect(infoSpy).toHaveBeenCalledTimes(1)
     infoSpy.mockRestore()
+  })
+
+  it("uses unified RESEND_FROM -> EMAIL_FROM -> info@geopodatki.si fallback", () => {
+    vi.stubEnv("RESEND_FROM", "")
+    vi.stubEnv("EMAIL_FROM", "")
+    expect(resolveResendSenderAddress()).toBe("info@geopodatki.si")
+
+    vi.stubEnv("EMAIL_FROM", "podpora@geopodatki.si")
+    expect(resolveResendSenderAddress()).toBe("podpora@geopodatki.si")
+
+    vi.stubEnv("RESEND_FROM", "geopodatki.si <info@geopodatki.si>")
+    expect(resolveResendSenderAddress()).toBe(
+      "geopodatki.si <info@geopodatki.si>"
+    )
+  })
+
+  it("does not suppress recipient on Resend 403 and includes response body in error", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_test_123")
+    const queries: { sql: string; params?: unknown[] }[] = []
+    const mockDb = {
+      query: async (sql: string, params?: unknown[]) => {
+        queries.push({ sql, params })
+
+        return { rows: [] }
+      },
+    }
+
+    const forbiddenFetch = vi.fn(
+      async () =>
+        new Response('{"message":"The domain is not verified"}', {
+          status: 403,
+        })
+    )
+    const res = await sendTransactionalEmail(
+      { to: "kupec@example.si", templatePayload: ALL_19_PAYLOADS[3]!.payload },
+      {
+        jobId: "46",
+        db: mockDb,
+        fetchFn: forbiddenFetch as unknown as typeof fetch,
+      }
+    )
+
+    expect(res).toMatchObject({
+      sent: false,
+      mode: "resend",
+      statusCode: 403,
+      retryable: true,
+      deadLetter: false,
+      suppressed: false,
+    })
+    expect(res.error).toContain("The domain is not verified")
+    expect(queries.some((q) => q.sql.includes("ops.email_suppressions"))).toBe(
+      false
+    )
   })
 })

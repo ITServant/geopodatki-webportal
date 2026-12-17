@@ -1,4 +1,5 @@
 import { passkey } from "@better-auth/passkey"
+import { resolveResendSenderAddress } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { betterAuth, type BetterAuthPlugin } from "better-auth"
 import {
@@ -460,10 +461,7 @@ export const auth = betterAuth({
     magicLink({
       sendMagicLink: async ({ email, url }) => {
         const resendKey = process.env.RESEND_API_KEY?.trim()
-        const from =
-          process.env.EMAIL_FROM?.trim() ||
-          process.env.SMTP_FROM?.trim() ||
-          "geopodatki.si <podpora@geopodatki.si>"
+        const from = resolveResendSenderAddress()
         const subject = "Prijava v vaš račun geopodatki.si"
         const html = `
           <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1f2937;">
@@ -479,7 +477,7 @@ export const auth = betterAuth({
         `
         if (resendKey) {
           try {
-            await fetch("https://api.resend.com/emails", {
+            const res = await fetch("https://api.resend.com/emails", {
               method: "POST",
               headers: {
                 Authorization: `Bearer ${resendKey}`,
@@ -492,6 +490,18 @@ export const auth = betterAuth({
                 html,
               }),
             })
+            if (!res.ok) {
+              let errText = ""
+              try {
+                errText = await res.text()
+              } catch {
+                errText = ""
+              }
+              console.error("[auth] Resend magic-link non-2xx response:", {
+                status: res.status,
+                body: errText.slice(0, 300),
+              })
+            }
           } catch (err) {
             console.error("[auth] Resend magic-link failed:", err)
           }

@@ -1,6 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto"
 
-import { renderEmailTemplate } from "@itservant/mod-ops"
+import {
+  renderEmailTemplate,
+  resolveResendSenderAddress,
+} from "@itservant/mod-ops"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
@@ -286,10 +289,7 @@ export async function POST(req: NextRequest) {
   let emailSent = false
   const resendKey = process.env.RESEND_API_KEY?.trim()
   if (resendKey && inviteUrl) {
-    const from =
-      process.env.EMAIL_FROM?.trim() ||
-      process.env.SMTP_FROM?.trim() ||
-      "geopodatki.si <obvestila@mail.geopodatki.si>"
+    const from = resolveResendSenderAddress()
     const roleLabel = ROLE_LABELS_SL[role] ?? role
     const rendered = renderEmailTemplate({
       template: "auth_admin_invite",
@@ -313,8 +313,21 @@ export async function POST(req: NextRequest) {
           text: rendered.text,
         }),
       })
+      if (!res.ok) {
+        let errText = ""
+        try {
+          errText = await res.text()
+        } catch {
+          errText = ""
+        }
+        console.error("[ops/users] Resend invite non-2xx response:", {
+          status: res.status,
+          body: errText.slice(0, 300),
+        })
+      }
       emailSent = res.ok
-    } catch {
+    } catch (err) {
+      console.error("[ops/users] Resend invite failed:", err)
       emailSent = false
     }
   }

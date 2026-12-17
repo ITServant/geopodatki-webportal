@@ -1,13 +1,11 @@
 import {
-  enqueueEmailJob,
   markOrderPaid,
   runInPaymentTransaction,
-  type MinimalPgQueryClient,
+  type MarkOrderPaidFailureReason,
   type PaymentPoolLike,
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 
-import { getGeoPool } from "@/lib/geo-db"
 import { signOrderAccessToken } from "@/lib/order-access-token"
 
 const UUID_RE =
@@ -21,41 +19,12 @@ interface OrderRow {
   payment_state: string
   stripe_session_id: string | null
   email_sent_at: string | null
+  buyer_email_normalized?: string | null
   buyer_email: string | null
   sku: string | null
   unit_amount_cents: number | string | null
   amount_charged_cents: number | string | null
   is_test_mode: boolean | null
-}
-
-async function resolveOrderAccessUrl(
-  orderId: string,
-  parcelEid: string | null,
-  appUrl: string
-): Promise<string> {
-  if (!parcelEid?.trim()) {
-    return `${appUrl}/racun`
-  }
-  const geo = getGeoPool()
-  if (!geo) {
-    return `${appUrl}/racun`
-  }
-  try {
-    const pRes = await geo.query<{ ko_id: number; parcel_number: string }>(
-      `SELECT ko_id, parcel_number FROM cadastre.parcels WHERE eid = $1 LIMIT 1`,
-      [parcelEid.trim()]
-    )
-    const pRow = pRes.rows[0]
-    if (pRow) {
-      const token = signOrderAccessToken(orderId, parcelEid.trim())
-
-      return `${appUrl}/analiza/${String(pRow.ko_id)}/${encodeURIComponent(pRow.parcel_number.replaceAll("/", "-"))}?checkout=success&order=${orderId}&token=${encodeURIComponent(token)}`
-    }
-  } catch {
-    // Fall back to /racun
-  }
-
-  return `${appUrl}/racun`
 }
 
 export async function reconcileOrderOnReturn(
@@ -103,6 +72,7 @@ export async function reconcileOrderOnReturn(
                   o.payment_state,
                   o.stripe_session_id,
                   o.email_sent_at::text AS email_sent_at,
+                  o.buyer_email_normalized,
                   o.acquisition->>'buyerEmail' AS buyer_email,
                   pv.sku,
                   COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
@@ -122,6 +92,7 @@ export async function reconcileOrderOnReturn(
                   o.payment_state,
                   o.stripe_session_id,
                   o.email_sent_at::text AS email_sent_at,
+                  o.buyer_email_normalized,
                   o.acquisition->>'buyerEmail' AS buyer_email,
                   pv.sku,
                   COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
@@ -146,6 +117,8 @@ export async function reconcileOrderOnReturn(
 
   const resolvedOrderId = row.order_id
   let isPaid = row.payment_state === "paid"
+  let markResultReason: MarkOrderPaidFailureReason | undefined
+  let emailSentAtAfterReconcile: string | null = row.email_sent_at
   const stripeSessionId = row.stripe_session_id?.trim() || null
   const stripeSecret = process.env.STRIPE_SECRET_KEY?.trim()
 
@@ -225,6 +198,10 @@ export async function reconcileOrderOnReturn(
               })
             )
 
+            markResultReason = markResult.reason
+            if (markResult.order) {
+              emailSentAtAfterReconcile = markResult.order.email_sent_at
+            }
             if (
               markResult.transitioned ||
               markResult.reason === "ALREADY_PAID"
@@ -268,40 +245,37 @@ export async function reconcileOrderOnReturn(
     row.amount_charged_cents ?? row.unit_amount_cents ?? 0
   )
 
-  if (isPaid && !row.email_sent_at && row.buyer_email?.trim()) {
-    try {
-      const claimRes = await client.query<{ order_id: string }>(
-        `UPDATE ops.order_ext
-         SET email_sent_at = now()
-         WHERE order_id = $1 AND email_sent_at IS NULL
-         RETURNING order_id`,
-        [resolvedOrderId]
-      )
-      if (claimRes.rows.length > 0) {
-        const cleanEmail = row.buyer_email.trim()
-        const appUrl =
-          process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
-        const pdfUrl = await resolveOrderAccessUrl(
-          resolvedOrderId,
-          row.parcel_eid,
-          appUrl
-        )
-        await enqueueEmailJob(
-          client as unknown as MinimalPgQueryClient,
-          {
-            to: cleanEmail,
-            templatePayload: {
-              template: "order_confirmed_b2c",
+  if (
+    isPaid &&
+    !emailSentAtAfterReconcile &&
+    (row.payment_state === "paid" || markResultReason === "ALREADY_PAID")
+  ) {
+    const cleanEmail = (
+      row.buyer_email_normalized ??
+      row.buyer_email ??
+      ""
+    ).trim()
+    if (cleanEmail) {
+      try {
+        await client.query(
+          `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
+           VALUES ('email.order_paid', $1, $2::jsonb, now(), 5)
+           ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+          [
+            `email.order_paid:${resolvedOrderId}`,
+            JSON.stringify({
               orderId: resolvedOrderId,
-              amountEurCents: chargedCents,
-              pdfUrl,
-            },
-          },
-          `order-confirmed:${resolvedOrderId}`
+              buyerEmail: cleanEmail,
+              amountCents: chargedCents,
+            }),
+          ]
+        )
+      } catch (err) {
+        console.error(
+          "[reconcile-stripe-order] email.order_paid enqueue failed",
+          err
         )
       }
-    } catch (err) {
-      console.error("[reconcile-stripe-order] email dispatch failed", err)
     }
   }
 

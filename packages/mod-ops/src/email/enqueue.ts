@@ -1,5 +1,13 @@
 import type { EmailTemplatePayload } from "./templates.js"
 
+export function resolveResendSenderAddress(): string {
+  return (
+    process.env.RESEND_FROM?.trim() ||
+    process.env.EMAIL_FROM?.trim() ||
+    "info@geopodatki.si"
+  )
+}
+
 export interface EmailSendJobPayload {
   to: string
   replyTo?: string

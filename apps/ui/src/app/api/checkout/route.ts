@@ -707,6 +707,36 @@ export async function POST(req: NextRequest) {
 
   if (appliedPromo && amountEur <= 0) {
     // Zero-EUR (free_100 / 100% discount): bypass Stripe & Minimax accounting_outbox, unlock immediately
+    if (buyerEmail && conn) {
+      try {
+        const pgClient = (
+          getAppDb(conn) as unknown as {
+            $client?: {
+              query: (sql: string, params?: unknown[]) => Promise<unknown>
+            }
+          }
+        ).$client
+        await pgClient?.query(
+          `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
+           VALUES ('email.order_paid', $1, $2::jsonb, now(), 5)
+           ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+          [
+            `email.order_paid:${orderId}`,
+            JSON.stringify({
+              orderId,
+              buyerEmail: buyerEmail.trim(),
+              amountCents: 0,
+            }),
+          ]
+        )
+      } catch (err) {
+        console.warn("[checkout] promo_100 email.order_paid enqueue failed", {
+          orderId,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+
     const response = NextResponse.json({
       orderId,
       priceVersionId,

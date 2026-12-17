@@ -4,6 +4,7 @@ import nodemailer from "nodemailer"
 
 import {
   recordEmailSuppression,
+  resolveResendSenderAddress,
   type EmailSendJobPayload,
   type MinimalPgQueryClient,
 } from "./enqueue.js"
@@ -14,6 +15,7 @@ export {
   enqueueEmailJob,
   isEmailSuppressed,
   recordEmailSuppression,
+  resolveResendSenderAddress,
 } from "./enqueue.js"
 
 export interface SmtpSendResult {
@@ -35,15 +37,6 @@ export interface SendTransactionalEmailOptions {
 }
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails"
-
-export function resolveResendSenderAddress(): string {
-  return (
-    process.env.EMAIL_FROM?.trim() ||
-    process.env.RESEND_FROM?.trim() ||
-    process.env.SMTP_FROM?.trim() ||
-    "geopodatki.si <obvestila@mail.geopodatki.si>"
-  )
-}
 
 export async function sendTransactionalEmail(
   job: EmailSendJobPayload,
@@ -122,6 +115,18 @@ export async function sendTransactionalEmail(
         }
       }
 
+      if (res.status === 401 || res.status === 403) {
+        return {
+          sent: false,
+          mode: "resend",
+          statusCode: res.status,
+          retryable: true,
+          deadLetter: false,
+          suppressed: false,
+          error: `Resend ${String(res.status)} config/auth error: ${errText.slice(0, 300)}`,
+        }
+      }
+
       if (res.status >= 400 && res.status < 500) {
         await recordEmailSuppression(
           options?.db,
@@ -138,7 +143,7 @@ export async function sendTransactionalEmail(
           retryable: false,
           deadLetter: true,
           suppressed: true,
-          error: `Resend 4xx permanent failure (${String(res.status)})`,
+          error: `Resend 4xx permanent failure (${String(res.status)}): ${errText.slice(0, 300)}`,
         }
       }
 
@@ -147,7 +152,7 @@ export async function sendTransactionalEmail(
         mode: "resend",
         statusCode: res.status,
         retryable: true,
-        error: `Resend 5xx error (${String(res.status)})`,
+        error: `Resend 5xx error (${String(res.status)}): ${errText.slice(0, 300)}`,
       }
     } catch (err) {
       return {
