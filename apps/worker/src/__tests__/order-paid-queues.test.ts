@@ -146,6 +146,84 @@ describe("Order-paid core.job_queue handlers", () => {
     expect(sendTransactionalEmailMock).not.toHaveBeenCalled()
   })
 
+  it("email.order_paid uses buyer_email_normalized and rolls back email_sent_at if delivery fails or returns skipped", async () => {
+    const orderId = "5519748b-0000-0000-0000-000000000099"
+
+    const makeSql = (queries: string[]) =>
+      vi.fn(async (text: string) => {
+        queries.push(text)
+        if (text.includes("FROM ops.order_ext o")) {
+          return [
+            {
+              order_id: orderId,
+              payment_state: "paid",
+              parcel_eid: null,
+              email_sent_at: null,
+              amount_charged_cents: 1990,
+              unit_amount_cents: 1990,
+              buyer_email_normalized: "normalized@example.si",
+              buyer_email: null,
+              ko_id: "1735",
+              parcel_number: "117/1",
+            },
+          ]
+        }
+        if (text.includes("SET email_sent_at = now()")) {
+          return [{ order_id: orderId }]
+        }
+
+        return []
+      })
+
+    // 1. Skipped / noop_unconfigured -> rolls back email_sent_at = NULL
+    const skippedQueries: string[] = []
+    sendTransactionalEmailMock.mockResolvedValueOnce({
+      sent: false,
+      mode: "noop_unconfigured",
+    })
+    const runnerSkipped = createWorkerRunner(
+      makeSql(skippedQueries) as unknown as SqlExecutor
+    )
+    const skippedHandler =
+      getRunnerInternals(runnerSkipped).handlers.get("email.order_paid")!
+    await skippedHandler({ orderId }, { job: { id: "job-skip", attempts: 1 } })
+
+    expect(sendTransactionalEmailMock).toHaveBeenCalledWith(
+      expect.objectContaining({ to: "normalized@example.si" }),
+      expect.any(Object)
+    )
+    expect(
+      skippedQueries.some((q) => q.includes("SET email_sent_at = NULL"))
+    ).toBe(true)
+
+    // 2. Retryable failure -> rolls back email_sent_at = NULL and throws
+    sendTransactionalEmailMock.mockClear()
+    const failedQueries: string[] = []
+    sendTransactionalEmailMock.mockResolvedValueOnce({
+      sent: false,
+      mode: "resend",
+      statusCode: 502,
+      retryable: true,
+      error: "Resend 5xx error (502)",
+    })
+    const runnerFailed = createWorkerRunner(
+      makeSql(failedQueries) as unknown as SqlExecutor
+    )
+    const failedHandler =
+      getRunnerInternals(runnerFailed).handlers.get("email.order_paid")!
+    await expect(
+      failedHandler({ orderId }, { job: { id: "job-fail", attempts: 1 } })
+    ).rejects.toThrow("Resend 5xx error (502)")
+
+    expect(sendTransactionalEmailMock).toHaveBeenCalledWith(
+      expect.objectContaining({ to: "normalized@example.si" }),
+      expect.any(Object)
+    )
+    expect(
+      failedQueries.some((q) => q.includes("SET email_sent_at = NULL"))
+    ).toBe(true)
+  })
+
   it("accounting.issue_invoice upserts ops.accounting_outbox idempotently and entitlement.grant completes cleanly", async () => {
     const queries: string[] = []
     const sql = vi.fn(async (text: string) => {

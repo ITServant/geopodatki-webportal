@@ -389,6 +389,7 @@ export function createWorkerRunner(
           to: payload.to,
           template: payload.templatePayload.template,
           statusCode: result.statusCode,
+          error: result.error,
         })
 
         return
@@ -411,10 +412,22 @@ export function createWorkerRunner(
             `Resend transient failure (${String(result.statusCode ?? 0)})`
         )
       }
+      if (!result.sent) {
+        logger.warn("email.send not delivered", {
+          to: payload.to,
+          template: payload.templatePayload.template,
+          mode: result.mode,
+          statusCode: result.statusCode,
+          error: result.error,
+        })
+
+        return
+      }
       logger.info("Processed email.send job", {
         to: payload.to,
         template: payload.templatePayload.template,
         mode: result.mode,
+        messageId: result.messageId ?? null,
       })
     }
   )
@@ -443,6 +456,7 @@ export function createWorkerRunner(
         email_sent_at: string | null
         amount_charged_cents: number | null
         unit_amount_cents: number | null
+        buyer_email_normalized: string | null
         buyer_email: string | null
         ko_id: string | null
         parcel_number: string | null
@@ -453,6 +467,7 @@ export function createWorkerRunner(
                 o.email_sent_at::text AS email_sent_at,
                 o.amount_charged_cents,
                 COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
+                o.buyer_email_normalized,
                 o.acquisition->>'buyerEmail' AS buyer_email,
                 o.acquisition->>'koId' AS ko_id,
                 o.acquisition->>'parcelNumber' AS parcel_number
@@ -478,7 +493,12 @@ export function createWorkerRunner(
         return
       }
 
-      const buyerEmail = (order.buyer_email ?? payload.buyerEmail ?? "").trim()
+      const buyerEmail = (
+        order.buyer_email_normalized ??
+        order.buyer_email ??
+        payload.buyerEmail ??
+        ""
+      ).trim()
       if (!buyerEmail) {
         logger.warn("email.order_paid skipped (no buyerEmail)", { orderId })
 
@@ -501,86 +521,7 @@ export function createWorkerRunner(
         return
       }
 
-      const appUrl = (
-        process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
-      ).replace(/\/$/, "")
-      let koId: string | number | null = order.ko_id
-      let parcelNumber: string | null = order.parcel_number
-
-      if ((!koId || !parcelNumber) && order.parcel_eid?.trim()) {
-        try {
-          const pRows = await geoSql<{
-            ko_id: number
-            parcel_number: string
-          }>(
-            `SELECT ko_id, parcel_number
-             FROM cadastre.parcels
-             WHERE eid = $1
-             LIMIT 1`,
-            [order.parcel_eid.trim()]
-          )
-          if (pRows[0]) {
-            koId = pRows[0].ko_id
-            parcelNumber = pRows[0].parcel_number
-          }
-        } catch {
-          // Non-fatal; fall back to /racun
-        }
-      }
-
-      const hasParcelRoute =
-        koId !== null &&
-        koId !== undefined &&
-        String(koId).trim().length > 0 &&
-        Boolean(parcelNumber?.trim())
-      const analizaUrl = hasParcelRoute
-        ? `${appUrl}/analiza/${encodeURIComponent(String(koId).trim())}/${encodeURIComponent(parcelNumber!.trim().replaceAll("/", "-"))}?order=${encodeURIComponent(orderId)}`
-        : `${appUrl}/racun`
-      const parcelLabel = hasParcelRoute
-        ? `k.o. ${String(koId).trim()} · parcela ${parcelNumber!.trim()}`
-        : null
-
-      const amountEurCents = Number(
-        order.amount_charged_cents ??
-          payload.amountCents ??
-          order.unit_amount_cents ??
-          0
-      )
-
-      await takeEmailRateToken()
-      const pgClient = {
-        query: async (text: string, params?: unknown[]) => ({
-          rows: [...(await sql(text, params))],
-        }),
-      }
-      const result = await sendTransactionalEmail(
-        {
-          to: buyerEmail,
-          templatePayload: {
-            template: "order_confirmed_b2c",
-            orderId,
-            amountEurCents,
-            parcelLabel,
-            pdfUrl: analizaUrl,
-          },
-        },
-        {
-          jobId: String(ctx.job?.id ?? orderId),
-          db: pgClient,
-        }
-      )
-
-      if (result.deadLetter) {
-        logger.warn("email.order_paid dead-lettered and recipient suppressed", {
-          orderId,
-          to: buyerEmail,
-          statusCode: result.statusCode,
-        })
-
-        return
-      }
-
-      if (!result.sent && result.retryable) {
+      const rollbackEmailSentAt = async () => {
         try {
           await sql(
             `UPDATE ops.order_ext SET email_sent_at = NULL WHERE order_id = $1`,
@@ -589,17 +530,139 @@ export function createWorkerRunner(
         } catch {
           // Non-fatal
         }
-        throw new Error(
-          result.error ??
-            `Resend transient failure (${String(result.statusCode ?? 0)})`
-        )
       }
 
-      logger.info("Processed email.order_paid job", {
-        orderId,
-        to: buyerEmail,
-        mode: result.mode,
-      })
+      try {
+        const appUrl = (
+          process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+        ).replace(/\/$/, "")
+        let koId: string | number | null = order.ko_id
+        let parcelNumber: string | null = order.parcel_number
+
+        if ((!koId || !parcelNumber) && order.parcel_eid?.trim()) {
+          try {
+            const pRows = await geoSql<{
+              ko_id: number
+              parcel_number: string
+            }>(
+              `SELECT ko_id, parcel_number
+               FROM cadastre.parcels
+               WHERE eid = $1
+               LIMIT 1`,
+              [order.parcel_eid.trim()]
+            )
+            if (pRows[0]) {
+              koId = pRows[0].ko_id
+              parcelNumber = pRows[0].parcel_number
+            }
+          } catch {
+            // Non-fatal; fall back to /racun
+          }
+        }
+
+        const hasParcelRoute =
+          koId !== null &&
+          koId !== undefined &&
+          String(koId).trim().length > 0 &&
+          Boolean(parcelNumber?.trim())
+        const analizaUrl = hasParcelRoute
+          ? `${appUrl}/analiza/${encodeURIComponent(String(koId).trim())}/${encodeURIComponent(parcelNumber!.trim().replaceAll("/", "-"))}?order=${encodeURIComponent(orderId)}`
+          : `${appUrl}/racun`
+        const parcelLabel = hasParcelRoute
+          ? `k.o. ${String(koId).trim()} · parcela ${parcelNumber!.trim()}`
+          : null
+
+        const amountEurCents = Number(
+          order.amount_charged_cents ??
+            payload.amountCents ??
+            order.unit_amount_cents ??
+            0
+        )
+
+        await takeEmailRateToken()
+        const pgClient = {
+          query: async (text: string, params?: unknown[]) => ({
+            rows: [...(await sql(text, params))],
+          }),
+        }
+        const result = await sendTransactionalEmail(
+          {
+            to: buyerEmail,
+            templatePayload: {
+              template: "order_confirmed_b2c",
+              orderId,
+              amountEurCents,
+              parcelLabel,
+              pdfUrl: analizaUrl,
+            },
+          },
+          {
+            jobId: String(ctx.job?.id ?? orderId),
+            db: pgClient,
+          }
+        )
+
+        if (result.deadLetter) {
+          await rollbackEmailSentAt()
+          logger.warn(
+            "email.order_paid dead-lettered and recipient suppressed",
+            {
+              orderId,
+              to: buyerEmail,
+              statusCode: result.statusCode,
+              error: result.error,
+            }
+          )
+
+          return
+        }
+
+        if (!result.sent && result.retryable) {
+          await rollbackEmailSentAt()
+          if (result.retryAfterSeconds && ctx.job?.id) {
+            try {
+              await sql(
+                `UPDATE core.job_queue
+                 SET run_at = now() + make_interval(secs => $2)
+                 WHERE id = $1`,
+                [ctx.job.id, result.retryAfterSeconds]
+              )
+            } catch {
+              // Non-fatal
+            }
+          }
+          throw new Error(
+            result.error ??
+              `Resend transient failure (${String(result.statusCode ?? 0)})`
+          )
+        }
+
+        if (!result.sent) {
+          await rollbackEmailSentAt()
+          logger.warn(
+            "email.order_paid not delivered (rolled back email_sent_at)",
+            {
+              orderId,
+              to: buyerEmail,
+              mode: result.mode,
+              statusCode: result.statusCode,
+              error: result.error,
+            }
+          )
+
+          return
+        }
+
+        logger.info("Processed email.order_paid job", {
+          orderId,
+          to: buyerEmail,
+          mode: result.mode,
+          messageId: result.messageId ?? null,
+        })
+      } catch (err) {
+        await rollbackEmailSentAt()
+        throw err
+      }
     }
   )
 

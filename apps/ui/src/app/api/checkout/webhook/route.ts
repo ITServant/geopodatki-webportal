@@ -10,9 +10,6 @@ import {
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 
-import { getGeoPool } from "@/lib/geo-db"
-import { signOrderAccessToken } from "@/lib/order-access-token"
-
 interface DrizzleSessionClient extends PaymentPoolLike {
   query: <T = Record<string, unknown>>(
     text: string,
@@ -283,53 +280,21 @@ export async function POST(req: NextRequest) {
         const buyerEmail = orderRow?.buyer_email?.trim()
         if (
           buyerEmail &&
-          (markResult.transitioned || !orderRow?.email_sent_at)
+          !markResult.transitioned &&
+          !orderRow?.email_sent_at
         ) {
-          const appUrl =
-            process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
-          let pdfUrl = `${appUrl}/racun`
-          if (orderRow?.parcel_eid?.trim()) {
-            const geo = getGeoPool()
-            if (geo) {
-              try {
-                const pRes = await geo.query<{
-                  ko_id: number
-                  parcel_number: string
-                }>(
-                  `SELECT ko_id, parcel_number FROM cadastre.parcels WHERE eid = $1 LIMIT 1`,
-                  [orderRow.parcel_eid.trim()]
-                )
-                const pRow = pRes.rows[0]
-                if (pRow) {
-                  const token = signOrderAccessToken(
-                    validOrderId,
-                    orderRow.parcel_eid.trim()
-                  )
-                  pdfUrl = `${appUrl}/analiza/${String(pRow.ko_id)}/${encodeURIComponent(pRow.parcel_number.replaceAll("/", "-"))}?order=${validOrderId}&token=${encodeURIComponent(token)}`
-                }
-              } catch {
-                // Fall back to /racun
-              }
-            }
-          }
-          await enqueueEmailJob(
-            client as unknown as MinimalPgQueryClient,
-            {
-              to: buyerEmail,
-              templatePayload: {
-                template: "order_confirmed_b2c",
-                orderId: validOrderId,
-                amountEurCents: amountCents,
-                pdfUrl,
-              },
-            },
-            `order-confirmed:${validOrderId}`
-          )
           await client.query(
-            `UPDATE ops.order_ext
-             SET email_sent_at = COALESCE(email_sent_at, now())
-             WHERE order_id = $1`,
-            [validOrderId]
+            `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
+             VALUES ('email.order_paid', $1, $2::jsonb, now(), 5)
+             ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+            [
+              `email.order_paid:${validOrderId}`,
+              JSON.stringify({
+                orderId: validOrderId,
+                buyerEmail,
+                amountCents,
+              }),
+            ]
           )
         }
 

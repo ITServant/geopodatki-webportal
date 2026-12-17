@@ -782,7 +782,7 @@ export async function POST(req: NextRequest) {
       const pgClient = (
         getAppDb(conn) as unknown as { $client?: MinimalPgQueryClient }
       ).$client
-      await enqueueEmailJob(
+      const enqueued = await enqueueEmailJob(
         pgClient,
         {
           to: buyerEmail,
@@ -800,6 +800,12 @@ export async function POST(req: NextRequest) {
         },
         `sepa-instructions:${orderId}`
       )
+      if (!enqueued) {
+        console.warn("[checkout] SEPA instructions email not enqueued", {
+          orderId,
+          hasPgClient: Boolean(pgClient),
+        })
+      }
     }
 
     return NextResponse.json({
