@@ -201,7 +201,7 @@ export default async function AnalizaPage({
   )
 
   const safeAssertEntitlement = async (
-    kind: "analiza_web" | "pdf_report" | "dxf"
+    kind: "analiza_web" | "pdf_report" | "dxf" | "deep_opn"
   ) => {
     try {
       return await assertEntitlement(
@@ -275,6 +275,7 @@ export default async function AnalizaPage({
     entitlement,
     pdfEntitlement,
     cadEntitlement,
+    deepOpnEntitlement,
     spatialExtras,
     deepOpnEligibility,
   ] = await Promise.all([
@@ -283,6 +284,7 @@ export default async function AnalizaPage({
     safeAssertEntitlement("analiza_web"),
     safeAssertEntitlement("pdf_report"),
     safeAssertEntitlement("dxf"),
+    safeAssertEntitlement("deep_opn"),
     safeLoadSpatialExtras(),
     safeGetDeepOpnEligibility(),
   ])
@@ -290,6 +292,7 @@ export default async function AnalizaPage({
   const unlocked = entitlement.allowed
   const pdfUnlocked = pdfEntitlement.allowed
   const cadUnlocked = cadEntitlement.allowed
+  const deepOpnUnlocked = deepOpnEntitlement.allowed
 
   const priceBySku = new Map(
     consumerSegment.map((item) => [item.sku, item.amountEur])
@@ -998,65 +1001,101 @@ export default async function AnalizaPage({
                     </span>
                   ) : null}
                 </div>
-                {spatialExtras.opnParameters ? (
-                  <div className="grid grid-cols-2 gap-2 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5 text-xs">
-                    <span>
-                      FZ maks.:{" "}
-                      <strong>
-                        {spatialExtras.opnParameters.fzMax ?? "—"}
-                      </strong>
-                    </span>
-                    <span>
-                      FI maks.:{" "}
-                      <strong>
-                        {spatialExtras.opnParameters.fiMax ?? "—"}
-                      </strong>
-                    </span>
-                    <span>
-                      Višina/etažnost:{" "}
-                      <strong>
-                        {spatialExtras.opnParameters.heightMax ?? "—"}
-                      </strong>
-                    </span>
-                    <span>
-                      Min. odmik:{" "}
-                      <strong>
-                        {spatialExtras.opnParameters.setbackMinM !== null &&
-                        spatialExtras.opnParameters.setbackMinM !== undefined
-                          ? `${String(spatialExtras.opnParameters.setbackMinM)} m`
-                          : "—"}
-                      </strong>
-                    </span>
-                  </div>
-                ) : null}
-                {spatialExtras.opnArticles.length === 0 ? (
-                  <p className="text-xs text-[var(--gp-ink-muted)]">
-                    Določila odloka OPN za to enoto urejanja prostora še niso
-                    vnesena v digitalni register.
-                  </p>
-                ) : (
-                  <ul className="space-y-2 text-xs">
-                    {spatialExtras.opnArticles.slice(0, 6).map((art) => (
-                      <li
-                        key={art.id}
-                        className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5"
+                {!deepOpnUnlocked ? (
+                  hasDeepOpnCoverage ? (
+                    <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5 text-xs">
+                      <p className="font-semibold text-[var(--gp-ink)]">
+                        Določila odloka OPN in podrobni prostorski parametri
+                        (FZ, FI, višina, odmiki) so na voljo v paketu z
+                        globinskim OPN.
+                      </p>
+                      <p className="mt-1 text-[var(--gp-ink-muted)]">
+                        Nadgradite paket na Celoten paket z globinskim OPN (
+                        {(priceBySku.get("bundle_deep_opn") ?? 39.9)
+                          .toFixed(2)
+                          .replace(".", ",")}{" "}
+                        €) za celotno besedilo členov odloka.
+                      </p>
+                      <Link
+                        href={`/cenik/zasebniki?sku=bundle_deep_opn&ko=${String(summary.koId)}&st=${primarySlug}`}
+                        className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[var(--gp-accent)] px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
                       >
-                        <p className="font-semibold text-[var(--gp-ink)]">
-                          {art.articleNo}
-                          {art.paragraphNo
-                            ? `, ${art.paragraphNo}. odst.`
-                            : ""}{" "}
-                          — {art.titleSl}
-                        </p>
-                        <p className="mt-0.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                          {art.citationLocator} · {art.uradniListRef}
-                        </p>
-                        <p className="mt-1 text-[var(--gp-ink-muted)]">
-                          {art.verbatimText}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
+                        Odkleni globinski OPN (
+                        {(priceBySku.get("bundle_deep_opn") ?? 39.9)
+                          .toFixed(2)
+                          .replace(".", ",")}{" "}
+                        €)
+                      </Link>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[var(--gp-ink-muted)]">
+                      {deepOpnUnavailableReason}
+                    </p>
+                  )
+                ) : (
+                  <>
+                    {spatialExtras.opnParameters ? (
+                      <div className="grid grid-cols-2 gap-2 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5 text-xs">
+                        <span>
+                          FZ maks.:{" "}
+                          <strong>
+                            {spatialExtras.opnParameters.fzMax ?? "—"}
+                          </strong>
+                        </span>
+                        <span>
+                          FI maks.:{" "}
+                          <strong>
+                            {spatialExtras.opnParameters.fiMax ?? "—"}
+                          </strong>
+                        </span>
+                        <span>
+                          Višina/etažnost:{" "}
+                          <strong>
+                            {spatialExtras.opnParameters.heightMax ?? "—"}
+                          </strong>
+                        </span>
+                        <span>
+                          Min. odmik:{" "}
+                          <strong>
+                            {spatialExtras.opnParameters.setbackMinM !== null &&
+                            spatialExtras.opnParameters.setbackMinM !==
+                              undefined
+                              ? `${String(spatialExtras.opnParameters.setbackMinM)} m`
+                              : "—"}
+                          </strong>
+                        </span>
+                      </div>
+                    ) : null}
+                    {spatialExtras.opnArticles.length === 0 ? (
+                      <p className="text-xs text-[var(--gp-ink-muted)]">
+                        Določila odloka OPN za to enoto urejanja prostora še
+                        niso vnesena v digitalni register.
+                      </p>
+                    ) : (
+                      <ul className="space-y-2 text-xs">
+                        {spatialExtras.opnArticles.slice(0, 6).map((art) => (
+                          <li
+                            key={art.id}
+                            className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5"
+                          >
+                            <p className="font-semibold text-[var(--gp-ink)]">
+                              {art.articleNo}
+                              {art.paragraphNo
+                                ? `, ${art.paragraphNo}. odst.`
+                                : ""}{" "}
+                              — {art.titleSl}
+                            </p>
+                            <p className="mt-0.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                              {art.citationLocator} · {art.uradniListRef}
+                            </p>
+                            <p className="mt-1 text-[var(--gp-ink-muted)]">
+                              {art.verbatimText}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
                 )}
               </div>
             </section>

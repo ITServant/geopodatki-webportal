@@ -110,6 +110,9 @@ export function createWorkerRunner(
       "gurs.incremental_sync",
       "gurs.monthly_reconcile",
       "email.send",
+      "email.order_paid",
+      "accounting.issue_invoice",
+      "entitlement.grant",
       "revolut.reconcile_sepa",
       "billing.dunning_tick",
       "minimax.sync_outbox",
@@ -412,6 +415,367 @@ export function createWorkerRunner(
         to: payload.to,
         template: payload.templatePayload.template,
         mode: result.mode,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "email.order_paid",
+    async (
+      payload: {
+        orderId?: string
+        buyerEmail?: string | null
+        amountCents?: number
+      },
+      ctx: JobHandlerContext
+    ) => {
+      const orderId = payload.orderId?.trim()
+      if (!orderId) {
+        logger.warn("email.order_paid missing orderId", { jobId: ctx.job?.id })
+
+        return
+      }
+
+      const orderRows = await sql<{
+        order_id: string
+        payment_state: string
+        parcel_eid: string | null
+        email_sent_at: string | null
+        amount_charged_cents: number | null
+        unit_amount_cents: number | null
+        buyer_email: string | null
+        ko_id: string | null
+        parcel_number: string | null
+      }>(
+        `SELECT o.order_id,
+                o.payment_state,
+                o.parcel_eid,
+                o.email_sent_at::text AS email_sent_at,
+                o.amount_charged_cents,
+                COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
+                o.acquisition->>'buyerEmail' AS buyer_email,
+                o.acquisition->>'koId' AS ko_id,
+                o.acquisition->>'parcelNumber' AS parcel_number
+         FROM ops.order_ext o
+         LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+         WHERE o.order_id = $1
+         LIMIT 1`,
+        [orderId]
+      )
+      const order = orderRows[0]
+      if (!order || order.payment_state !== "paid") {
+        logger.info("email.order_paid skipped (order missing or unpaid)", {
+          orderId,
+          paymentState: order?.payment_state ?? null,
+        })
+
+        return
+      }
+
+      if (order.email_sent_at) {
+        logger.info("email.order_paid skipped (already sent)", { orderId })
+
+        return
+      }
+
+      const buyerEmail = (order.buyer_email ?? payload.buyerEmail ?? "").trim()
+      if (!buyerEmail) {
+        logger.warn("email.order_paid skipped (no buyerEmail)", { orderId })
+
+        return
+      }
+
+      const claimed = await sql<{ order_id: string }>(
+        `UPDATE ops.order_ext
+         SET email_sent_at = now()
+         WHERE order_id = $1
+           AND email_sent_at IS NULL
+         RETURNING order_id`,
+        [orderId]
+      )
+      if (claimed.length === 0) {
+        logger.info("email.order_paid skipped (claimed concurrently)", {
+          orderId,
+        })
+
+        return
+      }
+
+      const appUrl = (
+        process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+      ).replace(/\/$/, "")
+      let koId: string | number | null = order.ko_id
+      let parcelNumber: string | null = order.parcel_number
+
+      if ((!koId || !parcelNumber) && order.parcel_eid?.trim()) {
+        try {
+          const pRows = await geoSql<{
+            ko_id: number
+            parcel_number: string
+          }>(
+            `SELECT ko_id, parcel_number
+             FROM cadastre.parcels
+             WHERE eid = $1
+             LIMIT 1`,
+            [order.parcel_eid.trim()]
+          )
+          if (pRows[0]) {
+            koId = pRows[0].ko_id
+            parcelNumber = pRows[0].parcel_number
+          }
+        } catch {
+          // Non-fatal; fall back to /racun
+        }
+      }
+
+      const hasParcelRoute =
+        koId !== null &&
+        koId !== undefined &&
+        String(koId).trim().length > 0 &&
+        Boolean(parcelNumber?.trim())
+      const analizaUrl = hasParcelRoute
+        ? `${appUrl}/analiza/${encodeURIComponent(String(koId).trim())}/${encodeURIComponent(parcelNumber!.trim().replaceAll("/", "-"))}?order=${encodeURIComponent(orderId)}`
+        : `${appUrl}/racun`
+      const parcelLabel = hasParcelRoute
+        ? `k.o. ${String(koId).trim()} · parcela ${parcelNumber!.trim()}`
+        : null
+
+      const amountEurCents = Number(
+        order.amount_charged_cents ??
+          payload.amountCents ??
+          order.unit_amount_cents ??
+          0
+      )
+
+      await takeEmailRateToken()
+      const pgClient = {
+        query: async (text: string, params?: unknown[]) => ({
+          rows: [...(await sql(text, params))],
+        }),
+      }
+      const result = await sendTransactionalEmail(
+        {
+          to: buyerEmail,
+          templatePayload: {
+            template: "order_confirmed_b2c",
+            orderId,
+            amountEurCents,
+            parcelLabel,
+            pdfUrl: analizaUrl,
+          },
+        },
+        {
+          jobId: String(ctx.job?.id ?? orderId),
+          db: pgClient,
+        }
+      )
+
+      if (result.deadLetter) {
+        logger.warn("email.order_paid dead-lettered and recipient suppressed", {
+          orderId,
+          to: buyerEmail,
+          statusCode: result.statusCode,
+        })
+
+        return
+      }
+
+      if (!result.sent && result.retryable) {
+        try {
+          await sql(
+            `UPDATE ops.order_ext SET email_sent_at = NULL WHERE order_id = $1`,
+            [orderId]
+          )
+        } catch {
+          // Non-fatal
+        }
+        throw new Error(
+          result.error ??
+            `Resend transient failure (${String(result.statusCode ?? 0)})`
+        )
+      }
+
+      logger.info("Processed email.order_paid job", {
+        orderId,
+        to: buyerEmail,
+        mode: result.mode,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "accounting.issue_invoice",
+    async (
+      payload: {
+        orderId?: string
+        paymentMethod?: "card" | "bank_transfer"
+        amountCents?: number
+      },
+      ctx: JobHandlerContext
+    ) => {
+      const orderId = payload.orderId?.trim()
+      if (!orderId) {
+        logger.warn("accounting.issue_invoice missing orderId", {
+          jobId: ctx.job?.id,
+        })
+
+        return
+      }
+
+      const orderRows = await sql<{
+        order_id: string
+        payment_method: string
+        payment_state: string
+        amount_charged_cents: number | null
+        unit_amount_cents: number | null
+        revolut_tx_id: string | null
+        is_test_mode: boolean | null
+      }>(
+        `SELECT o.order_id,
+                o.payment_method,
+                o.payment_state,
+                o.amount_charged_cents,
+                COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
+                o.revolut_tx_id,
+                COALESCE(o.is_test_mode, false) AS is_test_mode
+         FROM ops.order_ext o
+         LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+         WHERE o.order_id = $1
+         LIMIT 1`,
+        [orderId]
+      )
+      const order = orderRows[0]
+      if (!order || order.payment_state !== "paid") {
+        logger.info(
+          "accounting.issue_invoice skipped (order missing or unpaid)",
+          {
+            orderId,
+            paymentState: order?.payment_state ?? null,
+          }
+        )
+
+        return
+      }
+
+      const outboxPaymentMethod =
+        (payload.paymentMethod ?? order.payment_method) === "bank_transfer"
+          ? "bank_transfer"
+          : "card"
+      const amountCents = Number(
+        payload.amountCents ??
+          order.amount_charged_cents ??
+          order.unit_amount_cents ??
+          0
+      )
+
+      await sql(
+        `INSERT INTO ops.accounting_outbox (
+           order_id, idempotency_key, payment_method, tax_regime,
+           amount_eur, revolut_tx_id, is_test_mode, status
+         )
+         VALUES ($1, $2, $3, 'non_vat', $4, $5, $6, 'pending')
+         ON CONFLICT (idempotency_key) DO NOTHING`,
+        [
+          orderId,
+          `invoice:${orderId}`,
+          outboxPaymentMethod,
+          (amountCents / 100).toFixed(2),
+          order.revolut_tx_id ?? null,
+          Boolean(order.is_test_mode),
+        ]
+      )
+
+      logger.info("Processed accounting.issue_invoice job", {
+        orderId,
+        outboxPaymentMethod,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "entitlement.grant",
+    async (
+      payload: {
+        orderId?: string
+        sku?: string | null
+        userId?: string | null
+      },
+      ctx: JobHandlerContext
+    ) => {
+      const orderId = payload.orderId?.trim()
+      if (!orderId) {
+        logger.warn("entitlement.grant missing orderId", {
+          jobId: ctx.job?.id,
+        })
+
+        return
+      }
+
+      const orderRows = await sql<{
+        order_id: string
+        user_id: string | null
+        payment_state: string
+        paid_at: string | null
+        stripe_subscription_id: string | null
+        sku: string | null
+      }>(
+        `SELECT o.order_id,
+                o.user_id,
+                o.payment_state,
+                o.paid_at::text AS paid_at,
+                o.stripe_subscription_id,
+                pv.sku
+         FROM ops.order_ext o
+         LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+         WHERE o.order_id = $1
+         LIMIT 1`,
+        [orderId]
+      )
+      const order = orderRows[0]
+      if (!order || order.payment_state !== "paid") {
+        logger.info("entitlement.grant skipped (order missing or unpaid)", {
+          orderId,
+          paymentState: order?.payment_state ?? null,
+        })
+
+        return
+      }
+
+      if (!order.paid_at) {
+        await sql(
+          `UPDATE ops.order_ext
+           SET paid_at = COALESCE(paid_at, now())
+           WHERE order_id = $1`,
+          [orderId]
+        )
+      }
+
+      const effectiveSku = payload.sku ?? order.sku
+      if (effectiveSku === "pack_5" || effectiveSku === "pack_10") {
+        await sql(
+          `UPDATE ops.credit_pack_balance
+           SET credits_remaining = credits_total,
+               expires_at = COALESCE(expires_at, now() + interval '12 months')
+           WHERE order_id = $1 AND credits_remaining = 0`,
+          [orderId]
+        )
+      }
+
+      const effectiveUserId = payload.userId ?? order.user_id
+      if (effectiveUserId && effectiveSku) {
+        await sql(
+          `UPDATE ops.subscription
+           SET stripe_subscription_id = COALESCE(stripe_subscription_id, $1),
+               status = 'active',
+               updated_at = now()
+           WHERE user_id = $2 AND sku = $3 AND status = 'incomplete'`,
+          [order.stripe_subscription_id ?? null, effectiveUserId, effectiveSku]
+        )
+      }
+
+      logger.info("Processed entitlement.grant job", {
+        orderId,
+        sku: effectiveSku ?? null,
       })
     }
   )

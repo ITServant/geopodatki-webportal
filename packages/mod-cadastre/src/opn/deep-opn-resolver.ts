@@ -188,6 +188,7 @@ export async function resolveDeepOpnForParcel(input: {
            FROM cadastre.parcels p
            JOIN cadastre.opn_eup_zones z
              ON (ST_Intersects(z.geom, p.geom) OR ST_DWithin(z.geom, p.geom, 1.0))
+            AND COALESCE(z.nrp_code, '') <> '10520'
            WHERE (COALESCE(array_length($1::text[], 1), 0) > 0 AND p.eid = ANY($1::text[]))
               OR ($2::int IS NOT NULL AND COALESCE(array_length($3::text[], 1), 0) > 0 AND p.ko_id = $2 AND p.parcel_number = ANY($3::text[]))
            ORDER BY ST_Intersects(z.geom, p.geom) DESC,
@@ -211,14 +212,15 @@ export async function resolveDeepOpnForParcel(input: {
                     eup_code, eup_name, nrp_code, opn_act_ref, uradni_list_ref, source_url,
                     NULL::text AS parcel_number
              FROM cadastre.opn_eup_zones
-             WHERE ST_Intersects(
-               geom,
-               CASE
-                 WHEN $1 < 1000 AND $2 < 1000
-                   THEN ST_Transform(ST_SetSRID(ST_MakePoint($1, $2), 4326), 3794)
-                 ELSE ST_SetSRID(ST_Point($1, $2), 3794)
-               END
-             )
+             WHERE COALESCE(nrp_code, '') <> '10520'
+               AND ST_Intersects(
+                 geom,
+                 CASE
+                   WHEN $1 < 1000 AND $2 < 1000
+                     THEN ST_Transform(ST_SetSRID(ST_MakePoint($1, $2), 4326), 3794)
+                   ELSE ST_SetSRID(ST_Point($1, $2), 3794)
+                 END
+               )
              LIMIT 3`,
           [input.centroidD96TM[0], input.centroidD96TM[1]]
         )
@@ -270,6 +272,7 @@ export async function resolveDeepOpnForParcel(input: {
          WHERE (municipality_code = $1 OR ltrim(municipality_code, '0') = ltrim($1, '0'))
            AND (eup_code IS NULL OR eup_code = $2)
            AND (nrp_code IS NULL OR nrp_code = ANY($3))
+           AND confidence = 'verbatim'
            AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)
          ORDER BY eup_code NULLS LAST, nrp_code NULLS LAST, article_no ASC
          LIMIT 30`,

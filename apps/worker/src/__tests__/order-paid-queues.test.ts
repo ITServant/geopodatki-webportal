@@ -1,0 +1,199 @@
+import type { SqlExecutor } from "@itservant/core/worker"
+import type * as ModOpsEmail from "@itservant/mod-ops/email"
+import { describe, expect, it, vi } from "vitest"
+
+import { createWorkerRunner } from "../index.js"
+
+const sendTransactionalEmailMock = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({
+    sent: true,
+    mode: "resend",
+    deadLetter: false,
+    retryable: false,
+  })
+)
+
+vi.mock("@itservant/mod-ops/email", async () => {
+  const actual = await vi.importActual<typeof ModOpsEmail>(
+    "@itservant/mod-ops/email"
+  )
+
+  return {
+    ...actual,
+    sendTransactionalEmail: sendTransactionalEmailMock,
+  }
+})
+
+function getRunnerInternals(runner: unknown): {
+  queues: string[]
+  handlers: Map<
+    string,
+    (
+      payload: Record<string, unknown>,
+      ctx: Record<string, unknown>
+    ) => Promise<void>
+  >
+} {
+  const r = runner as {
+    options?: { queues?: string[] }
+    queues?: string[]
+    handlers?: Map<
+      string,
+      (
+        payload: Record<string, unknown>,
+        ctx: Record<string, unknown>
+      ) => Promise<void>
+    >
+  }
+
+  return {
+    queues: r.options?.queues ?? r.queues ?? [],
+    handlers: r.handlers ?? new Map(),
+  }
+}
+
+describe("Order-paid core.job_queue handlers", () => {
+  it("registers email.order_paid, accounting.issue_invoice, and entitlement.grant in queues and handlers", () => {
+    const sql = vi.fn().mockResolvedValue([])
+    const runner = createWorkerRunner(sql as unknown as SqlExecutor)
+    const { queues, handlers } = getRunnerInternals(runner)
+
+    for (const q of [
+      "email.order_paid",
+      "accounting.issue_invoice",
+      "entitlement.grant",
+    ]) {
+      expect(queues).toContain(q)
+      expect(handlers.has(q)).toBe(true)
+    }
+  })
+
+  it("email.order_paid sends Slovenian confirmation with /analiza/<ko>/<st>?order=<id> and skips if already sent", async () => {
+    sendTransactionalEmailMock.mockClear()
+    const queries: string[] = []
+    const sql = vi.fn(async (text: string) => {
+      queries.push(text)
+      if (text.includes("FROM ops.order_ext o")) {
+        return [
+          {
+            order_id: "5519748b-0000-0000-0000-000000000001",
+            payment_state: "paid",
+            parcel_eid: "100100000278430787",
+            email_sent_at: null,
+            amount_charged_cents: 1990,
+            unit_amount_cents: 1990,
+            buyer_email: "kupec@example.si",
+            ko_id: "1735",
+            parcel_number: "117/1",
+          },
+        ]
+      }
+      if (text.includes("SET email_sent_at = now()")) {
+        return [{ order_id: "5519748b-0000-0000-0000-000000000001" }]
+      }
+
+      return []
+    })
+
+    const runner = createWorkerRunner(sql as unknown as SqlExecutor)
+    const { handlers } = getRunnerInternals(runner)
+    const handler = handlers.get("email.order_paid")!
+
+    await handler(
+      { orderId: "5519748b-0000-0000-0000-000000000001" },
+      { job: { id: "job-1", attempts: 1 } }
+    )
+
+    expect(sendTransactionalEmailMock).toHaveBeenCalledTimes(1)
+    const [emailArg] = sendTransactionalEmailMock.mock.calls[0]!
+    expect(emailArg.to).toBe("kupec@example.si")
+    expect(emailArg.templatePayload.template).toBe("order_confirmed_b2c")
+    expect(emailArg.templatePayload.pdfUrl).toContain(
+      "/analiza/1735/117-1?order=5519748b-0000-0000-0000-000000000001"
+    )
+    expect(queries.some((q) => q.includes("SET email_sent_at = now()"))).toBe(
+      true
+    )
+
+    // Second invocation when email_sent_at is already set is an idempotent no-op
+    sendTransactionalEmailMock.mockClear()
+    const sqlAlreadySent = vi.fn(async (text: string) => {
+      if (text.includes("FROM ops.order_ext o")) {
+        return [
+          {
+            order_id: "5519748b-0000-0000-0000-000000000001",
+            payment_state: "paid",
+            parcel_eid: "100100000278430787",
+            email_sent_at: "2026-12-17T12:00:00Z",
+            amount_charged_cents: 1990,
+            unit_amount_cents: 1990,
+            buyer_email: "kupec@example.si",
+            ko_id: "1735",
+            parcel_number: "117/1",
+          },
+        ]
+      }
+
+      return []
+    })
+    const runner2 = createWorkerRunner(sqlAlreadySent as unknown as SqlExecutor)
+    const handler2 =
+      getRunnerInternals(runner2).handlers.get("email.order_paid")!
+    await handler2(
+      { orderId: "5519748b-0000-0000-0000-000000000001" },
+      { job: { id: "job-2", attempts: 1 } }
+    )
+    expect(sendTransactionalEmailMock).not.toHaveBeenCalled()
+  })
+
+  it("accounting.issue_invoice upserts ops.accounting_outbox idempotently and entitlement.grant completes cleanly", async () => {
+    const queries: string[] = []
+    const sql = vi.fn(async (text: string) => {
+      queries.push(text)
+      if (text.includes("FROM ops.order_ext o")) {
+        return [
+          {
+            order_id: "5519748b-0000-0000-0000-000000000001",
+            user_id: null,
+            payment_method: "card",
+            payment_state: "paid",
+            paid_at: "2026-12-17T12:00:00Z",
+            stripe_subscription_id: null,
+            amount_charged_cents: 1990,
+            unit_amount_cents: 1990,
+            revolut_tx_id: null,
+            is_test_mode: false,
+            sku: "bundle_pdf_dxf",
+          },
+        ]
+      }
+
+      return []
+    })
+
+    const runner = createWorkerRunner(sql as unknown as SqlExecutor)
+    const { handlers } = getRunnerInternals(runner)
+
+    await handlers.get("accounting.issue_invoice")!(
+      { orderId: "5519748b-0000-0000-0000-000000000001" },
+      { job: { id: "job-3", attempts: 1 } }
+    )
+    expect(
+      queries.some(
+        (q) =>
+          q.includes("INSERT INTO ops.accounting_outbox") &&
+          q.includes("ON CONFLICT (idempotency_key) DO NOTHING")
+      )
+    ).toBe(true)
+
+    await expect(
+      handlers.get("entitlement.grant")!(
+        {
+          orderId: "5519748b-0000-0000-0000-000000000001",
+          sku: "bundle_pdf_dxf",
+        },
+        { job: { id: "job-4", attempts: 1 } }
+      )
+    ).resolves.toBeUndefined()
+  })
+})

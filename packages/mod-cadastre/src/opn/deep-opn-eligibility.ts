@@ -28,12 +28,28 @@ export interface DeepOpnEligibilityResult {
 
 interface CachedEligibilityRow {
   parcel_eid: string
+  dataset_version?: string | null
   status: "eligible" | "ineligible"
   reason_codes: string[] | null
   primary_eup_code: string | null
   eup_codes: string[] | null
   coverage_share: number | null
   verbatim_articles: number | null
+  computed_at?: string | null
+}
+
+const ELIGIBILITY_CACHE_TTL_MS = 24 * 60 * 60 * 1000
+
+function isCachedRowStale(row: CachedEligibilityRow): boolean {
+  if (!row.computed_at) {
+    return false
+  }
+  const computedMs = Date.parse(row.computed_at)
+  if (!Number.isFinite(computedMs)) {
+    return true
+  }
+
+  return Date.now() - computedMs > ELIGIBILITY_CACHE_TTL_MS
 }
 
 interface ComputedEligibilityRow {
@@ -111,12 +127,14 @@ export async function getDeepOpnEligibility(
 
     const cachedRes = await geoSql.query<CachedEligibilityRow>(
       `SELECT parcel_eid,
+              dataset_version,
               status,
               reason_codes,
               primary_eup_code,
               eup_codes,
               coverage_share::float8 AS coverage_share,
-              verbatim_articles
+              verbatim_articles,
+              computed_at::text AS computed_at
        FROM opn.parcel_eligibility
        WHERE dataset_version = $1
          AND parcel_eid = ANY($2::text[])`,
@@ -124,6 +142,9 @@ export async function getDeepOpnEligibility(
     )
 
     for (const row of cachedRes.rows) {
+      if (isCachedRowStale(row)) {
+        continue
+      }
       byEid.set(row.parcel_eid, {
         parcelEid: row.parcel_eid,
         status: row.status,
@@ -172,7 +193,7 @@ export async function getDeepOpnEligibility(
            LEFT JOIN cadastre.parcels p ON p.eid = t.parcel_eid
            LEFT JOIN cadastre.opn_eup_zones z
              ON p.geom IS NOT NULL
-            AND ST_Intersects(z.geom, p.geom)
+            AND (ST_Intersects(z.geom, p.geom) OR ST_DWithin(z.geom, p.geom, 1.0))
          ),
          agg AS (
            SELECT parcel_eid,
