@@ -9,6 +9,42 @@ const ORDER_ACCESS_COOKIE_TTL_SECONDS = 7 * 24 * 60 * 60
 
 const SAFE_RETURN_PATH_RE = /^\/(?!\/)[^\\\r\n?#]{0,500}$/
 
+function resolvePublicOrigin(req: NextRequest): string {
+  const configured =
+    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+    process.env.APP_PUBLIC_URL?.trim()
+  if (configured) {
+    try {
+      const parsed = new URL(configured)
+
+      return parsed.origin
+    } catch {
+      // fall through to forwarded headers
+    }
+  }
+  const forwardedHost = req.headers
+    .get("x-forwarded-host")
+    ?.split(",", 1)[0]
+    ?.trim()
+  if (forwardedHost) {
+    const forwardedProto =
+      req.headers.get("x-forwarded-proto")?.split(",", 1)[0]?.trim() || "https"
+    try {
+      const parsed = new URL(`${forwardedProto}://${forwardedHost}`)
+
+      return parsed.origin
+    } catch {
+      // fall through
+    }
+  }
+  if (req.nextUrl.hostname === "0.0.0.0") {
+    return "https://geopodatki.si"
+  }
+
+  return req.nextUrl.origin
+}
+
 /**
  * Verified Stripe card return (blueprint §2.3, flow A).
  *
@@ -20,10 +56,11 @@ const SAFE_RETURN_PATH_RE = /^\/(?!\/)[^\\\r\n?#]{0,500}$/
  * - packs / subscriptions -> `/racun`
  */
 export async function GET(req: NextRequest) {
+  const publicOrigin = resolvePublicOrigin(req)
   const clientIp = getTrustedClientIp(req.headers)
   if (!returnLimiter.check(clientIp).allowed) {
     return NextResponse.redirect(
-      new URL("/cenik?checkout=rate_limited", req.nextUrl.origin),
+      new URL("/cenik?checkout=rate_limited", publicOrigin),
       302
     )
   }
@@ -39,7 +76,7 @@ export async function GET(req: NextRequest) {
       : "/racun"
 
   if (!orderId && !sessionId) {
-    return NextResponse.redirect(new URL(fallbackPath, req.nextUrl.origin), 302)
+    return NextResponse.redirect(new URL(fallbackPath, publicOrigin), 302)
   }
 
   try {
@@ -49,14 +86,14 @@ export async function GET(req: NextRequest) {
     })
 
     if (!res.paid) {
-      const pendingUrl = new URL(fallbackPath, req.nextUrl.origin)
+      const pendingUrl = new URL(fallbackPath, publicOrigin)
       pendingUrl.searchParams.set("checkout", "pending")
       if (res.orderId) pendingUrl.searchParams.set("order", res.orderId)
 
       return NextResponse.redirect(pendingUrl, 302)
     }
 
-    const targetUrl = new URL(fallbackPath, req.nextUrl.origin)
+    const targetUrl = new URL(fallbackPath, publicOrigin)
     targetUrl.searchParams.set("checkout", checkoutState)
     if (res.orderId) targetUrl.searchParams.set("order", res.orderId)
 
@@ -76,7 +113,7 @@ export async function GET(req: NextRequest) {
     return response
   } catch (err) {
     console.error("[checkout/return] reconciliation failed", err)
-    const errorUrl = new URL(fallbackPath, req.nextUrl.origin)
+    const errorUrl = new URL(fallbackPath, publicOrigin)
     errorUrl.searchParams.set("checkout", "pending")
 
     return NextResponse.redirect(errorUrl, 302)

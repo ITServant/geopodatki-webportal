@@ -166,6 +166,9 @@ describe("Sprint B3 — terracotta emails, EPC QR, Proforma PDF & dedupe", () =>
         expect(rendered.text.length).toBeGreaterThan(20)
         expect(rendered.html).toContain('lang="sl"')
         expect(rendered.html).toContain("#C8431A")
+        expect(rendered.html).toContain(
+          '<a href="https://geopodatki.si" style="color:#FFFFFF;text-decoration:none;">geopodatki.si</a>'
+        )
         expect(rendered.html).not.toContain("#0f7352")
         expect(combined).not.toContain(ORDER_UUID)
         expect(combined).not.toContain("BCD 002")

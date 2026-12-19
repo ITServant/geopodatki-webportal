@@ -394,11 +394,29 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
   })
 
   it("checkout/return rejects protocol-relative //evil.com return_path and falls back to /racun", async () => {
+    delete process.env.NEXT_PUBLIC_APP_URL
+    delete process.env.NEXT_PUBLIC_SITE_URL
+    delete process.env.APP_PUBLIC_URL
     const req = new NextRequest(
       "http://localhost:3000/api/checkout/return?return_path=//evil.com"
     )
     const res = await checkoutReturnGet(req)
     expect(res.status).toBe(302)
     expect(res.headers.get("location")).toBe("http://localhost:3000/racun")
+  })
+
+  it("checkout/return uses forwarded public origin instead of 0.0.0.0:3000", async () => {
+    delete process.env.NEXT_PUBLIC_APP_URL
+    delete process.env.NEXT_PUBLIC_SITE_URL
+    delete process.env.APP_PUBLIC_URL
+    const req = new NextRequest("http://0.0.0.0:3000/api/checkout/return", {
+      headers: {
+        "x-forwarded-proto": "https",
+        "x-forwarded-host": "geopodatki.si",
+      },
+    })
+    const res = await checkoutReturnGet(req)
+    expect(res.status).toBe(302)
+    expect(res.headers.get("location")).toBe("https://geopodatki.si/racun")
   })
 })

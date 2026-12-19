@@ -371,7 +371,7 @@ function wrapHtmlEmail(
     '<div style="background:#FAFAF9;padding:24px 16px;">',
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;border-collapse:collapse;"><tr><td>',
     '<div style="background:#C8431A;border-radius:12px 12px 0 0;padding:20px 24px;">',
-    '<p style="margin:0;color:#ffffff;font-size:18px;font-weight:700;letter-spacing:0.2px;">geopodatki.si</p>',
+    '<p style="margin:0;color:#FFFFFF;font-size:18px;font-weight:700;letter-spacing:0.2px;"><a href="https://geopodatki.si" style="color:#FFFFFF;text-decoration:none;">geopodatki.si</a></p>',
     "</div>",
     '<div style="background:#ffffff;border:1px solid #E5DEDA;border-top:none;border-radius:0 0 12px 12px;padding:24px;">',
     `<h2 style="margin:0 0 16px;color:#C8431A;font-size:18px;">${escapeHtml(title)}</h2>`,
