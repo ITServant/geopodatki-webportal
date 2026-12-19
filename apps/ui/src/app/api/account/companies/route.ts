@@ -159,9 +159,9 @@ export async function POST(req: NextRequest) {
   if (!companyId) {
     const insRes = await client.query(
       `INSERT INTO ops.company (
-         legal_name, normalized_name, tax_country, tax_number, registration_number,
-         address, postal_code, city, is_vat_payer, status
-       ) VALUES ($1, $2, 'SI', $3, $4, $5, $6, $7, $8, 'pending')
+         legal_name, normalized_name, country_code, tax_number, registration_number,
+         address, postal_code, city, is_vat_payer, status, source
+       ) VALUES ($1, $2, 'SI', $3, $4, $5, $6, $7, $8, 'pending', 'customer_self')
        RETURNING id`,
       [
         parsed.data.legalName,
@@ -182,8 +182,7 @@ export async function POST(req: NextRequest) {
            normalized_name = COALESCE($3, normalized_name),
            address = COALESCE($4, address),
            postal_code = COALESCE($5, postal_code),
-           city = COALESCE($6, city),
-           updated_at = now()
+           city = COALESCE($6, city)
        WHERE id = $1`,
       [
         companyId,

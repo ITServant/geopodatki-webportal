@@ -185,7 +185,7 @@ export async function PATCH(req: NextRequest) {
     `SELECT o.order_id,
             o.payment_method,
             o.payment_state,
-            COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents
+            COALESCE(o.amount_charged_cents, ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents
      FROM ops.order_ext o
      LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
      WHERE o.order_id = $1
@@ -307,7 +307,7 @@ export async function POST(req: NextRequest) {
       `SELECT o.order_id,
               o.payment_method,
               o.payment_state,
-              COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents
+              COALESCE(o.amount_charged_cents, ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents
        FROM ops.order_ext o
        LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
        WHERE o.order_id = $1

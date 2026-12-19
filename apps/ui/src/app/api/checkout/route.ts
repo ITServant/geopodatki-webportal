@@ -406,8 +406,15 @@ export async function POST(req: NextRequest) {
   }
   const orderId = randomUUID()
   let priceVersionId: string | null = null
+  // D4: annual subscriptions must resolve the `_annual` price version
+  // (e.g. b2b_pro_plus_monthly -> b2b_pro_plus_annual), not a bogus
+  // `b2b_pro_plus_monthly_annual` SKU with a monthly price_version + annual amount.
+  const annualSku =
+    billingCycle === "annual" && sku.endsWith("_monthly")
+      ? sku.replace(/_monthly$/, "_annual")
+      : sku
   const isAnnual =
-    billingCycle === "annual" &&
+    (annualSku !== sku || billingCycle === "annual") &&
     "annualMonthlyEur" in catalogItem &&
     typeof catalogItem.annualMonthlyEur === "number"
   let amountEur = isAnnual
@@ -452,15 +459,16 @@ export async function POST(req: NextRequest) {
       }
 
       const priceLookupSku =
-        SKU_ARCHETYPE_MATRIX[sku as CanonicalSku]?.priceLookupSku ?? sku
-      const lookupSkus = Array.from(new Set([sku, priceLookupSku]))
+        SKU_ARCHETYPE_MATRIX[annualSku as CanonicalSku]?.priceLookupSku ??
+        annualSku
+      const lookupSkus = Array.from(new Set([annualSku, priceLookupSku]))
       const pvRes = await client.query(
         `SELECT id, amount::float8 AS amount_eur, tax_regime
          FROM pricing.price_version
          WHERE sku = ANY($1) AND effective_from <= now()
          ORDER BY (sku = $2) DESC, effective_from DESC
          LIMIT 1`,
-        [lookupSkus, sku]
+        [lookupSkus, annualSku]
       )
       const row = pvRes.rows[0] as
         | undefined
@@ -563,9 +571,9 @@ export async function POST(req: NextRequest) {
             if (!resolvedCompanyId) {
               const insComp = await client.query(
                 `INSERT INTO ops.company (
-                   legal_name, normalized_name, tax_country, tax_number,
-                   address, postal_code, city, status
-                 ) VALUES ($1, $2, 'SI', $3, $4, $5, $6, 'pending')
+                   legal_name, normalized_name, country_code, tax_number,
+                   address, postal_code, city, status, source
+                 ) VALUES ($1, $2, 'SI', $3, $4, $5, $6, 'pending', 'customer_self')
                  RETURNING id`,
                 [
                   companyName.trim(),
@@ -920,7 +928,7 @@ export async function POST(req: NextRequest) {
         ),
         "line_items[0][price_data][product_data][name]": catalogItem.nameSl,
         "metadata[order_id]": orderId,
-        "metadata[sku]": sku,
+        "metadata[sku]": annualSku,
       })
       if (buyerEmail) {
         params.set("customer_email", buyerEmail)

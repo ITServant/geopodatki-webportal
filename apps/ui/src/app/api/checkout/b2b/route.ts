@@ -108,11 +108,12 @@ export async function POST(req: NextRequest) {
     companyId,
   } = parsed.data
 
+  const annualSku = sku.replace(/_monthly$/, "_annual")
   const effectiveSku =
     billingCycle === "annual" &&
-    !sku.endsWith("_annual") &&
-    B2B_SKUS.some((item) => item.sku === `${sku}_annual`)
-      ? `${sku}_annual`
+    annualSku !== sku &&
+    B2B_SKUS.some((item) => item.sku === annualSku)
+      ? annualSku
       : sku
 
   const catalogItem = B2B_SKUS.find((item) => item.sku === effectiveSku)

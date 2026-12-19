@@ -316,9 +316,9 @@ export async function markOrderPaid(
   await tx.query(
     `INSERT INTO ops.accounting_outbox (
        order_id, idempotency_key, payment_method, tax_regime,
-       amount_eur, revolut_tx_id, status
+       amount_eur, revolut_tx_id, status, is_test_mode
      )
-     VALUES ($1, $2, $3, 'non_vat', $4, $5, 'pending')
+     VALUES ($1, $2, $3, 'non_vat', $4, $5, 'pending', $6)
      ON CONFLICT (idempotency_key) DO NOTHING`,
     [
       orderId,
@@ -326,6 +326,7 @@ export async function markOrderPaid(
       outboxPaymentMethod,
       (expectedAmountCents / 100).toFixed(2),
       revolutTxId,
+      Boolean(order.is_test_mode),
     ]
   )
 

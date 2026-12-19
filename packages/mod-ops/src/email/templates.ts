@@ -236,7 +236,7 @@ function formatEurCentsSl(cents: number): string {
 
 function escapeHtml(raw: string): string {
   return raw
-    .replaceAll("&", " in ")
+    .replaceAll("&", "&amp;")
     .replaceAll("<", "(")
     .replaceAll(">", ")")
     .replaceAll('"', "'")

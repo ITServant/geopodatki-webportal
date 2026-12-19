@@ -1,8 +1,9 @@
 import type { SqlExecutor } from "@itservant/core/worker"
 import {
-  enqueueEmailJob,
   markOrderPaid,
+  runInPaymentTransaction,
   type MinimalPgQueryClient,
+  type PaymentPoolLike,
   type PaymentSqlClient,
 } from "@itservant/mod-ops"
 
@@ -92,7 +93,6 @@ export async function reconcileRevolutSepaTransactions(input: {
       rows: [...(await input.sql<Record<string, unknown>>(text, params))],
     }),
   }
-  const appUrl = process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
 
   let matched = 0
   let mismatched = 0
@@ -117,47 +117,35 @@ export async function reconcileRevolutSepaTransactions(input: {
 
     const txCents = Math.round(Number(leg.amount) * 100)
     const expectedCents = Number(order.unit_amount_cents)
+    const revolutTxId = tx.id
 
     if (txCents !== expectedCents) {
       mismatched += 1
       input.logger?.warn("Revolut SEPA amount mismatch; order kept locked", {
         orderId: order.order_id,
-        revolutTxId: tx.id,
+        revolutTxId,
         expectedCents,
         txCents,
       })
       continue
     }
 
-    const markResult = await markOrderPaid(
-      pgClient as unknown as PaymentSqlClient,
-      order.order_id,
-      {
-        kind: "revolut_tx",
-        txId: tx.id,
-        amountCents: txCents,
-        reference: refSource.trim(),
-      }
+    const markResult = await runInPaymentTransaction(
+      pgClient as unknown as PaymentPoolLike,
+      (paymentTx) =>
+        markOrderPaid(
+          paymentTx as unknown as PaymentSqlClient,
+          order.order_id,
+          {
+            kind: "revolut_tx",
+            txId: revolutTxId,
+            amountCents: txCents,
+            reference: refSource.trim(),
+          }
+        )
     )
     if (!markResult.transitioned) {
       continue
-    }
-
-    if (order.buyer_email) {
-      await enqueueEmailJob(
-        pgClient,
-        {
-          to: order.buyer_email,
-          templatePayload: {
-            template: "order_sepa_paid",
-            orderId: order.order_id,
-            amountEurCents: expectedCents,
-            referenceSi00: `SI00 ${prefix}`,
-            accountUrl: `${appUrl}/racun`,
-          },
-        },
-        `sepa-paid:${order.order_id}`
-      )
     }
 
     matched += 1

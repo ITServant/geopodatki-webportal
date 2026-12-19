@@ -15,24 +15,56 @@ describe("Sprint S34 worker pipelines", () => {
     vi.stubEnv("REVOLUT_ACCOUNT_ID", "acc_eur_1")
 
     const queries: { text: string; params?: readonly unknown[] }[] = []
+    const MATCHED_ORDER_ID = "aaaaaaaa-0000-4000-8000-000000000001"
+    const pendingOrderRows = [
+      {
+        order_id: MATCHED_ORDER_ID,
+        unit_amount_cents: 24900,
+        buyer_email: "kupec1@example.si",
+      },
+      {
+        order_id: "bbbbbbbb-0000-4000-8000-000000000002",
+        unit_amount_cents: 24900,
+        buyer_email: "kupec2@example.si",
+      },
+    ]
+    // Row shape expected by markOrderPaid's locked SELECT ... FOR UPDATE
+    const paidOrderRow = {
+      order_id: MATCHED_ORDER_ID,
+      user_id: null,
+      company_id: null,
+      parcel_eid: null,
+      payment_method: "bank_transfer",
+      payment_state: "awaiting_bank_transfer",
+      stripe_session_id: null,
+      email_sent_at: null,
+      is_test_mode: false,
+      amount_charged_cents: 24900,
+      unit_amount_cents: 24900,
+      buyer_email: "kupec1@example.si",
+      sku: null,
+    }
     const sql: SqlExecutor = async <T = unknown>(
       text: string,
       params?: readonly unknown[]
     ): Promise<readonly T[]> => {
       queries.push({ text, params })
+      // markOrderPaid locks the order by id (revolut "matched" order only)
       if (text.includes("FROM ops.order_ext o")) {
-        return [
-          {
-            order_id: "aaaaaaaa-0000-4000-8000-000000000001",
-            unit_amount_cents: 24900,
-            buyer_email: "kupec1@example.si",
-          },
-          {
-            order_id: "bbbbbbbb-0000-4000-8000-000000000002",
-            unit_amount_cents: 24900,
-            buyer_email: "kupec2@example.si",
-          },
-        ] as T[]
+        const orderId = params?.[0]
+        if (typeof orderId === "string" && orderId === MATCHED_ORDER_ID) {
+          return [paidOrderRow] as T[]
+        }
+
+        return pendingOrderRows as T[]
+      }
+      // Inserted payment_event must return the generated id (ON CONFLICT DO NOTHING)
+      if (text.includes("INSERT INTO ops.payment_event")) {
+        return [{ id: 1 }] as T[]
+      }
+      // Paid transition must return the affected order (RETURNING order_id)
+      if (text.includes("UPDATE ops.order_ext")) {
+        return [{ order_id: MATCHED_ORDER_ID }] as T[]
       }
 
       return [] as T[]

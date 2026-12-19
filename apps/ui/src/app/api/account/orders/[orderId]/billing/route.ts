@@ -134,8 +134,8 @@ export async function PATCH(
     if (!billingCompanyId) {
       const ins = await client.query(
         `INSERT INTO ops.company (
-           legal_name, normalized_name, tax_country, tax_number, address, postal_code, city, status
-         ) VALUES ($1, $2, 'SI', $3, $4, $5, $6, 'pending')
+           legal_name, normalized_name, country_code, tax_number, address, postal_code, city, status, source
+         ) VALUES ($1, $2, 'SI', $3, $4, $5, $6, 'pending', 'customer_self')
          RETURNING id`,
         [
           parsed.data.legalName,
