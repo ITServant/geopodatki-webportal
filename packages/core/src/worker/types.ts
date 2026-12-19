@@ -42,6 +42,28 @@ export type JobHandler<T = unknown> = (
   ctx: JobHandlerContext
 ) => Promise<void>
 
+/**
+ * Signals the worker that a retry should honour the provider's `Retry-After`
+ * window instead of the default exponential backoff applied by `queue.fail()`.
+ */
+export class RetryAfterError extends Error {
+  readonly retryAfterSeconds: number
+
+  constructor(seconds: number, message?: string) {
+    super(message ?? `Retry after ${String(seconds)}s`)
+    this.name = "RetryAfterError"
+    this.retryAfterSeconds = seconds
+  }
+}
+
+/** Signals the worker that the job can never succeed and must be archived. */
+export class DeadLetterError extends Error {
+  constructor(message = "Dead-lettered job (permanent failure)") {
+    super(message)
+    this.name = "DeadLetterError"
+  }
+}
+
 export interface WorkerRunnerOptions {
   sql: SqlExecutor
   workerId?: string

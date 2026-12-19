@@ -137,6 +137,46 @@ export class JobQueue {
     return true
   }
 
+  public async retryAfter(
+    job: JobRecord,
+    workerId: string,
+    retryAfterSeconds: number
+  ): Promise<boolean> {
+    const retryQuery = `
+      UPDATE core.job_queue
+         SET locked_by = NULL,
+             locked_until = NULL,
+             run_at = now() + make_interval(secs => $3),
+             last_error = $4
+       WHERE id = $1 AND locked_by = $2;
+    `
+    await this.sql(retryQuery, [
+      job.id,
+      workerId,
+      retryAfterSeconds,
+      `retry-after:${String(retryAfterSeconds)}s`,
+    ])
+
+    return true
+  }
+
+  /** Immediately archives a job as `outcome = 'dead'` (poison pill). */
+  public async deadLetter(job: JobRecord, workerId: string): Promise<boolean> {
+    const deadQuery = `
+      WITH d AS (
+        DELETE FROM core.job_queue
+         WHERE id = $1 AND locked_by = $2
+        RETURNING *
+      )
+      INSERT INTO core.job_archive
+      SELECT d.*, now(), 'dead'
+        FROM d;
+    `
+    const rows = await this.sql(deadQuery, [job.id, workerId])
+
+    return rows !== null
+  }
+
   public async heartbeat(
     jobId: string | number,
     workerId: string,

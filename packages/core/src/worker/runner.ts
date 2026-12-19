@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto"
 
 import { JobQueue } from "./queue.js"
-import type { JobHandler, JobRecord, WorkerRunnerOptions } from "./types.js"
+import {
+  DeadLetterError,
+  RetryAfterError,
+  type JobHandler,
+  type JobRecord,
+  type WorkerRunnerOptions,
+} from "./types.js"
 
 export class WorkerRunner {
   private readonly queue: JobQueue
@@ -68,11 +74,19 @@ export class WorkerRunner {
 
       await this.queue.complete(job.id, this.workerId)
     } catch (error) {
-      await this.queue.fail(
-        job,
-        this.workerId,
-        error instanceof Error ? error : new Error(String(error))
-      )
+      if (error instanceof RetryAfterError) {
+        // Honour the provider Retry-After window instead of backoff (D12).
+        await this.queue.retryAfter(job, this.workerId, error.retryAfterSeconds)
+      } else if (error instanceof DeadLetterError) {
+        // Permanent failure: archive immediately with outcome = 'dead'.
+        await this.queue.deadLetter(job, this.workerId)
+      } else {
+        await this.queue.fail(
+          job,
+          this.workerId,
+          error instanceof Error ? error : new Error(String(error))
+        )
+      }
     } finally {
       clearInterval(heartbeatTimer)
     }

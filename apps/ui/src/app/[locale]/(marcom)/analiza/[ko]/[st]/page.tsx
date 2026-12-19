@@ -25,6 +25,7 @@ import { getGeoPool } from "@/lib/geo-db"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { formatUtilityOperatorLabel } from "@/lib/gurs-wfs"
 import { Link } from "@/lib/navigation"
+import { ORDER_ACCESS_COOKIE } from "@/lib/order-access-token"
 import {
   loadParcelSpatialExtras,
   type ParcelSpatialExtras,
@@ -180,6 +181,12 @@ export default async function AnalizaPage({
 
   const cookieStore = await cookies()
   const entitlementCookie = cookieStore.get(BETA_ENTITLEMENT_COOKIE)?.value
+  const orderAccessCookie = cookieStore.get(ORDER_ACCESS_COOKIE)?.value
+  // The verified return route set a short-lived HttpOnly order-access cookie;
+  // accept it as the parcel-scoped order token (never a Better Auth session).
+  if (!effectiveOrderToken && orderAccessCookie) {
+    effectiveOrderToken = orderAccessCookie
+  }
   const parcelKey = `${String(summary.koId)}:${summary.parcelNumber}`
   let sessionUserId: string | null
   try {

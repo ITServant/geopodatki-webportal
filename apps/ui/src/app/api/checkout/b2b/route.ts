@@ -4,17 +4,21 @@ import {
   ANNUAL_BUSINESS_RATE_CARD,
   BUSINESS_RATE_CARD,
   CREDIT_PACK_RATE_CARD,
+  CREDIT_PACK_TOTAL_BY_SKU,
+  createCheckoutOrder,
   enqueueEmailJob,
   NON_VAT_PRICE_LABEL,
   normalizeSiTaxNumber,
   PREPAID_PRO_SEPA_OPTION,
   type MinimalPgQueryClient,
+  type PaymentPoolLike,
+  type PaymentSqlClient,
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
-import { auth, getSessionSSR } from "@/lib/auth"
+import { getSessionSSR } from "@/lib/auth"
 import { normalizeCompanyName } from "@/lib/company-lookup"
 import {
   assertStripeKeyMatchesPaymentMode,
@@ -56,14 +60,6 @@ const B2B_SKUS = [
     featuresSl: [] as string[],
   },
 ]
-
-const CREDIT_PACK_QUOTA_BY_SKU: Record<string, number> = {
-  pack_5: 5,
-  pack_10: 10,
-  credit_pack_10: 10,
-  credit_pack_25: 25,
-  credit_pack_50: 50,
-}
 
 export async function POST(req: NextRequest) {
   const clientIp = getTrustedClientIp(req.headers)
@@ -169,7 +165,7 @@ export async function POST(req: NextRequest) {
       ? catalogItem.annualMonthlyEur * 12
       : catalogItem.amountEur
 
-  const isCreditPack = Object.hasOwn(CREDIT_PACK_QUOTA_BY_SKU, effectiveSku)
+  const isCreditPack = Object.hasOwn(CREDIT_PACK_TOTAL_BY_SKU, effectiveSku)
   const isSubscription =
     !isCreditPack && effectiveSku !== PREPAID_PRO_SEPA_OPTION.sku
 
@@ -178,6 +174,15 @@ export async function POST(req: NextRequest) {
   let userId = session?.user?.id ?? null
   let resolvedCompanyId: string | null = companyId ?? null
   const orderId = randomUUID()
+  let orderResult:
+    | undefined
+    | {
+        orderId: string
+        paymentState: string
+        proformaStatus: string | null
+        paymentReferenceRf: string | null
+        amountChargedCents: number
+      }
 
   if (conn) {
     const db = getAppDb(conn) as unknown as {
@@ -297,9 +302,11 @@ export async function POST(req: NextRequest) {
         throw new Error(`Missing active price_version for SKU ${effectiveSku}`)
       }
 
-      // 4. Create ops.order_ext
-      const paymentState =
-        paymentMethod === "bank_transfer" ? "awaiting_bank_transfer" : "pending"
+      // 4. Unified order persistence (blueprint §1.1) — the shared command
+      // persists ops.order_ext plus pending ops.subscription /
+      // ops.credit_pack_balance rows, always storing amount_charged_cents, the
+      // normalized effectiveSku, proforma_status='awaiting_payment' and the
+      // ISO 11649 RF reference for SEPA.
       const billingSnapshot = {
         billingMode: "company",
         companyId: resolvedCompanyId,
@@ -312,68 +319,33 @@ export async function POST(req: NextRequest) {
       }
 
       const chargedCents = Math.round(amountEur * 100)
-      await client.query(
-        `INSERT INTO ops.order_ext (
-           order_id, user_id, tax_regime, payment_method, payment_state,
-           price_version_id, acquisition, company_id, billing_company_id,
-           billing_snapshot_json, is_test_mode, proforma_status,
-           amount_charged_cents, buyer_email_normalized
-         ) VALUES ($1, $2, 'non_vat', $3, $4, $5, $6::jsonb, $7, $8, $9::jsonb, $10, $11, $12, $13)`,
-        [
+      const result = await createCheckoutOrder(
+        client as unknown as PaymentPoolLike,
+        {
           orderId,
-          userId,
+          buyerType: "b2b",
           paymentMethod,
-          paymentState,
+          effectiveSku,
           priceVersionId,
-          JSON.stringify({
+          amountChargedCents: chargedCents,
+          taxRegime: "non_vat",
+          isTestMode,
+          userId,
+          companyId: resolvedCompanyId,
+          billingCompanyId: resolvedCompanyId,
+          acquisition: {
             channel: "b2b_checkout_first",
             buyerEmail: cleanEmail,
-          }),
-          resolvedCompanyId,
-          resolvedCompanyId,
-          JSON.stringify(billingSnapshot),
-          isTestMode,
-          paymentMethod === "bank_transfer"
-            ? "awaiting_payment"
-            : "not_applicable",
-          chargedCents,
-          cleanEmail.toLowerCase(),
-        ]
+          },
+          billingSnapshot,
+          buyerEmailNormalized: cleanEmail,
+          creditsTotal: isCreditPack
+            ? (CREDIT_PACK_TOTAL_BY_SKU[effectiveSku] ?? undefined)
+            : undefined,
+        },
+        { withinTransaction: client as unknown as PaymentSqlClient }
       )
-
-      // 5. Create pending ops.subscription or ops.credit_pack_balance
-      if (isSubscription && userId) {
-        await client.query(
-          `INSERT INTO ops.subscription (
-             user_id, company_id, billing_company_id, sku, status, is_test_mode
-           ) VALUES ($1, $2, $3, $4, 'incomplete', $5)`,
-          [
-            userId,
-            resolvedCompanyId,
-            resolvedCompanyId,
-            effectiveSku,
-            isTestMode,
-          ]
-        )
-      } else if (isCreditPack && userId && priceVersionId) {
-        const totalCredits = CREDIT_PACK_QUOTA_BY_SKU[effectiveSku] ?? 10
-        await client.query(
-          `INSERT INTO ops.credit_pack_balance (
-             user_id, company_id, price_version_id, sku,
-             credits_total, credits_remaining, order_id, is_test_mode
-           ) VALUES ($1, $2, $3, $4, $5, 0, $6, $7)
-           ON CONFLICT (order_id) DO NOTHING`,
-          [
-            userId,
-            resolvedCompanyId,
-            priceVersionId,
-            effectiveSku,
-            totalCredits,
-            orderId,
-            isTestMode,
-          ]
-        )
-      }
+      orderResult = result
 
       await client.query("COMMIT")
       txStarted = false
@@ -400,31 +372,13 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Trigger Better Auth magic-link email for passwordless /racun access
-  if (!session?.user?.id) {
-    try {
-      await (
-        auth.api as unknown as {
-          signInMagicLink?: (opts: {
-            body: { email: string; callbackURL: string }
-            headers: Headers
-          }) => Promise<unknown>
-        }
-      ).signInMagicLink?.({
-        body: { email: cleanEmail, callbackURL: "/racun" },
-        headers: req.headers,
-      })
-    } catch (err) {
-      console.warn(
-        "[checkout/b2b] magic link dispatch skipped:",
-        err instanceof Error ? err.message : "unknown"
-      )
-    }
-  }
-
   // SEPA proforma flow
+  // NOTE: no auto-login and no standalone magic-link email on checkout submit
+  // (blueprint §2.1) — the inbox-proof magic link is an explicit user action.
   if (paymentMethod === "bank_transfer") {
-    const referenceSi00 = `SI00 ${orderId.slice(0, 8).toUpperCase()}`
+    const reference =
+      orderResult?.paymentReferenceRf ??
+      `SI00 ${orderId.slice(0, 8).toUpperCase()}`
     const due = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)
     const dueDateSl = `${String(due.getDate())}. ${String(due.getMonth() + 1)}. ${String(due.getFullYear())}`
     const iban =
@@ -442,7 +396,7 @@ export async function POST(req: NextRequest) {
       iban.replaceAll(/\s+/g, ""),
       `EUR${amountEur.toFixed(2)}`,
       "",
-      referenceSi00,
+      reference,
       `Plačilo ${catalogItem.nameSl}`,
     ].join("\n")
 
@@ -461,7 +415,7 @@ export async function POST(req: NextRequest) {
             iban,
             bic,
             recipientName,
-            referenceSi00,
+            referenceSi00: reference,
             dueDateSl,
             epcQrPayload,
           },
@@ -479,13 +433,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       orderId,
       sku: effectiveSku,
+      paymentReferenceRf: orderResult?.paymentReferenceRf ?? null,
       paymentMethod: "bank_transfer",
       paymentState: "awaiting_bank_transfer",
       amountEur,
       taxClause: NON_VAT_PRICE_LABEL,
-      magicLinkSent: !session?.user?.id,
       sepa: {
-        reference: referenceSi00,
+        reference,
         iban,
         bic,
         recipientName,
@@ -516,8 +470,11 @@ export async function POST(req: NextRequest) {
     locale: "sl",
     client_reference_id: orderId,
     success_url:
-      `${appUrl}/racun?checkout=success&order=${encodeURIComponent(orderId)}` +
-      "&session_id={CHECKOUT_SESSION_ID}",
+      appUrl +
+      "/api/checkout/return?order=" +
+      encodeURIComponent(orderId) +
+      "&session_id={CHECKOUT_SESSION_ID}&checkout=success&return_path=" +
+      encodeURIComponent("/racun"),
     cancel_url: `${appUrl}/narocilo/b2b?plan=${encodeURIComponent(sku)}`,
     "line_items[0][quantity]": "1",
     "line_items[0][price_data][currency]": "eur",

@@ -46,6 +46,18 @@ export {
   type PaymentSqlClient,
 } from "./commands/mark-order-paid.js"
 export {
+  B2B_SUBSCRIPTION_SKUS,
+  CREDIT_PACK_TOTAL_BY_SKU,
+  computeIso11649CheckDigits,
+  createCheckoutOrder,
+  formatRfReferenceDisplay,
+  nextPaymentReferenceRf,
+  type CheckoutPaymentMethod,
+  type CreateCheckoutOrderInput,
+  type CreateCheckoutOrderResult,
+  type PaymentReferenceRf,
+} from "./commands/create-checkout-order.js"
+export {
   COMMAND_SET_V1,
   evaluateCommandApproval,
   executeModOpsCommand,

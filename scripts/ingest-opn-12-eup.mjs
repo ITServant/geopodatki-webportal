@@ -150,6 +150,10 @@ async function main() {
         )
       }
     }
+
+    // D14: invalidate the Deep-OPN eligibility cache after every EUP ingest,
+    // so Map / /analiza / checkout / export-pdf recompute against new polygons.
+    await pool.query("DELETE FROM opn.parcel_eligibility")
   } finally {
     await pool.end()
   }

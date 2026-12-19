@@ -1,7 +1,6 @@
 import {
   markOrderPaid,
   runInPaymentTransaction,
-  type MarkOrderPaidFailureReason,
   type PaymentPoolLike,
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
@@ -117,8 +116,6 @@ export async function reconcileOrderOnReturn(
 
   const resolvedOrderId = row.order_id
   let isPaid = row.payment_state === "paid"
-  let markResultReason: MarkOrderPaidFailureReason | undefined
-  let emailSentAtAfterReconcile: string | null = row.email_sent_at
   const stripeSessionId = row.stripe_session_id?.trim() || null
   const stripeSecret = process.env.STRIPE_SECRET_KEY?.trim()
 
@@ -198,10 +195,6 @@ export async function reconcileOrderOnReturn(
               })
             )
 
-            markResultReason = markResult.reason
-            if (markResult.order) {
-              emailSentAtAfterReconcile = markResult.order.email_sent_at
-            }
             if (
               markResult.transitioned ||
               markResult.reason === "ALREADY_PAID"
@@ -235,44 +228,6 @@ export async function reconcileOrderOnReturn(
       } catch (err) {
         console.error(
           "[reconcile-stripe-order] Stripe reconciliation failed",
-          err
-        )
-      }
-    }
-  }
-
-  const chargedCents = Number(
-    row.amount_charged_cents ?? row.unit_amount_cents ?? 0
-  )
-
-  if (
-    isPaid &&
-    !emailSentAtAfterReconcile &&
-    (row.payment_state === "paid" || markResultReason === "ALREADY_PAID")
-  ) {
-    const cleanEmail = (
-      row.buyer_email_normalized ??
-      row.buyer_email ??
-      ""
-    ).trim()
-    if (cleanEmail) {
-      try {
-        await client.query(
-          `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
-           VALUES ('email.order_paid', $1, $2::jsonb, now(), 5)
-           ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
-          [
-            `email.order_paid:${resolvedOrderId}`,
-            JSON.stringify({
-              orderId: resolvedOrderId,
-              buyerEmail: cleanEmail,
-              amountCents: chargedCents,
-            }),
-          ]
-        )
-      } catch (err) {
-        console.error(
-          "[reconcile-stripe-order] email.order_paid enqueue failed",
           err
         )
       }

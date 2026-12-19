@@ -90,6 +90,30 @@ export async function GET(req: NextRequest) {
     logoPreviewUrl: string | null
   } = null
 
+  let pendingPlan: null | {
+    orderId: string
+    sku: string
+    productName: string
+    paymentState: string
+    paymentMethod: string
+    createdAt: string
+  } = null
+
+  let companySummary: null | {
+    companyId: string
+    legalName: string
+    role: "owner" | "admin" | "member"
+    seatsLimit: number
+    seatsUsed: number
+    tier: "free" | "pro" | "pro_plus" | "studio"
+    members: {
+      id: string
+      email: string
+      role: string
+      status: string
+    }[]
+  } = null
+
   const conn = process.env.DATABASE_URL_APP?.trim()
   if (conn) {
     try {
@@ -99,9 +123,10 @@ export async function GET(req: NextRequest) {
       }
       const client = db.$client ?? db.session?.client
       if (client) {
-        const [ordersRes, brandRes] = await Promise.all([
-          client.query(
-            `SELECT o.order_id,
+        const [ordersRes, pendingRes, brandRes, memberRes, companySubRes] =
+          await Promise.all([
+            client.query(
+              `SELECT o.order_id,
                     o.parcel_eid,
                     o.payment_method,
                     o.payment_state,
@@ -126,23 +151,66 @@ export async function GET(req: NextRequest) {
                 OR ($2::text IS NOT NULL AND lower(o.acquisition->>'buyerEmail') = lower($2))
              ORDER BY o.created_at DESC
              LIMIT 25`,
-            [userId, verifiedEmail]
-          ),
-          (async () => {
-            try {
-              return await client.query(
-                `SELECT mode, display_name, subtitle, footer_contact, accent_hex,
+              [userId, verifiedEmail]
+            ),
+            client.query(
+              `SELECT o.order_id,
+                    o.payment_state,
+                    o.payment_method,
+                    o.created_at,
+                    pv.sku,
+                    p.name_sl
+             FROM ops.order_ext o
+             JOIN pricing.price_version pv ON pv.id = o.price_version_id
+             JOIN pricing.product p ON p.sku = pv.sku
+             WHERE o.user_id = $1
+               AND o.payment_state IN ('pending', 'awaiting_bank_transfer')
+               AND p.segment = 'business'
+             ORDER BY o.created_at DESC
+             LIMIT 5`,
+              [userId]
+            ),
+            (async () => {
+              try {
+                return await client.query(
+                  `SELECT mode, display_name, subtitle, footer_contact, accent_hex,
                         logo_s3_key, updated_at
                  FROM ops.partner_brand
                  WHERE user_id = $1
                  LIMIT 1`,
-                [userId]
-              )
-            } catch {
-              return { rows: [] }
-            }
-          })(),
-        ])
+                  [userId]
+                )
+              } catch {
+                return { rows: [] }
+              }
+            })(),
+            client.query(
+              `SELECT cm.id, cm.company_id, cm.role, c.legal_name
+             FROM ops.company_member cm
+             JOIN ops.company c ON c.id = cm.company_id
+             WHERE cm.user_id = $1 AND cm.status = 'active'
+             ORDER BY (cm.role = 'owner') DESC, cm.accepted_at ASC
+             LIMIT 1`,
+              [userId]
+            ),
+            client.query(
+              `SELECT o.order_id, o.company_id, pv.sku, p.name_sl,
+                    o.subscription_status, o.current_period_end,
+                    o.cancel_at_period_end, o.stripe_customer_id
+             FROM ops.order_ext o
+             JOIN pricing.price_version pv ON pv.id = o.price_version_id
+             JOIN pricing.product p ON p.sku = pv.sku
+             JOIN ops.company_member cm
+               ON cm.company_id = o.company_id AND cm.user_id = $1
+              AND cm.status = 'active'
+             WHERE o.payment_state = 'paid'
+               AND pv.sku = ANY($2)
+               AND o.created_at >= now() - interval '366 days'
+             ORDER BY o.created_at DESC
+             LIMIT 1`,
+              [userId, Array.from(B2B_PLAN_SKUS)]
+            ),
+          ])
 
         const orderRows = ordersRes.rows as {
           order_id: string
@@ -220,13 +288,70 @@ export async function GET(req: NextRequest) {
           })
         }
 
-        const activeSub = orderRows.find(
-          (r) =>
-            r.payment_state === "paid" &&
-            r.sku !== null &&
-            B2B_PLAN_SKUS.has(r.sku) &&
-            r.subscription_status !== "canceled"
-        )
+        const pendingRows = pendingRes.rows as {
+          order_id: string
+          payment_state: string
+          payment_method: string
+          created_at: string
+          sku: string | null
+          name_sl: string | null
+        }[]
+        // SEPA / pending B2B orders must surface a "Čaka na potrditev" banner
+        // instead of the silent "Brezplačni" state (blueprint §2.4 root cause 3).
+        const pendingOrder = pendingRows[0]
+        if (pendingOrder?.sku) {
+          pendingPlan = {
+            orderId: pendingOrder.order_id,
+            sku: pendingOrder.sku,
+            productName: pendingOrder.name_sl ?? pendingOrder.sku,
+            paymentState: pendingOrder.payment_state,
+            paymentMethod: pendingOrder.payment_method,
+            createdAt: pendingOrder.created_at,
+          }
+        }
+
+        const memberRow = memberRes.rows[0] as
+          | undefined
+          | {
+              id: string
+              company_id: string
+              role: "owner" | "admin" | "member"
+              legal_name: string
+            }
+        const companySubRow = companySubRes.rows[0] as
+          | undefined
+          | {
+              order_id: string
+              company_id: string
+              sku: string | null
+              name_sl: string | null
+              subscription_status: string | null
+              current_period_end: string | null
+              cancel_at_period_end: boolean | null
+              stripe_customer_id: string | null
+            }
+
+        // Shared plan resolution: a B2B seat member benefits from the company's
+        // active subscription via ops.company_member; personal orders stay the
+        // fallback for users without an active membership (blueprint §3.2).
+        const activeSub =
+          companySubRow && companySubRow.sku
+            ? {
+                sku: companySubRow.sku,
+                name_sl: companySubRow.name_sl,
+                company_id: companySubRow.company_id,
+                subscription_status: companySubRow.subscription_status,
+                current_period_end: companySubRow.current_period_end,
+                cancel_at_period_end: companySubRow.cancel_at_period_end,
+                stripe_customer_id: companySubRow.stripe_customer_id,
+              }
+            : (orderRows.find(
+                (r) =>
+                  r.payment_state === "paid" &&
+                  r.sku !== null &&
+                  B2B_PLAN_SKUS.has(r.sku) &&
+                  r.subscription_status !== "canceled"
+              ) ?? null)
         if (activeSub && activeSub.sku) {
           const tier = activeSub.sku.startsWith("b2b_studio")
             ? ("studio" as const)
@@ -234,11 +359,11 @@ export async function GET(req: NextRequest) {
               ? ("pro_plus" as const)
               : ("pro" as const)
 
+          // Single source of truth: ENTITLEMENT_MATRIX via B2B_QUOTA_TIERS
+          // (D10 — b2b_pro_prepaid_6m now resolves to 7/mo, no hardcoded 30).
           const monthlyLimit =
-            activeSub.sku === "b2b_pro_prepaid_6m"
-              ? 30
-              : (B2B_QUOTA_TIERS[activeSub.sku as B2bQuotaSku]
-                  ?.monthlyReports ?? ENTITLEMENT_MATRIX[tier].monthlyReports)
+            B2B_QUOTA_TIERS[activeSub.sku as B2bQuotaSku]?.monthlyReports ??
+            ENTITLEMENT_MATRIX[tier].monthlyReports
 
           let monthlyUsed = 0
           if (activeSub.company_id) {
@@ -246,9 +371,9 @@ export async function GET(req: NextRequest) {
             const ym = nowDate.toISOString().slice(0, 7)
             const usageRes = await client.query(
               `SELECT reports_used
-               FROM ops.b2b_usage_monthly
-               WHERE company_id = $1 AND period_ym = $2
-               LIMIT 1`,
+             FROM ops.b2b_usage_monthly
+             WHERE company_id = $1 AND period_ym = $2
+             LIMIT 1`,
               [activeSub.company_id, ym]
             )
             monthlyUsed = Number(
@@ -268,6 +393,55 @@ export async function GET(req: NextRequest) {
             currentPeriodEnd: activeSub.current_period_end,
             cancelAtPeriodEnd: Boolean(activeSub.cancel_at_period_end),
             hasStripeCustomer: Boolean(activeSub.stripe_customer_id),
+          }
+        } else if (memberRow) {
+          // B2B membership without a paid subscription: keep the free plan but
+          // still surface the team/company context the user belongs to.
+          activePlan = {
+            ...activePlan,
+            seatsLimit: ENTITLEMENT_MATRIX.free.seats,
+          }
+        }
+
+        if (memberRow) {
+          const companyTier = activeSub?.sku
+            ? activeSub.sku.startsWith("b2b_studio")
+              ? ("studio" as const)
+              : activeSub.sku.startsWith("b2b_pro_plus")
+                ? ("pro_plus" as const)
+                : ("pro" as const)
+            : ("free" as const)
+          const seatsLimit = ENTITLEMENT_MATRIX[companyTier].seats
+          const membersRes = await client.query(
+            `SELECT id, invited_email, role, status
+           FROM ops.company_member
+           WHERE company_id = $1
+           ORDER BY (status = 'active') DESC, invited_at ASC`,
+            [memberRow.company_id]
+          )
+          const members = (
+            membersRes.rows as {
+              id: string
+              invited_email: string
+              role: string
+              status: string
+            }[]
+          ).map((r) => ({
+            id: r.id,
+            email: r.invited_email,
+            role: r.role,
+            status: r.status,
+          }))
+          companySummary = {
+            companyId: memberRow.company_id,
+            legalName: memberRow.legal_name,
+            role: memberRow.role,
+            seatsLimit,
+            seatsUsed: members.filter(
+              (m) => m.status === "active" || m.status === "invited"
+            ).length,
+            tier: companyTier,
+            members,
           }
         }
 
@@ -309,7 +483,9 @@ export async function GET(req: NextRequest) {
       name: session.user.name ?? null,
     },
     plan: activePlan,
+    pendingPlan,
     brand: brandSummary,
+    company: companySummary,
     orders,
   })
 }

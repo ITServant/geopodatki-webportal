@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from "vitest"
 import { capiRetryHandler, orderExpireHandler } from "../worker/handlers.js"
 import { JobQueue } from "../worker/queue.js"
 import { WorkerRunner } from "../worker/runner.js"
-import type { JobRecord, SqlExecutor } from "../worker/types.js"
+import {
+  DeadLetterError,
+  RetryAfterError,
+  type JobRecord,
+  type SqlExecutor,
+} from "../worker/types.js"
 
 function toIso(ms: number): string {
   const date = new Date(ms)
@@ -413,5 +418,47 @@ describe("P2-003 & P2-006: PostgreSQL JobQueue & WorkerRunner (F11, F23)", () =>
 
     expect(queries.length).toBe(1)
     expect(queries[0]).toContain("UPDATE mod_commerce.orders")
+  })
+})
+
+describe("B1: WorkerRunner RetryAfterError / DeadLetterError", () => {
+  it("honours RetryAfterError by scheduling the retry-after window instead of backoff", async () => {
+    const { sql, queueRows } = createMockDb()
+    const queue = new JobQueue(sql)
+    const runner = new WorkerRunner({
+      sql,
+      queues: ["worker.retry_after"],
+      workerId: "w1",
+    })
+    runner.registerHandler("worker.retry_after", async () => {
+      throw new RetryAfterError(120, "provider asked to wait")
+    })
+
+    await queue.enqueue("worker.retry_after", {})
+    await runner.tick()
+
+    expect(queueRows.size).toBe(1)
+    const row = Array.from(queueRows.values())[0]!
+    expect(row.last_error).toContain("retry-after:120s")
+  })
+
+  it("archives DeadLetterError with outcome = dead immediately", async () => {
+    const { sql, queueRows, archiveRows } = createMockDb()
+    const runner = new WorkerRunner({
+      sql,
+      queues: ["worker.dead_letter"],
+      workerId: "w2",
+    })
+    runner.registerHandler("worker.dead_letter", async () => {
+      throw new DeadLetterError("cannot retry")
+    })
+
+    const deadLetterQueue = new JobQueue(sql)
+    await deadLetterQueue.enqueue("worker.dead_letter", {})
+    await runner.tick()
+
+    expect(queueRows.size).toBe(0)
+    expect(archiveRows.length).toBe(1)
+    expect(archiveRows[0]!.outcome).toBe("dead")
   })
 })

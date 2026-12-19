@@ -90,10 +90,12 @@ function makeUnknownResult(
 
 /**
  * Single source of truth for Deep OPN (39,90 €) parcel eligibility.
- * - Checks `opn.parcel_eligibility` first.
+ * - Checks `opn.parcel_eligibility` first (invalidated on `opn_eup` ingest).
  * - On miss, computes from `cadastre.parcels` + `cadastre.opn_eup_zones` + active `verbatim`
  *   `cadastre.opn_decree_articles` using strict `ST_Intersects` (no `ST_DWithin` 1m sliver),
  *   requiring `coverage_share >= 0.10 OR intersection_area_m2 >= 20` and non-`10520` park.
+ *   Additive future hook: when `cadastre.parcel_spatial_acts` / OPPN is populated, extend the
+ *   `parcel_zones` CTE with its rows (same aggregation columns) without changing this contract.
  * - Upserts the computed row into `opn.parcel_eligibility`.
  * - Fails closed with `status: "unknown"` when `geoSql` is null or any query errors.
  */
@@ -193,7 +195,7 @@ export async function getDeepOpnEligibility(
            LEFT JOIN cadastre.parcels p ON p.eid = t.parcel_eid
            LEFT JOIN cadastre.opn_eup_zones z
              ON p.geom IS NOT NULL
-            AND (ST_Intersects(z.geom, p.geom) OR ST_DWithin(z.geom, p.geom, 1.0))
+            AND ST_Intersects(z.geom, p.geom)
          ),
          agg AS (
            SELECT parcel_eid,

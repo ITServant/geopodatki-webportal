@@ -262,7 +262,8 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
       )
     ).toBe(false)
 
-    // Refresh when already paid + email_sent_at is null -> enqueues email.order_paid idempotently
+    // Refresh when already paid: markOrderPaid already enqueued email.order_paid
+    // transactionally on first transition — no re-enqueue fallback (D12).
     mockAppQuery
       .mockResolvedValueOnce({
         rows: [
@@ -273,7 +274,7 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValue({ rows: [] })
     const refreshUnstampedRes = await reconcileOrderOnReturn(null, {
       sessionId,
     })
@@ -282,7 +283,7 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
       mockAppQuery.mock.calls.some(([sql]) =>
         String(sql).includes("VALUES ('email.order_paid'")
       )
-    ).toBe(true)
+    ).toBe(false)
 
     // Refresh when already paid + session_id in URL -> still returns fresh accessToken
     mockAppQuery.mockResolvedValueOnce({
@@ -328,11 +329,11 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
         })
       )
 
-      // pricing.price_version lookup + ops.order_ext insert + stripe_session_id update
+      // pricing.price_version lookup + transactional order persistence
+      // (BEGIN / order_ext insert / COMMIT) + stripe_session_id backfill.
       mockAppQuery
         .mockResolvedValueOnce({ rows: [{ id: "pv-1" }] })
-        .mockResolvedValueOnce({ rows: [] })
-        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValue({ rows: [] })
 
       if (sku === "bundle_deep_opn") {
         mockGeoQuery.mockResolvedValueOnce({
@@ -373,7 +374,9 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
       const formParams = new URLSearchParams(capturedBody)
       const successUrl = formParams.get("success_url") ?? ""
       const parsedSuccess = new URL(successUrl)
-      expect(parsedSuccess.pathname).toBe("/analiza/1720/19-4")
+      // Verified return is handled by /API/checkout/return, which sets the
+      // short-lived HttpOnly order-access cookie, then redirects to the parcel.
+      expect(parsedSuccess.pathname).toBe("/api/checkout/return")
       expect(parsedSuccess.searchParams.get("checkout")).toBe("success")
       expect(parsedSuccess.searchParams.get("order")).toMatch(
         /^[0-9a-f-]{36}$/i
@@ -381,6 +384,10 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
       expect(parsedSuccess.searchParams.getAll("session_id")).toEqual([
         "{CHECKOUT_SESSION_ID}",
       ])
+      const returnPath = parsedSuccess.searchParams.get("return_path") ?? ""
+      const parsedReturn = new URL(returnPath, successUrl)
+      expect(parsedReturn.pathname).toBe("/analiza/1720/19-4")
+      expect(parsedReturn.searchParams.has("token")).toBe(false)
       expect(parsedSuccess.searchParams.has("token")).toBe(false)
     }
   })

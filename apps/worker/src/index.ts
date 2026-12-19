@@ -10,8 +10,10 @@ import {
   capiRetryHandler,
   consentRetentionPurgeHandler,
   geoPrecomputeCentroidsHandler,
+  JobQueue,
   type JobHandlerContext,
   orderExpireHandler,
+  RetryAfterError,
   type SqlExecutor,
   WorkerRunner,
 } from "@itservant/core/worker"
@@ -89,7 +91,8 @@ const { logger } = createLogging({
 
 export function createWorkerRunner(
   sql: SqlExecutor,
-  geoSql: SqlExecutor = sql
+  geoSql: SqlExecutor = sql,
+  options: { paymentPool?: PgPoolLike } = {}
 ): WorkerRunner {
   const runner = new WorkerRunner({
     sql,
@@ -112,7 +115,9 @@ export function createWorkerRunner(
       "email.send",
       "email.order_paid",
       "accounting.issue_invoice",
+      "accounting.issue_credit_note",
       "entitlement.grant",
+      "ops.paid_artifact_sla_check",
       "revolut.reconcile_sepa",
       "billing.dunning_tick",
       "minimax.sync_outbox",
@@ -395,19 +400,10 @@ export function createWorkerRunner(
         return
       }
       if (!result.sent && result.retryable) {
-        if (result.retryAfterSeconds && ctx.job?.id) {
-          try {
-            await sql(
-              `UPDATE core.job_queue
-               SET run_at = now() + make_interval(secs => $2)
-               WHERE id = $1`,
-              [ctx.job.id, result.retryAfterSeconds]
-            )
-          } catch {
-            // Non-fatal
-          }
-        }
-        throw new Error(
+        // Typed Retry-After: the runner honours the provider's window instead
+        // of overwriting run_at with exponential backoff (D12).
+        throw new RetryAfterError(
+          result.retryAfterSeconds ?? 60,
           result.error ??
             `Resend transient failure (${String(result.statusCode ?? 0)})`
         )
@@ -637,19 +633,8 @@ export function createWorkerRunner(
 
         if (!result.sent && result.retryable) {
           await rollbackEmailSentAt()
-          if (result.retryAfterSeconds && ctx.job?.id) {
-            try {
-              await sql(
-                `UPDATE core.job_queue
-                 SET run_at = now() + make_interval(secs => $2)
-                 WHERE id = $1`,
-                [ctx.job.id, result.retryAfterSeconds]
-              )
-            } catch {
-              // Non-fatal
-            }
-          }
-          throw new Error(
+          throw new RetryAfterError(
+            result.retryAfterSeconds ?? 60,
             result.error ??
               `Resend transient failure (${String(result.statusCode ?? 0)})`
           )
@@ -769,6 +754,88 @@ export function createWorkerRunner(
       logger.info("Processed accounting.issue_invoice job", {
         orderId,
         outboxPaymentMethod,
+      })
+    }
+  )
+
+  runner.registerHandler(
+    "accounting.issue_credit_note",
+    async (
+      payload: {
+        orderId?: string
+        chargeId?: string
+        disputeId?: string
+        refundAmountCents?: number
+        isFullRefund?: boolean
+        reason?: string
+      },
+      ctx: JobHandlerContext
+    ) => {
+      const orderId = payload.orderId?.trim()
+      if (!orderId) {
+        logger.warn("accounting.issue_credit_note missing orderId", {
+          jobId: ctx.job?.id,
+        })
+
+        return
+      }
+
+      const orderRows = await sql<{
+        order_id: string
+        payment_method: string
+        is_test_mode: boolean | null
+      }>(
+        `SELECT o.order_id,
+                o.payment_method,
+                COALESCE(o.is_test_mode, false) AS is_test_mode
+         FROM ops.order_ext o
+         WHERE o.order_id = $1
+         LIMIT 1`,
+        [orderId]
+      )
+      const order = orderRows[0]
+      if (!order) {
+        logger.warn("accounting.issue_credit_note order not found", {
+          orderId,
+        })
+
+        return
+      }
+
+      const refundAmountCents = Number(payload.refundAmountCents ?? 0)
+      const chargeId = String(payload.chargeId ?? payload.disputeId ?? orderId)
+      const ref = payload.disputeId ? `dispute:${payload.disputeId}` : chargeId
+
+      // The ERP provider is decoupled pending accountant sign-off (blueprint
+      // §4). Record the credit note as a durable, idempotent audit entry that
+      // references the original invoice — deliberately OUTSIDE the minimax
+      // invoice pipeline (status 'pending'/'failed' only carries invoices).
+      await sql(
+        `INSERT INTO ops.accounting_outbox (
+           order_id, idempotency_key, payment_method, tax_regime,
+           amount_eur, is_test_mode, status, payload
+         ) VALUES ($1, $2, $3, 'non_vat', $4, $5, 'synced', $6::jsonb)
+         ON CONFLICT (idempotency_key) DO NOTHING`,
+        [
+          orderId,
+          `credit_note:${orderId}:${ref}`,
+          order.payment_method,
+          (Math.max(0, refundAmountCents) / 100).toFixed(2),
+          Boolean(order.is_test_mode),
+          JSON.stringify({
+            kind: "credit_note",
+            orderId,
+            chargeId,
+            refundAmountCents,
+            isFullRefund: Boolean(payload.isFullRefund),
+            reason: payload.reason ?? null,
+          }),
+        ]
+      )
+
+      logger.info("Processed accounting.issue_credit_note job", {
+        orderId,
+        refundAmountCents,
       })
     }
   )
@@ -920,7 +987,11 @@ export function createWorkerRunner(
   runner.registerHandler(
     "revolut.reconcile_sepa",
     async (_payload: Record<string, unknown>, _ctx: JobHandlerContext) => {
-      await reconcileRevolutSepaTransactions({ sql, logger })
+      await reconcileRevolutSepaTransactions({
+        sql,
+        logger,
+        pool: options.paymentPool,
+      })
     }
   )
 
@@ -1195,6 +1266,22 @@ export function createWorkerRunner(
   return runner
 }
 
+async function seedCronSlots(sql: SqlExecutor): Promise<void> {
+  await sql(
+    `INSERT INTO core.cron_state (name, next_run_at)
+     VALUES (unnest($1::text[]), now())
+     ON CONFLICT (name) DO NOTHING`,
+    [
+      [
+        "revolut.sepa_reconcile",
+        "billing.dunning_tick",
+        "minimax.sync_outbox",
+        "sepa.proforma_lifecycle",
+      ],
+    ]
+  )
+}
+
 interface PgPoolLike {
   query: <T = Record<string, unknown>>(
     text: string,
@@ -1251,11 +1338,16 @@ export async function bootstrapWorker(
   options?: {
     geoSql?: SqlExecutor
     outboxClient?: TransactionalOutboxSqlClient
+    paymentPool?: PgPoolLike
     onShutdown?: () => Promise<void>
   }
 ): Promise<void> {
   const geoSql = options?.geoSql ?? sql
-  const runner = createWorkerRunner(sql, geoSql)
+  const runner = createWorkerRunner(sql, geoSql, {
+    paymentPool: options?.paymentPool,
+  })
+  const cronJobQueue = new JobQueue(sql)
+  await seedCronSlots(sql)
   const outboxSql: TransactionalOutboxSqlClient = options?.outboxClient ?? {
     query: async <T = Record<string, unknown>>(
       text: string,
@@ -1329,8 +1421,17 @@ export async function bootstrapWorker(
 
   const revolutTimer = setInterval(
     async () => {
+      if (
+        !(await cronJobQueue.acquireCronSlot("revolut.sepa_reconcile", 900))
+      ) {
+        return
+      }
       try {
-        await reconcileRevolutSepaTransactions({ sql, logger })
+        await reconcileRevolutSepaTransactions({
+          sql,
+          logger,
+          pool: options?.paymentPool,
+        })
       } catch (err) {
         logger.error("Revolut SEPA reconciliation cycle failed", {
           error: err instanceof Error ? err.message : String(err),
@@ -1342,6 +1443,9 @@ export async function bootstrapWorker(
 
   const dunningTimer = setInterval(
     async () => {
+      if (!(await cronJobQueue.acquireCronSlot("billing.dunning_tick", 3600))) {
+        return
+      }
       try {
         await runBillingDunningTick({ sql, logger })
       } catch (err) {
@@ -1355,6 +1459,9 @@ export async function bootstrapWorker(
 
   const minimaxTimer = setInterval(
     async () => {
+      if (!(await cronJobQueue.acquireCronSlot("minimax.sync_outbox", 300))) {
+        return
+      }
       try {
         await processMinimaxAccountingOutbox({ sql, logger })
       } catch (err) {
@@ -1368,6 +1475,11 @@ export async function bootstrapWorker(
 
   const sepaLifecycleTimer = setInterval(
     async () => {
+      if (
+        !(await cronJobQueue.acquireCronSlot("sepa.proforma_lifecycle", 900))
+      ) {
+        return
+      }
       try {
         await runSepaProformaLifecycle({ sql, logger })
       } catch (err) {
@@ -1526,6 +1638,7 @@ async function startWorkerFromEnv() {
   await bootstrapWorker(appSql, {
     geoSql,
     outboxClient: createTransactionalClientFromPool(appPool),
+    paymentPool: appPool,
     onShutdown: async () => {
       await closeAllAppDbs()
     },

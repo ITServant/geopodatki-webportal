@@ -1052,6 +1052,12 @@ export async function guardOpnEupGeometryHashes(opts: {
     )
   }
 
+  // D14: every opn_eup ingest / snapshot refresh invalidates the computed
+  // Deep-OPN cache (`opn.parcel_eligibility` is a cache, not a fact), so the
+  // Map / /analiza / checkout / export-pdf surfaces recompute against the new
+  // polygons instead of reading the stale 24h rows.
+  await opts.geoSql(`DELETE FROM opn.parcel_eligibility`)
+
   await upsertDatasetSnapshot(opts.geoSql, {
     datasetKey: "opn_eup",
     source: "MOL + 12 Mestnih občin OPN EUP",

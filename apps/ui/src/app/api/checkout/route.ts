@@ -12,12 +12,16 @@ import {
   BUSINESS_RATE_CARD,
   CONSUMER_RATE_CARD,
   CREDIT_PACK_RATE_CARD,
+  CREDIT_PACK_TOTAL_BY_SKU,
+  createCheckoutOrder,
   enqueueEmailJob,
   NON_VAT_PRICE_LABEL,
   normalizeSiTaxNumber,
   PREPAID_PRO_SEPA_OPTION,
   SUBSCRIBER_TOPUP_OPTIONS,
+  type CheckoutPaymentMethod,
   type MinimalPgQueryClient,
+  type PaymentPoolLike,
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
@@ -405,6 +409,7 @@ export async function POST(req: NextRequest) {
     throw err
   }
   const orderId = randomUUID()
+  let sepaReferenceRf: string | null = null
   let priceVersionId: string | null = null
   // D4: annual subscriptions must resolve the `_annual` price version
   // (e.g. b2b_pro_plus_monthly -> b2b_pro_plus_annual), not a bogus
@@ -623,57 +628,57 @@ export async function POST(req: NextRequest) {
             }
 
       const isZeroEurPromo = Boolean(appliedPromo && amountEur <= 0)
-      const effectivePaymentMethod = isZeroEurPromo
+      const effectivePaymentMethod: CheckoutPaymentMethod = isZeroEurPromo
         ? "promo_100"
         : paymentMethod
-      const paymentState = isZeroEurPromo
-        ? "paid"
-        : paymentMethod === "bank_transfer"
-          ? "awaiting_bank_transfer"
-          : "pending"
-
-      const nowDate = new Date()
-      const nowIso = nowDate.toISOString()
 
       const chargedCents = Math.round(amountEur * 100)
       const buyerEmailNormalized = buyerEmail?.trim().toLowerCase() || null
 
-      await client.query(
-        `INSERT INTO ops.order_ext (
-           order_id, parent_order_id, user_id, parcel_eid, tax_regime, payment_method, payment_state,
-           price_version_id, acquisition, company_id, billing_company_id, billing_snapshot_json,
-           deep_opn_applied, is_test_mode, paid_at, proforma_status, promo_code_id, promo_code,
-           subscription_status, amount_charged_cents, buyer_email_normalized,
-           deep_opn_dataset_version, deep_opn_covered_eids
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23::text[])`,
-        [
+      // Unified order persistence (blueprint §1.1): the shared command always
+      // stores amount_charged_cents, the normalized effectiveSku (annual
+      // `b2b_*_annual`), proforma_status='awaiting_payment' + RF reference for
+      // SEPA, and pending subscription / credit-pack rows when applicable.
+      const createdOrder = await createCheckoutOrder(
+        client as unknown as PaymentPoolLike,
+        {
           orderId,
-          parentOrderId,
-          sessionUserId,
-          parcelEid ?? null,
-          taxRegime,
-          effectivePaymentMethod,
-          paymentState,
+          buyerType: "b2c",
+          paymentMethod: effectivePaymentMethod,
+          effectiveSku: annualSku,
           priceVersionId,
-          JSON.stringify(enrichedAcquisition),
-          resolvedCompanyId,
-          resolvedCompanyId,
-          JSON.stringify(billingSnapshot),
-          deepOpnApplied,
+          amountChargedCents: chargedCents,
+          taxRegime,
           isTestMode,
-          isZeroEurPromo ? nowIso : null,
-          isZeroEurPromo ? "not_applicable" : null,
-          appliedPromo?.promoCodeId ?? null,
-          appliedPromo?.code ?? null,
-          isZeroEurPromo && catalogItem.segment === "business"
-            ? "active"
-            : null,
-          chargedCents,
+          userId: sessionUserId,
+          companyId:
+            effectiveBillingMode === "company" ? resolvedCompanyId : null,
+          billingCompanyId:
+            effectiveBillingMode === "company" ? resolvedCompanyId : null,
+          parentOrderId,
+          parcelEid: parcelEid ?? null,
+          acquisition: enrichedAcquisition,
+          billingSnapshot,
           buyerEmailNormalized,
-          deepOpnDatasetVersion,
-          deepOpnCoveredEids,
-        ]
+          promoCodeId: appliedPromo?.promoCodeId ?? null,
+          promoCode: appliedPromo?.code ?? null,
+          deepOpn: {
+            applied: deepOpnApplied,
+            datasetVersion: deepOpnDatasetVersion,
+            coveredEids: deepOpnCoveredEids,
+          },
+          subscriptionStatus:
+            isZeroEurPromo && catalogItem.segment === "business"
+              ? "active"
+              : null,
+          creditsTotal: Object.hasOwn(CREDIT_PACK_TOTAL_BY_SKU, annualSku)
+            ? CREDIT_PACK_TOTAL_BY_SKU[annualSku]
+            : undefined,
+        }
       )
+      if (createdOrder.paymentReferenceRf) {
+        sepaReferenceRf = createdOrder.paymentReferenceRf
+      }
     } catch (err) {
       console.error(
         "[checkout] DB error:",
@@ -794,7 +799,8 @@ export async function POST(req: NextRequest) {
   }
 
   if (paymentMethod === "bank_transfer") {
-    const referenceSi00 = `SI00 ${orderId.slice(0, 8).toUpperCase()}`
+    const referenceSi00 =
+      sepaReferenceRf ?? `SI00 ${orderId.slice(0, 8).toUpperCase()}`
     const due = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)
     const dueDateSl = `${String(due.getDate())}. ${String(due.getMonth() + 1)}. ${String(due.getFullYear())}`
     const iban =
@@ -872,8 +878,11 @@ export async function POST(req: NextRequest) {
         !topupRule
 
       let successUrl =
-        `${appUrl}/racun?checkout=success&order=${encodeURIComponent(orderId)}` +
-        "&session_id={CHECKOUT_SESSION_ID}"
+        appUrl +
+        "/api/checkout/return?order=" +
+        encodeURIComponent(orderId) +
+        "&session_id={CHECKOUT_SESSION_ID}&checkout=success&return_path=" +
+        encodeURIComponent("/racun")
       if (SINGLE_PARCEL_SKUS.has(sku)) {
         let targetPath: string | null = null
         if (
@@ -906,12 +915,14 @@ export async function POST(req: NextRequest) {
           }
         }
         if (targetPath) {
-          const parsedUrl = new URL(targetPath, appUrl)
-          parsedUrl.searchParams.set("checkout", "success")
-          parsedUrl.searchParams.set("order", orderId)
-          parsedUrl.searchParams.delete("token")
-          parsedUrl.searchParams.delete("session_id")
-          successUrl = parsedUrl.href + "&session_id={CHECKOUT_SESSION_ID}"
+          const parsedTarget = new URL(targetPath, appUrl)
+          parsedTarget.searchParams.delete("token")
+          parsedTarget.searchParams.delete("session_id")
+          const cleanTarget = parsedTarget.pathname + parsedTarget.search
+          successUrl =
+            `${appUrl}/api/checkout/return?order=${encodeURIComponent(orderId)}` +
+            "&session_id={CHECKOUT_SESSION_ID}&checkout=success" +
+            `&return_path=${encodeURIComponent(cleanTarget)}`
         }
       }
 

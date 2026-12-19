@@ -276,47 +276,10 @@ export async function POST(req: NextRequest) {
           })
         )
 
-        const orderRow = markResult.order
-        const buyerEmail = orderRow?.buyer_email?.trim()
-        if (
-          buyerEmail &&
-          !markResult.transitioned &&
-          !orderRow?.email_sent_at
-        ) {
-          await client.query(
-            `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
-             VALUES ('email.order_paid', $1, $2::jsonb, now(), 5)
-             ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
-            [
-              `email.order_paid:${validOrderId}`,
-              JSON.stringify({
-                orderId: validOrderId,
-                buyerEmail,
-                amountCents,
-              }),
-            ]
-          )
-        }
-
-        const opsNotifyTo =
-          process.env.OPS_ALERT_EMAIL?.trim() ||
-          process.env.SMTP_NOTIFY_TO?.trim()
-        if (opsNotifyTo && markResult.transitioned) {
-          await enqueueEmailJob(
-            client as unknown as MinimalPgQueryClient,
-            {
-              to: opsNotifyTo,
-              templatePayload: {
-                template: "admin_ops_alert",
-                alertKind: "paid_order",
-                titleSl: "Novo plačano naročilo",
-                detailsSl: `Naročilo ${validOrderId} (${String((amountCents / 100).toFixed(2))} €) je bilo uspešno plačano.`,
-                orderId: validOrderId,
-              },
-            },
-            `ops-paid-order:${validOrderId}`
-          )
-        }
+        // NOTE: no `email.order_paid` re-enqueue and no `admin_ops_alert`
+        // fallback here — markOrderPaid transactionally enqueues both once
+        // (blueprint §1.1; D12). On ALREADY_PAID re-deliveries the jobs were
+        // already enqueued by the first transition.
 
         responseBody = {
           received: true,

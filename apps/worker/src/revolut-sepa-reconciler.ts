@@ -17,6 +17,7 @@ interface PendingSepaOrderRow {
   order_id: string
   unit_amount_cents: number | string
   buyer_email: string | null
+  payment_reference_rf?: string | null
 }
 
 interface RevolutTxLeg {
@@ -34,9 +35,37 @@ interface RevolutTransaction {
 }
 
 const SI00_RE = /\bSI00[\s-]*([A-Z0-9]{8})\b/i
+/** ISO 11649 `RF` reference (e.g. `RF182026000023`); checksum verified on match. */
+const RF_RE = /RF\d{2}\d{2,21}/i
+const RF_CHECK_RE = /^RF(\d{2})(\d{2,21})$/
+
+/** Strips spaces/hyphens and uppercases an RF reference for the match index. */
+function normalizeRf(raw: string): string {
+  return raw.toUpperCase().replaceAll(/[\s-]/g, "")
+}
+
+/**
+ * Verifies the ISO 11649 mod-97 checksum of a normalized RF reference
+ * (letters map A=10..Z=35; check digits = `98 - (value mod 97)`).
+ */
+export function isValidRfChecksum(normalized: string): boolean {
+  const m = RF_CHECK_RE.exec(normalized)
+  if (!m) return false
+  const digits = normalized
+    .slice(2)
+    .replaceAll(/[A-Z]/g, (ch) => String(ch.codePointAt(0)! - 55))
+  const remainder = BigInt(`${digits}271500`) % 97n
+
+  return String(98 - Number(remainder)).padStart(2, "0") === m[1]!
+}
 
 export async function reconcileRevolutSepaTransactions(input: {
   sql: SqlExecutor
+  /**
+   * When provided, `runInPaymentTransaction` leases a pinned connection so the
+   * `SAVEPOINT` inside `markOrderPaid` executes on the same session (D2).
+   */
+  pool?: PaymentPoolLike
   fetchFn?: typeof fetch
   logger?: {
     info: (msg: string, meta?: Record<string, unknown>) => void
@@ -75,7 +104,8 @@ export async function reconcileRevolutSepaTransactions(input: {
   const pendingOrders = await input.sql<PendingSepaOrderRow>(
     `SELECT o.order_id,
             COALESCE(o.amount_charged_cents, COALESCE(ROUND(pv.amount * 100)::int, 0)) AS unit_amount_cents,
-            o.acquisition->>'buyerEmail' AS buyer_email
+            o.acquisition->>'buyerEmail' AS buyer_email,
+            o.payment_reference_rf
      FROM ops.order_ext o
      LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
      WHERE o.payment_method = 'bank_transfer'
@@ -84,8 +114,13 @@ export async function reconcileRevolutSepaTransactions(input: {
   )
 
   const orderByPrefix = new Map<string, PendingSepaOrderRow>()
+  const orderByRf = new Map<string, PendingSepaOrderRow>()
   for (const row of pendingOrders) {
     orderByPrefix.set(row.order_id.slice(0, 8).toUpperCase(), row)
+    const rf = row.payment_reference_rf?.trim()
+    if (rf) {
+      orderByRf.set(normalizeRf(rf), row)
+    }
   }
 
   const pgClient: MinimalPgQueryClient = {
@@ -108,11 +143,24 @@ export async function reconcileRevolutSepaTransactions(input: {
     if (!leg) continue
 
     const refSource = `${tx.reference ?? ""} ${leg.description ?? ""}`
-    const refMatch = SI00_RE.exec(refSource)
-    if (!refMatch?.[1]) continue
-
-    const prefix = refMatch[1].toUpperCase()
-    const order = orderByPrefix.get(prefix)
+    // ISO 11649 RF references are matched first (mod-97 verified); the legacy
+    // SI00 <hex> prefix stays as a read-only fallback for historical open
+    // orders whose payment_reference_rf is NULL (blueprint §7.1).
+    const rfCandidate = RF_RE.exec(normalizeRf(refSource))?.[0]
+    let order: PendingSepaOrderRow | null = null
+    let matchedRf = false
+    if (rfCandidate && isValidRfChecksum(rfCandidate)) {
+      const candidate = orderByRf.get(rfCandidate)
+      if (candidate) {
+        order = candidate
+        matchedRf = true
+      }
+    }
+    if (!order) {
+      const refMatch = SI00_RE.exec(refSource)
+      if (!refMatch?.[1]) continue
+      order = orderByPrefix.get(refMatch[1].toUpperCase()) ?? null
+    }
     if (!order) continue
 
     const txCents = Math.round(Number(leg.amount) * 100)
@@ -130,8 +178,13 @@ export async function reconcileRevolutSepaTransactions(input: {
       continue
     }
 
+    const markPoolConnection =
+      typeof input.pool?.connect === "function"
+        ? (input.pool as unknown as PaymentPoolLike)
+        : (pgClient as unknown as PaymentPoolLike)
+
     const markResult = await runInPaymentTransaction(
-      pgClient as unknown as PaymentPoolLike,
+      markPoolConnection,
       (paymentTx) =>
         markOrderPaid(
           paymentTx as unknown as PaymentSqlClient,
@@ -149,7 +202,11 @@ export async function reconcileRevolutSepaTransactions(input: {
     }
 
     matched += 1
-    orderByPrefix.delete(prefix)
+    if (matchedRf) {
+      orderByRf.delete(rfCandidate!)
+    } else {
+      orderByPrefix.delete(order.order_id.slice(0, 8).toUpperCase())
+    }
   }
 
   input.logger?.info("Completed Revolut SEPA reconciliation", {

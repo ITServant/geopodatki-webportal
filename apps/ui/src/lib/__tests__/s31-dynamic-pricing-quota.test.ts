@@ -124,7 +124,7 @@ describe("Sprint S31 dynamic pricing & atomic B2B quotas", () => {
       .mockResolvedValueOnce({
         rows: [{ id: "pv-deep-3990", amount_eur: 39.9, tax_regime: "non_vat" }],
       })
-      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValue({ rows: [] })
 
     const validUrbanRes = await checkoutPost(
       new NextRequest("http://localhost/api/checkout", {

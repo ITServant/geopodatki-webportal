@@ -61,7 +61,9 @@ describe("Order-paid core.job_queue handlers", () => {
     for (const q of [
       "email.order_paid",
       "accounting.issue_invoice",
+      "accounting.issue_credit_note",
       "entitlement.grant",
+      "ops.paid_artifact_sla_check",
     ]) {
       expect(queues).toContain(q)
       expect(handlers.has(q)).toBe(true)
@@ -338,5 +340,46 @@ describe("Order-paid core.job_queue handlers", () => {
     expect(queries.some((q) => q.includes("SET email_sent_at = NULL"))).toBe(
       true
     )
+  })
+
+  it("accounting.issue_credit_note records a durable idempotent credit-note marker", async () => {
+    const orderId = "5519748b-0000-0000-0000-000000000888"
+    const queries: string[] = []
+    const sql = vi.fn(async (text: string) => {
+      queries.push(text)
+      if (text.includes("FROM ops.order_ext o")) {
+        return [
+          {
+            order_id: orderId,
+            payment_method: "card",
+            is_test_mode: false,
+          },
+        ]
+      }
+
+      return []
+    })
+
+    const runner = createWorkerRunner(sql as unknown as SqlExecutor)
+    const { handlers } = getRunnerInternals(runner)
+    const handler = handlers.get("accounting.issue_credit_note")!
+
+    await handler(
+      {
+        orderId,
+        chargeId: "ch_1_refund",
+        refundAmountCents: 990,
+        isFullRefund: true,
+      },
+      { job: { id: "job-cn", attempts: 1 } }
+    )
+
+    expect(
+      queries.some(
+        (q) =>
+          q.includes("INSERT INTO ops.accounting_outbox") &&
+          q.includes("ON CONFLICT (idempotency_key) DO NOTHING")
+      )
+    ).toBe(true)
   })
 })

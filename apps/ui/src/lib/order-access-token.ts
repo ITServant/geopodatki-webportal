@@ -1,5 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 
+/**
+ * Short-lived HttpOnly order-access cookie set by `/api/checkout/return` after
+ * a verified Stripe card return. Never auto-logs-in a Better Auth session;
+ * it only unlocks the order's own parcel scope (`verifyOrderAccessToken`).
+ */
+export const ORDER_ACCESS_COOKIE = "gp_order_access"
+
 interface OrderAccessTokenPayload {
   orderId: string
   parcelEid: string | null

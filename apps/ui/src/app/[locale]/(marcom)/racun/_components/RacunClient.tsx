@@ -197,6 +197,14 @@ export function RacunClient({
   }
 
   const [orders, setOrders] = useState<WorkspaceOrder[]>([])
+  const [pendingPlan, setPendingPlan] = useState<null | {
+    orderId: string
+    sku: string
+    productName: string
+    paymentState: string
+    paymentMethod: string
+    createdAt: string
+  }>(null)
   const [savedParcels] = useState<SavedParcel[]>(() => {
     if (typeof window === "undefined") return []
     try {
@@ -308,12 +316,21 @@ export function RacunClient({
           signedIn?: boolean
           user?: null | { email?: string | null }
           plan?: WorkspacePlan
+          pendingPlan?: null | {
+            orderId: string
+            sku: string
+            productName: string
+            paymentState: string
+            paymentMethod: string
+            createdAt: string
+          }
           brand?: PartnerBrandState | null
           orders?: WorkspaceOrder[]
         }
         setSignedIn(Boolean(wsData.signedIn || sessionEmail))
         setUserEmail(sessionEmail ?? wsData.user?.email ?? null)
         setOrders(wsData.orders ?? [])
+        setPendingPlan(wsData.pendingPlan ?? null)
         if (wsData.plan) {
           setActivePlan(wsData.plan)
         }
@@ -347,6 +364,35 @@ export function RacunClient({
     }
     init()
   }, [])
+
+  // Poll the verified return endpoint while a card checkout is still pending,
+  // then refresh the plan card without a manual reload (blueprint §2.3).
+  useEffect(() => {
+    if (!checkoutOrderId) return
+    let attempts = 0
+    const timer = setInterval(() => {
+      attempts += 1
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/checkout/status?order=${encodeURIComponent(checkoutOrderId)}`,
+            { cache: "no-store" }
+          )
+          if (!res.ok) return
+          const json = (await res.json()) as { paid?: boolean }
+          if (json.paid) {
+            clearInterval(timer)
+            void loadWorkspace()
+          }
+        } catch {
+          // Transient; keep polling
+        }
+      })()
+      if (attempts >= 24) clearInterval(timer)
+    }, 5000)
+
+    return () => clearInterval(timer)
+  }, [checkoutOrderId])
 
   const handlePasskeySignIn = async () => {
     setAuthBusy(true)
@@ -947,6 +993,15 @@ export function RacunClient({
                 </div>
 
                 <div className="mt-4 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-4">
+                  {pendingPlan ? (
+                    <div className="mb-3 rounded-lg border border-[var(--gp-status-warn)]/40 bg-[var(--gp-status-warn)]/10 px-3 py-2 text-xs font-medium text-[var(--gp-status-warn)]">
+                      Čaka na potrditev plačila: {pendingPlan.productName}
+                      {pendingPlan.paymentState === "awaiting_bank_transfer"
+                        ? " (SEPA predračun)"
+                        : " (kartica)"}
+                      . Po potrditvi se paket samodejno aktivira.
+                    </div>
+                  ) : null}
                   <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                     <span className="font-semibold">
                       Aktivni paket: {activePlan.nameSl}

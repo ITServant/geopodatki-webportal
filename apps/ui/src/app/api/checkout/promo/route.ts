@@ -1,6 +1,15 @@
+import { randomUUID } from "node:crypto"
+
+import {
+  createCheckoutOrder,
+  NON_VAT_PRICE_LABEL,
+  type PaymentPoolLike,
+} from "@itservant/mod-ops"
+import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
+import { getSessionSSR } from "@/lib/auth"
 import {
   BETA_ENTITLEMENT_COOKIE,
   createEntitlementCookieValue,
@@ -75,6 +84,82 @@ export async function POST(req: NextRequest) {
     )
   }
 
+  // Persist the promo_100 unlock as an ops.order_ext audit row (blueprint §1.1)
+  // routing every unlock through createCheckoutOrder. Best-effort: the coupon
+  // consumption + cookie unlock must never be blocked by a DB hiccup.
+  let persistedOrderId: string | null = null
+  const conn = process.env.DATABASE_URL_APP?.trim()
+  if (conn) {
+    try {
+      const db = getAppDb(conn) as unknown as {
+        $client?: {
+          query: (
+            text: string,
+            params?: unknown[]
+          ) => Promise<{
+            rows: unknown[]
+          }>
+        }
+        session?: {
+          client?: {
+            query: (
+              text: string,
+              params?: unknown[]
+            ) => Promise<{
+              rows: unknown[]
+            }>
+          }
+        }
+      }
+      const client = db.$client ?? db.session?.client
+      if (client) {
+        let sessionUserId: string | null = null
+        try {
+          const session = await getSessionSSR(req.headers)
+          sessionUserId = session?.user?.id ?? null
+        } catch {
+          sessionUserId = null
+        }
+        const promoOrderId = randomUUID()
+        const pvRes = await client.query(
+          `SELECT id
+           FROM pricing.price_version
+           WHERE sku = 'bundle_pdf_dxf' AND effective_from <= now()
+           ORDER BY effective_from DESC
+           LIMIT 1`
+        )
+        const priceVersionId = (
+          (pvRes.rows[0] ?? undefined) as undefined | { id?: string }
+        )?.id
+        if (priceVersionId) {
+          await createCheckoutOrder(client as unknown as PaymentPoolLike, {
+            orderId: promoOrderId,
+            buyerType: "b2c",
+            paymentMethod: "promo_100",
+            effectiveSku: "bundle_pdf_dxf",
+            priceVersionId,
+            amountChargedCents: 0,
+            taxRegime: "non_vat",
+            isTestMode:
+              process.env.PAYMENT_MODE?.trim().toLowerCase() !== "live",
+            userId: sessionUserId,
+            acquisition: {
+              channel: "promo_100",
+              promoCode: check.code,
+              buyerEmail: null,
+            },
+            billingSnapshot: { billingMode: "personal", buyerEmail: null },
+            promoCodeId: check.promoCodeId ?? null,
+            promoCode: check.code,
+          })
+          persistedOrderId = promoOrderId
+        }
+      }
+    } catch {
+      // Non-fatal: promo unlock proceeds without the audit row
+    }
+  }
+
   let token: string
   try {
     const parcelKey =
@@ -99,6 +184,8 @@ export async function POST(req: NextRequest) {
     code: check.code,
     discountPct: check.discountPct,
     amountEur: 0,
+    orderId: persistedOrderId,
+    taxClause: NON_VAT_PRICE_LABEL,
     message: "Koda sprejeta: 100 % popust za testni dostop (0,00 €)",
   })
 
