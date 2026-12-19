@@ -15,7 +15,8 @@
     "build": "tsc",
     "lint": "eslint -c ../../eslint.config.mjs './src/**/*.{ts,tsx,js,mjs}'",
     "test": "vitest run src/",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "archive:check": "node scripts/check-invoice-archive.mjs"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

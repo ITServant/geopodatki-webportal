@@ -1,12 +1,8 @@
 import type { SqlExecutor } from "@itservant/core/worker"
 import {
-  allocateNextInvoiceNumber,
-  assertMinimaxLiveConfig,
   assertZdavprEorGate,
-  buildMinimaxOrderCallPlan,
-  MinimaxClient,
+  createAccountingErpAdapter,
   NON_VAT_INVOICE_CLAUSE,
-  NonVatInvoiceRenderer,
   type AccountingSqlExecutor,
 } from "@itservant/mod-accounting-minimax"
 import {
@@ -39,6 +35,8 @@ interface OutboxRow {
   zois_code: string | null
   attempts: number
   is_test_mode?: boolean
+  billing_snapshot_json?: Record<string, unknown> | null
+  buyer_email?: string | null
 }
 
 export async function detectMissingEorOutage(input: {
@@ -81,20 +79,19 @@ export async function processMinimaxAccountingOutbox(input: {
     warn: (msg: string, meta?: Record<string, unknown>) => void
   }
 }): Promise<MinimaxOutboxBatchResult> {
-  const cfg = assertMinimaxLiveConfig(process.env)
-  const sandboxNoop =
-    process.env.MINIMAX_SANDBOX_MODE === "true" || !cfg.enabled || !cfg.clientId
-
   const rows = await input.sql<OutboxRow>(
-    `SELECT id, order_id, idempotency_key, invoice_number,
-            payment_method, tax_regime, amount_eur,
-            eor_code, zois_code, attempts,
-            COALESCE(is_test_mode, false) AS is_test_mode
-     FROM ops.accounting_outbox
-     WHERE status IN ('pending', 'failed')
-       AND COALESCE(is_test_mode, false) = false
-       AND attempts < 8
-     ORDER BY created_at ASC
+    `SELECT ab.id, ab.order_id, ab.idempotency_key, ab.invoice_number,
+            ab.payment_method, ab.tax_regime, ab.amount_eur,
+            ab.eor_code, ab.zois_code, ab.attempts,
+            COALESCE(ab.is_test_mode, false) AS is_test_mode,
+            oe.billing_snapshot_json,
+            oe.buyer_email_normalized AS buyer_email
+     FROM ops.accounting_outbox ab
+     LEFT JOIN ops.order_ext oe ON oe.order_id = ab.order_id
+     WHERE ab.status IN ('pending', 'failed')
+       AND COALESCE(ab.is_test_mode, false) = false
+       AND ab.attempts < 8
+     ORDER BY ab.created_at ASC
      LIMIT 25`
   )
 
@@ -106,12 +103,12 @@ export async function processMinimaxAccountingOutbox(input: {
       rows: [...(await input.sql<T>(text, params))],
     }),
   }
-  const renderer = new NonVatInvoiceRenderer()
-  const minimaxClient = new MinimaxClient({
-    enabled: !sandboxNoop,
-    config: cfg,
-    fetchFn: input.fetchFn,
+  // ERP boundary (blueprint §6): all invoice/credit-note issuance flows through
+  // AccountingErpAdapter — no direct MinimaxClient / renderer calls here.
+  const adapter = createAccountingErpAdapter({
     sql: accountingSql,
+    fetchFn: input.fetchFn,
+    env: process.env,
   })
 
   let synced = 0
@@ -123,7 +120,7 @@ export async function processMinimaxAccountingOutbox(input: {
       continue
     }
     try {
-      if (row.payment_method === "card" && sandboxNoop) {
+      if (row.payment_method === "card" && adapter.sandboxMode) {
         try {
           assertZdavprEorGate({
             paymentMethod: "card",
@@ -142,78 +139,68 @@ export async function processMinimaxAccountingOutbox(input: {
         }
       }
 
-      const nowDate = new Date()
-      const currentYear = nowDate.getFullYear()
+      const currentDate = new Date()
+      const currentYear = currentDate.getFullYear()
       const series = row.payment_method === "card" ? "WEB1" : "SEPA"
-      let invoiceNo = row.invoice_number
-      if (!invoiceNo) {
-        try {
-          invoiceNo = await allocateNextInvoiceNumber(
-            accountingSql,
-            series,
-            currentYear
-          )
-        } catch {
-          invoiceNo = `${series}-${String(currentYear)}-${row.order_id.slice(0, 6).toUpperCase()}`
-        }
-      }
-
       const amountNum = Number(row.amount_eur)
-      const renderedInvoice = renderer.render({
-        invoiceNumber: invoiceNo,
-        issuedAt: nowDate.toISOString(),
-        customerName: "Končni kupec",
-        eorCode: row.eor_code,
+      const snapshot = (row.billing_snapshot_json ?? {}) as Record<
+        string,
+        unknown
+      >
+
+      const issued = await adapter.issueInvoice({
+        externalRef: row.order_id,
+        paymentMethod: row.payment_method,
+        requiresFursFiscalization: row.payment_method === "card",
+        amountChargedCents: Math.round(amountNum * 100),
+        buyer: {
+          legalName:
+            typeof snapshot.legalName === "string" ? snapshot.legalName : null,
+          taxNumber:
+            typeof snapshot.taxNumber === "string" ? snapshot.taxNumber : null,
+          address:
+            typeof snapshot.address === "string" ? snapshot.address : null,
+          postalCode:
+            typeof snapshot.postalCode === "string"
+              ? snapshot.postalCode
+              : null,
+          city: typeof snapshot.city === "string" ? snapshot.city : null,
+          countryCode:
+            typeof snapshot.countryCode === "string"
+              ? snapshot.countryCode
+              : null,
+        },
         lines: [
           {
             sku: "geopodatki_order",
-            description: "geopodatki.si digitalna storitev",
+            description: "geopodatki.si digitalna storitev — paketna enota",
             quantity: 1,
             unitPriceEur: amountNum,
           },
         ],
       })
 
-      if (!sandboxNoop) {
-        const liveResult = await minimaxClient.addIssuedInvoiceAndFiscalize({
-          payload: renderedInvoice,
-          paymentMethod: row.payment_method,
-          isTestMode: false,
-        })
+      if (issued.mode === "live") {
         await input.sql(
           `INSERT INTO accounting.issued_invoice (
              order_id, invoice_number, invoice_series, zoi, eor,
              minimax_invoice_id, pdf_object_key, is_test_mode
            )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, false)
+           VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::bigint, $7, false)
            ON CONFLICT (invoice_number) DO NOTHING`,
           [
             row.order_id,
-            liveResult.invoiceNumber,
+            issued.documentNumber,
             series,
-            liveResult.zoi,
-            liveResult.eor,
-            liveResult.invoiceId,
-            liveResult.pdfBase64
-              ? `invoices/${String(currentYear)}/${liveResult.invoiceNumber}.pdf`
+            issued.zoi,
+            issued.eor,
+            issued.externalDocumentId,
+            issued.pdfBase64
+              ? `invoices/${String(currentYear)}/${issued.documentNumber}.pdf`
               : null,
           ]
         )
       }
-
-      const plan = buildMinimaxOrderCallPlan(
-        {
-          ...renderedInvoice,
-          eorCode:
-            row.payment_method === "card"
-              ? (renderedInvoice.eorCode ?? "MINIMAX_LIVE_EOR")
-              : renderedInvoice.eorCode,
-        },
-        {
-          paymentMethod: row.payment_method,
-          callsLast24h: rows.length,
-        }
-      )
 
       await input.sql(
         `UPDATE ops.accounting_outbox
@@ -223,17 +210,13 @@ export async function processMinimaxAccountingOutbox(input: {
              last_error = NULL,
              synced_at = now()
          WHERE id = $1`,
-        [row.id, renderedInvoice.invoiceNumber, plan.tier]
+        [row.id, issued.documentNumber, issued.routing?.tier ?? "tier_a_direct"]
       )
       synced += 1
 
-      // Enqueue invoice_minimax_issued with signed expiring link (/racun/{order}?t=...)
+      // Enqueue invoice_minimax_issued with signed expiring link (/racun?order=...)
       try {
-        const buyerRows = await input.sql<{ buyer_email: string | null }>(
-          `SELECT buyer_email FROM core.orders WHERE id = $1 LIMIT 1`,
-          [row.order_id]
-        )
-        const buyerEmail = buyerRows[0]?.buyer_email?.trim()
+        const buyerEmail = row.buyer_email?.trim()
         if (buyerEmail) {
           const signingSecret =
             process.env.BETTER_AUTH_SECRET?.trim() || "geopodatki-invoice"
@@ -241,7 +224,7 @@ export async function processMinimaxAccountingOutbox(input: {
           const baseUrl = (
             process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
           ).replace(/\/$/, "")
-          const invoiceUrl = `${baseUrl}/racun/${encodeURIComponent(row.order_id)}?t=${encodeURIComponent(token)}`
+          const invoiceUrl = `${baseUrl}/racun?order=${encodeURIComponent(row.order_id)}&t=${encodeURIComponent(token)}`
           const pgClient: MinimalPgQueryClient = {
             query: async (text: string, params?: unknown[]) => ({
               rows: [...(await input.sql(text, params))],
@@ -255,8 +238,8 @@ export async function processMinimaxAccountingOutbox(input: {
               templatePayload: {
                 template: "invoice_minimax_issued",
                 orderId: row.order_id,
-                invoiceNumber: renderedInvoice.invoiceNumber,
-                eorCode: renderedInvoice.eorCode ?? null,
+                invoiceNumber: issued.documentNumber,
+                eorCode: issued.eor ?? null,
                 amountEurCents: Math.round(amountNum * 100),
                 invoiceUrl,
               },
@@ -286,9 +269,9 @@ export async function processMinimaxAccountingOutbox(input: {
     synced,
     awaitingEor,
     failed,
-    sandboxNoop,
+    sandboxNoop: adapter.sandboxMode,
     clause: NON_VAT_INVOICE_CLAUSE,
   })
 
-  return { synced, awaitingEor, failed, sandboxNoop }
+  return { synced, awaitingEor, failed, sandboxNoop: adapter.sandboxMode }
 }

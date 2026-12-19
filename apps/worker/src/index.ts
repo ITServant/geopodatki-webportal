@@ -18,6 +18,10 @@ import {
   WorkerRunner,
 } from "@itservant/core/worker"
 import {
+  createAccountingErpAdapter,
+  type AccountingSqlExecutor,
+} from "@itservant/mod-accounting-minimax"
+import {
   buildAnalizaReportPdf,
   buildGursPmtilesArchives,
   computeArtifactSha256,
@@ -870,23 +874,82 @@ export function createWorkerRunner(
       const refundAmountCents = Number(payload.refundAmountCents ?? 0)
       const chargeId = String(payload.chargeId ?? payload.disputeId ?? orderId)
       const ref = payload.disputeId ? `dispute:${payload.disputeId}` : chargeId
+      const idempotencyKey = `credit_note:${orderId}:${ref}`
 
-      // The ERP provider is decoupled pending accountant sign-off (blueprint
-      // §4). Record the credit note as a durable, idempotent audit entry that
-      // references the original invoice — deliberately OUTSIDE the minimax
-      // invoice pipeline (status 'pending'/'failed' only carries invoices).
+      // Dedupe pre-check: retries of an already-processed credit note are no-ops.
+      const existing = await sql<{ id: string }>(
+        `SELECT id
+         FROM ops.accounting_outbox
+         WHERE idempotency_key = $1
+         LIMIT 1`,
+        [idempotencyKey]
+      )
+      if (existing[0]) {
+        logger.info(
+          "accounting.issue_credit_note already processed (idempotent)",
+          { orderId, idempotencyKey }
+        )
+
+        return
+      }
+
+      // Original legal invoice — its ERP id feeds Minimax `copytocreditnote`
+      // and its number is recorded as the referenced Račun on the Dobropis.
+      const originalRows = await sql<{
+        id: string | null
+        invoice_number: string | null
+        minimax_invoice_id: number | null
+      }>(
+        `SELECT id, invoice_number, minimax_invoice_id
+         FROM accounting.issued_invoice
+         WHERE order_id = $1
+           AND credit_note_of IS NULL
+         ORDER BY issued_at DESC
+         LIMIT 1`,
+        [orderId]
+      )
+      const original = originalRows[0]
+
+      // ERP boundary: issuance goes through AccountingErpAdapter exclusively.
+      const adapter = createAccountingErpAdapter({
+        sql: {
+          query: async <T = Record<string, unknown>>(
+            text: string,
+            params?: readonly unknown[]
+          ) => ({ rows: [...(await sql<T>(text, params))] }),
+        } as AccountingSqlExecutor,
+        env: process.env,
+      })
+      const issued = await adapter.issueCreditNote({
+        externalRef: orderId,
+        originalExternalRef: orderId,
+        originalInvoiceNumber: original?.invoice_number ?? null,
+        originalExternalDocumentId:
+          original?.minimax_invoice_id != null
+            ? String(original.minimax_invoice_id)
+            : null,
+        paymentMethod:
+          order.payment_method === "bank_transfer" ? "bank_transfer" : "card",
+        amountCents: refundAmountCents,
+        reason: payload.reason ?? null,
+        isTestMode: Boolean(order.is_test_mode),
+      })
+
+      // Durable, idempotent audit entry on the ORDER (outbox payload now carries
+      // the real ERP ref — not a stub marker).
       await sql(
         `INSERT INTO ops.accounting_outbox (
            order_id, idempotency_key, payment_method, tax_regime,
-           amount_eur, is_test_mode, status, payload
-         ) VALUES ($1, $2, $3, 'non_vat', $4, $5, 'synced', $6::jsonb)
+           amount_eur, is_test_mode, status, invoice_number, payload
+         ) VALUES ($1, $2, $3, 'non_vat', $4, $5, 'synced', $6, $7::jsonb)
          ON CONFLICT (idempotency_key) DO NOTHING`,
         [
           orderId,
-          `credit_note:${orderId}:${ref}`,
+          idempotencyKey,
           order.payment_method,
           (Math.max(0, refundAmountCents) / 100).toFixed(2),
           Boolean(order.is_test_mode),
+          issued.documentNumber,
           JSON.stringify({
             kind: "credit_note",
             orderId,
@@ -894,13 +957,38 @@ export function createWorkerRunner(
             refundAmountCents,
             isFullRefund: Boolean(payload.isFullRefund),
             reason: payload.reason ?? null,
+            erpProvider: issued.providerId,
+            erpMode: issued.mode,
+            erpExternalDocumentId: issued.externalDocumentId,
+            erpRef: issued.documentNumber,
           }),
         ]
       )
 
+      // Ledger-level ERP ref (accounting.issued_invoice) for live crediting.
+      if (issued.mode === "live" && original?.id) {
+        await sql(
+          `INSERT INTO accounting.issued_invoice (
+             order_id, invoice_number, invoice_series,
+             minimax_invoice_id, credit_note_of, is_test_mode
+           ) VALUES ($1, $2, 'DOP', NULLIF($3, '')::bigint, $4::uuid, $5)
+           ON CONFLICT (invoice_number) DO NOTHING`,
+          [
+            orderId,
+            issued.documentNumber,
+            issued.externalDocumentId,
+            original.id,
+            Boolean(order.is_test_mode),
+          ]
+        )
+      }
+
       logger.info("Processed accounting.issue_credit_note job", {
         orderId,
         refundAmountCents,
+        erpMode: issued.mode,
+        erpRef: issued.documentNumber,
+        erpExternalDocumentId: issued.externalDocumentId,
       })
     }
   )

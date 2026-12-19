@@ -37,3 +37,18 @@ export {
   type MinimaxSyncTier,
   type NightlyReconciliationResult,
 } from "./client/minimax-client.js"
+export {
+  createAccountingErpAdapter,
+  MinimaxErpAdapter,
+} from "./erp/erp-adapter.js"
+export type {
+  AccountingErpAdapter,
+  CanonicalCreditNoteRequest,
+  CanonicalInvoiceRequest,
+  ErpBuyerSnapshot,
+  ErpIssuedDocument,
+  ErpLineItem,
+  ErpMode,
+  ErpProviderId,
+  ErpRoutingTier,
+} from "./erp/erp-adapter.js"

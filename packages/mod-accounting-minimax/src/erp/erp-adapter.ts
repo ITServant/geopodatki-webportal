@@ -1,0 +1,413 @@
+/**
+ * Decoupled ERP connection boundary (blueprint §6).
+ *
+ * `mod-ops` and `apps/worker` interact with the legal-invoice / credit-note back
+ * office SOLELY through `AccountingErpAdapter`. The Minimax provider
+ * implementation lives in this package (blueprint §6.3); swapping to Vasco /
+ * Čebelca / noop requires implementing only this interface with zero changes to
+ * checkout, `markOrderPaid`, outbox workers or email flows.
+ *
+ * Sandbox / dry-run mode: when live Minimax credentials are absent
+ * (`MINIMAX_ENABLED=false`, missing client id, or `MINIMAX_SANDBOX_MODE=true`)
+ * every operation returns a DETERMINISTIC non-fiscalized reference
+ * (`SEPA|WEB1|DOP-<YYYY>-<SHORTID6>`) with no network call, no token exchange
+ * and no `accounting.invoice_sequence` write.
+ *
+ * Retention note (ZDDV-1 / SRS): legal `Račun` + `Dobropis` PDFs must be
+ * retained for 10 years in an immutable archive (`invoices/<yyyy>/<n>.pdf`);
+ * see `scripts/check-invoice-archive.mjs` for the verification check.
+ */
+
+import {
+  assertMinimaxLiveConfig,
+  type MinimaxLiveConfig,
+} from "../client/minimax-auth.js"
+import {
+  buildMinimaxOrderCallPlan,
+  GENERIC_B2C_CUSTOMER_CODE,
+  MinimaxClient,
+} from "../client/minimax-client.js"
+import {
+  allocateNextInvoiceNumber,
+  type AccountingSqlExecutor,
+} from "../db/schema.js"
+import { NonVatInvoiceRenderer } from "../invoice/non-vat-renderer.js"
+
+export type ErpProviderId = "minimax" | "vasco" | "cebelca" | "noop_sandbox"
+export type ErpMode = "sandbox_noop" | "live"
+export type ErpRoutingTier = "tier_a_direct" | "tier_b_aggregate_posting"
+
+export interface ErpBuyerSnapshot {
+  legalName?: string | null
+  taxNumber?: string | null
+  address?: string | null
+  postalCode?: string | null
+  city?: string | null
+  countryCode?: string | null
+}
+
+export interface ErpLineItem {
+  sku: string
+  description: string
+  quantity: number
+  unitPriceEur: number
+}
+
+export interface CanonicalInvoiceRequest {
+  /** Local `ops.order_ext.order_id` — the deterministic external idempotency ref. */
+  externalRef: string
+  paymentMethod: "card" | "bank_transfer"
+  /** Card/cash payments require FURS ZOI/EOR fiscalization (ZDavPR). */
+  requiresFursFiscalization?: boolean
+  amountChargedCents: number
+  currency?: "EUR"
+  nonVatClause?: string
+  buyer?: ErpBuyerSnapshot
+  lines: ErpLineItem[]
+  isTestMode?: boolean
+}
+
+export interface CanonicalCreditNoteRequest {
+  externalRef: string
+  originalExternalRef: string
+  originalInvoiceNumber?: string | null
+  /** ERP-side id of the original issued invoice (live `copytocreditnote`). */
+  originalExternalDocumentId?: string | null
+  paymentMethod: "card" | "bank_transfer"
+  amountCents: number
+  reason?: string | null
+  isTestMode?: boolean
+}
+
+export interface ErpIssuedDocument {
+  providerId: ErpProviderId
+  mode: ErpMode
+  /** Provider-side document id (live Minimax IssuedInvoiceId or the local ref). */
+  externalDocumentId: string
+  /** Legal numbering authority — authoritative in live mode. */
+  documentNumber: string
+  zoi: string | null
+  eor: string | null
+  pdfBase64: string | null
+  issuedAt: string
+  routing?: {
+    tier: ErpRoutingTier
+    customerCode: string
+  }
+}
+
+export interface AccountingErpAdapter {
+  readonly providerId: ErpProviderId
+  /** true when the adapter is running dry-run without live ERP credentials. */
+  readonly sandboxMode: boolean
+  issueInvoice: (input: CanonicalInvoiceRequest) => Promise<ErpIssuedDocument>
+  issueCreditNote: (
+    input: CanonicalCreditNoteRequest
+  ) => Promise<ErpIssuedDocument>
+  /** Returns the PDF captured at issuance (live `issueAndGeneratepdf` / seeded store). */
+  getInvoicePdf: (
+    externalDocumentId: string
+  ) => Promise<null | { pdfBytes: Uint8Array }>
+  healthCheck: () => Promise<{ ok: boolean; detail?: string }>
+}
+
+function sandboxReference(
+  series: "WEB1" | "SEPA" | "DOP",
+  externalRef: string,
+  fiscalYear: number
+): string {
+  return `${series}-${String(fiscalYear)}-${externalRef
+    .replaceAll("-", "")
+    .slice(0, 6)
+    .toUpperCase()}`
+}
+
+/** Minimal node `Buffer` typing for base64 -> bytes (this package is @types/node-free). */
+declare const Buffer: {
+  from: (data: string, encoding: "base64") => Uint8Array
+}
+
+function base64ToBytes(base64: string): Uint8Array {
+  return Buffer.from(base64, "base64")
+}
+
+export class MinimaxErpAdapter implements AccountingErpAdapter {
+  private readonly config: MinimaxLiveConfig
+  private readonly client: MinimaxClient
+  private readonly renderer = new NonVatInvoiceRenderer()
+  private readonly sql?: AccountingSqlExecutor
+  private readonly pdfStore: Map<string, Uint8Array>
+  private readonly env: Record<string, string | undefined>
+
+  readonly providerId: ErpProviderId = "minimax"
+  readonly sandboxMode: boolean
+
+  constructor(options?: {
+    config?: MinimaxLiveConfig
+    fetchFn?: typeof fetch
+    sql?: AccountingSqlExecutor
+    env?: Record<string, string | undefined>
+    pdfStore?: Map<string, Uint8Array>
+  }) {
+    this.env =
+      options?.env ??
+      (globalThis as { process?: { env?: Record<string, string | undefined> } })
+        .process?.env ??
+      {}
+    this.config = options?.config ?? assertMinimaxLiveConfig(this.env)
+    this.sandboxMode =
+      this.env.MINIMAX_SANDBOX_MODE === "true" ||
+      !this.config.enabled ||
+      !this.config.clientId
+    this.sql = options?.sql
+    this.pdfStore = options?.pdfStore ?? new Map<string, Uint8Array>()
+    this.client = new MinimaxClient({
+      enabled: !this.sandboxMode,
+      config: this.config,
+      fetchFn: options?.fetchFn,
+      sql: this.sql,
+    })
+  }
+
+  private log(
+    level: "info" | "warn",
+    msg: string,
+    meta: Record<string, unknown>
+  ): void {
+    if (level === "warn") {
+      console.warn(`[mod-accounting-minimax] ${msg}`, meta)
+    } else {
+      console.info(`[mod-accounting-minimax] ${msg}`, meta)
+    }
+  }
+
+  async issueInvoice(
+    input: CanonicalInvoiceRequest
+  ): Promise<ErpIssuedDocument> {
+    const sandbox = input.isTestMode === true || this.sandboxMode
+    const issuedAtDate = new Date()
+    const currentYear = issuedAtDate.getFullYear()
+    const series: "WEB1" | "SEPA" =
+      input.paymentMethod === "card" ? "WEB1" : "SEPA"
+    const buyerName = input.buyer?.legalName?.trim() || "Končni kupec"
+
+    if (sandbox) {
+      const invoiceNumber = sandboxReference(
+        series,
+        input.externalRef,
+        currentYear
+      )
+      this.log(
+        "info",
+        "ERP dry-run: deterministic non-fiscalized invoice reference (no provider call)",
+        { providerId: this.providerId, mode: "sandbox_noop", invoiceNumber }
+      )
+      const payload = this.renderer.render({
+        invoiceNumber,
+        issuedAt: issuedAtDate.toISOString(),
+        customerName: buyerName,
+        customerTaxNumber: input.buyer?.taxNumber?.trim() || null,
+        eorCode: null,
+        lines: input.lines,
+      })
+      const plan = buildMinimaxOrderCallPlan(
+        {
+          ...payload,
+          eorCode:
+            input.paymentMethod === "card" ? "MINIMAX_SANDBOX_EOR" : null,
+        },
+        { paymentMethod: input.paymentMethod }
+      )
+
+      return {
+        providerId: this.providerId,
+        mode: "sandbox_noop",
+        externalDocumentId: invoiceNumber,
+        documentNumber: invoiceNumber,
+        zoi: null,
+        eor: null,
+        pdfBase64: null,
+        issuedAt: payload.issuedAt,
+        routing: { tier: plan.tier, customerCode: plan.customerCode },
+      }
+    }
+
+    if (!this.sql) {
+      throw new Error(
+        "MinimaxErpAdapter.issueInvoice requires an AccountingSqlExecutor in live mode (sequence + customer resolution)"
+      )
+    }
+
+    const invoiceNumber = await allocateNextInvoiceNumber(
+      this.sql,
+      series,
+      currentYear
+    )
+    const taxNumber = input.buyer?.taxNumber?.trim() || null
+    const payload = this.renderer.render({
+      invoiceNumber,
+      issuedAt: issuedAtDate.toISOString(),
+      customerName: buyerName,
+      customerTaxNumber: taxNumber,
+      eorCode: null,
+      lines: input.lines,
+    })
+
+    // B2B tax-number customers are resolved/created inside the ERP; B2C uses the
+    // generic non-VAT code — never the hardcoded name for B2B buyers.
+    const customer =
+      taxNumber && input.buyer
+        ? await this.client.resolveCustomer({
+            taxNumber,
+            customerName: buyerName,
+            address: input.buyer.address?.trim() || null,
+            postalCode: input.buyer.postalCode?.trim() || null,
+            city: input.buyer.city?.trim() || null,
+            countryCode: input.buyer.countryCode?.trim() || null,
+          })
+        : {
+            customerId: null as number | null,
+            customerCode: GENERIC_B2C_CUSTOMER_CODE,
+          }
+
+    const result = await this.client.addIssuedInvoiceAndFiscalize({
+      payload,
+      paymentMethod: input.paymentMethod,
+      isTestMode: false,
+      customerId: customer.customerId,
+    })
+
+    const plan = buildMinimaxOrderCallPlan(
+      {
+        ...payload,
+        eorCode:
+          result.eor ??
+          (input.paymentMethod === "card" ? "MINIMAX_LIVE_EOR" : null),
+      },
+      { paymentMethod: input.paymentMethod }
+    )
+    const externalDocumentId =
+      result.invoiceId != null ? String(result.invoiceId) : result.invoiceNumber
+    if (result.pdfBase64) {
+      this.pdfStore.set(externalDocumentId, base64ToBytes(result.pdfBase64))
+    }
+
+    return {
+      providerId: this.providerId,
+      mode: "live",
+      externalDocumentId,
+      documentNumber: result.invoiceNumber,
+      zoi: result.zoi,
+      eor: result.eor,
+      pdfBase64: result.pdfBase64,
+      issuedAt: payload.issuedAt,
+      routing: { tier: plan.tier, customerCode: plan.customerCode },
+    }
+  }
+
+  async issueCreditNote(
+    input: CanonicalCreditNoteRequest
+  ): Promise<ErpIssuedDocument> {
+    const sandbox = input.isTestMode === true || this.sandboxMode
+    const issuedAtDate = new Date()
+    const currentYear = issuedAtDate.getFullYear()
+    const deferred = !sandbox && !input.originalExternalDocumentId
+
+    if (deferred) {
+      this.log(
+        "warn",
+        "ERP credit note deferred to deterministic non-fiscalized ref (original ERP invoice id missing — accountant sign-off pending)",
+        {
+          providerId: this.providerId,
+          orderId: input.originalExternalRef,
+          originalInvoiceNumber: input.originalInvoiceNumber ?? null,
+        }
+      )
+    }
+
+    if (sandbox || deferred) {
+      const creditNoteNumber = sandboxReference(
+        "DOP",
+        input.externalRef,
+        currentYear
+      )
+      this.log(
+        "info",
+        "ERP dry-run: deterministic non-fiscalized credit note reference (no provider call)",
+        {
+          providerId: this.providerId,
+          mode: "sandbox_noop",
+          creditNoteNumber,
+          originalInvoiceNumber: input.originalInvoiceNumber ?? null,
+        }
+      )
+
+      return {
+        providerId: this.providerId,
+        mode: "sandbox_noop",
+        externalDocumentId: creditNoteNumber,
+        documentNumber: creditNoteNumber,
+        zoi: null,
+        eor: null,
+        pdfBase64: null,
+        issuedAt: issuedAtDate.toISOString(),
+      }
+    }
+
+    const result = await this.client.copyToCreditNote({
+      originalInvoiceId: Number(input.originalExternalDocumentId!),
+      paymentMethod: input.paymentMethod,
+      isTestMode: false,
+    })
+    const creditNoteNumber =
+      result.creditNoteNumber ??
+      sandboxReference("DOP", input.externalRef, currentYear)
+    const externalDocumentId =
+      result.creditNoteInvoiceId != null
+        ? String(result.creditNoteInvoiceId)
+        : creditNoteNumber
+
+    return {
+      providerId: this.providerId,
+      mode: "live",
+      externalDocumentId,
+      documentNumber: creditNoteNumber,
+      zoi: null,
+      eor: null,
+      pdfBase64: null,
+      issuedAt: issuedAtDate.toISOString(),
+    }
+  }
+
+  async getInvoicePdf(
+    externalDocumentId: string
+  ): Promise<null | { pdfBytes: Uint8Array }> {
+    const bytes = this.pdfStore.get(externalDocumentId)
+
+    return bytes ? { pdfBytes: bytes } : null
+  }
+
+  async healthCheck(): Promise<{ ok: boolean; detail?: string }> {
+    if (this.sandboxMode) {
+      return {
+        ok: true,
+        detail:
+          "minimax sandbox (noop_sandbox): no live credentials required — deterministic non-fiscalized references only",
+      }
+    }
+    const ping = await this.client.ping()
+
+    return { ok: ping.ok, detail: ping.detail }
+  }
+}
+
+/** Provider-agnostic factory — returns the current Minimax implementation. */
+export function createAccountingErpAdapter(options?: {
+  config?: MinimaxLiveConfig
+  fetchFn?: typeof fetch
+  sql?: AccountingSqlExecutor
+  env?: Record<string, string | undefined>
+  pdfStore?: Map<string, Uint8Array>
+}): AccountingErpAdapter {
+  return new MinimaxErpAdapter(options)
+}

@@ -478,4 +478,27 @@ export class MinimaxClient {
       postingKind,
     }
   }
+
+  /** Lightweight live reachability check (token + first page). No state change. */
+  async ping(): Promise<{ ok: boolean; detail: string }> {
+    if (!this.enabled || !this.tokenManager || !this.config.orgId) {
+      return {
+        ok: false,
+        detail: "Minimax client is not configured with OAuth2/OrgId (live)",
+      }
+    }
+    try {
+      await this.requestJson<{ Data?: unknown }>(
+        "GET",
+        "/issuedinvoices?limit=1"
+      )
+
+      return { ok: true, detail: "Minimax API reachable" }
+    } catch (error) {
+      return {
+        ok: false,
+        detail: error instanceof Error ? error.message : String(error),
+      }
+    }
+  }
 }
