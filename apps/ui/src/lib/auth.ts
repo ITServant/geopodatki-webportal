@@ -449,6 +449,14 @@ export const auth = betterAuth({
     storeAccountCookie: true,
   },
 
+  // Native Better Auth email+password (backed by core.account) — pillar 2 of
+  // the Sprint B auth architecture (D8). Replaces the broken Strapi proxy.
+  emailAndPassword: {
+    enabled: true,
+    minPasswordLength: 8,
+    maxPasswordLength: 128,
+  },
+
   plugins: [
     strapiAuthPlugin,
     strapiSessionPlugin,

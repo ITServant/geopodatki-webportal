@@ -31,7 +31,9 @@ export {
   ENTITLEMENT_MATRIX,
   NON_VAT_PRICE_LABEL,
   PREPAID_PRO_SEPA_OPTION,
+  prepaidProPackagesIncluded,
   SUBSCRIBER_TOPUP_OPTIONS,
+  type EntitlementTier,
   type PriceVersionDisplay,
 } from "./pricing/catalog.js"
 export {
@@ -58,6 +60,13 @@ export {
   type PaymentReferenceRf,
 } from "./commands/create-checkout-order.js"
 export {
+  redeemVpogled,
+  redeemVpogledInTx,
+  type RedeemVpogledFailure,
+  type RedeemVpogledInput,
+  type RedeemVpogledResult,
+} from "./commands/redeem-vpogled.js"
+export {
   COMMAND_SET_V1,
   evaluateCommandApproval,
   executeModOpsCommand,
@@ -77,7 +86,9 @@ export {
   B2B_QUOTA_TIERS,
   consumeDailyDxfQuota,
   consumeMonthlyReportQuota,
+  entitlementTierForSku,
   hashApiKey,
+  quotaLimitsForTier,
   recordMonthlyDxfOverage,
   validateScopedApiKey,
   type ApiKeyScope,

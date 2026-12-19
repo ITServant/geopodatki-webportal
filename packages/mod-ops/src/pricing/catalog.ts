@@ -272,10 +272,19 @@ export const PREPAID_PRO_SEPA_OPTION = {
   nameSl: "6-mesečni predplačniški zakup Pro",
   amountEur: 249,
   months: 6,
-  packagesIncluded: 30,
+  // Single source of truth is ENTITLEMENT_MATRIX.pro.monthlyReports (7): the
+  // prepaid contract is 6 × the monthly Pro quota (D10 divergence reconciled).
+  packagesIncluded: 42,
   noteSl:
     "6-mesečni predplačniški zakup Pro (249,00 € za 6 mesecev, 6× mesečna kvota Pro) prek SEPA nakazila na račun podjetja s 15-dnevnim rokom plačila.",
 } as const
+
+/** 6 × Pro monthly quota — derived so every caller reads from ENTITLEMENT_MATRIX. */
+export function prepaidProPackagesIncluded(): number {
+  return ENTITLEMENT_MATRIX.pro.monthlyReports * PREPAID_PRO_SEPA_OPTION.months
+}
+
+export type EntitlementTier = keyof typeof ENTITLEMENT_MATRIX
 
 export const DXF_OVERAGE_UNIT_EUR = 0.6
 

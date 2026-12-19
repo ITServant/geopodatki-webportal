@@ -130,6 +130,21 @@ interface PartnerBrandState {
   logoPreviewUrl: string | null
 }
 
+interface WorkspaceCompany {
+  companyId: string
+  legalName: string
+  role: "owner" | "admin" | "member"
+  seatsLimit: number
+  seatsUsed: number
+  tier: "free" | "pro" | "pro_plus" | "studio"
+  members: {
+    id: string
+    email: string
+    role: string
+    status: string
+  }[]
+}
+
 const STORAGE_PARCELS_KEY = "gp_workspace_parcels_v1"
 const STORAGE_MERGED_GROUPS_KEY = "gp_workspace_merged_groups_v1"
 
@@ -154,6 +169,16 @@ export function RacunClient({
   const [authMessage, setAuthMessage] = useState<string | null>(null)
   const [magicLinkEmail, setMagicLinkEmail] = useState("")
   const [magicLinkBusy, setMagicLinkBusy] = useState(false)
+  const [authTab, setAuthTab] = useState<"magic" | "password">("magic")
+  const [passwordMessage, setPasswordMessage] = useState<string | null>(null)
+  const [passwordBusy, setPasswordBusy] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState("")
+  const [newPassword, setNewPassword] = useState("")
+  const [company, setCompany] = useState<WorkspaceCompany | null>(null)
+  const [inviteEmail, setInviteEmail] = useState("")
+  const [inviteRole, setInviteRole] = useState<"admin" | "member">("member")
+  const [teamBusy, setTeamBusy] = useState(false)
+  const [teamMessage, setTeamMessage] = useState<string | null>(null)
 
   const handleSendMagicLink = async () => {
     const clean = (magicLinkEmail || loginEmail).trim()
@@ -325,12 +350,14 @@ export function RacunClient({
             createdAt: string
           }
           brand?: PartnerBrandState | null
+          company?: WorkspaceCompany | null
           orders?: WorkspaceOrder[]
         }
         setSignedIn(Boolean(wsData.signedIn || sessionEmail))
         setUserEmail(sessionEmail ?? wsData.user?.email ?? null)
         setOrders(wsData.orders ?? [])
         setPendingPlan(wsData.pendingPlan ?? null)
+        setCompany(wsData.company ?? null)
         if (wsData.plan) {
           setActivePlan(wsData.plan)
         }
@@ -595,14 +622,19 @@ export function RacunClient({
     setAuthMessage(null)
 
     try {
-      const signInFn = (
-        authClient as unknown as {
-          signInWithStrapi?: (p: {
-            email: string
-            password: string
-          }) => Promise<{ error?: { message?: string } }>
-        }
-      ).signInWithStrapi
+      const signInFn =
+        // Native Better Auth email + password (D8) — the broken Strapi proxy is
+        // retired; passwords are backed by core.account via emailAndPassword.
+        (
+          authClient as unknown as {
+            signIn?: {
+              email?: (p: {
+                email: string
+                password: string
+              }) => Promise<{ error?: { message?: string } }>
+            }
+          }
+        ).signIn?.email
       if (typeof signInFn === "function") {
         const res = await signInFn({
           email: loginEmail.trim(),
@@ -637,6 +669,99 @@ export function RacunClient({
       )
     } finally {
       setAuthBusy(false)
+    }
+  }
+
+  const handleSavePassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (newPassword.length < 8) {
+      setPasswordMessage("Geslo mora imeti vsaj 8 znakov.")
+
+      return
+    }
+    setPasswordBusy(true)
+    setPasswordMessage(null)
+    try {
+      const res = await fetch("/api/account/password", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: currentPassword.trim() ? "change" : "set",
+          currentPassword: currentPassword.trim(),
+          newPassword,
+        }),
+      })
+      const data = (await res.json()) as { ok?: boolean; error?: string }
+      if (res.ok && data.ok) {
+        setPasswordMessage("Geslo je uspešno shranjeno.")
+        setNewPassword("")
+        setCurrentPassword("")
+      } else {
+        setPasswordMessage(
+          data.error ?? "Sprememba gesla ni uspela. Poskusite znova."
+        )
+      }
+    } catch {
+      setPasswordMessage("Omrežna napaka pri spremembi gesla.")
+    } finally {
+      setPasswordBusy(false)
+    }
+  }
+
+  const handleInvite = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!company || !inviteEmail.trim()) return
+    setTeamBusy(true)
+    setTeamMessage(null)
+    try {
+      const res = await fetch("/api/account/company/members", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          companyId: company.companyId,
+          email: inviteEmail.trim(),
+          role: inviteRole,
+        }),
+      })
+      const data = (await res.json()) as { ok?: boolean; error?: string }
+      if (res.ok && data.ok) {
+        setTeamMessage("Povabilo je poslano.")
+        setInviteEmail("")
+        await loadWorkspace()
+      } else {
+        setTeamMessage(data.error ?? "Povabilo ni uspelo.")
+      }
+    } catch {
+      setTeamMessage("Omrežna napaka pri pošiljanju povabila.")
+    } finally {
+      setTeamBusy(false)
+    }
+  }
+
+  const handleRevokeMember = async (memberId: string) => {
+    if (!company) return
+    setTeamBusy(true)
+    setTeamMessage(null)
+    try {
+      const res = await fetch("/api/account/company/members", {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          companyId: company.companyId,
+          memberId,
+        }),
+      })
+      const data = (await res.json()) as { ok?: boolean; error?: string }
+      if (res.ok && data.ok) {
+        setTeamMessage("Član je odstranjen iz podjetja.")
+        await loadWorkspace()
+      } else {
+        setTeamMessage(data.error ?? "Odstranitev ni uspela.")
+      }
+    } catch {
+      setTeamMessage("Omrežna napaka pri odstranitvi člana.")
+    } finally {
+      setTeamBusy(false)
     }
   }
 
@@ -782,21 +907,58 @@ export function RacunClient({
               </p>
             </div>
 
-            {checkoutSuccess ? (
-              <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
-                <div>
-                  <p className="font-semibold">
-                    Plačilo je uspešno zaključeno!
+            <div className="grid grid-cols-2 gap-1 rounded-full border border-[var(--gp-line)] p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab("magic")
+                }}
+                className={`rounded-full px-3 py-1.5 transition ${
+                  authTab === "magic"
+                    ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
+                    : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                }`}
+              >
+                Enoklik prijava (e-pošta)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab("password")
+                }}
+                className={`rounded-full px-3 py-1.5 transition ${
+                  authTab === "password"
+                    ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
+                    : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                }`}
+              >
+                E-pošta in geslo
+              </button>
+            </div>
+
+            {authTab === "magic" ? (
+              <div className="space-y-3 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 text-sm">
+                {checkoutSuccess ? (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-emerald-950">
+                    <p className="font-semibold">
+                      Plačilo je uspešno zaključeno!
+                    </p>
+                    <p className="mt-0.5 text-xs text-emerald-900/90">
+                      Naročilo{" "}
+                      {checkoutOrderId
+                        ? `#${checkoutOrderId.slice(0, 8).toUpperCase()} `
+                        : ""}
+                      je potrjeno. Povezavo za dostop smo poslali na vaš
+                      e-poštni naslov.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--gp-ink-muted)]">
+                    Povezavo za prijavo pošljemo na vaš e-poštni naslov — ni
+                    gesel, ni preverjanj. Uporabno, kadar se prijavljate z druge
+                    naprave.
                   </p>
-                  <p className="mt-0.5 text-xs text-emerald-900/90">
-                    Naročilo{" "}
-                    {checkoutOrderId
-                      ? `#${checkoutOrderId.slice(0, 8).toUpperCase()} `
-                      : ""}
-                    je potrjeno. Povezavo za dostop smo poslali na vaš e-poštni
-                    naslov.
-                  </p>
-                </div>
+                )}
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <input
                     type="email"
@@ -804,8 +966,8 @@ export function RacunClient({
                     onChange={(e) => {
                       setMagicLinkEmail(e.target.value)
                     }}
-                    placeholder="E-pošta naročila (za ponovno povezavo)"
-                    className="min-w-0 flex-1 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
+                    placeholder="E-poštni naslov"
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
                   />
                   <button
                     type="button"
@@ -868,67 +1030,71 @@ export function RacunClient({
               Prijava s ključem Passkey
             </button>
 
-            <div className="relative flex items-center py-1">
-              <div className="flex-grow border-t border-[var(--gp-line)]" />
-              <span className="mx-3 shrink text-xs text-[var(--gp-ink-muted)]">
-                ali z e-poštnim naslovom
-              </span>
-              <div className="flex-grow border-t border-[var(--gp-line)]" />
-            </div>
+            {authTab === "password" ? (
+              <>
+                <div className="relative flex items-center py-1">
+                  <div className="flex-grow border-t border-[var(--gp-line)]" />
+                  <span className="mx-3 shrink text-xs text-[var(--gp-ink-muted)]">
+                    z e-poštnim naslovom in geslom
+                  </span>
+                  <div className="flex-grow border-t border-[var(--gp-line)]" />
+                </div>
 
-            <form
-              onSubmit={(e) => {
-                handleSignIn(e)
-              }}
-              className="space-y-3"
-            >
-              <div>
-                <label
-                  htmlFor="racun-email"
-                  className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
-                >
-                  E-poštni naslov
-                </label>
-                <input
-                  id="racun-email"
-                  type="email"
-                  required
-                  value={loginEmail}
-                  onChange={(e) => {
-                    setLoginEmail(e.target.value)
+                <form
+                  onSubmit={(e) => {
+                    handleSignIn(e)
                   }}
-                  placeholder="ime@podjetje.si"
-                  className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2.5 text-sm outline-none focus:border-[var(--gp-accent)]"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="racun-password"
-                  className="mb-1 block text-xs font-medium text-[var(--gp-ink-muted)]"
+                  className="space-y-3"
                 >
-                  Geslo
-                </label>
-                <input
-                  id="racun-password"
-                  type="password"
-                  required
-                  value={loginPassword}
-                  onChange={(e) => {
-                    setLoginPassword(e.target.value)
-                  }}
-                  placeholder="••••••••"
-                  className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2.5 text-sm outline-none focus:border-[var(--gp-accent)]"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={authBusy}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[var(--gp-accent-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
-              >
-                <Mail className="h-4 w-4" aria-hidden="true" />
-                {authBusy ? "Prijavljam..." : "Prijava z e-pošto"}
-              </button>
-            </form>
+                  <div>
+                    <label
+                      htmlFor="racun-email"
+                      className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
+                    >
+                      E-poštni naslov
+                    </label>
+                    <input
+                      id="racun-email"
+                      type="email"
+                      required
+                      value={loginEmail}
+                      onChange={(e) => {
+                        setLoginEmail(e.target.value)
+                      }}
+                      placeholder="ime@podjetje.si"
+                      className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2.5 text-sm outline-none focus:border-[var(--gp-accent)]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="racun-password"
+                      className="mb-1 block text-xs font-medium text-[var(--gp-ink-muted)]"
+                    >
+                      Geslo
+                    </label>
+                    <input
+                      id="racun-password"
+                      type="password"
+                      required
+                      value={loginPassword}
+                      onChange={(e) => {
+                        setLoginPassword(e.target.value)
+                      }}
+                      placeholder="••••••••"
+                      className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2.5 text-sm outline-none focus:border-[var(--gp-accent)]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[var(--gp-accent-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
+                  >
+                    <Mail className="h-4 w-4" aria-hidden="true" />
+                    {authBusy ? "Prijavljam..." : "Prijava z geslom"}
+                  </button>
+                </form>
+              </>
+            ) : null}
 
             {authMessage ? (
               <p className="text-center text-xs font-medium text-[var(--gp-status-warn)]">
@@ -1683,7 +1849,200 @@ export function RacunClient({
                 </div>
               </section>
 
-              {/* 3. Shranjene parcele in projekti */}
+              {/* 4. Ekipa (multi-seat B2B) */}
+              {company ? (
+                <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+                  <div className="flex items-center gap-2">
+                    <Users
+                      className="h-5 w-5 text-[var(--gp-accent)]"
+                      aria-hidden="true"
+                    />
+                    <h2 className="text-lg font-bold">
+                      Ekipa — {company.legalName}
+                    </h2>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+                    Zasedena mesta: {String(company.seatsUsed)} /{" "}
+                    {String(company.seatsLimit)}
+                    {company.role === "owner" || company.role === "admin"
+                      ? " · upravljate povabila in člane"
+                      : " · član nima pravic upravljanja"}
+                  </p>
+
+                  <ul className="mt-3 space-y-2 text-sm">
+                    {company.members.map((m) => (
+                      <li
+                        key={m.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">
+                            {m.email}
+                          </span>
+                          <span className="text-xs text-[var(--gp-ink-muted)]">
+                            {m.role === "owner"
+                              ? "Lastnik"
+                              : m.role === "admin"
+                                ? "Skrbnik"
+                                : "Član"}
+                            {m.status === "invited" ? " · povabljen" : ""}
+                            {m.status === "revoked" ? " · odstranjen" : ""}
+                          </span>
+                        </span>
+                        {(company.role === "owner" ||
+                          company.role === "admin") &&
+                        m.role !== "owner" &&
+                        m.status !== "revoked" ? (
+                          <button
+                            type="button"
+                            disabled={teamBusy}
+                            onClick={() => {
+                              void handleRevokeMember(m.id)
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2.5 py-1 text-xs font-medium text-[var(--gp-ink-muted)] hover:text-[var(--gp-status-error)] disabled:opacity-50"
+                          >
+                            <Trash2
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            Odstrani
+                          </button>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+
+                  {company.role === "owner" || company.role === "admin" ? (
+                    <form
+                      onSubmit={(e) => {
+                        handleInvite(e)
+                      }}
+                      className="mt-4 flex flex-col gap-2 sm:flex-row"
+                    >
+                      <input
+                        type="email"
+                        required
+                        value={inviteEmail}
+                        onChange={(e) => {
+                          setInviteEmail(e.target.value)
+                        }}
+                        placeholder="sodelavec@podjetje.si"
+                        className="min-w-0 flex-1 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                      />
+                      <select
+                        value={inviteRole}
+                        onChange={(e) => {
+                          setInviteRole(e.target.value as "admin" | "member")
+                        }}
+                        className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                      >
+                        <option value="member">Član</option>
+                        <option value="admin">Skrbnik</option>
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={teamBusy}
+                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--gp-accent-strong)] px-3.5 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
+                      >
+                        {teamBusy ? "Pošiljam..." : "Povabi"}
+                      </button>
+                    </form>
+                  ) : null}
+                  {teamMessage ? (
+                    <p className="mt-2 text-xs font-medium text-[var(--gp-status-warn)]">
+                      {teamMessage}
+                    </p>
+                  ) : null}
+                </section>
+              ) : null}
+
+              {/* 5. Varnost računa */}
+              <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert
+                    className="h-5 w-5 text-[var(--gp-accent)]"
+                    aria-hidden="true"
+                  />
+                  <h2 className="text-lg font-bold">Varnost računa</h2>
+                </div>
+                <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+                  Prijavljeni e-poštni naslov: {userEmail}
+                </p>
+
+                <form
+                  onSubmit={(e) => {
+                    handleSavePassword(e)
+                  }}
+                  className="mt-4 space-y-3"
+                >
+                  <div>
+                    <label
+                      htmlFor="varnost-current-password"
+                      className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
+                    >
+                      Trenutno geslo (če je že nastavljeno)
+                    </label>
+                    <input
+                      id="varnost-current-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      onChange={(e) => {
+                        setCurrentPassword(e.target.value)
+                      }}
+                      placeholder="••••••••"
+                      className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2.5 text-sm outline-none focus:border-[var(--gp-accent)]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="varnost-new-password"
+                      className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
+                    >
+                      Novo geslo (vsaj 8 znakov)
+                    </label>
+                    <input
+                      id="varnost-new-password"
+                      type="password"
+                      autoComplete="new-password"
+                      required
+                      minLength={8}
+                      value={newPassword}
+                      onChange={(e) => {
+                        setNewPassword(e.target.value)
+                      }}
+                      placeholder="••••••••"
+                      className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2.5 text-sm outline-none focus:border-[var(--gp-accent)]"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="submit"
+                      disabled={passwordBusy}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--gp-accent-strong)] px-3.5 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
+                    >
+                      {passwordBusy ? "Shranjujem..." : "Shrani novo geslo"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleAddPasskey()
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line)] px-3.5 py-2 text-sm font-medium text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                    >
+                      <KeyRound className="h-4 w-4" aria-hidden="true" />
+                      Dodaj ključ Passkey
+                    </button>
+                  </div>
+                </form>
+                {passwordMessage ? (
+                  <p className="mt-2 text-xs font-medium text-[var(--gp-status-warn)]">
+                    {passwordMessage}
+                  </p>
+                ) : null}
+              </section>
+
+              {/* 6. Shranjene parcele in projekti */}
               <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">

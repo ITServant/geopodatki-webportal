@@ -1,4 +1,5 @@
 import type { OpsSqlExecutor } from "../commands/command-bus.js"
+import { ENTITLEMENT_MATRIX, type EntitlementTier } from "../pricing/catalog.js"
 
 export type B2bQuotaSku =
   | "b2b_pro_monthly"
@@ -16,73 +17,56 @@ export interface B2bQuotaLimits {
   deepOpnIncluded: boolean
   dailyDxfHardBlock: number
   monthlyApiRequests: number
+  seats: number
   rolloverAllowed: false
 }
 
-export const B2B_QUOTA_TIERS: Record<B2bQuotaSku, B2bQuotaLimits> = {
-  b2b_pro_monthly: {
-    monthlyReports: 7,
-    monthlyDxfIncluded: 60,
-    dxfOverageUnitEur: 0.6,
-    deepOpnIncluded: false,
-    dailyDxfHardBlock: 60,
-    monthlyApiRequests: 1000,
+/**
+ * Maps every B2B SKU to its entitlement tier. Single source of truth for all
+ * quota numbers is `ENTITLEMENT_MATRIX` (7 / 25 / 70 vpogledov, 1 / 3 / 5 seats,
+ * `deep_opn` only on Pro+ / Studio) — the annual and 6-month prepaid variants
+ * inherit the monthly tier contract (D10 / B2 reconciliation).
+ */
+const TIER_BY_SKU: Record<B2bQuotaSku, "pro" | "pro_plus" | "studio"> = {
+  b2b_pro_monthly: "pro",
+  b2b_pro_plus_monthly: "pro_plus",
+  b2b_studio_monthly: "studio",
+  b2b_pro_annual: "pro",
+  b2b_pro_plus_annual: "pro_plus",
+  b2b_studio_annual: "studio",
+  b2b_pro_prepaid_6m: "pro",
+}
+
+export function quotaLimitsForTier(
+  tier: "pro" | "pro_plus" | "studio"
+): B2bQuotaLimits {
+  const m = ENTITLEMENT_MATRIX[tier]
+
+  return {
+    monthlyReports: m.monthlyReports,
+    monthlyDxfIncluded: m.monthlyDxfIncluded,
+    dxfOverageUnitEur: m.dxfOverageEur ?? 0,
+    deepOpnIncluded: m.deepOpnIncluded,
+    dailyDxfHardBlock: m.dxfFairUsePerDay,
+    monthlyApiRequests: m.apiReqPerMonth,
+    seats: m.seats,
     rolloverAllowed: false,
-  },
-  b2b_pro_plus_monthly: {
-    monthlyReports: 25,
-    monthlyDxfIncluded: 200,
-    dxfOverageUnitEur: 0.6,
-    deepOpnIncluded: true,
-    dailyDxfHardBlock: 200,
-    monthlyApiRequests: 5000,
-    rolloverAllowed: false,
-  },
-  b2b_studio_monthly: {
-    monthlyReports: 70,
-    monthlyDxfIncluded: 500,
-    dxfOverageUnitEur: 0.6,
-    deepOpnIncluded: true,
-    dailyDxfHardBlock: 500,
-    monthlyApiRequests: 20_000,
-    rolloverAllowed: false,
-  },
-  b2b_pro_annual: {
-    monthlyReports: 7,
-    monthlyDxfIncluded: 60,
-    dxfOverageUnitEur: 0.6,
-    deepOpnIncluded: false,
-    dailyDxfHardBlock: 60,
-    monthlyApiRequests: 1000,
-    rolloverAllowed: false,
-  },
-  b2b_pro_plus_annual: {
-    monthlyReports: 25,
-    monthlyDxfIncluded: 200,
-    dxfOverageUnitEur: 0.6,
-    deepOpnIncluded: true,
-    dailyDxfHardBlock: 200,
-    monthlyApiRequests: 5000,
-    rolloverAllowed: false,
-  },
-  b2b_studio_annual: {
-    monthlyReports: 70,
-    monthlyDxfIncluded: 500,
-    dxfOverageUnitEur: 0.6,
-    deepOpnIncluded: true,
-    dailyDxfHardBlock: 500,
-    monthlyApiRequests: 20_000,
-    rolloverAllowed: false,
-  },
-  b2b_pro_prepaid_6m: {
-    monthlyReports: 7,
-    monthlyDxfIncluded: 60,
-    dxfOverageUnitEur: 0.6,
-    deepOpnIncluded: false,
-    dailyDxfHardBlock: 60,
-    monthlyApiRequests: 1000,
-    rolloverAllowed: false,
-  },
+  }
+}
+
+export const B2B_QUOTA_TIERS: Record<B2bQuotaSku, B2bQuotaLimits> =
+  Object.fromEntries(
+    (Object.keys(TIER_BY_SKU) as B2bQuotaSku[]).map((sku) => [
+      sku,
+      quotaLimitsForTier(TIER_BY_SKU[sku]),
+    ])
+  ) as Record<B2bQuotaSku, B2bQuotaLimits>
+
+export function entitlementTierForSku(sku: string): EntitlementTier {
+  if (sku.startsWith("b2b_studio")) return "studio"
+  if (sku.startsWith("b2b_pro_plus")) return "pro_plus"
+
+  return "pro"
 }
 
 export type ApiKeyScope =

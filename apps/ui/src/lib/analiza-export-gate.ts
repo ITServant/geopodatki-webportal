@@ -16,7 +16,9 @@ import {
 import {
   B2B_QUOTA_TIERS,
   consumeMonthlyReportQuota,
+  redeemVpogled,
   type B2bQuotaSku,
+  type PaymentPoolLike,
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 
@@ -216,6 +218,7 @@ export async function assertEntitlement(
     sessionUserId: principal.sessionUserId,
     consumeQuota: principal.consumeQuota,
     requireGodModeForPromo: artifact === "deep_opn",
+    needsDeepOpn: artifact === "deep_opn",
   })
 
   if (check.unlocked) {
@@ -302,6 +305,8 @@ export async function checkAnalizaEntitlement(input: {
   sessionUserId?: string | null
   consumeQuota?: boolean
   requireGodModeForPromo?: boolean
+  /** True when the requested artifact is `deep_opn` (strict tier intersection). */
+  needsDeepOpn?: boolean
 }): Promise<{ unlocked: boolean; updatedPromoCookie?: string }> {
   const candidateEids = Array.from(
     new Set(
@@ -387,6 +392,32 @@ export async function checkAnalizaEntitlement(input: {
 
   if (input.sessionUserId) {
     try {
+      // Permanent per-parcel idempotency (D11): an already-unlocked parcel
+      // (own scope or any active company scope) passes without any deduction,
+      // and `deep_opn` still requires a deep-tier unlock.
+      const memberRes = await client.query(
+        `SELECT cm.company_id
+         FROM ops.company_member cm
+         WHERE cm.user_id = $1 AND cm.status = 'active'`,
+        [input.sessionUserId]
+      )
+      const companyIds = (memberRes.rows as { company_id: string }[]).map(
+        (r) => r.company_id
+      )
+      const needsDeepOpn = Boolean(input.needsDeepOpn)
+      const unlockRes = await client.query(
+        `SELECT 1
+         FROM ops.parcel_unlock
+         WHERE (user_id = $1 OR company_id = ANY($2::uuid[]))
+           AND parcel_eid = ANY($3::text[])
+           AND ($4::boolean OR tier_includes_deep_opn)
+         LIMIT 1`,
+        [input.sessionUserId, companyIds, candidateEids, needsDeepOpn]
+      )
+      if (unlockRes.rows.length > 0) {
+        return { unlocked: true }
+      }
+
       const b2cRes = await client.query(
         `SELECT o.order_id
          FROM ops.order_ext o
@@ -406,10 +437,15 @@ export async function checkAnalizaEntitlement(input: {
         `SELECT o.order_id, o.company_id, pv.sku
          FROM ops.order_ext o
          JOIN pricing.price_version pv ON pv.id = o.price_version_id
-         WHERE o.user_id = $1
-           AND o.payment_state = 'paid'
+         WHERE o.payment_state = 'paid'
            AND pv.sku = ANY($2)
            AND o.created_at >= now() - interval '366 days'
+           AND (o.user_id = $1
+                OR o.company_id IN (
+                  SELECT cm.company_id
+                  FROM ops.company_member cm
+                  WHERE cm.user_id = $1 AND cm.status = 'active'
+                ))
          ORDER BY o.created_at DESC
          LIMIT 1`,
         [input.sessionUserId, [...B2B_SUBSCRIPTION_SKUS]]
@@ -418,53 +454,53 @@ export async function checkAnalizaEntitlement(input: {
         | undefined
         | { order_id: string; company_id: string | null; sku: string }
       if (sub) {
-        const monthlyLimit =
-          sub.sku === "b2b_pro_prepaid_6m"
-            ? 60
-            : (B2B_QUOTA_TIERS[sub.sku as B2bQuotaSku]?.monthlyReports ?? 0)
-        if (monthlyLimit > 0 && sub.company_id) {
+        // Limits are single-sourced from ENTITLEMENT_MATRIX via B2B_QUOTA_TIERS
+        // (D10: b2b_pro_prepaid_6m = 7/mo, no hardcoded 30/60 divergence).
+        const limits = B2B_QUOTA_TIERS[sub.sku as B2bQuotaSku] ?? null
+        const monthlyLimit = limits?.monthlyReports ?? 0
+        const needsDeepOpn = Boolean(input.needsDeepOpn)
+        const deepOpnIncluded = limits?.deepOpnIncluded ?? false
+        const tierAllowsArtifact = !needsDeepOpn || deepOpnIncluded
+        // Strict allowedSkus intersection already filtered `pv.sku = ANY($2)`.
+        // B2B scope resolves via active ops.company_member only — a NULL
+        // company_id fails closed (no `{ unlocked: true }` bypass, D11).
+        if (monthlyLimit > 0 && sub.company_id && tierAllowsArtifact) {
           if (input.consumeQuota) {
-            const unlockRes = await recordB2bParcelUnlock(client, {
-              companyId: sub.company_id,
-              userId: input.sessionUserId,
-              parcelEid: input.parcelEid,
-              monthlyLimit,
-              sku:
-                sub.sku === "b2b_pro_prepaid_6m"
-                  ? "b2b_pro_monthly"
-                  : (sub.sku as B2bQuotaSku),
-            })
-            if (unlockRes.allowed) {
+            // Atomic redemption (permanent parcel_unlock idempotency + quota
+            // lock) is shared with POST /API/analiza/redeem (D10/D11).
+            const redeemRes = await redeemVpogled(
+              client as unknown as PaymentPoolLike,
+              {
+                userId: input.sessionUserId,
+                companyId: sub.company_id,
+                parcelEid: input.parcelEid,
+                needsDeepOpn,
+              }
+            )
+            if (
+              redeemRes.kind === "unlocked" ||
+              redeemRes.kind === "already_unlocked"
+            ) {
               return { unlocked: true }
             }
           } else {
             const nowDate = new Date()
             const ym = nowDate.toISOString().slice(0, 7)
-            const [usageRes, existingParcelRes] = await Promise.all([
-              client.query(
-                `SELECT reports_used
-                 FROM ops.b2b_usage_monthly
-                 WHERE company_id = $1 AND period_ym = $2
-                 LIMIT 1`,
-                [sub.company_id, ym]
-              ),
-              client.query(
-                `SELECT 1 FROM ops.b2b_usage_parcel_log
-                 WHERE company_id = $1 AND period_ym = $2 AND parcel_eid = ANY($3::text[])
-                 LIMIT 1`,
-                [sub.company_id, ym, candidateEids]
-              ),
-            ])
+            const usageRes = await client.query(
+              `SELECT reports_used
+               FROM ops.b2b_usage_monthly
+               WHERE company_id = $1 AND period_ym = $2
+               LIMIT 1`,
+              [sub.company_id, ym]
+            )
             const used = Number(
               (usageRes.rows[0] as undefined | { reports_used?: number })
                 ?.reports_used ?? 0
             )
-            if (existingParcelRes.rows.length > 0 || used < monthlyLimit) {
+            if (used < monthlyLimit) {
               return { unlocked: true }
             }
           }
-        } else if (monthlyLimit > 0) {
-          return { unlocked: true }
         }
       }
     } catch {

@@ -12,6 +12,7 @@ import { notFound, permanentRedirect } from "next/navigation"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
+import { OnParcelRedeemButton } from "@/components/analiza/OnParcelRedeemButton"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { PreemptionRightsCard } from "@/components/report/PreemptionRightsCard"
@@ -457,6 +458,14 @@ export default async function AnalizaPage({
               </>
             )}
           </p>
+
+          {!unlocked ? (
+            <OnParcelRedeemButton
+              parcelEid={summary.eid}
+              deepOpnEligible={hasDeepOpnCoverage}
+              signedIn={Boolean(sessionUserId)}
+            />
+          ) : null}
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
             Parcela{" "}
             <span className="gp-num">{analysis.parcel.parcelNumber}</span> ·{" "}
