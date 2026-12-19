@@ -494,7 +494,7 @@ export async function POST(req: NextRequest) {
       }
 
       // 7-day Bundle Delta Upgrade: pdf_report (14.90) or dxf_only (9.90) -> bundle_pdf_dxf (19.90)
-      if (sku === "bundle_pdf_dxf" && parcelEid?.trim()) {
+      if (sku === "bundle_pdf_dxf" && parcelEid?.trim() && upgradeFromOrderId) {
         const prevRes = await client.query(
           `SELECT o.order_id, pv.sku, pv.amount::float8 AS prev_amount
            FROM ops.order_ext o
@@ -503,16 +503,16 @@ export async function POST(req: NextRequest) {
              AND o.payment_state = 'paid'
              AND pv.sku IN ('pdf_report', 'dxf_only')
              AND o.created_at >= now() - interval '7 days'
+             AND o.order_id = $2::uuid
              AND (
-               ($2::uuid IS NOT NULL AND o.order_id = $2::uuid)
-               OR ($3::text IS NOT NULL AND o.user_id = $3)
+               ($3::text IS NOT NULL AND o.user_id = $3)
                OR ($4::text IS NOT NULL AND lower(o.acquisition->>'buyerEmail') = lower($4))
              )
            ORDER BY pv.amount DESC, o.created_at DESC
            LIMIT 1`,
           [
             parcelEid.trim(),
-            upgradeFromOrderId ?? null,
+            upgradeFromOrderId,
             sessionUserId,
             buyerEmail ?? null,
           ]
@@ -823,6 +823,8 @@ export async function POST(req: NextRequest) {
     ].join("\n")
 
     if (buyerEmail && conn) {
+      const appUrl =
+        process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
       const pgClient = (
         getAppDb(conn) as unknown as { $client?: MinimalPgQueryClient }
       ).$client
@@ -837,9 +839,12 @@ export async function POST(req: NextRequest) {
             iban,
             bic,
             recipientName,
-            referenceSi00,
+            referenceSi00: referenceSi00,
             dueDateSl,
             epcQrPayload,
+            accountUrl: `${appUrl}/racun`,
+            buyerName: companyName?.trim() || null,
+            buyerTaxNumber: taxNumber?.trim() || null,
           },
         },
         `sepa-instructions:${orderId}`
@@ -937,7 +942,9 @@ export async function POST(req: NextRequest) {
         "line_items[0][price_data][unit_amount]": String(
           Math.round(amountEur * 100)
         ),
-        "line_items[0][price_data][product_data][name]": catalogItem.nameSl,
+        "line_items[0][price_data][product_data][name]": parentOrderId
+          ? `Nadgradnja: ${catalogItem.nameSl}`
+          : catalogItem.nameSl,
         "metadata[order_id]": orderId,
         "metadata[sku]": annualSku,
       })

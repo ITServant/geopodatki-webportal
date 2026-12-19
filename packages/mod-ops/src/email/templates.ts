@@ -71,6 +71,7 @@ export type EmailTemplatePayload =
       pdfUrl?: string | null
       dxfUrl?: string | null
       gpkgUrl?: string | null
+      accountUrl?: string | null
     }
   | {
       template: "order_confirmed_b2b"
@@ -82,6 +83,7 @@ export type EmailTemplatePayload =
       pdfUrl?: string | null
       dxfUrl?: string | null
       gpkgUrl?: string | null
+      accountUrl?: string | null
     }
   | {
       template: "order_sepa_instructions"
@@ -98,6 +100,12 @@ export type EmailTemplatePayload =
        * (`<img src="cid:...">`), set by `attachSepaProformaArtifacts`.
        */
       epcQrCid?: string | null
+      accountUrl?: string | null
+      buyerName?: string | null
+      buyerAddress?: string | null
+      buyerPostalCode?: string | null
+      buyerCity?: string | null
+      buyerTaxNumber?: string | null
     }
   | {
       template: "order_expired"
@@ -361,6 +369,11 @@ function wrapHtmlEmail(
     ? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">${escapeHtml(options.preheader)}</div>`
     : ""
 
+  const headingHtml = escapeHtml(title).replaceAll(
+    "geopodatki.si",
+    '<a href="https://geopodatki.si" style="color:#C8431A;text-decoration:none;">geopodatki.si</a>'
+  )
+
   return [
     "<!doctype html>",
     '<html lang="sl">',
@@ -374,7 +387,7 @@ function wrapHtmlEmail(
     '<p style="margin:0;color:#FFFFFF;font-size:18px;font-weight:700;letter-spacing:0.2px;"><a href="https://geopodatki.si" style="color:#FFFFFF;text-decoration:none;">geopodatki.si</a></p>',
     "</div>",
     '<div style="background:#ffffff;border:1px solid #E5DEDA;border-top:none;border-radius:0 0 12px 12px;padding:24px;">',
-    `<h2 style="margin:0 0 16px;color:#C8431A;font-size:18px;">${escapeHtml(title)}</h2>`,
+    `<h2 style="margin:0 0 16px;color:#C8431A;font-size:18px;">${headingHtml}</h2>`,
     body,
     "</div>",
     '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;"><tr><td style="padding:16px 4px 0;">',
@@ -465,6 +478,7 @@ export function renderEmailTemplate(
       const amount = formatEurCentsSl(payload.amountEurCents)
       const orderRef = formatShortOrderId(payload.orderId)
       const subject = `Potrdilo naročila ${orderRef} — geopodatki.si`
+      const accountUrl = payload.accountUrl ?? "https://geopodatki.si/racun"
       const text = [
         "Spoštovani,",
         `Vaše naročilo ${orderRef} v znesku ${amount} je uspešno potrjeno.`,
@@ -476,6 +490,7 @@ export function renderEmailTemplate(
         payload.gpkgUrl
           ? `Prenos paketa GeoPackage GPKG: ${payload.gpkgUrl}`
           : "",
+        `Dostop do računa in naročil: ${accountUrl}`,
       ]
         .filter(Boolean)
         .join("\n\n")
@@ -491,6 +506,10 @@ export function renderEmailTemplate(
         htmlParagraphs.push(
           ctaButtonHtml(payload.pdfUrl, "Prenesite poročilo PDF")
         )
+      } else {
+        htmlParagraphs.push(
+          ctaButtonHtml(accountUrl, "Dostop do računa in naročil")
+        )
       }
       if (payload.dxfUrl) {
         htmlParagraphs.push(
@@ -502,6 +521,11 @@ export function renderEmailTemplate(
           `Paket GeoPackage GPKG: <a href="${escapeHtml(payload.gpkgUrl)}">${escapeHtml(payload.gpkgUrl)}</a>`
         )
       }
+      if (payload.pdfUrl) {
+        htmlParagraphs.push(
+          `Moj račun: <a href="${escapeHtml(accountUrl)}">${escapeHtml(accountUrl)}</a>`
+        )
+      }
 
       return { subject, text, html: wrapHtmlEmail(subject, htmlParagraphs) }
     }
@@ -510,6 +534,7 @@ export function renderEmailTemplate(
       const amount = formatEurCentsSl(payload.amountEurCents)
       const orderRef = formatShortOrderId(payload.orderId)
       const subject = `Potrdilo poslovnega naročila ${orderRef} — geopodatki.si`
+      const accountUrl = payload.accountUrl ?? "https://geopodatki.si/racun"
       const text = [
         "Spoštovani,",
         `Poslovno naročilo ${orderRef} za podjetje ${payload.companyName} (ID za DDV / DŠ: ${payload.taxNumber}) v znesku ${amount} je uspešno potrjeno.`,
@@ -521,6 +546,7 @@ export function renderEmailTemplate(
         payload.gpkgUrl
           ? `Prenos paketa GeoPackage GPKG: ${payload.gpkgUrl}`
           : "",
+        `Dostop do računa in naročil: ${accountUrl}`,
       ]
         .filter(Boolean)
         .join("\n\n")
@@ -532,7 +558,7 @@ export function renderEmailTemplate(
           : "Vaš dostop do paketov je aktiven.",
         ...(payload.pdfUrl
           ? [ctaButtonHtml(payload.pdfUrl, "Prenesite poročilo PDF")]
-          : []),
+          : [ctaButtonHtml(accountUrl, "Dostop do računa in naročil")]),
         ...(payload.dxfUrl
           ? [
               `Vektorska skica DXF: <a href="${escapeHtml(payload.dxfUrl)}">${escapeHtml(payload.dxfUrl)}</a>`,
@@ -541,6 +567,11 @@ export function renderEmailTemplate(
         ...(payload.gpkgUrl
           ? [
               `Paket GeoPackage GPKG: <a href="${escapeHtml(payload.gpkgUrl)}">${escapeHtml(payload.gpkgUrl)}</a>`,
+            ]
+          : []),
+        ...(payload.pdfUrl
+          ? [
+              `Moj račun: <a href="${escapeHtml(accountUrl)}">${escapeHtml(accountUrl)}</a>`,
             ]
           : []),
       ]
@@ -552,6 +583,7 @@ export function renderEmailTemplate(
       const amount = formatEurCentsSl(payload.amountEurCents)
       const orderRef = formatShortOrderId(payload.orderId)
       const subject = `Predračun in SEPA navodila ${orderRef} — geopodatki.si`
+      const accountUrl = payload.accountUrl ?? "https://geopodatki.si/racun"
       const text = [
         "Spoštovani,",
         `za naročilo ${orderRef} smo pripravili predračun za SEPA nakazilo na račun podjetja.`,
@@ -561,6 +593,7 @@ export function renderEmailTemplate(
         `Sklic: ${payload.referenceSi00}`,
         `Rok plačila (15 dni, Europe/Ljubljana): ${payload.dueDateSl}`,
         "Predračun in plačilno QR kodo najdete v priponkah tega sporočila.",
+        `Dostop do računa in naročil (brez gesla): ${accountUrl}`,
       ].join("\n\n")
       const html = wrapHtmlEmail(
         subject,
@@ -572,6 +605,7 @@ export function renderEmailTemplate(
             ? `<img src="cid:${escapeHtml(payload.epcQrCid)}" alt="EPC QR plačilna koda" width="160" height="160" style="display:block;margin:8px 0;border:1px solid #E5DEDA;border-radius:8px;">`
             : "",
           "Predračun in plačilno QR kodo najdete tudi v priponkah tega sporočila.",
+          ctaButtonHtml(accountUrl, "Dostop do računa in naročil"),
         ],
         { preheader: `Znesek ${amount} · Sklic ${payload.referenceSi00}` }
       )

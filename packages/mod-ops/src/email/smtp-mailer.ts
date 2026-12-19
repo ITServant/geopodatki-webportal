@@ -208,9 +208,9 @@ export async function sendTransactionalEmail(
                   filename: a.filename,
                   content: toBase64Content(a.content),
                   ...(a.contentType
-                    ? { contentType: a.contentType }
+                    ? { content_type: a.contentType }
                     : undefined),
-                  ...(a.cid ? { contentId: a.cid } : undefined),
+                  ...(a.cid ? { content_id: a.cid } : undefined),
                 })),
               }
             : undefined),

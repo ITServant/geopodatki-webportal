@@ -400,6 +400,7 @@ export async function POST(req: NextRequest) {
       `Plačilo ${catalogItem.nameSl}`,
     ].join("\n")
 
+    const appUrl = process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
     if (conn) {
       const pgClient = (
         getAppDb(conn) as unknown as { $client?: MinimalPgQueryClient }
@@ -418,6 +419,12 @@ export async function POST(req: NextRequest) {
             referenceSi00: reference,
             dueDateSl,
             epcQrPayload,
+            accountUrl: `${appUrl}/racun`,
+            buyerName: normalizeCompanyName(companyName),
+            buyerAddress: parsed.data.companyAddress.trim() || null,
+            buyerPostalCode: parsed.data.companyPostalCode.trim() || null,
+            buyerCity: parsed.data.companyCity.trim() || null,
+            buyerTaxNumber: normalizeSiTaxNumber(taxNumber),
           },
         },
         `b2b-sepa:${orderId}`

@@ -1,3 +1,7 @@
+import { existsSync, readFileSync } from "node:fs"
+import path from "node:path"
+
+import fontkit from "@pdf-lib/fontkit"
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib"
 
 import {
@@ -32,7 +36,7 @@ const DIACRITIC_MAP: Readonly<Record<string, string>> = {
   "€": "EUR",
 }
 
-/** ASCII-transliterated PDF text (repo precedent: `buildAnalizaReportPdf`). */
+/** ASCII fallback used only when a TrueType UTF-8 font is unavailable. */
 function pdfAscii(input: string): string {
   return String(input).replaceAll(
     /[čČšŠžŽ–—€]/g,
@@ -40,8 +44,40 @@ function pdfAscii(input: string): string {
   )
 }
 
-function formatEur(cents: number): string {
-  return `${(Math.max(0, cents) / 100).toFixed(2).replace(".", ",")} EUR`
+let cachedFontPair: null | undefined | { regular: Uint8Array; bold: Uint8Array }
+
+function loadDejaVuFontBytes(): null | {
+  regular: Uint8Array
+  bold: Uint8Array
+} {
+  if (cachedFontPair !== undefined) return cachedFontPair
+  const dirs = [
+    path.resolve(process.cwd(), "public/fonts"),
+    path.resolve(process.cwd(), "apps/ui/public/fonts"),
+    path.resolve(process.cwd(), "../../apps/ui/public/fonts"),
+    "/usr/share/fonts/truetype/dejavu",
+  ]
+  for (const dir of dirs) {
+    const regPath = path.join(dir, "DejaVuSans.ttf")
+    const boldPath = path.join(dir, "DejaVuSans-Bold.ttf")
+    if (existsSync(regPath) && existsSync(boldPath)) {
+      cachedFontPair = {
+        regular: new Uint8Array(readFileSync(regPath)),
+        bold: new Uint8Array(readFileSync(boldPath)),
+      }
+
+      return cachedFontPair
+    }
+  }
+  cachedFontPair = null
+
+  return null
+}
+
+function formatEur(cents: number, unicode: boolean): string {
+  const num = (Math.max(0, cents) / 100).toFixed(2).replace(".", ",")
+
+  return unicode ? `${num} €` : `${num} EUR`
 }
 
 export interface BillingDocumentLineItem {
@@ -63,6 +99,9 @@ export interface BillingDocumentInput {
   sellerDetailSl?: string
   buyerName?: string
   buyerEmail?: string
+  buyerAddress?: string
+  buyerPostalCode?: string
+  buyerCity?: string
   buyerTaxNumber?: string
   reference: string
   iban?: string
@@ -145,8 +184,20 @@ export async function buildBillingDocumentPdf(
   input: BillingDocumentInput
 ): Promise<{ pdfBytes: Uint8Array }> {
   const doc = await PDFDocument.create()
-  const font = await doc.embedFont(StandardFonts.Helvetica)
-  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold)
+  const fontBytes = loadDejaVuFontBytes()
+  let font: PDFFont
+  let fontBold: PDFFont
+  let isUnicode = false
+  if (fontBytes) {
+    doc.registerFontkit(fontkit)
+    font = await doc.embedFont(fontBytes.regular)
+    fontBold = await doc.embedFont(fontBytes.bold)
+    isUnicode = true
+  } else {
+    font = await doc.embedFont(StandardFonts.Helvetica)
+    fontBold = await doc.embedFont(StandardFonts.HelveticaBold)
+  }
+  const txt = (s: string): string => (isUnicode ? s : pdfAscii(s))
   const page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT])
 
   // Terracotta brand band
@@ -158,14 +209,14 @@ export async function buildBillingDocumentPdf(
     color: TERRACOTTA,
   })
 
-  page.drawText(pdfAscii("geopodatki.si"), {
+  page.drawText(txt("geopodatki.si"), {
     x: MARGIN,
     y: PAGE_HEIGHT - 66,
     size: 15,
     font: fontBold,
     color: WHITE,
   })
-  page.drawText(pdfAscii(input.kind === "proforma" ? "PREDRAČUN" : "RAČUN"), {
+  page.drawText(txt(input.kind === "proforma" ? "PREDRAČUN" : "RAČUN"), {
     x: MARGIN,
     y: PAGE_HEIGHT - 100,
     size: 24,
@@ -177,14 +228,14 @@ export async function buildBillingDocumentPdf(
 
   const drawLabelValue = (label: string, value: string | null | undefined) => {
     if (!value) return
-    page.drawText(pdfAscii(label), {
+    page.drawText(txt(label), {
       x: MARGIN,
       y,
       size: 8,
       font,
       color: MUTED,
     })
-    page.drawText(pdfAscii(value), {
+    page.drawText(txt(value), {
       x: MARGIN + 92,
       y,
       size: 8.5,
@@ -202,30 +253,44 @@ export async function buildBillingDocumentPdf(
 
   const sellerName = input.sellerName ?? "ECO-VIVO d.o.o."
   const sellerDetail =
-    input.sellerDetailSl ?? "info@geopodatki.si · geopodatki.si"
-  const buyerLine = input.buyerName
-    ? input.buyerName
-    : input.buyerEmail
-      ? `Kupec ${input.buyerEmail}`
-      : "Kupec"
-  const buyerDetailRaw = [
-    input.buyerEmail ? input.buyerEmail : "",
-    input.buyerTaxNumber ? `ID za DDV: ${input.buyerTaxNumber}` : "",
+    input.sellerDetailSl ??
+    "Krakovska ulica 35, 1000 Ljubljana · Matična št.: 3955109000 · Davčna št.: 41827295 · info@geopodatki.si · geopodatki.si"
+  const trimmedBuyerName = input.buyerName?.trim() || ""
+  const trimmedBuyerEmail = input.buyerEmail?.trim() || ""
+  const buyerLine = trimmedBuyerName || trimmedBuyerEmail || "Kupec"
+  const buyerPostalCity = [
+    input.buyerPostalCode?.trim() || "",
+    input.buyerCity?.trim() || "",
   ]
     .filter(Boolean)
-    .join(" · ")
-  const buyerDetail =
-    buyerDetailRaw || (input.kind === "proforma" ? "Predračun za naročilo" : "")
+    .join(" ")
+  const buyerDetailLines = (
+    trimmedBuyerName
+      ? [
+          input.buyerAddress?.trim() || "",
+          buyerPostalCity,
+          input.buyerTaxNumber?.trim()
+            ? `Davčna št.: ${input.buyerTaxNumber.trim()}`
+            : "",
+          trimmedBuyerEmail,
+        ]
+      : [
+          input.buyerTaxNumber?.trim()
+            ? `Davčna št.: ${input.buyerTaxNumber.trim()}`
+            : "",
+          input.kind === "proforma" ? "Predračun za naročilo" : "",
+        ]
+  ).filter(Boolean)
 
   const blockY = y - 8
-  page.drawText(pdfAscii("Izdajatelj"), {
+  page.drawText(txt("Izdajatelj"), {
     x: MARGIN,
     y: blockY,
     size: 8,
     font,
     color: MUTED,
   })
-  page.drawText(pdfAscii(sellerName), {
+  page.drawText(txt(sellerName), {
     x: MARGIN,
     y: blockY - 14,
     size: 9.5,
@@ -233,7 +298,7 @@ export async function buildBillingDocumentPdf(
     color: INK,
   })
   let sellerRowY = blockY - 28
-  for (const line of wrapLines(font, pdfAscii(sellerDetail), 240, 8.5)) {
+  for (const line of wrapLines(font, txt(sellerDetail), 240, 8)) {
     page.drawText(line, {
       x: MARGIN,
       y: sellerRowY,
@@ -244,32 +309,36 @@ export async function buildBillingDocumentPdf(
     sellerRowY -= 11
   }
 
-  page.drawText(pdfAscii(input.kind === "proforma" ? "Kupec" : "Prejemnik"), {
+  page.drawText(txt(input.kind === "proforma" ? "Kupec" : "Prejemnik"), {
     x: MARGIN + 300,
     y: blockY,
     size: 8,
     font,
     color: MUTED,
   })
-  page.drawText(pdfAscii(buyerLine), {
+  page.drawText(txt(buyerLine), {
     x: MARGIN + 300,
     y: blockY - 14,
     size: 9.5,
     font: fontBold,
     color: INK,
   })
-  if (buyerDetail) {
-    page.drawText(pdfAscii(buyerDetail), {
-      x: MARGIN + 300,
-      y: blockY - 28,
-      size: 8,
-      font,
-      color: MUTED,
-    })
+  let buyerRowY = blockY - 28
+  for (const detailLine of buyerDetailLines) {
+    for (const wrapped of wrapLines(font, txt(detailLine), 199, 8)) {
+      page.drawText(wrapped, {
+        x: MARGIN + 300,
+        y: buyerRowY,
+        size: 8,
+        font,
+        color: MUTED,
+      })
+      buyerRowY -= 11
+    }
   }
 
   // Line items table header
-  y = blockY - 64
+  y = Math.min(sellerRowY, buyerRowY, blockY - 52) - 14
   page.drawRectangle({
     x: MARGIN,
     y: y - 4,
@@ -319,7 +388,7 @@ export async function buildBillingDocumentPdf(
     const qty = Math.max(1, Math.trunc(item.qty ?? 1))
     const unitAmount = Math.max(0, Math.round(item.unitAmountEur * 100))
     const lineTotal = unitAmount * qty
-    const labelLines = wrapLines(font, pdfAscii(item.labelSl), 292, 8.5)
+    const labelLines = wrapLines(font, txt(item.labelSl), 292, 8.5)
 
     for (const l of labelLines) {
       page.drawText(l, { x: MARGIN + 4, y, size: 8.5, font, color: INK })
@@ -333,21 +402,21 @@ export async function buildBillingDocumentPdf(
       font,
       color: INK,
     })
-    page.drawText(pdfAscii(item.unitLabelSl ?? "paketna enota"), {
+    page.drawText(txt(item.unitLabelSl ?? "paketna enota"), {
       x: MARGIN + 338,
       y,
       size: 8.5,
       font,
       color: INK,
     })
-    page.drawText(formatEur(unitAmount), {
+    page.drawText(formatEur(unitAmount, isUnicode), {
       x: MARGIN + 404,
       y,
       size: 8.5,
       font,
       color: INK,
     })
-    page.drawText(formatEur(lineTotal), {
+    page.drawText(formatEur(lineTotal, isUnicode), {
       x: MARGIN + 454,
       y,
       size: 8.5,
@@ -366,10 +435,10 @@ export async function buildBillingDocumentPdf(
   })
   y -= 24
   page.drawText(
-    pdfAscii(input.kind === "proforma" ? "SKUPAJ ZA PLAČILO" : "SKUPAJ"),
+    txt(input.kind === "proforma" ? "SKUPAJ ZA PLAČILO" : "SKUPAJ"),
     { x: MARGIN + 340, y, size: 9.5, font: fontBold, color: INK }
   )
-  page.drawText(formatEur(totalAmount), {
+  page.drawText(formatEur(totalAmount, isUnicode), {
     x: MARGIN + 454,
     y,
     size: 10,
@@ -379,7 +448,7 @@ export async function buildBillingDocumentPdf(
   y -= 30
 
   // Payment details
-  page.drawText(pdfAscii("Podatki za plačilo"), {
+  page.drawText(txt("Podatki za plačilo"), {
     x: MARGIN,
     y,
     size: 9,
@@ -393,14 +462,14 @@ export async function buildBillingDocumentPdf(
     ["BIC", input.bic ?? "REVOLT21"],
   ]
   for (const [label, value] of fieldRows) {
-    page.drawText(pdfAscii(label), {
+    page.drawText(txt(label), {
       x: MARGIN,
       y,
       size: 8,
       font,
       color: MUTED,
     })
-    page.drawText(pdfAscii(value), {
+    page.drawText(txt(value), {
       x: MARGIN + 68,
       y,
       size: 8.5,
@@ -418,21 +487,23 @@ export async function buildBillingDocumentPdf(
   ) {
     try {
       const image = await doc.embedPng(input.epcQrPng)
-      const size = 132
+      const size = 112
       const rectWidth = Math.min(size, image.width)
       const rectHeight = Math.min(size, image.height)
-      page.drawImage(image, {
+      const labelY = Math.max(84 + rectHeight + 8, y - 4)
+      const imgY = labelY - 8 - rectHeight
+      page.drawText(txt("Skenirajte QR kodo za plačilo"), {
         x: PAGE_WIDTH - MARGIN - rectWidth,
-        y: Math.max(58, y - 8 - rectHeight),
-        width: rectWidth,
-        height: rectHeight,
-      })
-      page.drawText(pdfAscii("Skenirajte QR kodo za plačilo"), {
-        x: PAGE_WIDTH - MARGIN - 156,
-        y: Math.max(42, y - 34),
+        y: labelY,
         size: 7.5,
         font,
         color: MUTED,
+      })
+      page.drawImage(image, {
+        x: PAGE_WIDTH - MARGIN - rectWidth,
+        y: imgY,
+        width: rectWidth,
+        height: rectHeight,
       })
     } catch {
       // QR embedding is best-effort: the Proforma PDF remains valid without it
@@ -458,12 +529,7 @@ export async function buildBillingDocumentPdf(
   ].filter(Boolean)
   let footerRowY = footerY
   for (const line of footerLines) {
-    for (const l of wrapLines(
-      font,
-      pdfAscii(line),
-      PAGE_WIDTH - 2 * MARGIN,
-      7.5
-    )) {
+    for (const l of wrapLines(font, txt(line), PAGE_WIDTH - 2 * MARGIN, 7.5)) {
       page.drawText(l, {
         x: MARGIN,
         y: footerRowY,
