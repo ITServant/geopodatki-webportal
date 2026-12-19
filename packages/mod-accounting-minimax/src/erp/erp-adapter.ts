@@ -311,12 +311,14 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
     const sandbox = input.isTestMode === true || this.sandboxMode
     const issuedAtDate = new Date()
     const currentYear = issuedAtDate.getFullYear()
-    const deferred = !sandbox && !input.originalExternalDocumentId
+    const extId = Number(input.originalExternalDocumentId)
+    const validExtId = Number.isSafeInteger(extId) && extId > 0
+    const deferred = !sandbox && !validExtId
 
     if (deferred) {
       this.log(
         "warn",
-        "ERP credit note deferred to deterministic non-fiscalized ref (original ERP invoice id missing — accountant sign-off pending)",
+        "ERP credit note deferred to deterministic non-fiscalized ref (original ERP invoice id missing or invalid — accountant sign-off pending)",
         {
           providerId: this.providerId,
           orderId: input.originalExternalRef,
@@ -355,7 +357,7 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
     }
 
     const result = await this.client.copyToCreditNote({
-      originalInvoiceId: Number(input.originalExternalDocumentId!),
+      originalInvoiceId: extId,
       paymentMethod: input.paymentMethod,
       isTestMode: false,
     })

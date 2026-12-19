@@ -104,6 +104,10 @@ export async function redeemVpogledInTx(
   const needsDeepOpn = input.needsDeepOpn
   const scopeKey = companyId ? `company:${companyId}` : `user:${userId}`
 
+  await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+    `${scopeKey}:${parcelEid}`,
+  ])
+
   // 1. Permanent per-parcel idempotency.
   const existingRes = await tx.query<{ tier_includes_deep_opn: boolean }>(
     `SELECT tier_includes_deep_opn
@@ -116,6 +120,7 @@ export async function redeemVpogledInTx(
   if (existingDeep !== null && (existingDeep || !needsDeepOpn)) {
     return { kind: "already_unlocked" }
   }
+  const isDeepOpnUpgrade = existingDeep === false && needsDeepOpn
   // Standard unlock exists and the caller now upgrades to `bundle_deep_opn`
   // (pack delta = -1; subscriptions pay nothing extra on deep-opn tiers).
 
@@ -161,6 +166,9 @@ export async function redeemVpogledInTx(
         }
       }
 
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+        `${companyId}:${periodYm}`,
+      ])
       const lockRes = await tx.query<{ reports_used: number }>(
         `SELECT reports_used
          FROM ops.b2b_usage_monthly
@@ -169,23 +177,25 @@ export async function redeemVpogledInTx(
         [companyId, periodYm]
       )
       const used = Number(lockRes.rows[0]?.reports_used ?? 0)
-      if (used >= limits.monthlyReports) {
-        return {
-          kind: "error",
-          failure: "quota_exceeded",
-          quotaUsed: used,
-          quotaLimit: limits.monthlyReports,
-          tier,
+      if (!isDeepOpnUpgrade) {
+        if (used >= limits.monthlyReports) {
+          return {
+            kind: "error",
+            failure: "quota_exceeded",
+            quotaUsed: used,
+            quotaLimit: limits.monthlyReports,
+            tier,
+          }
         }
+        await tx.query(
+          `INSERT INTO ops.b2b_usage_monthly (company_id, period_ym, reports_used)
+           VALUES ($1, $2, 1)
+           ON CONFLICT (company_id, period_ym) DO UPDATE
+             SET reports_used = ops.b2b_usage_monthly.reports_used + 1,
+                 updated_at = now()`,
+          [companyId, periodYm]
+        )
       }
-      await tx.query(
-        `INSERT INTO ops.b2b_usage_monthly (company_id, period_ym, reports_used)
-         VALUES ($1, $2, 1)
-         ON CONFLICT (company_id, period_ym) DO UPDATE
-           SET reports_used = ops.b2b_usage_monthly.reports_used + 1,
-               updated_at = now()`,
-        [companyId, periodYm]
-      )
       await upsertParcelUnlock(tx, {
         scopeKey,
         companyId,
@@ -199,16 +209,16 @@ export async function redeemVpogledInTx(
       return {
         kind: "unlocked",
         source: "subscription",
-        units: 1,
+        units: isDeepOpnUpgrade ? 0 : 1,
         tier,
-        quotaUsed: used + 1,
+        quotaUsed: isDeepOpnUpgrade ? used : used + 1,
         quotaLimit: limits.monthlyReports,
       }
     }
   }
 
   // 2b. Credit-pack path (FIFO earliest-expiring, atomic debit).
-  const units = needsDeepOpn ? 2 : 1
+  const units = needsDeepOpn ? (isDeepOpnUpgrade ? 1 : 2) : 1
   const packRes = await tx.query<{
     id: string
     credits_remaining: number

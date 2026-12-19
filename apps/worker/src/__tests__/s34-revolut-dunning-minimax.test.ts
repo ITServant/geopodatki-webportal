@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { runBillingDunningTick } from "../billing-dunning.js"
 import { processMinimaxAccountingOutbox } from "../minimax-outbox-worker.js"
-import { reconcileRevolutSepaTransactions } from "../revolut-sepa-reconciler.js"
+import {
+  isValidRfChecksum,
+  reconcileRevolutSepaTransactions,
+} from "../revolut-sepa-reconciler.js"
 
 describe("Sprint S34 worker pipelines", () => {
   afterEach(() => {
@@ -211,5 +214,12 @@ describe("Sprint S34 worker pipelines", () => {
           q.params?.[0] === "outbox-sepa-ok"
       )
     ).toBe(true)
+  })
+
+  it("validates ISO 11649 RF check digits accurately", () => {
+    expect(isValidRfChecksum("RF302026000023")).toBe(true)
+    expect(isValidRfChecksum("RF18539007547034")).toBe(true)
+    expect(isValidRfChecksum("RF312026000023")).toBe(false)
+    expect(isValidRfChecksum("BAD")).toBe(false)
   })
 })

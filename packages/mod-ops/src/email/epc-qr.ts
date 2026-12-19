@@ -56,7 +56,7 @@ export function buildEpcQrPayload(input: EpcQrInput): string {
     `EUR${eur}`,
     "",
     reference,
-    input.infoLine1 ?? "geopodatki.si",
+    reference ? "" : (input.infoLine1 ?? "geopodatki.si"),
     input.infoLine2 ?? "SEPA nakazilo na račun podjetja",
   ].join("\n")
 }

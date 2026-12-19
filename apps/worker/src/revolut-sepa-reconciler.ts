@@ -52,11 +52,11 @@ export function isValidRfChecksum(normalized: string): boolean {
   const m = RF_CHECK_RE.exec(normalized)
   if (!m) return false
   const digits = normalized
-    .slice(2)
+    .slice(4)
     .replaceAll(/[A-Z]/g, (ch) => String(ch.codePointAt(0)! - 55))
-  const remainder = BigInt(`${digits}271500`) % 97n
+  const remainder = BigInt(`${digits}2715${m[1]}`) % 97n
 
-  return String(98 - Number(remainder)).padStart(2, "0") === m[1]!
+  return remainder === 1n
 }
 
 export async function reconcileRevolutSepaTransactions(input: {
@@ -146,7 +146,9 @@ export async function reconcileRevolutSepaTransactions(input: {
     // ISO 11649 RF references are matched first (mod-97 verified); the legacy
     // SI00 <hex> prefix stays as a read-only fallback for historical open
     // orders whose payment_reference_rf is NULL (blueprint §7.1).
-    const rfCandidate = RF_RE.exec(normalizeRf(refSource))?.[0]
+    const rfCandidate =
+      RF_RE.exec(normalizeRf(tx.reference ?? ""))?.[0] ??
+      RF_RE.exec(normalizeRf(leg.description ?? ""))?.[0]
     let order: PendingSepaOrderRow | null = null
     let matchedRf = false
     if (rfCandidate && isValidRfChecksum(rfCandidate)) {

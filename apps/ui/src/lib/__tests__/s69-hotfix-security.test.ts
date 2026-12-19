@@ -24,7 +24,10 @@ vi.mock("@/lib/geo-db", () => ({
   getGeoPool: () => null,
 }))
 
-import { assertEntitlement } from "../analiza-export-gate"
+import {
+  assertEntitlement,
+  checkAnalizaEntitlement,
+} from "../analiza-export-gate"
 import { assertLiveProductionSecrets } from "../live-secrets-guard"
 import { signOrderAccessToken } from "../order-access-token"
 import { reconcileOrderOnReturn } from "../reconcile-stripe-order"
@@ -220,6 +223,32 @@ describe("S69 Phase 0 hotfix: assertEntitlement orderToken & parcel binding (F2)
 
     expect(res.allowed).toBe(true)
     expect(res.status).toBe(200)
+  })
+
+  it("queries ops.parcel_unlock with (NOT $4::boolean OR tier_includes_deep_opn) so deep_opn is not granted on standard unlocks", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [] }) // company_member
+      .mockResolvedValueOnce({ rows: [] }) // parcel_unlock
+      .mockResolvedValueOnce({ rows: [] }) // b2c
+      .mockResolvedValueOnce({ rows: [] }) // sub
+
+    const res = await checkAnalizaEntitlement({
+      orderId: null,
+      parcelEid: "100123456",
+      allowedSkus: ["bundle_deep_opn"],
+      sessionUserId: "user-1",
+      needsDeepOpn: true,
+    })
+
+    expect(res.unlocked).toBe(false)
+    const unlockCall = mockQuery.mock.calls.find(([sql]) =>
+      String(sql).includes("FROM ops.parcel_unlock")
+    )
+    expect(unlockCall).toBeDefined()
+    expect(String(unlockCall![0])).toContain(
+      "(NOT $4::boolean OR tier_includes_deep_opn)"
+    )
+    expect(unlockCall![1]?.[3]).toBe(true)
   })
 })
 

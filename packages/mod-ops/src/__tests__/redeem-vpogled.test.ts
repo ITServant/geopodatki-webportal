@@ -232,4 +232,36 @@ describe("B2: atomic on-parcel vpogled redemption (D10/D11)", () => {
     expect(res.failure).toBe("not_a_member")
     expect(state.usageUsed).toBe(0)
   })
+
+  it("debits only 1 credit (not 2) and skips subscription quota increment on deep_opn upgrade", async () => {
+    const packState = base({
+      unlocks: [{ scopeKey: "user:u1", parcelEid: "1001000009", deep: false }],
+    })
+    const packRes = await redeemVpogled(makeClient(packState), {
+      userId: "u1",
+      parcelEid: "1001000009",
+      needsDeepOpn: true,
+    })
+    expect(packRes.kind).toBe("unlocked")
+    expect(packRes.units).toBe(1)
+    expect(packState.creditsRemaining).toBe(9)
+    expect(packState.ledgerDeltas).toEqual([-1])
+
+    const subState = base({
+      subSku: "b2b_pro_plus_monthly",
+      usageUsed: 2,
+      unlocks: [
+        { scopeKey: "company:c1", parcelEid: "1001000010", deep: false },
+      ],
+    })
+    const subRes = await redeemVpogled(makeClient(subState), {
+      userId: "u1",
+      companyId: "c1",
+      parcelEid: "1001000010",
+      needsDeepOpn: true,
+    })
+    expect(subRes.kind).toBe("unlocked")
+    expect(subRes.units).toBe(0)
+    expect(subState.usageUsed).toBe(2)
+  })
 })

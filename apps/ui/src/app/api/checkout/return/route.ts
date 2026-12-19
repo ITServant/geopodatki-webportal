@@ -7,7 +7,7 @@ import { reconcileOrderOnReturn } from "@/lib/reconcile-stripe-order"
 const returnLimiter = new BoundedRateLimiter(30, 60_000)
 const ORDER_ACCESS_COOKIE_TTL_SECONDS = 7 * 24 * 60 * 60
 
-const SAFE_RETURN_PATH_RE = /^\/(?:[^\\\r\n?#]{0,500})$/
+const SAFE_RETURN_PATH_RE = /^\/(?!\/)[^\\\r\n?#]{0,500}$/
 
 /**
  * Verified Stripe card return (blueprint §2.3, flow A).

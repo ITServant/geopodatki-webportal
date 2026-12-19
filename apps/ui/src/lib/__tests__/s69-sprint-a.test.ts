@@ -29,6 +29,7 @@ vi.mock("@/lib/geo-db", () => ({
   getGeoPool: () => (mockGeoAvailable ? { query: mockGeoQuery } : null),
 }))
 
+import { GET as checkoutReturnGet } from "@/app/api/checkout/return/route"
 import { POST as checkoutPost } from "@/app/api/checkout/route"
 import { POST as webhookPost } from "@/app/api/checkout/webhook/route"
 import { decodeBase64Bytes, sanitizePdfV4Text } from "@/lib/pdf-v4/typography"
@@ -390,5 +391,14 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
       expect(parsedReturn.searchParams.has("token")).toBe(false)
       expect(parsedSuccess.searchParams.has("token")).toBe(false)
     }
+  })
+
+  it("checkout/return rejects protocol-relative //evil.com return_path and falls back to /racun", async () => {
+    const req = new NextRequest(
+      "http://localhost:3000/api/checkout/return?return_path=//evil.com"
+    )
+    const res = await checkoutReturnGet(req)
+    expect(res.status).toBe(302)
+    expect(res.headers.get("location")).toBe("http://localhost:3000/racun")
   })
 })

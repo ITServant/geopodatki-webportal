@@ -231,6 +231,13 @@ describe("Sprint B3 — terracotta emails, EPC QR, Proforma PDF & dedupe", () =>
       const check = remittance.slice(2, 4)
       const base = remittance.slice(4)
       expect(check).toBe(computeIso11649CheckDigits(base))
+      expect(lines[10]).toBe("")
+
+      const unstructured = buildEpcQrPayload({
+        amountEurCents: 24900,
+        reference: "",
+      }).split("\n")
+      expect(unstructured[10]).toBe("geopodatki.si")
     })
 
     it("renders a crisp scannable PNG", async () => {

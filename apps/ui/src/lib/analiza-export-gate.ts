@@ -410,7 +410,7 @@ export async function checkAnalizaEntitlement(input: {
          FROM ops.parcel_unlock
          WHERE (user_id = $1 OR company_id = ANY($2::uuid[]))
            AND parcel_eid = ANY($3::text[])
-           AND ($4::boolean OR tier_includes_deep_opn)
+           AND (NOT $4::boolean OR tier_includes_deep_opn)
          LIMIT 1`,
         [input.sessionUserId, companyIds, candidateEids, needsDeepOpn]
       )
