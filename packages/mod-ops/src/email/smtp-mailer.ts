@@ -5,12 +5,41 @@ import nodemailer from "nodemailer"
 import {
   recordEmailSuppression,
   resolveResendSenderAddress,
+  type EmailAttachment,
   type EmailSendJobPayload,
   type MinimalPgQueryClient,
 } from "./enqueue.js"
 import { renderEmailTemplate } from "./templates.js"
 
-export type { EmailSendJobPayload, MinimalPgQueryClient } from "./enqueue.js"
+export type { EmailTemplatePayload } from "./templates.js"
+export {
+  buildEpcQrPayload,
+  buildEpcQrPng,
+  type EpcQrInput,
+  type EpcQrResult,
+} from "./epc-qr.js"
+export { EPC_QR_CID, attachSepaProformaArtifacts } from "./sepa-artifacts.js"
+export {
+  buildInvoicePdf,
+  buildProformaPdf,
+  lookupSkuLabelSl,
+  proformaNumberFromReference,
+  type BillingDocumentInput,
+  type BillingDocumentLineItem,
+} from "./proforma-pdf.js"
+export {
+  formatLjubljanaDateSl,
+  formatParcelCountSI,
+  formatShortOrderId,
+  formatVpogledCountSI,
+  vpogledPluralSl,
+} from "./templates.js"
+
+export type {
+  EmailAttachment,
+  EmailSendJobPayload,
+  MinimalPgQueryClient,
+} from "./enqueue.js"
 export {
   enqueueEmailJob,
   isEmailSuppressed,
@@ -20,7 +49,7 @@ export {
 
 export interface SmtpSendResult {
   sent: boolean
-  mode: "resend" | "smtp" | "noop_unconfigured"
+  mode: "resend" | "smtp" | "noop_unconfigured" | "deduped"
   messageId?: string
   statusCode?: number
   retryable?: boolean
@@ -34,15 +63,116 @@ export interface SendTransactionalEmailOptions {
   jobId?: string | number
   db?: MinimalPgQueryClient | null
   fetchFn?: typeof fetch
+  /**
+   * Idempotency key mirrored onto `ops.email_delivery_log(dedupe_key PK)`.
+   * When a delivery for this key was already recorded, the send is skipped
+   * (`mode: "deduped"`) so queue retries never double-email (blueprint §1.1).
+   */
+  dedupeKey?: string | null
 }
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails"
+
+function emailAttachmentsMetadata(job: EmailSendJobPayload): string {
+  return JSON.stringify(
+    (job.attachments ?? []).map((a: EmailAttachment) => ({
+      filename: a.filename,
+      contentType: a.contentType ?? "application/octet-stream",
+    }))
+  )
+}
+
+/** Normalizes attachment payloads for nodemailer (`string | Buffer`). */
+function toMailerContent(content: EmailAttachment["content"]): string | Buffer {
+  if (typeof content === "string") return content
+  if (content instanceof Uint8Array) return Buffer.from(content)
+
+  return Buffer.from(new Uint8Array(content))
+}
+
+/** Base64 variant used for the Resend JSON body. */
+function toBase64Content(content: EmailAttachment["content"]): string {
+  if (typeof content === "string") return content
+  const bytes = new Uint8Array(content)
+
+  // eslint-disable-next-line unicorn/prefer-uint8array-base64 -- Node < 24 lib target
+  return Buffer.from(bytes).toString("base64")
+}
+
+/** Looks up a previously recorded delivery; skips the send when one exists. */
+async function findRecordedDelivery(
+  options: SendTransactionalEmailOptions | undefined
+): Promise<null | { messageId?: string }> {
+  const dedupeKey = options?.dedupeKey?.trim() || null
+  if (!dedupeKey || !options?.db) return null
+  try {
+    const res = await options.db.query(
+      `SELECT provider_message_id
+       FROM ops.email_delivery_log
+       WHERE dedupe_key = $1
+       LIMIT 1`,
+      [dedupeKey]
+    )
+    if (res.rows.length === 0) return null
+    const row = res.rows[0] as
+      | undefined
+      | { provider_message_id?: string | null }
+
+    return { messageId: row?.provider_message_id ?? undefined }
+  } catch {
+    return null
+  }
+}
+
+/** Post-delivery attestation + attachment metadata (blueprint §1.1, B3). */
+async function recordEmailDelivery(
+  options: SendTransactionalEmailOptions | undefined,
+  job: EmailSendJobPayload,
+  messageId: string | undefined,
+  error?: string
+): Promise<void> {
+  const dedupeKey = options?.dedupeKey?.trim() || null
+  if (!dedupeKey || !options?.db) return
+  try {
+    await options.db.query(
+      `INSERT INTO ops.email_delivery_log (
+         dedupe_key, dedupe_scope, to_email, template,
+         provider_message_id, attachments, error
+       ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+       ON CONFLICT (dedupe_key) DO NOTHING`,
+      [
+        dedupeKey,
+        `email:${job.templatePayload.template}`,
+        job.to,
+        job.templatePayload.template,
+        messageId ?? null,
+        emailAttachmentsMetadata(job),
+        error ?? null,
+      ]
+    )
+  } catch {
+    // Non-fatal: the provider has already confirmed delivery
+  }
+}
 
 export async function sendTransactionalEmail(
   job: EmailSendJobPayload,
   options?: SendTransactionalEmailOptions
 ): Promise<SmtpSendResult> {
   const rendered = renderEmailTemplate(job.templatePayload)
+
+  // Idempotency (blueprint §1.1 / D13): if this dedupe key was already
+  // delivered, never email again — queue retries become no-ops.
+  const deduped = await findRecordedDelivery(options)
+  if (deduped) {
+    return {
+      sent: true,
+      mode: "deduped",
+      messageId: deduped.messageId,
+      statusCode: 200,
+    }
+  }
+
   const resendKey = process.env.RESEND_API_KEY?.trim()
   const from = resolveResendSenderAddress()
 
@@ -72,6 +202,18 @@ export async function sendTransactionalEmail(
           subject: rendered.subject,
           html: rendered.html,
           text: rendered.text,
+          ...(job.attachments && job.attachments.length > 0
+            ? {
+                attachments: job.attachments.map((a) => ({
+                  filename: a.filename,
+                  content: toBase64Content(a.content),
+                  ...(a.contentType
+                    ? { contentType: a.contentType }
+                    : undefined),
+                  ...(a.cid ? { contentId: a.cid } : undefined),
+                })),
+              }
+            : undefined),
         }),
       })
 
@@ -82,6 +224,7 @@ export async function sendTransactionalEmail(
         } catch {
           data = {}
         }
+        await recordEmailDelivery(options, job, data.id)
 
         return {
           sent: true,
@@ -197,7 +340,18 @@ export async function sendTransactionalEmail(
     subject: rendered.subject,
     text: rendered.text,
     html: rendered.html,
+    ...(job.attachments && job.attachments.length > 0
+      ? {
+          attachments: job.attachments.map((a) => ({
+            filename: a.filename,
+            content: toMailerContent(a.content),
+            ...(a.contentType ? { contentType: a.contentType } : undefined),
+            ...(a.cid ? { cid: a.cid } : undefined),
+          })),
+        }
+      : undefined),
   })
+  await recordEmailDelivery(options, job, info.messageId)
 
   return {
     sent: true,

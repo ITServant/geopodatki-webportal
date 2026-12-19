@@ -106,11 +106,16 @@ export {
   type MinimalPgQueryClient,
 } from "./email/enqueue.js"
 export {
+  formatLjubljanaDateSl,
   formatLjubljanaDateTime,
   formatLjubljanaDueDate15Days,
+  formatParcelCountSI,
+  formatShortOrderId,
+  formatVpogledCountSI,
   renderEmailTemplate,
   signInvoiceLinkToken,
   verifyInvoiceLinkToken,
+  vpogledPluralSl,
   type EmailTemplateKind,
   type EmailTemplatePayload,
   type RenderedEmailTemplate,

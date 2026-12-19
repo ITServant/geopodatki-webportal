@@ -24,11 +24,14 @@
   "dependencies": {
     "drizzle-orm": "^0.45.4",
     "nodemailer": "9.0.1",
+    "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
     "@types/nodemailer": "^8.0.2",
+    "@types/qrcode": "^1.5.5",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

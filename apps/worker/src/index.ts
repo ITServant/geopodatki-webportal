@@ -27,9 +27,17 @@ import {
   type GursSnapshotBatch,
 } from "@itservant/mod-cadastre"
 import {
+  attachSepaProformaArtifacts,
+  buildInvoicePdf,
   enqueueEmailJob,
+  formatLjubljanaDateSl,
+  formatShortOrderId,
+  lookupSkuLabelSl,
+  proformaNumberFromReference,
   sendTransactionalEmail,
+  type EmailAttachment,
   type EmailSendJobPayload,
+  type EmailTemplatePayload,
 } from "@itservant/mod-ops/email"
 import { closeAllAppDbs, getAppDb } from "@repo/db"
 import { createLogging } from "@repo/logging"
@@ -385,10 +393,29 @@ export function createWorkerRunner(
           rows: [...(await sql(text, params))],
         }),
       }
-      const result = await sendTransactionalEmail(payload, {
+      // B3: proforma executive emails carry the scannable EPC QR PNG + branded
+      // Proforma PDF; any artifact failure degrades back to the plain email.
+      let enriched = payload
+      try {
+        enriched = await attachSepaProformaArtifacts(payload)
+      } catch {
+        // Non-fatal: the plain email is still sent without attachments
+      }
+      const result = await sendTransactionalEmail(enriched, {
         jobId: String(ctx.job?.id ?? ctx.job?.attempts ?? Date.now()),
         db: pgClient,
+        dedupeKey: ctx.job?.dedupe_key ?? null,
       })
+      if (result.mode === "deduped") {
+        logger.info("email.send deduplicated (already delivered)", {
+          to: payload.to,
+          template: payload.templatePayload.template,
+          dedupeKey: ctx.job?.dedupe_key ?? null,
+          messageId: result.messageId ?? null,
+        })
+
+        return
+      }
       if (result.deadLetter) {
         logger.warn("email.send dead-lettered and recipient suppressed", {
           to: payload.to,
@@ -448,6 +475,9 @@ export function createWorkerRunner(
       const orderRows = await sql<{
         order_id: string
         payment_state: string
+        payment_method: string
+        payment_reference_rf: string | null
+        sku: string | null
         parcel_eid: string | null
         company_id: string | null
         email_sent_at: string | null
@@ -462,6 +492,9 @@ export function createWorkerRunner(
       }>(
         `SELECT o.order_id,
                 o.payment_state,
+                o.payment_method,
+                o.payment_reference_rf,
+                pv.sku,
                 o.parcel_eid,
                 o.company_id,
                 o.email_sent_at::text AS email_sent_at,
@@ -508,164 +541,196 @@ export function createWorkerRunner(
         return
       }
 
-      const claimed = await sql<{ order_id: string }>(
-        `UPDATE ops.order_ext
-         SET email_sent_at = now()
-         WHERE order_id = $1
-           AND email_sent_at IS NULL
-         RETURNING order_id`,
-        [orderId]
+      const stampEmailSentAt = async (): Promise<void> => {
+        try {
+          await sql(
+            `UPDATE ops.order_ext
+             SET email_sent_at = now()
+             WHERE order_id = $1
+               AND email_sent_at IS NULL`,
+            [orderId]
+          )
+        } catch {
+          // Non-fatal: dedupe is already enforced by ops.email_delivery_log
+        }
+      }
+
+      const appUrl = (
+        process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+      ).replace(/\/$/, "")
+      let koId: string | number | null = order.ko_id
+      let parcelNumber: string | null = order.parcel_number
+
+      if ((!koId || !parcelNumber) && order.parcel_eid?.trim()) {
+        try {
+          const pRows = await geoSql<{
+            ko_id: number
+            parcel_number: string
+          }>(
+            `SELECT ko_id, parcel_number
+               FROM cadastre.parcels
+               WHERE eid = $1
+               LIMIT 1`,
+            [order.parcel_eid.trim()]
+          )
+          if (pRows[0]) {
+            koId = pRows[0].ko_id
+            parcelNumber = pRows[0].parcel_number
+          }
+        } catch {
+          // Non-fatal; fall back to /racun
+        }
+      }
+
+      const hasParcelRoute =
+        koId !== null &&
+        koId !== undefined &&
+        String(koId).trim().length > 0 &&
+        Boolean(parcelNumber?.trim())
+      const analizaUrl = hasParcelRoute
+        ? `${appUrl}/analiza/${encodeURIComponent(String(koId).trim())}/${encodeURIComponent(parcelNumber!.trim().replaceAll("/", "-"))}?order=${encodeURIComponent(orderId)}`
+        : `${appUrl}/racun`
+      const parcelLabel = hasParcelRoute
+        ? `k.o. ${String(koId).trim()} · parcela ${parcelNumber!.trim()}`
+        : null
+
+      const amountEurCents = Number(
+        order.amount_charged_cents ??
+          payload.amountCents ??
+          order.unit_amount_cents ??
+          0
       )
-      if (claimed.length === 0) {
-        logger.info("email.order_paid skipped (claimed concurrently)", {
+
+      // B3: attach the non-fiscalized Invoice PDF (Račun) to SEPA settlement
+      // emails (blueprint §2.1). Card invoices are issued by the ERP pipeline.
+      let attachments: EmailAttachment[] | undefined
+      if (order.payment_method === "bank_transfer") {
+        try {
+          const invoiceNumber = proformaNumberFromReference(
+            order.payment_reference_rf ?? "",
+            orderId
+          ).replace(/^PR-/, "R-")
+          const invoice = await buildInvoicePdf({
+            documentNumber: invoiceNumber,
+            orderId,
+            orderShortId: formatShortOrderId(orderId),
+            issuedAtSl: formatLjubljanaDateSl(new Date()),
+            buyerName: order.company_name ?? undefined,
+            buyerEmail,
+            buyerTaxNumber: order.company_tax_number ?? undefined,
+            reference: order.payment_reference_rf ?? "",
+            items: [
+              {
+                labelSl: lookupSkuLabelSl(order.sku),
+                unitLabelSl: "paketna enota",
+                qty: 1,
+                unitAmountEur: amountEurCents / 100,
+              },
+            ],
+            amountEurCents,
+          })
+          attachments = [
+            {
+              filename: `${invoiceNumber}.pdf`,
+              content: invoice.pdfBytes,
+              contentType: "application/pdf",
+            },
+          ]
+        } catch {
+          // Non-fatal: the settlement email still goes out without the PDF
+        }
+      }
+
+      await takeEmailRateToken()
+      const pgClient = {
+        query: async (text: string, params?: unknown[]) => ({
+          rows: [...(await sql(text, params))],
+        }),
+      }
+      const isB2bOrder = Boolean(order.company_id && order.company_name)
+      const templatePayload: EmailTemplatePayload = isB2bOrder
+        ? {
+            template: "order_confirmed_b2b",
+            orderId,
+            amountEurCents,
+            companyName: order.company_name!,
+            taxNumber: order.company_tax_number ?? "",
+            parcelLabel,
+            pdfUrl: analizaUrl,
+          }
+        : {
+            template: "order_confirmed_b2c",
+            orderId,
+            amountEurCents,
+            parcelLabel,
+            pdfUrl: analizaUrl,
+          }
+      const result = await sendTransactionalEmail(
+        {
+          to: buyerEmail,
+          ...(attachments ? { attachments } : undefined),
+          templatePayload,
+        },
+        {
+          jobId: String(ctx.job?.id ?? orderId),
+          db: pgClient,
+          dedupeKey: ctx.job?.dedupe_key ?? null,
+        }
+      )
+
+      if (result.deadLetter) {
+        logger.warn("email.order_paid dead-lettered and recipient suppressed", {
           orderId,
+          to: buyerEmail,
+          statusCode: result.statusCode,
+          error: result.error,
         })
 
         return
       }
 
-      const rollbackEmailSentAt = async () => {
-        try {
-          await sql(
-            `UPDATE ops.order_ext SET email_sent_at = NULL WHERE order_id = $1`,
-            [orderId]
-          )
-        } catch {
-          // Non-fatal
-        }
+      if (result.mode === "deduped") {
+        await stampEmailSentAt()
+        logger.info("email.order_paid deduplicated (already delivered)", {
+          orderId,
+          to: buyerEmail,
+          dedupeKey: ctx.job?.dedupe_key ?? null,
+          messageId: result.messageId ?? null,
+        })
+
+        return
       }
 
-      try {
-        const appUrl = (
-          process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
-        ).replace(/\/$/, "")
-        let koId: string | number | null = order.ko_id
-        let parcelNumber: string | null = order.parcel_number
-
-        if ((!koId || !parcelNumber) && order.parcel_eid?.trim()) {
-          try {
-            const pRows = await geoSql<{
-              ko_id: number
-              parcel_number: string
-            }>(
-              `SELECT ko_id, parcel_number
-               FROM cadastre.parcels
-               WHERE eid = $1
-               LIMIT 1`,
-              [order.parcel_eid.trim()]
-            )
-            if (pRows[0]) {
-              koId = pRows[0].ko_id
-              parcelNumber = pRows[0].parcel_number
-            }
-          } catch {
-            // Non-fatal; fall back to /racun
-          }
-        }
-
-        const hasParcelRoute =
-          koId !== null &&
-          koId !== undefined &&
-          String(koId).trim().length > 0 &&
-          Boolean(parcelNumber?.trim())
-        const analizaUrl = hasParcelRoute
-          ? `${appUrl}/analiza/${encodeURIComponent(String(koId).trim())}/${encodeURIComponent(parcelNumber!.trim().replaceAll("/", "-"))}?order=${encodeURIComponent(orderId)}`
-          : `${appUrl}/racun`
-        const parcelLabel = hasParcelRoute
-          ? `k.o. ${String(koId).trim()} · parcela ${parcelNumber!.trim()}`
-          : null
-
-        const amountEurCents = Number(
-          order.amount_charged_cents ??
-            payload.amountCents ??
-            order.unit_amount_cents ??
-            0
+      if (!result.sent && result.retryable) {
+        throw new RetryAfterError(
+          result.retryAfterSeconds ?? 60,
+          result.error ??
+            `Resend transient failure (${String(result.statusCode ?? 0)})`
         )
+      }
 
-        await takeEmailRateToken()
-        const pgClient = {
-          query: async (text: string, params?: unknown[]) => ({
-            rows: [...(await sql(text, params))],
-          }),
-        }
-        const isB2bOrder = Boolean(order.company_id && order.company_name)
-        const result = await sendTransactionalEmail(
-          {
-            to: buyerEmail,
-            templatePayload: isB2bOrder
-              ? {
-                  template: "order_confirmed_b2b",
-                  orderId,
-                  amountEurCents,
-                  companyName: order.company_name!,
-                  taxNumber: order.company_tax_number ?? "",
-                  parcelLabel,
-                  pdfUrl: analizaUrl,
-                }
-              : {
-                  template: "order_confirmed_b2c",
-                  orderId,
-                  amountEurCents,
-                  parcelLabel,
-                  pdfUrl: analizaUrl,
-                },
-          },
-          {
-            jobId: String(ctx.job?.id ?? orderId),
-            db: pgClient,
-          }
-        )
-
-        if (result.deadLetter) {
-          await rollbackEmailSentAt()
-          logger.warn(
-            "email.order_paid dead-lettered and recipient suppressed",
-            {
-              orderId,
-              to: buyerEmail,
-              statusCode: result.statusCode,
-              error: result.error,
-            }
-          )
-
-          return
-        }
-
-        if (!result.sent && result.retryable) {
-          await rollbackEmailSentAt()
-          throw new RetryAfterError(
-            result.retryAfterSeconds ?? 60,
-            result.error ??
-              `Resend transient failure (${String(result.statusCode ?? 0)})`
-          )
-        }
-
-        if (!result.sent) {
-          await rollbackEmailSentAt()
-          logger.warn(
-            "email.order_paid not delivered (rolled back email_sent_at)",
-            {
-              orderId,
-              to: buyerEmail,
-              mode: result.mode,
-              statusCode: result.statusCode,
-              error: result.error,
-            }
-          )
-
-          return
-        }
-
-        logger.info("Processed email.order_paid job", {
+      if (!result.sent) {
+        logger.warn("email.order_paid not delivered", {
           orderId,
           to: buyerEmail,
           mode: result.mode,
-          messageId: result.messageId ?? null,
+          statusCode: result.statusCode,
+          error: result.error,
         })
-      } catch (err) {
-        await rollbackEmailSentAt()
-        throw err
+
+        return
       }
+
+      // Strictly post-delivery stamp (D13): email_sent_at is owned by the
+      // worker and written only after the provider confirmed the send.
+      await stampEmailSentAt()
+
+      logger.info("Processed email.order_paid job", {
+        orderId,
+        to: buyerEmail,
+        mode: result.mode,
+        messageId: result.messageId ?? null,
+      })
     }
   )
 

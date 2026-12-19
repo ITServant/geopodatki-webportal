@@ -10,6 +10,9 @@ export type EmailTemplateKind =
   | "order_sepa_instructions"
   | "order_sepa_reminder_day3"
   | "order_sepa_paid"
+  | "order_expired"
+  | "team_invite"
+  | "credit_note"
   | "invoice_minimax_issued"
   | "order_refunded"
   | "subscription_activated"
@@ -28,6 +31,20 @@ export interface RenderedEmailTemplate {
   text: string
   html: string
 }
+
+/**
+ * Unified terracotta brand contract for every transactional email
+ * (blueprint §4.1): primary `#C8431A`, hover `#A83612`, warm paper `#FAFAF9`,
+ * slate ink `#0F172A`.
+ */
+export const EMAIL_PALETTE = {
+  primary: "#C8431A",
+  primaryHover: "#A83612",
+  paper: "#FAFAF9",
+  ink: "#0F172A",
+  muted: "#5A6570",
+  line: "#E5DEDA",
+} as const
 
 export type EmailTemplatePayload =
   | {
@@ -75,7 +92,32 @@ export type EmailTemplatePayload =
       recipientName: string
       referenceSi00: string
       dueDateSl: string
-      epcQrPayload: string
+      epcQrPayload?: string | null
+      /**
+       * Content-ID of the inline EPC QR PNG attachment
+       * (`<img src="cid:...">`), set by `attachSepaProformaArtifacts`.
+       */
+      epcQrCid?: string | null
+    }
+  | {
+      template: "order_expired"
+      orderId: string
+      amountEurCents: number
+      orderUrl: string
+    }
+  | {
+      template: "team_invite"
+      companyName: string
+      invitedBySl: string
+      inviteUrl: string
+    }
+  | {
+      template: "credit_note"
+      orderId: string
+      creditNoteNumber: string
+      amountEurCents: number
+      reasonSl?: string | null
+      accountUrl: string
     }
   | {
       template: "order_sepa_reminder_day3"
@@ -234,6 +276,65 @@ function formatEurCentsSl(cents: number): string {
   return `${eur.toFixed(2).replace(".", ",")} €`
 }
 
+/**
+ * Unified user-facing order reference (blueprint §4.1): `#` + first 8 hex
+ * chars, uppercased — `#6B7EC3B4`. Raw 36-char UUIDs never render in emails.
+ */
+export function formatShortOrderId(orderId: string): string {
+  const cleaned = orderId.replaceAll(/[^0-9A-Za-z]/g, "")
+
+  return `#${cleaned.slice(0, 8).toUpperCase()}`
+}
+
+/** `dd. mm. yyyy` in Europe/Ljubljana (no time part). */
+export function formatLjubljanaDateSl(date: Date = new Date()): string {
+  const fmt = new Intl.DateTimeFormat("sl-SI", {
+    timeZone: "Europe/Ljubljana",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  })
+
+  return fmt.format(date)
+}
+
+/**
+ * Slovenian `vpogled` plural (blueprint §3.3 / B3): 1 vpogled, 2 vpogleda,
+ * 3/4 vpogledi, 5+ vpogledov (with 11–14 and X11–X14 exceptions).
+ */
+export function vpogledPluralSl(count: number): string {
+  const abs = Math.abs(Math.trunc(count))
+  const lastTwo = abs % 100
+  if (lastTwo >= 11 && lastTwo <= 14) return "vpogledov"
+  const last = abs % 10
+  if (last === 1) return "vpogled"
+  if (last === 2) return "vpogleda"
+  if (last === 3 || last === 4) return "vpogledi"
+
+  return "vpogledov"
+}
+
+export function formatVpogledCountSI(count: number): string {
+  return `${String(count)} ${vpogledPluralSl(count)}`
+}
+
+/** Slovenian `parcela` plural (1 parcela / 2 parceli / 3–4 parcele / 5+ parcel). */
+export function formatParcelCountSI(count: number): string {
+  const abs = Math.abs(Math.trunc(count))
+  const lastTwo = abs % 100
+  const last = abs % 10
+  const noun =
+    lastTwo >= 11 && lastTwo <= 14
+      ? "parcel"
+      : last === 1
+        ? "parcela"
+        : last >= 2 && last <= 4
+          ? "parcele"
+          : "parcel"
+
+  return `${String(count)} ${noun}`
+}
+
 function escapeHtml(raw: string): string {
   return raw
     .replaceAll("&", "&amp;")
@@ -243,27 +344,48 @@ function escapeHtml(raw: string): string {
 }
 
 function ctaButtonHtml(href: string, label: string): string {
-  return `<a href="${escapeHtml(href)}" style="display:inline-block;background-color:#0f7352;color:#ffffff;padding:11px 22px;border-radius:9999px;text-decoration:none;font-weight:600;font-size:14px;">${escapeHtml(label)}</a>`
+  return `<a href="${escapeHtml(href)}" style="display:inline-block;background-color:#C8431A;color:#ffffff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;line-height:1;">${escapeHtml(label)}</a>`
 }
 
 function wrapHtmlEmail(
   title: string,
   bodyParagraphs: string[],
-  includeVatFooter = true
+  options?: { includeVatFooter?: boolean; preheader?: string }
 ): string {
   const body = bodyParagraphs
-    .map((p) => `<p style="margin:0 0 12px;line-height:1.55;">${p}</p>`)
+    .filter((p) => p !== "")
+    .map(
+      (p) =>
+        `<p style="margin:0 0 12px;line-height:1.55;color:#0F172A;">${p}</p>`
+    )
     .join("")
+  const includeVatFooter = options?.includeVatFooter ?? true
+  const preheader = options?.preheader
+    ? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">${escapeHtml(options.preheader)}</div>`
+    : ""
 
   return [
     "<!doctype html>",
-    '<html lang="sl"><body style="font-family:sans-serif;color:#1b232b;background:#f7f5f0;padding:24px;">',
-    '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2ddd5;border-radius:10px;padding:24px;">',
-    `<h2 style="margin:0 0 16px;color:#0f7352;font-size:18px;">${escapeHtml(title)}</h2>`,
+    '<html lang="sl">',
+    '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">',
+    `<title>${escapeHtml(title)}</title></head>`,
+    '<body style="margin:0;padding:0;background:#FAFAF9;">',
+    preheader,
+    '<div style="background:#FAFAF9;padding:24px 16px;">',
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;border-collapse:collapse;"><tr><td>',
+    '<div style="background:#C8431A;border-radius:12px 12px 0 0;padding:20px 24px;">',
+    '<p style="margin:0;color:#ffffff;font-size:18px;font-weight:700;letter-spacing:0.2px;">geopodatki.si</p>',
+    "</div>",
+    '<div style="background:#ffffff;border:1px solid #E5DEDA;border-top:none;border-radius:0 0 12px 12px;padding:24px;">',
+    `<h2 style="margin:0 0 16px;color:#C8431A;font-size:18px;">${escapeHtml(title)}</h2>`,
     body,
-    '<hr style="border:none;border-top:1px solid #e2ddd5;margin:18px 0;">',
-    `<p style="margin:0;font-size:12px;color:#5a6570;">geopodatki.si · ECO-VIVO d.o.o.${includeVatFooter ? ` · ${NON_VAT_FOOTER_SL}` : ""}</p>`,
-    "</div></body></html>",
+    "</div>",
+    '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;"><tr><td style="padding:16px 4px 0;">',
+    `<p style="margin:0;font-size:12px;color:#5A6570;line-height:1.6;">geopodatki.si · ECO-VIVO d.o.o.${includeVatFooter ? ` · ${NON_VAT_FOOTER_SL}` : ""}</p>`,
+    "</td></tr></table>",
+    "</td></tr></table>",
+    "</div>",
+    "</body></html>",
   ].join("")
 }
 
@@ -290,7 +412,7 @@ export function renderEmailTemplate(
           ctaButtonHtml(payload.magicLinkUrl, "Prijavite se v račun"),
           `<span style="font-size:12px;color:#5a6570;">Povezava: ${escapeHtml(payload.magicLinkUrl)}</span>`,
         ],
-        false
+        { includeVatFooter: false }
       )
 
       return { subject, text, html }
@@ -311,7 +433,7 @@ export function renderEmailTemplate(
           ctaButtonHtml(payload.magicLinkUrl, "Odprite nadzorno ploščo"),
           `<span style="font-size:12px;color:#5a6570;">Povezava: ${escapeHtml(payload.magicLinkUrl)}</span>`,
         ],
-        false
+        { includeVatFooter: false }
       )
 
       return { subject, text, html }
@@ -335,7 +457,7 @@ export function renderEmailTemplate(
           ctaButtonHtml(payload.inviteUrl, "Odprite račun in se prijavite"),
           `<span style="font-size:12px;color:#5a6570;">Če povezave ne morete klikniti, jo kopirajte v brskalnik: ${escapeHtml(payload.inviteUrl)}</span>`,
         ],
-        false
+        { includeVatFooter: false }
       )
 
       return { subject, text, html }
@@ -344,10 +466,11 @@ export function renderEmailTemplate(
     case "order_confirmed":
     case "order_confirmed_b2c": {
       const amount = formatEurCentsSl(payload.amountEurCents)
-      const subject = `Potrdilo naročila ${payload.orderId.slice(0, 8)} — geopodatki.si`
+      const orderRef = formatShortOrderId(payload.orderId)
+      const subject = `Potrdilo naročila ${orderRef} — geopodatki.si`
       const text = [
         "Spoštovani,",
-        `Vaše naročilo ${payload.orderId} v znesku ${amount} je uspešno potrjeno.`,
+        `Vaše naročilo ${orderRef} v znesku ${amount} je uspešno potrjeno.`,
         payload.parcelLabel
           ? `Obravnavana nepremičnina: ${payload.parcelLabel}.`
           : "Vaš dostop do naročenih vsebin je aktiven.",
@@ -363,7 +486,7 @@ export function renderEmailTemplate(
 
       const htmlParagraphs = [
         "Spoštovani,",
-        `Vaše naročilo <strong>${escapeHtml(payload.orderId)}</strong> v znesku <strong>${amount}</strong> je uspešno potrjeno.`,
+        `Vaše naročilo <strong>${orderRef}</strong> v znesku <strong>${amount}</strong> je uspešno potrjeno.`,
         payload.parcelLabel
           ? `Obravnavana nepremičnina: ${escapeHtml(payload.parcelLabel)}.`
           : "Vaš dostop do naročenih vsebin je aktiven.",
@@ -390,10 +513,11 @@ export function renderEmailTemplate(
 
     case "order_confirmed_b2b": {
       const amount = formatEurCentsSl(payload.amountEurCents)
-      const subject = `Potrdilo poslovnega naročila ${payload.orderId.slice(0, 8)} — geopodatki.si`
+      const orderRef = formatShortOrderId(payload.orderId)
+      const subject = `Potrdilo poslovnega naročila ${orderRef} — geopodatki.si`
       const text = [
         "Spoštovani,",
-        `Poslovno naročilo ${payload.orderId} za podjetje ${payload.companyName} (ID za DDV / DŠ: ${payload.taxNumber}) v znesku ${amount} je uspešno potrjeno.`,
+        `Poslovno naročilo ${orderRef} za podjetje ${payload.companyName} (ID za DDV / DŠ: ${payload.taxNumber}) v znesku ${amount} je uspešno potrjeno.`,
         payload.parcelLabel
           ? `Obravnavana nepremičnina: ${payload.parcelLabel}.`
           : "Vaš dostop do paketov je aktiven.",
@@ -408,7 +532,7 @@ export function renderEmailTemplate(
         .join("\n\n")
       const htmlParagraphs = [
         "Spoštovani,",
-        `Poslovno naročilo <strong>${escapeHtml(payload.orderId)}</strong> za podjetje <strong>${escapeHtml(payload.companyName)}</strong> (DŠ: ${escapeHtml(payload.taxNumber)}) v znesku <strong>${amount}</strong> je uspešno potrjeno.`,
+        `Poslovno naročilo <strong>${orderRef}</strong> za podjetje <strong>${escapeHtml(payload.companyName)}</strong> (DŠ: ${escapeHtml(payload.taxNumber)}) v znesku <strong>${amount}</strong> je uspešno potrjeno.`,
         payload.parcelLabel
           ? `Obravnavana nepremičnina: ${escapeHtml(payload.parcelLabel)}.`
           : "Vaš dostop do paketov je aktiven.",
@@ -433,42 +557,51 @@ export function renderEmailTemplate(
 
     case "order_sepa_instructions": {
       const amount = formatEurCentsSl(payload.amountEurCents)
-      const subject = `Navodila za SEPA plačilo (sklic ${payload.referenceSi00}) — geopodatki.si`
+      const orderRef = formatShortOrderId(payload.orderId)
+      const subject = `Predračun in SEPA navodila ${orderRef} — geopodatki.si`
       const text = [
         "Spoštovani,",
-        `za vaše naročilo ${payload.orderId} smo pripravili predračun za SEPA nakazilo (UPN).`,
+        `za naročilo ${orderRef} smo pripravili predračun za SEPA nakazilo na račun podjetja.`,
         `Prejemnik: ${payload.recipientName}`,
         `IBAN: ${payload.iban} (BIC: ${payload.bic})`,
         `Znesek: ${amount}`,
         `Sklic: ${payload.referenceSi00}`,
         `Rok plačila (15 dni, Europe/Ljubljana): ${payload.dueDateSl}`,
-        `EPC QR koda (besedilo):\n${payload.epcQrPayload}`,
+        "Predračun in plačilno QR kodo najdete v priponkah tega sporočila.",
         NON_VAT_FOOTER_SL,
       ].join("\n\n")
-      const html = wrapHtmlEmail(subject, [
-        "Spoštovani,",
-        `Za vaše naročilo <strong>${escapeHtml(payload.orderId)}</strong> smo pripravili navodila za SEPA plačilo (UPN):`,
-        `Prejemnik: <strong>${escapeHtml(payload.recipientName)}</strong><br>IBAN: <strong>${escapeHtml(payload.iban)}</strong> (BIC: ${escapeHtml(payload.bic)})<br>Znesek: <strong>${amount}</strong><br>Sklic: <strong>${escapeHtml(payload.referenceSi00)}</strong><br>Rok plačila: <strong>${escapeHtml(payload.dueDateSl)}</strong>`,
-        `EPC QR vsebina:<br><code style="font-size:11px;word-break:break-all;">${escapeHtml(payload.epcQrPayload)}</code>`,
-        NON_VAT_FOOTER_SL,
-      ])
+      const html = wrapHtmlEmail(
+        subject,
+        [
+          "Spoštovani,",
+          `Za naročilo <strong>${orderRef}</strong> smo pripravili predračun za SEPA nakazilo na račun podjetja.`,
+          `Prejemnik: <strong>${escapeHtml(payload.recipientName)}</strong><br>IBAN: <strong>${escapeHtml(payload.iban)}</strong> (BIC: ${escapeHtml(payload.bic)})<br>Znesek: <strong>${amount}</strong><br>Sklic: <strong>${escapeHtml(payload.referenceSi00)}</strong><br>Rok plačila: <strong>${escapeHtml(payload.dueDateSl)}</strong>`,
+          payload.epcQrCid
+            ? `<img src="cid:${escapeHtml(payload.epcQrCid)}" alt="EPC QR plačilna koda" width="160" height="160" style="display:block;margin:8px 0;border:1px solid #E5DEDA;border-radius:8px;">`
+            : "",
+          "Predračun in plačilno QR kodo najdete tudi v priponkah tega sporočila.",
+          NON_VAT_FOOTER_SL,
+        ],
+        { preheader: `Znesek ${amount} · Sklic ${payload.referenceSi00}` }
+      )
 
       return { subject, text, html }
     }
 
     case "order_sepa_reminder_day3": {
       const amount = formatEurCentsSl(payload.amountEurCents)
-      const subject = `Opomnik za SEPA plačilo (sklic ${payload.referenceSi00}) — geopodatki.si`
+      const orderRef = formatShortOrderId(payload.orderId)
+      const subject = `Opomnik za SEPA plačilo ${orderRef} — geopodatki.si`
       const text = [
         "Spoštovani,",
-        `prijazno vas opominjamo na odprti predračun za naročilo ${payload.orderId} v znesku ${amount}.`,
+        `prijazno vas opominjamo na odprti predračun za naročilo ${orderRef} v znesku ${amount}.`,
         `IBAN: ${payload.iban} · Sklic: ${payload.referenceSi00} · Rok plačila: ${payload.dueDateSl}.`,
         "Če ste plačilo že izvedli, to sporočilo prezrite.",
         NON_VAT_FOOTER_SL,
       ].join("\n\n")
       const html = wrapHtmlEmail(subject, [
         "Spoštovani,",
-        `Prijazno vas opominjamo na odprti SEPA predračun za naročilo <strong>${escapeHtml(payload.orderId)}</strong> v znesku <strong>${amount}</strong>.`,
+        `Prijazno vas opominjamo na odprti SEPA predračun za naročilo <strong>${orderRef}</strong> v znesku <strong>${amount}</strong>.`,
         `IBAN: <strong>${escapeHtml(payload.iban)}</strong> · Sklic: <strong>${escapeHtml(payload.referenceSi00)}</strong> · Rok plačila: <strong>${escapeHtml(payload.dueDateSl)}</strong>`,
         "Če ste plačilo že izvedli, to sporočilo prezrite.",
         NON_VAT_FOOTER_SL,
@@ -479,10 +612,11 @@ export function renderEmailTemplate(
 
     case "order_sepa_paid": {
       const amount = formatEurCentsSl(payload.amountEurCents)
-      const subject = `SEPA plačilo prejeto (${payload.orderId.slice(0, 8)}) — geopodatki.si`
+      const orderRef = formatShortOrderId(payload.orderId)
+      const subject = `SEPA plačilo prejeto ${orderRef} — geopodatki.si`
       const text = [
         "Spoštovani,",
-        `potrjujemo prejem vašega SEPA plačila v znesku ${amount} za naročilo ${payload.orderId}.`,
+        `potrjujemo prejem vašega SEPA plačila v znesku ${amount} za naročilo ${orderRef}.`,
         payload.referenceSi00 ? `Sklic plačila: ${payload.referenceSi00}.` : "",
         `Do vaših dokumentov dostopate na: ${payload.accountUrl}`,
         NON_VAT_FOOTER_SL,
@@ -491,7 +625,7 @@ export function renderEmailTemplate(
         .join("\n\n")
       const html = wrapHtmlEmail(subject, [
         "Spoštovani,",
-        `Potrjujemo prejem vašega SEPA plačila v znesku <strong>${amount}</strong> za naročilo <strong>${escapeHtml(payload.orderId)}</strong>.`,
+        `Potrjujemo prejem vašega SEPA plačila v znesku <strong>${amount}</strong> za naročilo <strong>${orderRef}</strong>.`,
         ...(payload.referenceSi00
           ? [
               `Sklic plačila: <strong>${escapeHtml(payload.referenceSi00)}</strong>`,
@@ -506,10 +640,11 @@ export function renderEmailTemplate(
 
     case "invoice_minimax_issued": {
       const amount = formatEurCentsSl(payload.amountEurCents)
+      const orderRef = formatShortOrderId(payload.orderId)
       const subject = `Izdani račun št. ${payload.invoiceNumber} — geopodatki.si`
       const text = [
         "Spoštovani,",
-        `za vaše naročilo ${payload.orderId} v znesku ${amount} smo izdali račun št. ${payload.invoiceNumber}.`,
+        `za naročilo ${orderRef} v znesku ${amount} smo izdali račun št. ${payload.invoiceNumber}.`,
         payload.eorCode ? `Oznaka EOR: ${payload.eorCode}` : "",
         `Račun lahko pregledate in prenesete na varni povezavi (veljavna 7 dni): ${payload.invoiceUrl}`,
         NON_VAT_FOOTER_SL,
@@ -518,7 +653,7 @@ export function renderEmailTemplate(
         .join("\n\n")
       const html = wrapHtmlEmail(subject, [
         "Spoštovani,",
-        `Za vaše naročilo <strong>${escapeHtml(payload.orderId)}</strong> v znesku <strong>${amount}</strong> smo izdali račun št. <strong>${escapeHtml(payload.invoiceNumber)}</strong>.`,
+        `Za naročilo <strong>${orderRef}</strong> v znesku <strong>${amount}</strong> smo izdali račun št. <strong>${escapeHtml(payload.invoiceNumber)}</strong>.`,
         ...(payload.eorCode
           ? [`EOR potrdilo: <code>${escapeHtml(payload.eorCode)}</code>`]
           : []),
@@ -531,10 +666,11 @@ export function renderEmailTemplate(
 
     case "order_refunded": {
       const amount = formatEurCentsSl(payload.amountEurCents)
-      const subject = `Potrdilo vračila kupnine (${payload.orderId.slice(0, 8)}) — geopodatki.si`
+      const orderRef = formatShortOrderId(payload.orderId)
+      const subject = `Potrdilo vračila kupnine ${orderRef} — geopodatki.si`
       const text = [
         "Spoštovani,",
-        `potrjujemo vračilo zneska ${amount} za naročilo ${payload.orderId}.`,
+        `potrjujemo vračilo zneska ${amount} za naročilo ${orderRef}.`,
         payload.reasonSl ? `Razlog: ${payload.reasonSl}` : "",
         "Sredstva bodo vidna na vašem plačilnem sredstvu v 3–5 delovnih dneh.",
         NON_VAT_FOOTER_SL,
@@ -543,7 +679,7 @@ export function renderEmailTemplate(
         .join("\n\n")
       const html = wrapHtmlEmail(subject, [
         "Spoštovani,",
-        `Potrjujemo vračilo zneska <strong>${amount}</strong> za naročilo <strong>${escapeHtml(payload.orderId)}</strong>.`,
+        `Potrjujemo vračilo zneska <strong>${amount}</strong> za naročilo <strong>${orderRef}</strong>.`,
         ...(payload.reasonSl
           ? [`Razlog: ${escapeHtml(payload.reasonSl)}`]
           : []),
@@ -560,14 +696,14 @@ export function renderEmailTemplate(
       const text = [
         "Spoštovani,",
         `vaša poslovna naročnina ${payload.tierLabelSl} (${amount}) je aktivirana.`,
-        `Mesečna kvota kreditov: ${String(payload.monthlyCredits)} poročil (brez prenosa v naslednji mesec).`,
+        `Mesečna kvota vpogledov: ${formatVpogledCountSI(payload.monthlyCredits)} (brez prenosa v naslednji mesec).`,
         `Naročnino in prenose upravljate v portalu: ${payload.accountUrl}`,
         NON_VAT_FOOTER_SL,
       ].join("\n\n")
       const html = wrapHtmlEmail(subject, [
         "Spoštovani,",
         `Vaša poslovna naročnina <strong>${escapeHtml(payload.tierLabelSl)}</strong> (${amount}) je aktivirana.`,
-        `Mesečna kvota kreditov: <strong>${String(payload.monthlyCredits)} poročil</strong> (mesečna osvežitev, brez prenosa neporabljenih kreditov).`,
+        `Mesečna kvota: <strong>${formatVpogledCountSI(payload.monthlyCredits)}</strong> (mesečna osvežitev, brez prenosa neporabljenih vpogledov).`,
         ctaButtonHtml(payload.accountUrl, "Odprite poslovni račun"),
         NON_VAT_FOOTER_SL,
       ])
@@ -578,6 +714,7 @@ export function renderEmailTemplate(
     case "subscription_dunning": {
       const amount = formatEurCentsSl(payload.amountEurCents)
       const ts = payload.timestampSl ?? formatLjubljanaDateTime()
+      const orderRef = formatShortOrderId(payload.orderId)
       const stageTitles: Record<1 | 2 | 3, string> = {
         1: "Neuspešna bremenitev naročnine — prvi opomnik",
         2: "Drugi opomnik pred začasno omejitvijo dostopa",
@@ -586,13 +723,13 @@ export function renderEmailTemplate(
       const subject = `${stageTitles[payload.stage]} — geopodatki.si`
       const text = [
         "Spoštovani,",
-        `ob ${ts} (Europe/Ljubljana) bremenitev vaše naročnine (${payload.orderId}) v znesku ${amount} ni uspela (opomnik ${String(payload.stage)}/3).`,
+        `ob ${ts} (Europe/Ljubljana) bremenitev vaše naročnine (${orderRef}) v znesku ${amount} ni uspela (opomnik ${String(payload.stage)}/3).`,
         `Prosimo, posodobite plačilno sredstvo na povezavi: ${payload.billingPortalUrl}`,
         NON_VAT_FOOTER_SL,
       ].join("\n\n")
       const html = wrapHtmlEmail(subject, [
         "Spoštovani,",
-        `Ob ${escapeHtml(ts)} (Europe/Ljubljana) bremenitev vaše naročnine (<strong>${escapeHtml(payload.orderId)}</strong>) v znesku <strong>${amount}</strong> ni uspela (opomnik ${String(payload.stage)}/3).`,
+        `Ob ${escapeHtml(ts)} (Europe/Ljubljana) bremenitev vaše naročnine (<strong>${orderRef}</strong>) v znesku <strong>${amount}</strong> ni uspela (opomnik ${String(payload.stage)}/3).`,
         ctaButtonHtml(payload.billingPortalUrl, "Posodobite plačilno sredstvo"),
         NON_VAT_FOOTER_SL,
       ])
@@ -636,7 +773,7 @@ export function renderEmailTemplate(
             `Tema: ${escapeHtml(payload.topic)}`,
             escapeHtml(payload.messagePreview),
           ],
-          false
+          { includeVatFooter: false }
         )
 
         return { subject, text, html }
@@ -654,7 +791,7 @@ export function renderEmailTemplate(
           `Zahvaljujemo se vam za vaše sporočilo glede teme <strong>${escapeHtml(payload.topic)}</strong>. Odgovorili vam bomo v najkrajšem možnem času.`,
           "Lep pozdrav,<br>Ekipa geopodatki.si",
         ],
-        false
+        { includeVatFooter: false }
       )
 
       return { subject, text, html }
@@ -685,7 +822,7 @@ export function renderEmailTemplate(
             : []),
           escapeHtml(payload.messagePreview),
         ],
-        false
+        { includeVatFooter: false }
       )
 
       return { subject, text, html }
@@ -714,7 +851,7 @@ export function renderEmailTemplate(
               `Prejeli smo vašo prijavo za partnersko sodelovanje (<strong>${escapeHtml(payload.companyName)}</strong>).`,
               "Naša ekipa bo pregledala vaše podatke in se vam oglasila v 1–2 delovnih dneh.",
             ],
-        false
+        { includeVatFooter: false }
       )
 
       return { subject, text, html }
@@ -734,7 +871,7 @@ export function renderEmailTemplate(
           `Potrjujemo, da smo dne <strong>${escapeHtml(payload.deletedAtSl)}</strong> trajno izbrisali vaš uporabniški račun (${escapeHtml(payload.email)}) ter povezane osebne podatke v skladu s 17. členom GDPR.`,
           "Računovodske listine se hranijo skladno z zakonskimi roki.",
         ],
-        false
+        { includeVatFooter: false }
       )
 
       return { subject, text, html }
@@ -742,11 +879,14 @@ export function renderEmailTemplate(
 
     case "admin_ops_alert": {
       const ts = payload.timestampSl ?? formatLjubljanaDateTime()
+      const orderRef = payload.orderId
+        ? formatShortOrderId(payload.orderId)
+        : null
       const subject = `[OPS ALERT] ${payload.titleSl} — geopodatki.si`
       const text = [
         `Vrsta alarma: ${payload.alertKind}`,
         `Čas (Europe/Ljubljana): ${ts}`,
-        payload.orderId ? `Naročilo: ${payload.orderId}` : "",
+        orderRef ? `Naročilo: ${orderRef}` : "",
         payload.detailsSl,
       ]
         .filter(Boolean)
@@ -755,13 +895,81 @@ export function renderEmailTemplate(
         subject,
         [
           `Vrsta alarma: <code>${escapeHtml(payload.alertKind)}</code> · Čas: ${escapeHtml(ts)}`,
-          ...(payload.orderId
-            ? [`Naročilo: <strong>${escapeHtml(payload.orderId)}</strong>`]
-            : []),
+          ...(orderRef ? [`Naročilo: <strong>${orderRef}</strong>`] : []),
           escapeHtml(payload.detailsSl),
         ],
-        false
+        { includeVatFooter: false }
       )
+
+      return { subject, text, html }
+    }
+
+    case "order_expired": {
+      const amount = formatEurCentsSl(payload.amountEurCents)
+      const orderRef = formatShortOrderId(payload.orderId)
+      const subject = `Predračun je potekel ${orderRef} — geopodatki.si`
+      const text = [
+        "Spoštovani,",
+        `predračun v znesku ${amount} za naročilo ${orderRef} je potekel.`,
+        "Če naročilo še vedno želite dokončati, pripravite novo naročilo na geopodatki.si.",
+        `Novo naročilo: ${payload.orderUrl}`,
+        NON_VAT_FOOTER_SL,
+      ].join("\n\n")
+      const html = wrapHtmlEmail(subject, [
+        "Spoštovani,",
+        `Predračun v znesku <strong>${amount}</strong> za naročilo <strong>${orderRef}</strong> je potekel.`,
+        "Če naročilo še vedno želite dokončati, pripravite novo naročilo.",
+        ctaButtonHtml(payload.orderUrl, "Pripravite novo naročilo"),
+        NON_VAT_FOOTER_SL,
+      ])
+
+      return { subject, text, html }
+    }
+
+    case "team_invite": {
+      const subject = `Povabilo v ekipo podjetja ${payload.companyName} — geopodatki.si`
+      const text = [
+        "Spoštovani,",
+        `${payload.invitedBySl} vas vabi v ekipo podjetja ${payload.companyName} na geopodatki.si.`,
+        `Povabilo sprejmete na povezavi: ${payload.inviteUrl}`,
+        "Če povabila niste pričakovali, to sporočilo prezrite.",
+      ].join("\n\n")
+      const html = wrapHtmlEmail(
+        subject,
+        [
+          "Spoštovani,",
+          `${escapeHtml(payload.invitedBySl)} vas vabi v ekipo podjetja <strong>${escapeHtml(payload.companyName)}</strong> na geopodatki.si.`,
+          ctaButtonHtml(payload.inviteUrl, "Sprejmite povabilo"),
+          `Povezava: ${escapeHtml(payload.inviteUrl)}`,
+        ],
+        { includeVatFooter: false }
+      )
+
+      return { subject, text, html }
+    }
+
+    case "credit_note": {
+      const amount = formatEurCentsSl(payload.amountEurCents)
+      const orderRef = formatShortOrderId(payload.orderId)
+      const subject = `Dobropis ${payload.creditNoteNumber} — geopodatki.si`
+      const text = [
+        "Spoštovani,",
+        `za naročilo ${orderRef} smo izdali dobropis št. ${payload.creditNoteNumber} v znesku ${amount}.`,
+        payload.reasonSl ? `Razlog: ${payload.reasonSl}` : "",
+        `Dobropis in zgodovino naročil najdete v svojem računu: ${payload.accountUrl}`,
+        NON_VAT_FOOTER_SL,
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+      const html = wrapHtmlEmail(subject, [
+        "Spoštovani,",
+        `Za naročilo <strong>${orderRef}</strong> smo izdali dobropis št. <strong>${escapeHtml(payload.creditNoteNumber)}</strong> v znesku <strong>${amount}</strong>.`,
+        ...(payload.reasonSl
+          ? [`Razlog: ${escapeHtml(payload.reasonSl)}`]
+          : []),
+        ctaButtonHtml(payload.accountUrl, "Odprite svoj račun"),
+        NON_VAT_FOOTER_SL,
+      ])
 
       return { subject, text, html }
     }

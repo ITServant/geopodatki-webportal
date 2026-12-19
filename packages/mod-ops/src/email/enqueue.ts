@@ -8,10 +8,19 @@ export function resolveResendSenderAddress(): string {
   )
 }
 
+export interface EmailAttachment {
+  filename: string
+  content: Uint8Array | ArrayBuffer | string
+  contentType?: string
+  /** Content-ID used for inline `<img src="cid:...">` embedding. */
+  cid?: string
+}
+
 export interface EmailSendJobPayload {
   to: string
   replyTo?: string
   templatePayload: EmailTemplatePayload
+  attachments?: EmailAttachment[]
 }
 
 export interface MinimalPgQueryClient {

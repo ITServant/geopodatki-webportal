@@ -107,15 +107,21 @@ describe("Order-paid core.job_queue handlers", () => {
     )
 
     expect(sendTransactionalEmailMock).toHaveBeenCalledTimes(1)
-    const [emailArg] = sendTransactionalEmailMock.mock.calls[0]!
+    const [emailArg, emailOpts] = sendTransactionalEmailMock.mock.calls[0]!
     expect(emailArg.to).toBe("kupec@example.si")
     expect(emailArg.templatePayload.template).toBe("order_confirmed_b2c")
     expect(emailArg.templatePayload.pdfUrl).toContain(
       "/analiza/1735/117-1?order=5519748b-0000-0000-0000-000000000001"
     )
-    expect(queries.some((q) => q.includes("SET email_sent_at = now()"))).toBe(
-      true
-    )
+    // email_sent_at is stamped strictly post-delivery (D13), never pre-send
+    expect((emailOpts as { dedupeKey?: unknown }).dedupeKey).toBeNull()
+    expect(
+      queries.some(
+        (q) =>
+          q.includes("SET email_sent_at = now()") &&
+          q.includes("email_sent_at IS NULL")
+      )
+    ).toBe(true)
 
     // Second invocation when email_sent_at is already set is an idempotent no-op
     sendTransactionalEmailMock.mockClear()
@@ -148,7 +154,7 @@ describe("Order-paid core.job_queue handlers", () => {
     expect(sendTransactionalEmailMock).not.toHaveBeenCalled()
   })
 
-  it("email.order_paid uses buyer_email_normalized and rolls back email_sent_at if delivery fails or returns skipped", async () => {
+  it("email.order_paid uses buyer_email_normalized and never stamps email_sent_at before delivery", async () => {
     const orderId = "5519748b-0000-0000-0000-000000000099"
 
     const makeSql = (queries: string[]) =>
@@ -177,7 +183,7 @@ describe("Order-paid core.job_queue handlers", () => {
         return []
       })
 
-    // 1. Skipped / noop_unconfigured -> rolls back email_sent_at = NULL
+    // 1. Skipped / noop_unconfigured -> NOT stamped (no pre-send claim, no rollback)
     const skippedQueries: string[] = []
     sendTransactionalEmailMock.mockResolvedValueOnce({
       sent: false,
@@ -196,9 +202,9 @@ describe("Order-paid core.job_queue handlers", () => {
     )
     expect(
       skippedQueries.some((q) => q.includes("SET email_sent_at = NULL"))
-    ).toBe(true)
+    ).toBe(false)
 
-    // 2. Retryable failure -> rolls back email_sent_at = NULL and throws
+    // 2. Retryable failure -> rethrows without stamping (no pre-send claim)
     sendTransactionalEmailMock.mockClear()
     const failedQueries: string[] = []
     sendTransactionalEmailMock.mockResolvedValueOnce({
@@ -223,7 +229,10 @@ describe("Order-paid core.job_queue handlers", () => {
     )
     expect(
       failedQueries.some((q) => q.includes("SET email_sent_at = NULL"))
-    ).toBe(true)
+    ).toBe(false)
+    expect(failedQueries.some((q) => q.includes("email_sent_at = now()"))).toBe(
+      false
+    )
   })
 
   it("accounting.issue_invoice upserts ops.accounting_outbox idempotently and entitlement.grant completes cleanly", async () => {
@@ -277,7 +286,7 @@ describe("Order-paid core.job_queue handlers", () => {
     ).resolves.toBeUndefined()
   })
 
-  it("email.order_paid sends order_confirmed_b2b for company orders and rolls back email_sent_at on 403 retryable error", async () => {
+  it("email.order_paid sends order_confirmed_b2b for company orders and never stamps email_sent_at on 403 retryable error", async () => {
     const orderId = "5519748b-0000-0000-0000-000000000777"
     const queries: string[] = []
     const sql = vi.fn(async (text: string) => {
@@ -338,7 +347,7 @@ describe("Order-paid core.job_queue handlers", () => {
       expect.any(Object)
     )
     expect(queries.some((q) => q.includes("SET email_sent_at = NULL"))).toBe(
-      true
+      false
     )
   })
 
