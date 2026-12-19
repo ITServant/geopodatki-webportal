@@ -5,7 +5,7 @@ export async function GET() {
   return NextResponse.json({
     openapi: "3.1.0",
     info: {
-      title: "geopodatki.si B2B & Parcel API",
+      title: "geopodatki.si B2B in Parcel API",
       version: "1.0.0",
       description: `Programski dostop do katastrskih povzetkov, analiz in izvozov DXF/GPKG (EPSG:3794). ${NON_VAT_PRICE_LABEL}`,
     },

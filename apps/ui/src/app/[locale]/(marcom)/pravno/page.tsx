@@ -22,7 +22,7 @@ const LEGAL_DOCS = [
     slug: "impressum",
     title: "Impressum in operater",
     description:
-      "Podatki o operaterju ECO VIVO d.o.o., status nezavezanca za DDV in odgovornost za prostorske prikaze.",
+      "Podatki o operaterju ECO-VIVO d.o.o., status nezavezanca za DDV in odgovornost za prostorske prikaze.",
   },
   {
     slug: "pogoji",
@@ -71,7 +71,7 @@ export default async function PravnoPage({
             Nazaj na zemljevid
           </Link>
           <span className="font-mono text-xs text-[var(--gp-ink-muted)]">
-            Operater: ECO VIVO d.o.o.
+            Operater: ECO-VIVO d.o.o.
           </span>
         </div>
 

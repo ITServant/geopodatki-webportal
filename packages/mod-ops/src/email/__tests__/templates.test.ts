@@ -229,9 +229,9 @@ describe("mod-ops transactional email templates (S56 19-template suite)", () => 
       expect(rendered.text.length).toBeGreaterThan(20)
       expect(rendered.html).toContain('lang="sl"')
       if (commercial) {
-        expect(rendered.html).toContain(
-          "Nismo zavezanci za DDV. Cena je končna."
-        )
+        // B4: ZDDV-1 boilerplate lives on attached Proforma/Invoice PDFs —
+        // email bodies are DDV-clean.
+        expect(rendered.html).not.toContain("Nismo zavezanci za DDV")
       }
       expect(combined).not.toContain("&")
       expect(combined.toLowerCase()).not.toContain("elaborat")

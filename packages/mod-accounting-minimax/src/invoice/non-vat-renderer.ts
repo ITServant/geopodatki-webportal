@@ -1,6 +1,7 @@
 import { z } from "zod"
 
-export const NON_VAT_INVOICE_CLAUSE = "Cena je končna. Nismo zavezanci za DDV."
+export const NON_VAT_INVOICE_CLAUSE =
+  "DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1."
 
 export const NonVatInvoiceLineSchema = z.object({
   sku: z.string().min(1),

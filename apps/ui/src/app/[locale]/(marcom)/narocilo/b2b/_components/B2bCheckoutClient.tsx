@@ -1,6 +1,9 @@
 "use client"
 
-import type { PriceVersionDisplay } from "@itservant/mod-ops"
+import {
+  formatShortOrderId,
+  type PriceVersionDisplay,
+} from "@itservant/mod-ops"
 import {
   ArrowRight,
   Building2,
@@ -178,9 +181,8 @@ export function B2bCheckoutClient({
           Sklenitev poslovnega paketa
         </h1>
         <p className="text-sm text-[var(--gp-ink-muted)]">
-          Vnesite podatke podjetja in izberite način plačila. Dostop do portala{" "}
-          <span className="font-mono">/racun</span> uredimo samodejno brez
-          gesla.
+          Vnesite podatke podjetja in izberite način plačila. Vstop v vaš račun
+          uredimo samodejno brez gesla.
         </p>
       </div>
 
@@ -411,7 +413,8 @@ export function B2bCheckoutClient({
               <div className="space-y-2 rounded-xl border border-[var(--gp-status-ok)]/40 bg-[var(--gp-bg)] p-4 text-xs">
                 <p className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--gp-ink)]">
                   <CheckCircle2 className="h-4 w-4 text-[var(--gp-status-ok)]" />
-                  SEPA predračun izdan ({sepaResult.orderId.slice(0, 8)})
+                  SEPA predračun izdan ({formatShortOrderId(sepaResult.orderId)}
+                  )
                 </p>
                 <div className="grid gap-1 text-[var(--gp-ink-muted)]">
                   <p>
@@ -444,7 +447,7 @@ export function B2bCheckoutClient({
                 {sepaResult.magicLinkSent ? (
                   <p className="pt-1 font-medium text-[var(--gp-accent)]">
                     Na naslov {workEmail} smo poslali tudi povezavo za enoklikno
-                    prijavo v /racun.
+                    prijavo v vaš račun.
                   </p>
                 ) : null}
               </div>
@@ -542,11 +545,11 @@ export function B2bCheckoutClient({
           <div className="space-y-2 rounded-xl bg-[var(--gp-surface-muted)] p-3.5 text-xs text-[var(--gp-ink-muted)]">
             <p className="flex items-center gap-2 font-medium text-[var(--gp-ink)]">
               <Building2 className="h-4 w-4 text-[var(--gp-accent)]" />
-              FURS & VIES samodejno preverjanje
+              FURS in VIES samodejno preverjanje
             </p>
             <p className="flex items-center gap-2 font-medium text-[var(--gp-ink)]">
               <ShieldCheck className="h-4 w-4 text-[var(--gp-status-ok)]" />
-              Varen vstop v /racun brez gesla
+              Varen vstop v vaš račun brez gesla
             </p>
           </div>
         </aside>

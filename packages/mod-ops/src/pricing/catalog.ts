@@ -15,7 +15,8 @@ export interface PriceVersionDisplay {
   priceVersionId?: string
 }
 
-export const NON_VAT_PRICE_LABEL = "Cena je končna. Nismo zavezanci za DDV."
+export const NON_VAT_PRICE_LABEL =
+  "Cene so končne. Nismo zavezanci za DDV (1. odst. 94. člena ZDDV-1)."
 
 export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
   {
@@ -158,7 +159,7 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     vatRate: null,
     billingPeriod: "monthly",
     featuresSl: [
-      "7 kreditov / celotnih paketov na mesec (PDF, DXF in GPKG)",
+      "7 vpogledov / celotnih paketov na mesec (PDF, DXF in GPKG)",
       "60 DXF izvozov/mes (nad kvoto 0,60 €/DXF)",
       "1 uporabnik, API 1 000 zahtev/mes",
       "Dokup paketa nad kvoto: 19,00 € / paket",
@@ -177,7 +178,7 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     highlightBadgeSl: "Najbolj priljubljeno",
     featuresSl: [
       "Vse iz paketa Pro, plus:",
-      "25 kreditov / celotnih paketov na mesec (vključno z globinskim OPN)",
+      "25 vpogledov / celotnih paketov na mesec (vključno z globinskim OPN)",
       "200 DXF izvozov/mes (nad kvoto 0,60 €/DXF)",
       "Lasten logotip na PDF poročilih, 3 uporabniki, API 5 000/mes",
       "Dokup paketa nad kvoto: 14,00 € / paket",
@@ -194,7 +195,7 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     billingPeriod: "monthly",
     featuresSl: [
       "Vse iz paketa Pro+, plus:",
-      "70 kreditov / celotnih paketov na mesec (vključno z globinskim OPN)",
+      "70 vpogledov / celotnih paketov na mesec (vključno z globinskim OPN)",
       "500 DXF izvozov/mes (nad kvoto 0,60 €/DXF)",
       "Bela oznaka (white-label), 5 uporabnikov, API 20 000/mes",
       "Dokup paketa nad kvoto: 9,00 € / paket",

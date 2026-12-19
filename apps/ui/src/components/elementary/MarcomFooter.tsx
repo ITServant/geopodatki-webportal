@@ -6,7 +6,7 @@ const REGISTRY_LINKS = [
   { href: "/pravno/viri#mnvp-pis", label: "MNVP (PIS, NRP, OPN / OPPN)" },
   {
     href: "/pravno/viri#drsv-geozs",
-    label: "DRSV & ARSO (vode, narava, hrup)",
+    label: "DRSV in ARSO (vode, narava, hrup)",
   },
   {
     href: "/pravno/viri#mk-evrd",
@@ -14,11 +14,11 @@ const REGISTRY_LINKS = [
   },
   {
     href: "/pravno/viri#mkgp-gerk",
-    label: "MKGP & ZGS (GERK, boniteta, gozdovi)",
+    label: "MKGP in ZGS (GERK, boniteta, gozdovi)",
   },
   {
     href: "/pravno/viri#mope-drsi-pvgis",
-    label: "MOPE, DRSI / DARS & EU JRC (EIz, ceste, PVGIS)",
+    label: "MOPE, DRSI / DARS in EU JRC (EIz, ceste, PVGIS)",
   },
 ] as const
 

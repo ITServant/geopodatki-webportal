@@ -1,6 +1,7 @@
 "use client"
 
 import { PRIMER_PRIKAZA_PARCELS } from "@itservant/mod-cadastre"
+import { formatParcelCountSI } from "@itservant/mod-ops"
 import { EyeOff, GitCompare, Layers, Star, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
@@ -377,7 +378,7 @@ export function MojeParceleClient() {
         {merged.length >= 2 ? (
           <section className="rounded-2xl border border-[var(--gp-accent)] bg-[var(--gp-surface)] p-5">
             <h2 className="text-base font-bold">
-              Združena gradbena parcela ({merged.length} parcel)
+              Združena gradbena parcela ({formatParcelCountSI(merged.length)})
             </h2>
             <p className="gp-num mt-1 text-sm text-[var(--gp-ink-muted)]">
               Skupna uradna površina: {formatAreaM2(mergedTotalArea)}

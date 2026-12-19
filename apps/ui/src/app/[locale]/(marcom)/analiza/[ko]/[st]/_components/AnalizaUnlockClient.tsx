@@ -1,6 +1,6 @@
 "use client"
 
-import { NON_VAT_PRICE_LABEL } from "@itservant/mod-ops"
+import { formatShortOrderId, NON_VAT_PRICE_LABEL } from "@itservant/mod-ops"
 import {
   ArrowRight,
   Building2,
@@ -551,13 +551,13 @@ export function AnalizaUnlockClient({
               }`}
             >
               <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
-              UPN / bančno nakazilo
+              SEPA nakazilo na račun podjetja
             </button>
           </div>
           <p className="text-[11px] leading-relaxed text-[var(--gp-ink-muted)]">
             {paymentMethod === "card"
               ? "Kartično plačilo (Stripe): takojšen odklep poročila in CAD datotek."
-              : "UPN / bančno nakazilo: po oddaji prejmete UPN nalog s QR kodo; dostop se odklene po knjiženju plačila."}
+              : "SEPA nakazilo na račun podjetja: po oddaji prejmete predračun s QR kodo za plačilo; dostop se odklene po knjiženju plačila."}
           </p>
           {isDeltaUpgradeEligible && existingSingleOrder ? (
             <div className="rounded-xl border border-[var(--gp-status-ok)]/40 bg-[var(--gp-bg)] px-3 py-2 text-xs text-[var(--gp-ink)]">
@@ -627,12 +627,13 @@ export function AnalizaUnlockClient({
           {checkoutResult ? (
             <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs text-[var(--gp-ink)]">
               <p className="font-semibold">
-                Naročilo ustvarjeno ({checkoutResult.orderId.slice(0, 8)})
+                Naročilo ustvarjeno (
+                {formatShortOrderId(checkoutResult.orderId)})
               </p>
               {checkoutResult.upn ? (
                 <p className="mt-1 text-[var(--gp-ink-muted)]">
-                  Referenca UPN: {checkoutResult.upn.reference} · Rok:{" "}
-                  {checkoutResult.upn.termDays} dni · Prejemnik: ECO VIVO d.o.o.
+                  Sklic: {checkoutResult.upn.reference} · Rok plačila:{" "}
+                  {checkoutResult.upn.termDays} dni · Prejemnik: ECO-VIVO d.o.o.
                 </p>
               ) : (
                 <p className="mt-1 text-[var(--gp-ink-muted)]">

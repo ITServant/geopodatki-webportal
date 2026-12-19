@@ -1,6 +1,6 @@
 "use client"
 
-import { NON_VAT_PRICE_LABEL } from "@itservant/mod-ops"
+import { formatShortOrderId, formatVpogledCountSI } from "@itservant/mod-ops"
 import {
   Building2,
   Check,
@@ -1173,8 +1173,8 @@ export function RacunClient({
                       Aktivni paket: {activePlan.nameSl}
                     </span>
                     <span className="gp-num text-xs text-[var(--gp-ink-muted)]">
-                      Porabljeno: {String(activePlan.monthlyUsed)} /{" "}
-                      {String(activePlan.monthlyLimit)} paketov
+                      Porabljeno: {formatVpogledCountSI(activePlan.monthlyUsed)}{" "}
+                      / {formatVpogledCountSI(activePlan.monthlyLimit)}
                     </span>
                   </div>
                   <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--gp-surface-muted)]">
@@ -1330,8 +1330,7 @@ export function RacunClient({
                     Znesek za plačilo:{" "}
                     <strong className="gp-num text-[var(--gp-ink)]">
                       {formatEur(effectivePlanPrice)}
-                    </strong>{" "}
-                    · {NON_VAT_PRICE_LABEL}
+                    </strong>
                   </p>
 
                   <div className="flex flex-wrap gap-2">
@@ -1402,7 +1401,7 @@ export function RacunClient({
                       href="/analiza/1735/118"
                       className="font-medium text-[var(--gp-accent)] underline"
                     >
-                      /analiza/1735/118
+                      primeru analize parcele
                     </Link>
                     .
                   </div>
@@ -1434,8 +1433,8 @@ export function RacunClient({
                                   {order.invoiceNumber
                                     ? `Račun ${order.invoiceNumber}`
                                     : isProforma && isUnpaid
-                                      ? `Predračun ${order.orderId.slice(0, 8)}`
-                                      : `Naročilo ${order.orderId.slice(0, 8)}`}
+                                      ? `Predračun ${formatShortOrderId(order.orderId)}`
+                                      : `Naročilo ${formatShortOrderId(order.orderId)}`}
                                 </p>
                                 {order.amountEur !== null &&
                                 order.amountEur !== undefined ? (
@@ -1449,7 +1448,7 @@ export function RacunClient({
                                       className="h-3 w-3"
                                       aria-hidden="true"
                                     />
-                                    ZDDV-1 zaklenjeno
+                                    Račun zaklenjen
                                   </span>
                                 ) : null}
                                 {order.isTestMode ? (

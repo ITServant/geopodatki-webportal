@@ -210,8 +210,6 @@ export type EmailTemplatePayload =
       timestampSl?: string | null
     }
 
-const NON_VAT_FOOTER_SL = "Nismo zavezanci za DDV. Cena je končna."
-
 export function formatLjubljanaDateTime(date: Date = new Date()): string {
   const fmt = new Intl.DateTimeFormat("sl-SI", {
     timeZone: "Europe/Ljubljana",
@@ -350,7 +348,7 @@ function ctaButtonHtml(href: string, label: string): string {
 function wrapHtmlEmail(
   title: string,
   bodyParagraphs: string[],
-  options?: { includeVatFooter?: boolean; preheader?: string }
+  options?: { preheader?: string }
 ): string {
   const body = bodyParagraphs
     .filter((p) => p !== "")
@@ -359,7 +357,6 @@ function wrapHtmlEmail(
         `<p style="margin:0 0 12px;line-height:1.55;color:#0F172A;">${p}</p>`
     )
     .join("")
-  const includeVatFooter = options?.includeVatFooter ?? true
   const preheader = options?.preheader
     ? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">${escapeHtml(options.preheader)}</div>`
     : ""
@@ -381,7 +378,7 @@ function wrapHtmlEmail(
     body,
     "</div>",
     '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;"><tr><td style="padding:16px 4px 0;">',
-    `<p style="margin:0;font-size:12px;color:#5A6570;line-height:1.6;">geopodatki.si · ECO-VIVO d.o.o.${includeVatFooter ? ` · ${NON_VAT_FOOTER_SL}` : ""}</p>`,
+    `<p style="margin:0;font-size:12px;color:#5A6570;line-height:1.6;">geopodatki.si · ECO-VIVO d.o.o.</p>`,
     "</td></tr></table>",
     "</td></tr></table>",
     "</div>",
@@ -412,7 +409,7 @@ export function renderEmailTemplate(
           ctaButtonHtml(payload.magicLinkUrl, "Prijavite se v račun"),
           `<span style="font-size:12px;color:#5a6570;">Povezava: ${escapeHtml(payload.magicLinkUrl)}</span>`,
         ],
-        { includeVatFooter: false }
+        undefined
       )
 
       return { subject, text, html }
@@ -433,7 +430,7 @@ export function renderEmailTemplate(
           ctaButtonHtml(payload.magicLinkUrl, "Odprite nadzorno ploščo"),
           `<span style="font-size:12px;color:#5a6570;">Povezava: ${escapeHtml(payload.magicLinkUrl)}</span>`,
         ],
-        { includeVatFooter: false }
+        undefined
       )
 
       return { subject, text, html }
@@ -457,7 +454,7 @@ export function renderEmailTemplate(
           ctaButtonHtml(payload.inviteUrl, "Odprite račun in se prijavite"),
           `<span style="font-size:12px;color:#5a6570;">Če povezave ne morete klikniti, jo kopirajte v brskalnik: ${escapeHtml(payload.inviteUrl)}</span>`,
         ],
-        { includeVatFooter: false }
+        undefined
       )
 
       return { subject, text, html }
@@ -479,7 +476,6 @@ export function renderEmailTemplate(
         payload.gpkgUrl
           ? `Prenos paketa GeoPackage GPKG: ${payload.gpkgUrl}`
           : "",
-        NON_VAT_FOOTER_SL,
       ]
         .filter(Boolean)
         .join("\n\n")
@@ -506,7 +502,6 @@ export function renderEmailTemplate(
           `Paket GeoPackage GPKG: <a href="${escapeHtml(payload.gpkgUrl)}">${escapeHtml(payload.gpkgUrl)}</a>`
         )
       }
-      htmlParagraphs.push(NON_VAT_FOOTER_SL)
 
       return { subject, text, html: wrapHtmlEmail(subject, htmlParagraphs) }
     }
@@ -526,7 +521,6 @@ export function renderEmailTemplate(
         payload.gpkgUrl
           ? `Prenos paketa GeoPackage GPKG: ${payload.gpkgUrl}`
           : "",
-        NON_VAT_FOOTER_SL,
       ]
         .filter(Boolean)
         .join("\n\n")
@@ -549,7 +543,6 @@ export function renderEmailTemplate(
               `Paket GeoPackage GPKG: <a href="${escapeHtml(payload.gpkgUrl)}">${escapeHtml(payload.gpkgUrl)}</a>`,
             ]
           : []),
-        NON_VAT_FOOTER_SL,
       ]
 
       return { subject, text, html: wrapHtmlEmail(subject, htmlParagraphs) }
@@ -568,7 +561,6 @@ export function renderEmailTemplate(
         `Sklic: ${payload.referenceSi00}`,
         `Rok plačila (15 dni, Europe/Ljubljana): ${payload.dueDateSl}`,
         "Predračun in plačilno QR kodo najdete v priponkah tega sporočila.",
-        NON_VAT_FOOTER_SL,
       ].join("\n\n")
       const html = wrapHtmlEmail(
         subject,
@@ -580,7 +572,6 @@ export function renderEmailTemplate(
             ? `<img src="cid:${escapeHtml(payload.epcQrCid)}" alt="EPC QR plačilna koda" width="160" height="160" style="display:block;margin:8px 0;border:1px solid #E5DEDA;border-radius:8px;">`
             : "",
           "Predračun in plačilno QR kodo najdete tudi v priponkah tega sporočila.",
-          NON_VAT_FOOTER_SL,
         ],
         { preheader: `Znesek ${amount} · Sklic ${payload.referenceSi00}` }
       )
@@ -597,14 +588,12 @@ export function renderEmailTemplate(
         `prijazno vas opominjamo na odprti predračun za naročilo ${orderRef} v znesku ${amount}.`,
         `IBAN: ${payload.iban} · Sklic: ${payload.referenceSi00} · Rok plačila: ${payload.dueDateSl}.`,
         "Če ste plačilo že izvedli, to sporočilo prezrite.",
-        NON_VAT_FOOTER_SL,
       ].join("\n\n")
       const html = wrapHtmlEmail(subject, [
         "Spoštovani,",
         `Prijazno vas opominjamo na odprti SEPA predračun za naročilo <strong>${orderRef}</strong> v znesku <strong>${amount}</strong>.`,
         `IBAN: <strong>${escapeHtml(payload.iban)}</strong> · Sklic: <strong>${escapeHtml(payload.referenceSi00)}</strong> · Rok plačila: <strong>${escapeHtml(payload.dueDateSl)}</strong>`,
         "Če ste plačilo že izvedli, to sporočilo prezrite.",
-        NON_VAT_FOOTER_SL,
       ])
 
       return { subject, text, html }
@@ -619,7 +608,6 @@ export function renderEmailTemplate(
         `potrjujemo prejem vašega SEPA plačila v znesku ${amount} za naročilo ${orderRef}.`,
         payload.referenceSi00 ? `Sklic plačila: ${payload.referenceSi00}.` : "",
         `Do vaših dokumentov dostopate na: ${payload.accountUrl}`,
-        NON_VAT_FOOTER_SL,
       ]
         .filter(Boolean)
         .join("\n\n")
@@ -632,7 +620,6 @@ export function renderEmailTemplate(
             ]
           : []),
         ctaButtonHtml(payload.accountUrl, "Odprite svoj račun"),
-        NON_VAT_FOOTER_SL,
       ])
 
       return { subject, text, html }
@@ -647,7 +634,6 @@ export function renderEmailTemplate(
         `za naročilo ${orderRef} v znesku ${amount} smo izdali račun št. ${payload.invoiceNumber}.`,
         payload.eorCode ? `Oznaka EOR: ${payload.eorCode}` : "",
         `Račun lahko pregledate in prenesete na varni povezavi (veljavna 7 dni): ${payload.invoiceUrl}`,
-        NON_VAT_FOOTER_SL,
       ]
         .filter(Boolean)
         .join("\n\n")
@@ -658,7 +644,6 @@ export function renderEmailTemplate(
           ? [`EOR potrdilo: <code>${escapeHtml(payload.eorCode)}</code>`]
           : []),
         ctaButtonHtml(payload.invoiceUrl, "Odprite in prenesite račun"),
-        NON_VAT_FOOTER_SL,
       ])
 
       return { subject, text, html }
@@ -673,7 +658,6 @@ export function renderEmailTemplate(
         `potrjujemo vračilo zneska ${amount} za naročilo ${orderRef}.`,
         payload.reasonSl ? `Razlog: ${payload.reasonSl}` : "",
         "Sredstva bodo vidna na vašem plačilnem sredstvu v 3–5 delovnih dneh.",
-        NON_VAT_FOOTER_SL,
       ]
         .filter(Boolean)
         .join("\n\n")
@@ -684,7 +668,6 @@ export function renderEmailTemplate(
           ? [`Razlog: ${escapeHtml(payload.reasonSl)}`]
           : []),
         "Sredstva bodo vidna na vašem plačilnem sredstvu v 3–5 delovnih dneh.",
-        NON_VAT_FOOTER_SL,
       ])
 
       return { subject, text, html }
@@ -698,14 +681,12 @@ export function renderEmailTemplate(
         `vaša poslovna naročnina ${payload.tierLabelSl} (${amount}) je aktivirana.`,
         `Mesečna kvota vpogledov: ${formatVpogledCountSI(payload.monthlyCredits)} (brez prenosa v naslednji mesec).`,
         `Naročnino in prenose upravljate v portalu: ${payload.accountUrl}`,
-        NON_VAT_FOOTER_SL,
       ].join("\n\n")
       const html = wrapHtmlEmail(subject, [
         "Spoštovani,",
         `Vaša poslovna naročnina <strong>${escapeHtml(payload.tierLabelSl)}</strong> (${amount}) je aktivirana.`,
         `Mesečna kvota: <strong>${formatVpogledCountSI(payload.monthlyCredits)}</strong> (mesečna osvežitev, brez prenosa neporabljenih vpogledov).`,
         ctaButtonHtml(payload.accountUrl, "Odprite poslovni račun"),
-        NON_VAT_FOOTER_SL,
       ])
 
       return { subject, text, html }
@@ -725,13 +706,11 @@ export function renderEmailTemplate(
         "Spoštovani,",
         `ob ${ts} (Europe/Ljubljana) bremenitev vaše naročnine (${orderRef}) v znesku ${amount} ni uspela (opomnik ${String(payload.stage)}/3).`,
         `Prosimo, posodobite plačilno sredstvo na povezavi: ${payload.billingPortalUrl}`,
-        NON_VAT_FOOTER_SL,
       ].join("\n\n")
       const html = wrapHtmlEmail(subject, [
         "Spoštovani,",
         `Ob ${escapeHtml(ts)} (Europe/Ljubljana) bremenitev vaše naročnine (<strong>${orderRef}</strong>) v znesku <strong>${amount}</strong> ni uspela (opomnik ${String(payload.stage)}/3).`,
         ctaButtonHtml(payload.billingPortalUrl, "Posodobite plačilno sredstvo"),
-        NON_VAT_FOOTER_SL,
       ])
 
       return { subject, text, html }
@@ -744,14 +723,12 @@ export function renderEmailTemplate(
         `potrjujemo preklic vaše naročnine ${payload.tierLabelSl}.`,
         `Dostop do vseh funkcij paketa ostaja aktiven do konca plačanega obdobja (${payload.accessUntilSl}).`,
         `Podrobnosti lahko preverite na: ${payload.accountUrl}`,
-        NON_VAT_FOOTER_SL,
       ].join("\n\n")
       const html = wrapHtmlEmail(subject, [
         "Spoštovani,",
         `Potrjujemo preklic vaše naročnine <strong>${escapeHtml(payload.tierLabelSl)}</strong>.`,
         `Dostop do vseh funkcij paketa ostaja aktiven do <strong>${escapeHtml(payload.accessUntilSl)}</strong>.`,
         ctaButtonHtml(payload.accountUrl, "Preglejte svoj račun"),
-        NON_VAT_FOOTER_SL,
       ])
 
       return { subject, text, html }
@@ -773,7 +750,7 @@ export function renderEmailTemplate(
             `Tema: ${escapeHtml(payload.topic)}`,
             escapeHtml(payload.messagePreview),
           ],
-          { includeVatFooter: false }
+          undefined
         )
 
         return { subject, text, html }
@@ -791,7 +768,7 @@ export function renderEmailTemplate(
           `Zahvaljujemo se vam za vaše sporočilo glede teme <strong>${escapeHtml(payload.topic)}</strong>. Odgovorili vam bomo v najkrajšem možnem času.`,
           "Lep pozdrav,<br>Ekipa geopodatki.si",
         ],
-        { includeVatFooter: false }
+        undefined
       )
 
       return { subject, text, html }
@@ -822,7 +799,7 @@ export function renderEmailTemplate(
             : []),
           escapeHtml(payload.messagePreview),
         ],
-        { includeVatFooter: false }
+        undefined
       )
 
       return { subject, text, html }
@@ -851,7 +828,7 @@ export function renderEmailTemplate(
               `Prejeli smo vašo prijavo za partnersko sodelovanje (<strong>${escapeHtml(payload.companyName)}</strong>).`,
               "Naša ekipa bo pregledala vaše podatke in se vam oglasila v 1–2 delovnih dneh.",
             ],
-        { includeVatFooter: false }
+        undefined
       )
 
       return { subject, text, html }
@@ -871,7 +848,7 @@ export function renderEmailTemplate(
           `Potrjujemo, da smo dne <strong>${escapeHtml(payload.deletedAtSl)}</strong> trajno izbrisali vaš uporabniški račun (${escapeHtml(payload.email)}) ter povezane osebne podatke v skladu s 17. členom GDPR.`,
           "Računovodske listine se hranijo skladno z zakonskimi roki.",
         ],
-        { includeVatFooter: false }
+        undefined
       )
 
       return { subject, text, html }
@@ -898,7 +875,7 @@ export function renderEmailTemplate(
           ...(orderRef ? [`Naročilo: <strong>${orderRef}</strong>`] : []),
           escapeHtml(payload.detailsSl),
         ],
-        { includeVatFooter: false }
+        undefined
       )
 
       return { subject, text, html }
@@ -913,14 +890,12 @@ export function renderEmailTemplate(
         `predračun v znesku ${amount} za naročilo ${orderRef} je potekel.`,
         "Če naročilo še vedno želite dokončati, pripravite novo naročilo na geopodatki.si.",
         `Novo naročilo: ${payload.orderUrl}`,
-        NON_VAT_FOOTER_SL,
       ].join("\n\n")
       const html = wrapHtmlEmail(subject, [
         "Spoštovani,",
         `Predračun v znesku <strong>${amount}</strong> za naročilo <strong>${orderRef}</strong> je potekel.`,
         "Če naročilo še vedno želite dokončati, pripravite novo naročilo.",
         ctaButtonHtml(payload.orderUrl, "Pripravite novo naročilo"),
-        NON_VAT_FOOTER_SL,
       ])
 
       return { subject, text, html }
@@ -942,7 +917,7 @@ export function renderEmailTemplate(
           ctaButtonHtml(payload.inviteUrl, "Sprejmite povabilo"),
           `Povezava: ${escapeHtml(payload.inviteUrl)}`,
         ],
-        { includeVatFooter: false }
+        undefined
       )
 
       return { subject, text, html }
@@ -957,7 +932,6 @@ export function renderEmailTemplate(
         `za naročilo ${orderRef} smo izdali dobropis št. ${payload.creditNoteNumber} v znesku ${amount}.`,
         payload.reasonSl ? `Razlog: ${payload.reasonSl}` : "",
         `Dobropis in zgodovino naročil najdete v svojem računu: ${payload.accountUrl}`,
-        NON_VAT_FOOTER_SL,
       ]
         .filter(Boolean)
         .join("\n\n")
@@ -968,7 +942,6 @@ export function renderEmailTemplate(
           ? [`Razlog: ${escapeHtml(payload.reasonSl)}`]
           : []),
         ctaButtonHtml(payload.accountUrl, "Odprite svoj račun"),
-        NON_VAT_FOOTER_SL,
       ])
 
       return { subject, text, html }
