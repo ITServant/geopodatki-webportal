@@ -46,3 +46,7 @@ WHERE p.ctid = dup.ctid;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_cadastre_parcels_ko_parcel_number
   ON cadastre.parcels (ko_id, parcel_number)
   WHERE eid ~ '^[0-9]+$';
+
+-- 6. Unique index on staging table matching production
+CREATE UNIQUE INDEX IF NOT EXISTS opn_eup_zones_stg_municipality_code_eup_code_nrp_code_key
+  ON cadastre.opn_eup_zones_stg (municipality_code, eup_code, nrp_code);

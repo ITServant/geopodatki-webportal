@@ -8,6 +8,8 @@ import { buildEpcQrPayload, buildEpcQrPng } from "../epc-qr.js"
 import {
   buildInvoicePdf,
   buildProformaPdf,
+  formatDateSlDisplay,
+  formatIbanDisplay,
   proformaNumberFromReference,
 } from "../proforma-pdf.js"
 import { attachSepaProformaArtifacts, EPC_QR_CID } from "../sepa-artifacts.js"
@@ -194,6 +196,43 @@ describe("Sprint B3 — terracotta emails, EPC QR, Proforma PDF & dedupe", () =>
       expect(rendered.text).not.toContain("BCD")
     })
 
+    it("uses Odpri Moj račun CTA for B2B subscriptions/prepaid packs", () => {
+      const pack = renderEmailTemplate({
+        template: "order_confirmed_b2b",
+        orderId: ORDER_UUID,
+        amountEurCents: 24900,
+        companyName: "GEODEZIJA D.O.O.",
+        taxNumber: "SI12345678",
+        pdfUrl: "https://geopodatki.si/racun",
+      })
+      expect(pack.html).toContain("Odpri Moj račun")
+      expect(pack.html).not.toContain("Prenesite poročilo PDF")
+      expect(pack.html).toContain('href="https://geopodatki.si/racun"')
+
+      const sub = renderEmailTemplate({
+        template: "order_confirmed_b2b",
+        orderId: ORDER_UUID,
+        amountEurCents: 4900,
+        companyName: "GEODEZIJA D.O.O.",
+        taxNumber: "SI12345678",
+        pdfUrl: "https://geopodatki.si/sl/analiza/1728/100/dokument.pdf",
+        isSubscriptionOrPack: true,
+      })
+      expect(sub.html).toContain("Odpri Moj račun")
+      expect(sub.html).not.toContain("Prenesite poročilo PDF")
+      expect(sub.html).toContain('href="https://geopodatki.si/racun"')
+
+      const singleReport = renderEmailTemplate({
+        template: "order_confirmed_b2b",
+        orderId: ORDER_UUID,
+        amountEurCents: 1990,
+        companyName: "GEODEZIJA D.O.O.",
+        taxNumber: "SI12345678",
+        pdfUrl: "https://geopodatki.si/sl/analiza/1728/100/dokument.pdf",
+      })
+      expect(singleReport.html).toContain("Prenesite poročilo PDF")
+    })
+
     it("preserves query-param & as &amp; in hrefs (D1 regression)", () => {
       const rendered = renderEmailTemplate({
         template: "order_confirmed_b2c",
@@ -258,13 +297,25 @@ describe("Sprint B3 — terracotta emails, EPC QR, Proforma PDF & dedupe", () =>
   })
 
   describe("Proforma / Invoice PDF attachments", () => {
+    it("formats IBAN in exact 4-char NBSP groups and dates in Slovenian Pravopis", () => {
+      expect(formatIbanDisplay("LT06 325008620796 3485")).toBe(
+        "LT06\u{00A0}3250\u{00A0}0862\u{00A0}0796\u{00A0}3485"
+      )
+      expect(formatIbanDisplay("lt063250086207963485")).toBe(
+        "LT06\u{00A0}3250\u{00A0}0862\u{00A0}0796\u{00A0}3485"
+      )
+      expect(formatDateSlDisplay("4.1.2027")).toBe("4. 1. 2027")
+      expect(formatDateSlDisplay("04.01.2027")).toBe("4. 1. 2027")
+      expect(formatDateSlDisplay("2027-01-04")).toBe("4. 1. 2027")
+    })
+
     it("derives PR-YYYY-NNNNNN from the RF sequence", () => {
       expect(proformaNumberFromReference(RF_REF, ORDER_UUID)).toBe(
         "PR-2026-000023"
       )
     })
 
-    it("builds a branded Predračun PDF with embedded QR and paketna enota line", async () => {
+    it("builds a branded B&W-first Predračun PDF with embedded QR, NBSP IBAN, Pravopis dates, and legal rules", async () => {
       const qr = await buildEpcQrPng({
         iban: "LT063250086207963485",
         reference: RF_REF,
@@ -274,11 +325,14 @@ describe("Sprint B3 — terracotta emails, EPC QR, Proforma PDF & dedupe", () =>
         documentNumber: "PR-2026-000023",
         orderId: ORDER_UUID,
         orderShortId: formatShortOrderId(ORDER_UUID),
-        issuedAtSl: "16. 12. 2026",
-        dueAtSl: "31. 12. 2026",
+        issuedAtSl: "4.1.2027",
+        dueAtSl: "19.1.2027",
+        sellerDetailSl:
+          "Krakovska ulica 35, 1000 Ljubljana · Matična št.: 3955109000 · Davčna št.: 41827295. · podpora@geopodatki.si · geopodatki.si",
+        buyerName: "ARHITEKTURA NOVA D.O.O.",
         buyerEmail: "kupec@example.si",
         reference: RF_REF,
-        iban: "LT063250086207963485",
+        iban: "LT06 32500862 0796 3485",
         bic: "REVOLT21",
         items: [
           {
@@ -295,6 +349,12 @@ describe("Sprint B3 — terracotta emails, EPC QR, Proforma PDF & dedupe", () =>
       expect(String.fromCodePoint(...pdfBytes.slice(0, 5))).toBe("%PDF-")
       expect(pdfBytes.length).toBeGreaterThan(10000)
       expect(bytesContain(pdfBytes, "Type0")).toBe(true)
+      // Also ensure raw normalized values don't contain stray period or ungrouped IBAN
+      expect(formatIbanDisplay("LT06 32500862 0796 3485")).toBe(
+        "LT06\u{00A0}3250\u{00A0}0862\u{00A0}0796\u{00A0}3485"
+      )
+      expect(formatDateSlDisplay("4.1.2027")).toBe("4. 1. 2027")
+      expect(formatDateSlDisplay("19.1.2027")).toBe("19. 1. 2027")
     })
 
     it("builds a non-fiscalized Invoice PDF (Račun) for settlement emails", async () => {

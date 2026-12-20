@@ -3306,64 +3306,79 @@ export function MapPortalClient({
             </div>
           ) : null}
 
-          {/* Utilities proximity */}
-          <div className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5">
-            <p className="text-xs font-semibold text-[var(--gp-ink)]">
-              Bližina priključkov
-            </p>
-            {matchedUtilities.length > 0 ? (
-              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-[var(--gp-ink-muted)]">
-                {matchedUtilities.map((u) => (
-                  <span key={u.kind} className="inline-flex items-center gap-1">
-                    {u.kind === "Vodovod" ? (
-                      <Droplets
-                        className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
-                        aria-hidden="true"
-                      />
-                    ) : u.kind === "Elektrika" ? (
-                      <Zap
-                        className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Route
-                        className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
-                        aria-hidden="true"
-                      />
-                    )}
-                    {u.kind} (
-                    {u.opuscenost ? "Ni zaznano" : "Zaznano v bližini"})
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-3 gap-2 text-xs text-[var(--gp-ink-muted)]">
-                <span className="inline-flex items-center gap-1">
-                  <Droplets
-                    className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
-                    aria-hidden="true"
-                  />
-                  Vodovod
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <Zap
-                    className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
-                    aria-hidden="true"
-                  />
-                  Elektrika
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <Route
-                    className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"
-                    aria-hidden="true"
-                  />
-                  Javna cesta
-                </span>
-              </div>
-            )}
-          </div>
+          {/* Utilities proximity — compact 2-column chip grid */}
+          {(() => {
+            const nearbyCount = matchedUtilities.filter(
+              (u) => !u.opuscenost
+            ).length
 
-          {/* Free Presence Summary Badges (regimes + utilities count) */}
+            return (
+              <div className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+                <p className="text-xs font-semibold text-[var(--gp-ink)]">
+                  Komunalni vodi ({String(nearbyCount)}/7 v bližini)
+                </p>
+                {matchedUtilities.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                    {matchedUtilities.map((u) => (
+                      <span
+                        key={u.kind}
+                        className={`inline-flex min-w-0 items-center gap-1.5 truncate rounded-lg border px-2 py-1 font-medium ${
+                          u.opuscenost
+                            ? "border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)]"
+                            : "border-emerald-500/25 bg-emerald-500/10 text-emerald-900 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-200"
+                        }`}
+                        title={`${u.kind} (${u.opuscenost ? "Ni zaznano" : "Zaznano v bližini"})`}
+                      >
+                        {u.kind === "Vodovod" ? (
+                          <Droplets
+                            className={`h-3 w-3 shrink-0 ${u.opuscenost ? "text-[var(--gp-ink-muted)]" : "text-[var(--gp-status-ok)]"}`}
+                            aria-hidden="true"
+                          />
+                        ) : u.kind === "Elektrika" ? (
+                          <Zap
+                            className={`h-3 w-3 shrink-0 ${u.opuscenost ? "text-[var(--gp-ink-muted)]" : "text-[var(--gp-status-ok)]"}`}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Route
+                            className={`h-3 w-3 shrink-0 ${u.opuscenost ? "text-[var(--gp-ink-muted)]" : "text-[var(--gp-status-ok)]"}`}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="truncate">{u.kind}</span>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] text-[var(--gp-ink-muted)]">
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2 py-1 font-medium">
+                      <Droplets
+                        className="h-3 w-3 shrink-0 text-[var(--gp-status-ok)]"
+                        aria-hidden="true"
+                      />
+                      Vodovod
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2 py-1 font-medium">
+                      <Zap
+                        className="h-3 w-3 shrink-0 text-[var(--gp-status-ok)]"
+                        aria-hidden="true"
+                      />
+                      Elektrika
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2 py-1 font-medium">
+                      <Route
+                        className="h-3 w-3 shrink-0 text-[var(--gp-status-ok)]"
+                        aria-hidden="true"
+                      />
+                      Javna cesta
+                    </span>
+                  </div>
+                )}
+              </div>
+            )
+          })()}
+
+          {/* Free Presence Summary Badges (regimes + elevation + boniteta) */}
           {(() => {
             const detectedRegimeCount = matchedRegimes
               ? [
@@ -3384,12 +3399,6 @@ export function MapPortalClient({
                   Zaznani varstveni režimi:{" "}
                   <span className="gp-num font-semibold">
                     {String(detectedRegimeCount)}
-                  </span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 font-medium text-[var(--gp-ink)]">
-                  Komunalni vodi v bližini:{" "}
-                  <span className="gp-num font-semibold">
-                    {String(matchedUtilities.length)}
                   </span>
                 </span>
                 {matchedTerrain?.elevM !== null &&
@@ -3449,79 +3458,67 @@ export function MapPortalClient({
             </div>
           </details>
 
-          {/* Paid-First CTA Hierarchy */}
+          {/* Consolidated CTA Hierarchy (above-the-fold) */}
           <div className="flex flex-col gap-2">
             <Link
               href={analizaHref}
               className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2 text-center text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
             >
-              Odprite poročilo ({formatEur(14.9)}) ali CAD ({formatEur(9.9)})
+              {isOpnSupported
+                ? "Odpri analizo in OPN →"
+                : "Odpri podrobno analizo →"}
             </Link>
-            <Link
-              href={povzetekHref}
-              onClick={() => {
-                setIsNavigatingPovzetek(true)
-              }}
-              className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-4 py-2 text-center text-sm font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-bg)]"
+            <div
+              className={
+                matchedBuildings?.[0]?.stStavbe
+                  ? "grid grid-cols-2 gap-2"
+                  : "grid grid-cols-1 gap-2"
+              }
             >
-              {isNavigatingPovzetek ? (
-                <>
-                  <Loader2
-                    className="h-4 w-4 animate-spin"
+              <button
+                type="button"
+                onClick={() => {
+                  void downloadPdfWithProgress(
+                    pdfHref,
+                    `povzetek-${String(matchedParcel.koId)}-${urlParcelSlug}.pdf`
+                  )
+                }}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-center text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-bg)]"
+              >
+                <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {isPreparingPdf ? "Pripravljam ..." : "Brezplačni PDF"}
+                </span>
+              </button>
+              {matchedBuildings?.[0]?.stStavbe ? (
+                <Link
+                  href={`/stavba/${String(matchedParcel.koId)}/${String(matchedBuildings[0].stStavbe)}`}
+                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-center text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-bg)]"
+                >
+                  <Building2
+                    className="h-3.5 w-3.5 shrink-0"
                     aria-hidden="true"
                   />
-                  Odpiram povzetek...
-                </>
-              ) : (
-                "Poglejte celoten povzetek (brezplačno)"
-              )}
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                void downloadPdfWithProgress(
-                  pdfHref,
-                  `povzetek-${String(matchedParcel.koId)}-${urlParcelSlug}.pdf`
-                )
-              }}
-              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-center text-sm font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-bg)]"
-            >
-              <FileText className="h-4 w-4" aria-hidden="true" />
-              {isPreparingPdf
-                ? "Pripravljam dokument ..."
-                : "Prenesite PDF (brezplačno, brez prijave)"}
-            </button>
-            {matchedBuildings?.[0]?.stStavbe ? (
-              <Link
-                href={`/stavba/${String(matchedParcel.koId)}/${String(matchedBuildings[0].stStavbe)}`}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-1.5 text-center text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface)]"
+                  <span className="truncate">Profil stavbe (REN)</span>
+                </Link>
+              ) : null}
+            </div>
+            <div className="flex items-center justify-center pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  void downloadPdfWithProgress(
+                    "/api/sample-pdf",
+                    "primer-porocila-geopodatki.pdf"
+                  )
+                }}
+                className="inline-flex text-xs font-medium text-[var(--gp-ink-muted)] underline-offset-4 hover:text-[var(--gp-ink)] hover:underline"
               >
-                <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-                {(() => {
-                  const n = matchedBuildings.length
-                  if (n === 1) {
-                    return `Odprite profil stavbe (${String(matchedBuildings[0].stStavbe)})`
-                  }
-                  const mod100 = n % 100
-                  const mod10 = n % 10
-                  if (mod100 === 2 || (mod10 === 2 && mod100 !== 12)) {
-                    return `Odprite profila stavb (${String(n)})`
-                  }
-                  if (
-                    (mod100 === 3 ||
-                      mod100 === 4 ||
-                      mod10 === 3 ||
-                      mod10 === 4) &&
-                    mod100 !== 13 &&
-                    mod100 !== 14
-                  ) {
-                    return `Odprite profile stavb (${String(n)})`
-                  }
-
-                  return `Odprite profilov stavb (${String(n)})`
-                })()}
-              </Link>
-            ) : null}
+                {isPreparingPdf
+                  ? "Pripravljam dokument ..."
+                  : "Primer poročila (PDF)"}
+              </button>
+            </div>
           </div>
 
           {/* Curiosity-Gap Value Card (no blur boxes) */}
@@ -3601,28 +3598,6 @@ export function MapPortalClient({
                 ? ` · globinski OPN / EUP ${formatEur(deepOpnPriceEur)}`
                 : ""}
             </p>
-            <div className="flex flex-wrap items-center gap-4 pt-0.5">
-              <Link
-                href={analizaHref}
-                className="inline-flex text-xs font-semibold text-[var(--gp-accent)] underline-offset-4 hover:underline"
-              >
-                Odprite poročilo in CAD
-              </Link>
-              <button
-                type="button"
-                onClick={() => {
-                  void downloadPdfWithProgress(
-                    "/api/sample-pdf",
-                    "primer-porocila-geopodatki.pdf"
-                  )
-                }}
-                className="inline-flex text-xs font-medium text-[var(--gp-ink-muted)] underline-offset-4 hover:text-[var(--gp-ink)] hover:underline"
-              >
-                {isPreparingPdf
-                  ? "Pripravljam dokument ..."
-                  : "Primer poročila (PDF)"}
-              </button>
-            </div>
           </div>
         </div>
       )

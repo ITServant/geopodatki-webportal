@@ -17,12 +17,13 @@ import {
 const PAGE_WIDTH = 595.28
 const PAGE_HEIGHT = 841.89
 const MARGIN = 48
-const BAND_HEIGHT = 104
+const HEADER_RULE_Y_OFFSET = 76
 
 const TERRACOTTA = rgb(0.784, 0.263, 0.102) // #C8431A
-const INK = rgb(0.059, 0.09, 0.137) // #0F172A
+const INK = rgb(0.067, 0.094, 0.153) // #111827
 const MUTED = rgb(0.353, 0.396, 0.44) // #5A6570
-const LINE = rgb(0.898, 0.871, 0.855) // #E5DEDA
+const LINE = rgb(0.898, 0.906, 0.922) // #E5E7EB
+const TABLE_HEADER_BG = rgb(0.976, 0.98, 0.984) // #F9FAFB
 const WHITE = rgb(1, 1, 1)
 
 let cachedFontPair: null | undefined | { regular: Uint8Array; bold: Uint8Array }
@@ -55,18 +56,23 @@ function loadDejaVuFontBytes(): null | {
   return null
 }
 
-/** Formats an IBAN into uppercase 4-character groups (`LT06 3250 0862 0796 3485`). */
+/** Formats an IBAN into uppercase 4-character groups with NBSP (`LT06\u00A03250\u00A00862\u00A00796\u00A03485`). */
 export function formatIbanDisplay(iban: string): string {
   return iban
     .replaceAll(/\s+/g, "")
     .toUpperCase()
-    .replaceAll(/(.{4})(?=.)/g, "$1 ")
+    .replaceAll(/(.{4})(?=.)/g, "$1\u{00A0}")
 }
 
-/** Normalizes dotted Slovenian dates (`4.1.2027` or `04.01.2027` -> `4. 1. 2027`). */
+/** Normalizes dotted Slovenian dates (`4.1.2027` or `04.01.2027` -> `4. 1. 2027`) and ISO `YYYY-MM-DD`. */
 export function formatDateSlDisplay(value: string): string {
-  const m = /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\.?$/.exec(value.trim())
-  if (!m) return value.trim()
+  const trimmed = value.trim()
+  const iso = /^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/.exec(trimmed)
+  if (iso) {
+    return `${Number(iso[3])}. ${Number(iso[2])}. ${iso[1]}`
+  }
+  const m = /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\.?$/.exec(trimmed)
+  if (!m) return trimmed
 
   return `${Number(m[1])}. ${Number(m[2])}. ${m[3]}`
 }
@@ -194,31 +200,73 @@ export async function buildBillingDocumentPdf(
   const txt = (s: string): string => s
   const page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT])
 
-  // Terracotta brand band
+  // B&W-first header: pure white background, `ge◎podatki` brand mark top-left,
+  // document title top-right, and a single thin terracotta accent rule beneath.
   page.drawRectangle({
     x: 0,
-    y: PAGE_HEIGHT - BAND_HEIGHT,
+    y: 0,
     width: PAGE_WIDTH,
-    height: BAND_HEIGHT,
+    height: PAGE_HEIGHT,
+    color: WHITE,
+  })
+
+  const brandSize = 16
+  const brandY = PAGE_HEIGHT - 56
+  const geWidth = fontBold.widthOfTextAtSize("ge", brandSize)
+  page.drawText(txt("ge"), {
+    x: MARGIN,
+    y: brandY,
+    size: brandSize,
+    font: fontBold,
+    color: INK,
+  })
+
+  // Vector-drawn terracotta target `◎` mark between `ge` and `podatki`
+  const markRadius = 5.4
+  const markCenterX = MARGIN + geWidth + markRadius + 1.4
+  const markCenterY = brandY + 4.9
+  page.drawCircle({
+    x: markCenterX,
+    y: markCenterY,
+    size: markRadius,
+    borderColor: TERRACOTTA,
+    borderWidth: 1.6,
+  })
+  page.drawCircle({
+    x: markCenterX,
+    y: markCenterY,
+    size: 2.1,
     color: TERRACOTTA,
   })
 
-  page.drawText(txt("geopodatki.si"), {
-    x: MARGIN,
-    y: PAGE_HEIGHT - 66,
-    size: 15,
+  page.drawText(txt("podatki"), {
+    x: markCenterX + markRadius + 1.4,
+    y: brandY,
+    size: brandSize,
     font: fontBold,
-    color: WHITE,
-  })
-  page.drawText(txt(input.kind === "proforma" ? "PREDRAČUN" : "RAČUN"), {
-    x: MARGIN,
-    y: PAGE_HEIGHT - 100,
-    size: 24,
-    font: fontBold,
-    color: WHITE,
+    color: INK,
   })
 
-  let y = PAGE_HEIGHT - BAND_HEIGHT - 48
+  const docTitle = input.kind === "proforma" ? "PREDRAČUN" : "RAČUN"
+  const docTitleSize = 20
+  const docTitleWidth = fontBold.widthOfTextAtSize(docTitle, docTitleSize)
+  page.drawText(txt(docTitle), {
+    x: PAGE_WIDTH - MARGIN - docTitleWidth,
+    y: brandY - 1,
+    size: docTitleSize,
+    font: fontBold,
+    color: INK,
+  })
+
+  const ruleY = PAGE_HEIGHT - HEADER_RULE_Y_OFFSET
+  page.drawLine({
+    start: { x: MARGIN, y: ruleY },
+    end: { x: PAGE_WIDTH - MARGIN, y: ruleY },
+    thickness: 1.2,
+    color: TERRACOTTA,
+  })
+
+  let y = ruleY - 26
 
   const drawLabelValue = (label: string, value: string | null | undefined) => {
     if (!value) return
@@ -252,9 +300,10 @@ export async function buildBillingDocumentPdf(
   }
 
   const sellerName = input.sellerName ?? "ECO-VIVO d.o.o."
-  const sellerDetail =
+  const sellerDetail = (
     input.sellerDetailSl ??
     "Krakovska ulica 35, 1000 Ljubljana · Matična št.: 3955109000 · Davčna št.: 41827295 · podpora@geopodatki.si · geopodatki.si"
+  ).replaceAll("Davčna št.: 41827295.", "Davčna št.: 41827295")
   const trimmedBuyerName = input.buyerName?.trim() || ""
   const trimmedBuyerEmail = input.buyerEmail?.trim() || ""
   const buyerLine = trimmedBuyerName || trimmedBuyerEmail || "Kupec"
@@ -342,7 +391,19 @@ export async function buildBillingDocumentPdf(
     y: y - 4,
     width: PAGE_WIDTH - 2 * MARGIN,
     height: 18,
-    color: rgb(0.962, 0.949, 0.937),
+    color: TABLE_HEADER_BG,
+  })
+  page.drawLine({
+    start: { x: MARGIN, y: y + 14 },
+    end: { x: PAGE_WIDTH - MARGIN, y: y + 14 },
+    thickness: 0.7,
+    color: LINE,
+  })
+  page.drawLine({
+    start: { x: MARGIN, y: y - 4 },
+    end: { x: PAGE_WIDTH - MARGIN, y: y - 4 },
+    thickness: 0.7,
+    color: LINE,
   })
   page.drawText("Opis", {
     x: MARGIN + 4,

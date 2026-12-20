@@ -96,6 +96,8 @@ export type EmailTemplatePayload =
       dxfUrl?: string | null
       gpkgUrl?: string | null
       accountUrl?: string | null
+      /** True when the B2B order is a subscription or prepaid pack (shows `Odpri Moj račun` CTA). */
+      isSubscriptionOrPack?: boolean
     }
   | {
       template: "order_sepa_instructions"
@@ -551,13 +553,19 @@ export function renderEmailTemplate(
       const orderRef = formatShortOrderId(payload.orderId)
       const subject = `Potrdilo poslovnega naročila ${orderRef} — geopodatki.si`
       const accountUrl = payload.accountUrl ?? "https://geopodatki.si/racun"
+      const showAccountCta =
+        Boolean(payload.isSubscriptionOrPack) ||
+        !payload.pdfUrl ||
+        /\/racun(?:[?#].*)?$/.test(payload.pdfUrl)
       const text = [
         "Spoštovani,",
         `Poslovno naročilo ${orderRef} za podjetje ${payload.companyName} (ID za DDV / DŠ: ${payload.taxNumber}) v znesku ${amount} je uspešno potrjeno.`,
         payload.parcelLabel
           ? `Obravnavana nepremičnina: ${payload.parcelLabel}.`
           : "Vaš dostop do paketov je aktiven.",
-        payload.pdfUrl ? `Prenos poročila PDF: ${payload.pdfUrl}` : "",
+        !showAccountCta && payload.pdfUrl
+          ? `Prenos poročila PDF: ${payload.pdfUrl}`
+          : "",
         payload.dxfUrl ? `Prenos vektorske skice DXF: ${payload.dxfUrl}` : "",
         payload.gpkgUrl
           ? `Prenos paketa GeoPackage GPKG: ${payload.gpkgUrl}`
@@ -572,9 +580,9 @@ export function renderEmailTemplate(
         payload.parcelLabel
           ? `Obravnavana nepremičnina: ${escapeHtml(payload.parcelLabel)}.`
           : "Vaš dostop do paketov je aktiven.",
-        ...(payload.pdfUrl
-          ? [ctaButtonHtml(payload.pdfUrl, "Prenesite poročilo PDF")]
-          : [ctaButtonHtml(accountUrl, "Dostop do računa in naročil")]),
+        ...(showAccountCta
+          ? [ctaButtonHtml(accountUrl, "Odpri Moj račun")]
+          : [ctaButtonHtml(payload.pdfUrl!, "Prenesite poročilo PDF")]),
         ...(payload.dxfUrl
           ? [
               `Vektorska skica DXF: <a href="${escapeHtml(payload.dxfUrl)}">${escapeHtml(payload.dxfUrl)}</a>`,
@@ -585,7 +593,7 @@ export function renderEmailTemplate(
               `Paket GeoPackage GPKG: <a href="${escapeHtml(payload.gpkgUrl)}">${escapeHtml(payload.gpkgUrl)}</a>`,
             ]
           : []),
-        ...(payload.pdfUrl
+        ...(!showAccountCta && payload.pdfUrl
           ? [
               `Moj račun: <a href="${escapeHtml(accountUrl)}">${escapeHtml(accountUrl)}</a>`,
             ]

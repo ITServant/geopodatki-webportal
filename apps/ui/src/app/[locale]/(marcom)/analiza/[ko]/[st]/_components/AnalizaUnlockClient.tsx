@@ -353,6 +353,7 @@ export function AnalizaUnlockClient({
         {mainUnlockOptions.map((item) => {
           const isDisabled = Boolean(item.disabled)
           const selected = !isDisabled && item.sku === selectedSku
+          const isRecommendedOpn = item.sku === "bundle_deep_opn" && !isDisabled
 
           return (
             <div
@@ -375,10 +376,17 @@ export function AnalizaUnlockClient({
                   ? "cursor-not-allowed border-[var(--gp-line)] bg-[var(--gp-surface)] opacity-60"
                   : selected
                     ? "cursor-pointer border-[var(--gp-accent-strong)] bg-[var(--gp-surface)] ring-2 ring-[var(--gp-accent-strong)]/25"
-                    : "cursor-pointer border-[var(--gp-line)] bg-[var(--gp-surface)] hover:border-[var(--gp-accent)]"
+                    : isRecommendedOpn
+                      ? "cursor-pointer border-emerald-600/40 bg-[var(--gp-surface)] hover:border-[var(--gp-accent)]"
+                      : "cursor-pointer border-[var(--gp-line)] bg-[var(--gp-surface)] hover:border-[var(--gp-accent)]"
               }`}
             >
               <div>
+                {isRecommendedOpn ? (
+                  <span className="mb-2 inline-flex items-center rounded-full border border-emerald-600/30 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                    Priporočeno · OPN na voljo
+                  </span>
+                ) : null}
                 <h2 className="text-lg font-bold text-[var(--gp-ink)]">
                   {item.title}
                 </h2>
