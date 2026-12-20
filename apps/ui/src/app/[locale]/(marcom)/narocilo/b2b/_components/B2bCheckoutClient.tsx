@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  formatRfReferenceDisplay,
   formatShortOrderId,
   type PriceVersionDisplay,
 } from "@itservant/mod-ops"
@@ -21,6 +22,16 @@ import {
 } from "@/components/billing/CompanyAutocomplete"
 import { formatEur } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
+
+const REVOLUT_SEPA_EXPLAINER =
+  "Prejemnik: ECO-VIVO d.o.o., Krakovska ulica 35, 1000 Ljubljana · Banka: Revolut Bank UAB (LT IBAN) · SEPA nakazilo v EUR brez dodatnih stroškov."
+
+function formatIbanGroups(iban: string): string {
+  return iban
+    .replaceAll(/\s+/g, "")
+    .toUpperCase()
+    .replaceAll(/(.{4})(?=.)/g, "$1 ")
+}
 
 export function B2bCheckoutClient({
   plans,
@@ -426,14 +437,17 @@ export function B2bCheckoutClient({
                   <p>
                     IBAN:{" "}
                     <strong className="font-mono text-[var(--gp-ink)]">
-                      {sepaResult.sepa.iban}
+                      {formatIbanGroups(sepaResult.sepa.iban)}
                     </strong>{" "}
                     (BIC {sepaResult.sepa.bic})
+                  </p>
+                  <p className="text-[11px] leading-snug text-[var(--gp-ink-muted)]">
+                    {REVOLUT_SEPA_EXPLAINER}
                   </p>
                   <p>
                     Sklic:{" "}
                     <strong className="font-mono text-[var(--gp-ink)]">
-                      {sepaResult.sepa.reference}
+                      {formatRfReferenceDisplay(sepaResult.sepa.reference)}
                     </strong>{" "}
                     · Rok: {sepaResult.sepa.dueDateSl}
                   </p>

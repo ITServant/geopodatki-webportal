@@ -420,7 +420,7 @@ export async function POST(req: NextRequest) {
             dueDateSl,
             epcQrPayload,
             accountUrl: `${appUrl}/racun`,
-            buyerName: normalizeCompanyName(companyName),
+            buyerName: companyName.trim(),
             buyerAddress: parsed.data.companyAddress.trim() || null,
             buyerPostalCode: parsed.data.companyPostalCode.trim() || null,
             buyerCity: parsed.data.companyCity.trim() || null,

@@ -306,7 +306,16 @@ export async function markOrderPaid(
        SET stripe_subscription_id = COALESCE(stripe_subscription_id, $1),
            status = 'active',
            updated_at = now()
-       WHERE user_id = $2 AND sku = $3 AND status = 'incomplete'`,
+       WHERE id = (
+         SELECT id
+         FROM ops.subscription
+         WHERE user_id = $2
+           AND sku = $3
+           AND status = 'incomplete'
+           AND (stripe_subscription_id IS NULL OR stripe_subscription_id = $1)
+         ORDER BY created_at DESC
+         LIMIT 1
+       )`,
       [stripeSubId, order.user_id, order.sku]
     )
   }

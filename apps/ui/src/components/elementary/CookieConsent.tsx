@@ -6,7 +6,6 @@ import {
   DEFAULT_CONSENT,
   type ConsentState,
   getConsent,
-  hasConsented,
   setConsent,
 } from "@/lib/cookie-consent"
 
@@ -66,17 +65,10 @@ export function CookieConsent() {
 
     window.addEventListener("open-cookie-consent", handleOpen)
 
-    if (hasConsented()) {
-      return () => window.removeEventListener("open-cookie-consent", handleOpen)
-    }
-
-    // Defer show for smooth UX
-    const timer = setTimeout(() => setView("banner"), 400)
-
-    return () => {
-      clearTimeout(timer)
-      window.removeEventListener("open-cookie-consent", handleOpen)
-    }
+    // No non-essential cookies are set (first-party Umami is cookieless),
+    // so never auto-show the banner on page load. Keep the listener so the
+    // privacy page's settings button still works if opened explicitly.
+    return () => window.removeEventListener("open-cookie-consent", handleOpen)
   }, [])
 
   const togglePreference = useCallback((key: ConsentCategoryKey) => {

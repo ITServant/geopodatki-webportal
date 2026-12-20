@@ -1,5 +1,17 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 
+import { formatRfReferenceDisplay } from "../commands/create-checkout-order.js"
+
+const REVOLUT_SEPA_EXPLAINER =
+  "Prejemnik: ECO-VIVO d.o.o., Krakovska ulica 35, 1000 Ljubljana · Banka: Revolut Bank UAB (LT IBAN) · SEPA nakazilo v EUR brez dodatnih stroškov."
+
+function formatIbanGroups(iban: string): string {
+  return iban
+    .replaceAll(/\s+/g, "")
+    .toUpperCase()
+    .replaceAll(/(.{4})(?=.)/g, "$1 ")
+}
+
 export type EmailTemplateKind =
   | "auth_user_magic_link"
   | "auth_admin_magic_link"
@@ -296,8 +308,8 @@ export function formatShortOrderId(orderId: string): string {
 export function formatLjubljanaDateSl(date: Date = new Date()): string {
   const fmt = new Intl.DateTimeFormat("sl-SI", {
     timeZone: "Europe/Ljubljana",
-    day: "2-digit",
-    month: "2-digit",
+    day: "numeric",
+    month: "numeric",
     year: "numeric",
   })
 
@@ -586,15 +598,18 @@ export function renderEmailTemplate(
     case "order_sepa_instructions": {
       const amount = formatEurCentsSl(payload.amountEurCents)
       const orderRef = formatShortOrderId(payload.orderId)
+      const displayIban = formatIbanGroups(payload.iban)
+      const displayRef = formatRfReferenceDisplay(payload.referenceSi00)
       const subject = `Predračun in SEPA navodila ${orderRef} — geopodatki.si`
       const accountUrl = payload.accountUrl ?? "https://geopodatki.si/racun"
       const text = [
         "Spoštovani,",
         `za naročilo ${orderRef} smo pripravili predračun za SEPA nakazilo na račun podjetja.`,
         `Prejemnik: ${payload.recipientName}`,
-        `IBAN: ${payload.iban} (BIC: ${payload.bic})`,
+        `IBAN: ${displayIban} (BIC: ${payload.bic})`,
+        REVOLUT_SEPA_EXPLAINER,
         `Znesek: ${amount}`,
-        `Sklic: ${payload.referenceSi00}`,
+        `Sklic: ${displayRef}`,
         `Rok plačila (15 dni, Europe/Ljubljana): ${payload.dueDateSl}`,
         "Predračun in plačilno QR kodo najdete v priponkah tega sporočila.",
         `Dostop do računa in naročil (brez gesla): ${accountUrl}`,
@@ -604,14 +619,14 @@ export function renderEmailTemplate(
         [
           "Spoštovani,",
           `Za naročilo <strong>${orderRef}</strong> smo pripravili predračun za SEPA nakazilo na račun podjetja.`,
-          `Prejemnik: <strong>${escapeHtml(payload.recipientName)}</strong><br>IBAN: <strong>${escapeHtml(payload.iban)}</strong> (BIC: ${escapeHtml(payload.bic)})<br>Znesek: <strong>${amount}</strong><br>Sklic: <strong>${escapeHtml(payload.referenceSi00)}</strong><br>Rok plačila: <strong>${escapeHtml(payload.dueDateSl)}</strong>`,
+          `Prejemnik: <strong>${escapeHtml(payload.recipientName)}</strong><br>IBAN: <strong>${escapeHtml(displayIban)}</strong> (BIC: ${escapeHtml(payload.bic)})<br><span style="color:#5A6570;font-size:12px;">${escapeHtml(REVOLUT_SEPA_EXPLAINER)}</span><br>Znesek: <strong>${amount}</strong><br>Sklic: <strong>${escapeHtml(displayRef)}</strong><br>Rok plačila: <strong>${escapeHtml(payload.dueDateSl)}</strong>`,
           payload.epcQrCid
             ? `<img src="cid:${escapeHtml(payload.epcQrCid)}" alt="EPC QR plačilna koda" width="160" height="160" style="display:block;margin:8px 0;border:1px solid #E5DEDA;border-radius:8px;">`
             : "",
           "Predračun in plačilno QR kodo najdete tudi v priponkah tega sporočila.",
           ctaButtonHtml(accountUrl, "Dostop do računa in naročil"),
         ],
-        { preheader: `Znesek ${amount} · Sklic ${payload.referenceSi00}` }
+        { preheader: `Znesek ${amount} · Sklic ${displayRef}` }
       )
 
       return { subject, text, html }

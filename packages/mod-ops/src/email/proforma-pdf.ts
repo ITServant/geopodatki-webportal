@@ -55,6 +55,22 @@ function loadDejaVuFontBytes(): null | {
   return null
 }
 
+/** Formats an IBAN into uppercase 4-character groups (`LT06 3250 0862 0796 3485`). */
+export function formatIbanDisplay(iban: string): string {
+  return iban
+    .replaceAll(/\s+/g, "")
+    .toUpperCase()
+    .replaceAll(/(.{4})(?=.)/g, "$1 ")
+}
+
+/** Normalizes dotted Slovenian dates (`4.1.2027` or `04.01.2027` -> `4. 1. 2027`). */
+export function formatDateSlDisplay(value: string): string {
+  const m = /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\.?$/.exec(value.trim())
+  if (!m) return value.trim()
+
+  return `${Number(m[1])}. ${Number(m[2])}. ${m[3]}`
+}
+
 function formatEur(cents: number, unicode: boolean): string {
   const num = (Math.max(0, cents) / 100).toFixed(2).replace(".", ",")
 
@@ -224,9 +240,15 @@ export async function buildBillingDocumentPdf(
   }
 
   drawLabelValue("Številka", input.documentNumber)
-  drawLabelValue("Datum izdaje", input.issuedAtSl ?? null)
+  drawLabelValue(
+    "Datum izdaje",
+    input.issuedAtSl ? formatDateSlDisplay(input.issuedAtSl) : null
+  )
   if (input.kind === "proforma") {
-    drawLabelValue("Rok plačila", input.dueAtSl ?? null)
+    drawLabelValue(
+      "Rok plačila",
+      input.dueAtSl ? formatDateSlDisplay(input.dueAtSl) : null
+    )
   }
 
   const sellerName = input.sellerName ?? "ECO-VIVO d.o.o."
@@ -250,7 +272,6 @@ export async function buildBillingDocumentPdf(
           input.buyerTaxNumber?.trim()
             ? `Davčna št.: ${input.buyerTaxNumber.trim()}`
             : "",
-          trimmedBuyerEmail,
         ]
       : [
           input.buyerTaxNumber?.trim()
@@ -434,9 +455,10 @@ export async function buildBillingDocumentPdf(
   })
   y -= 18
   const displayReference = formatRfReferenceDisplay(input.reference)
+  const displayIban = formatIbanDisplay(input.iban ?? "LT063250086207963485")
   const fieldRows: readonly (readonly [string, string])[] = [
     ["Sklic", displayReference],
-    ["IBAN", input.iban ?? "LT063250086207963485"],
+    ["IBAN", displayIban],
     ["BIC", input.bic ?? "REVOLT21"],
   ]
   for (const [label, value] of fieldRows) {
@@ -518,7 +540,7 @@ export async function buildBillingDocumentPdf(
   const footerLines = [
     "DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1.",
     input.kind === "proforma"
-      ? `Rok plačila: ${input.dueAtSl ?? "15 dni"}. ${
+      ? `Rok plačila: ${input.dueAtSl ? formatDateSlDisplay(input.dueAtSl) : "15 dni"}. ${
           input.graceNoteSl ?? "Po 15 dneh mirovanja predračun preneha veljati."
         }`
       : "",

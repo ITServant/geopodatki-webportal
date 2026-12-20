@@ -87,6 +87,7 @@ export default async function RacunPage({
       initialPlan={normalizedPlan}
       initialBilling={query.billing === "annual" ? "annual" : "monthly"}
       checkoutSuccess={query.checkout === "success"}
+      checkoutPending={query.checkout === "pending"}
       checkoutOrderId={query.order ?? null}
       planOptions={planOptions}
     />

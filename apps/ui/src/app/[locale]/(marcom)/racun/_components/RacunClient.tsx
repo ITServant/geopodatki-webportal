@@ -154,12 +154,14 @@ export function RacunClient({
   initialPlan,
   initialBilling,
   checkoutSuccess = false,
+  checkoutPending = false,
   checkoutOrderId = null,
   planOptions,
 }: {
   readonly initialPlan: string | null
   readonly initialBilling: "monthly" | "annual"
   readonly checkoutSuccess?: boolean
+  readonly checkoutPending?: boolean
   readonly checkoutOrderId?: string | null
   readonly planOptions: readonly PlanOption[]
 }) {
@@ -953,6 +955,21 @@ export function RacunClient({
                         : ""}
                       je potrjeno. Povezavo za dostop smo poslali na vaš
                       e-poštni naslov.
+                    </p>
+                  </div>
+                ) : checkoutPending ? (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950">
+                    <p className="font-semibold">
+                      Potrditev plačila je v obdelavi
+                    </p>
+                    <p className="mt-0.5 text-xs text-amber-900/90">
+                      Naročilo{" "}
+                      {checkoutOrderId
+                        ? `#${checkoutOrderId.slice(0, 8).toUpperCase()} `
+                        : ""}
+                      še obdelujemo. Ko bo plačilo potrjeno, boste prejeli
+                      e-poštno sporočilo s povezavo za dostop — lahko pa se že
+                      zdaj prijavite z e-poštnim naslovom iz nakupa.
                     </p>
                   </div>
                 ) : (
