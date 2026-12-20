@@ -35,6 +35,8 @@ interface OutboxRow {
   zois_code: string | null
   attempts: number
   is_test_mode?: boolean
+  external_ref?: string | null
+  external_request_started_at?: string | null
   billing_snapshot_json?: Record<string, unknown> | null
   buyer_email?: string | null
 }
@@ -84,6 +86,8 @@ export async function processMinimaxAccountingOutbox(input: {
             ab.payment_method, ab.tax_regime, ab.amount_eur,
             ab.eor_code, ab.zois_code, ab.attempts,
             COALESCE(ab.is_test_mode, false) AS is_test_mode,
+            ab.external_ref,
+            ab.external_request_started_at,
             oe.billing_snapshot_json,
             oe.buyer_email_normalized AS buyer_email
      FROM ops.accounting_outbox ab
@@ -148,37 +152,69 @@ export async function processMinimaxAccountingOutbox(input: {
         unknown
       >
 
-      const issued = await adapter.issueInvoice({
-        externalRef: row.order_id,
-        paymentMethod: row.payment_method,
-        requiresFursFiscalization: row.payment_method === "card",
-        amountChargedCents: Math.round(amountNum * 100),
-        buyer: {
-          legalName:
-            typeof snapshot.legalName === "string" ? snapshot.legalName : null,
-          taxNumber:
-            typeof snapshot.taxNumber === "string" ? snapshot.taxNumber : null,
-          address:
-            typeof snapshot.address === "string" ? snapshot.address : null,
-          postalCode:
-            typeof snapshot.postalCode === "string"
-              ? snapshot.postalCode
-              : null,
-          city: typeof snapshot.city === "string" ? snapshot.city : null,
-          countryCode:
-            typeof snapshot.countryCode === "string"
-              ? snapshot.countryCode
-              : null,
-        },
-        lines: [
-          {
-            sku: "geopodatki_order",
-            description: "geopodatki.si digitalna storitev — paketna enota",
-            quantity: 1,
-            unitPriceEur: amountNum,
+      const externalRef = row.external_ref?.trim() || row.order_id
+      const isRetry =
+        Boolean(row.external_request_started_at) || row.attempts > 0
+
+      // Persist deterministic external_ref + request-started timestamp before
+      // calling the external ERP so retries can safely lookup-before-create.
+      await input.sql(
+        `UPDATE ops.accounting_outbox
+         SET external_ref = COALESCE(external_ref, $2),
+             external_request_started_at = COALESCE(external_request_started_at, now())
+         WHERE id = $1`,
+        [row.id, externalRef]
+      )
+
+      const maybeLookup = (
+        adapter as unknown as {
+          lookupByExternalRef?: (
+            ref: string
+          ) => Promise<Awaited<ReturnType<typeof adapter.issueInvoice>> | null>
+        }
+      ).lookupByExternalRef
+      const existingIssued =
+        isRetry && typeof maybeLookup === "function"
+          ? await maybeLookup.call(adapter, externalRef)
+          : null
+
+      const issued =
+        existingIssued ??
+        (await adapter.issueInvoice({
+          externalRef,
+          paymentMethod: row.payment_method,
+          requiresFursFiscalization: row.payment_method === "card",
+          amountChargedCents: Math.round(amountNum * 100),
+          buyer: {
+            legalName:
+              typeof snapshot.legalName === "string"
+                ? snapshot.legalName
+                : null,
+            taxNumber:
+              typeof snapshot.taxNumber === "string"
+                ? snapshot.taxNumber
+                : null,
+            address:
+              typeof snapshot.address === "string" ? snapshot.address : null,
+            postalCode:
+              typeof snapshot.postalCode === "string"
+                ? snapshot.postalCode
+                : null,
+            city: typeof snapshot.city === "string" ? snapshot.city : null,
+            countryCode:
+              typeof snapshot.countryCode === "string"
+                ? snapshot.countryCode
+                : null,
           },
-        ],
-      })
+          lines: [
+            {
+              sku: "geopodatki_order",
+              description: "geopodatki.si digitalna storitev — paketna enota",
+              quantity: 1,
+              unitPriceEur: amountNum,
+            },
+          ],
+        }))
 
       if (issued.mode === "live") {
         await input.sql(
@@ -262,6 +298,17 @@ export async function processMinimaxAccountingOutbox(input: {
          WHERE id = $1`,
         [row.id, nextStatus, msg.slice(0, 500)]
       )
+      if (nextStatus === "dead_letter") {
+        input.logger?.warn(
+          "Minimax accounting outbox moved row to dead_letter",
+          {
+            outboxId: row.id,
+            orderId: row.order_id,
+            externalRef: row.external_ref ?? row.order_id,
+            error: msg.slice(0, 300),
+          }
+        )
+      }
     }
   }
 

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto"
+import { createHash, createHmac, randomUUID } from "node:crypto"
 
 import {
   assertSkuAllowedForArchetype,
@@ -30,6 +30,7 @@ import { z } from "zod"
 import { getSessionSSR } from "@/lib/auth"
 import { normalizeCompanyName } from "@/lib/company-lookup"
 import { getGeoPool } from "@/lib/geo-db"
+import { verifyOrderAccessToken } from "@/lib/order-access-token"
 import {
   assertStripeKeyMatchesPaymentMode,
   SandboxKeyMismatchError,
@@ -81,6 +82,9 @@ const CheckoutRequestSchema = z.object({
   saveCompanyToBook: z.boolean().optional(),
   zvpot1WaiverAccepted: z.boolean().optional(),
   upgradeFromOrderId: z.string().uuid().optional().nullable(),
+  orderToken: z.string().max(512).optional().nullable(),
+  buyerCountry: z.string().max(4).optional().nullable(),
+  eNaslov: z.string().max(254).optional().nullable(),
   parcelEid: z.string().max(64).optional().nullable(),
   parcelEids: z.array(z.string().max(64)).max(10).optional(),
   koId: z.number().int().positive().optional().nullable(),
@@ -176,6 +180,9 @@ export async function POST(req: NextRequest) {
     saveCompanyToBook,
     zvpot1WaiverAccepted,
     upgradeFromOrderId,
+    orderToken,
+    buyerCountry,
+    eNaslov,
     parcelEid,
     parcelEids,
     koId: bodyKoId,
@@ -186,6 +193,34 @@ export async function POST(req: NextRequest) {
     returnPath,
     acquisition,
   } = parsed.data
+
+  const effectiveBillingModeEarly =
+    billingMode === "company" ||
+    Boolean(companyName?.trim() || taxNumber?.trim())
+      ? "company"
+      : "personal"
+
+  // D7: Block non-SI B2B server-side in v1
+  if (effectiveBillingModeEarly === "company") {
+    const normalizedCountry = buyerCountry?.trim().toUpperCase() || null
+    const rawTaxPrefix = taxNumber
+      ?.trim()
+      .toUpperCase()
+      .match(/^([A-Z]{2})/)?.[1]
+    if (
+      (normalizedCountry && normalizedCountry !== "SI") ||
+      (rawTaxPrefix && rawTaxPrefix !== "SI")
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "V trenutni različici so poslovna naročila (B2B) na voljo izključno za slovenska podjetja (SI).",
+          code: "VALIDATION_ERROR",
+        },
+        { status: 400 }
+      )
+    }
+  }
 
   let sessionUserId: string | null
   try {
@@ -199,6 +234,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { error: "Neznan plačljivi artikel." },
       { status: 404 }
+    )
+  }
+
+  // ZVPot-1 Art. 135: mandatory explicit consent checkbox for B2C digital content
+  if (
+    effectiveBillingModeEarly === "personal" &&
+    catalogItem.segment !== "business" &&
+    zvpot1WaiverAccepted !== true
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Za nadaljevanje potrdite soglasje za takojšnjo dobavo digitalne vsebine in izgubo pravice do odstopa od pogodbe (135. člen ZVPot-1).",
+        code: "CONSENT_REQUIRED",
+      },
+      { status: 400 }
     )
   }
 
@@ -494,7 +545,16 @@ export async function POST(req: NextRequest) {
       }
 
       // 7-day Bundle Delta Upgrade: pdf_report (14.90) or dxf_only (9.90) -> bundle_pdf_dxf (19.90)
+      // D4: Ownership check via user_id, claimed_user_id, or signed order token ONLY (never buyerEmail).
       if (sku === "bundle_pdf_dxf" && parcelEid?.trim() && upgradeFromOrderId) {
+        const hasValidOrderToken = Boolean(
+          orderToken &&
+          verifyOrderAccessToken(
+            orderToken,
+            upgradeFromOrderId,
+            parcelEid.trim()
+          )
+        )
         const prevRes = await client.query(
           `SELECT o.order_id, pv.sku, pv.amount::float8 AS prev_amount
            FROM ops.order_ext o
@@ -505,8 +565,8 @@ export async function POST(req: NextRequest) {
              AND o.created_at >= now() - interval '7 days'
              AND o.order_id = $2::uuid
              AND (
-               ($3::text IS NOT NULL AND o.user_id = $3)
-               OR ($4::text IS NOT NULL AND lower(o.acquisition->>'buyerEmail') = lower($4))
+               ($3::text IS NOT NULL AND (o.user_id = $3 OR o.claimed_user_id = $3))
+               OR $4::boolean = true
              )
            ORDER BY pv.amount DESC, o.created_at DESC
            LIMIT 1`,
@@ -514,7 +574,7 @@ export async function POST(req: NextRequest) {
             parcelEid.trim(),
             upgradeFromOrderId,
             sessionUserId,
-            buyerEmail ?? null,
+            hasValidOrderToken,
           ]
         )
         const prev = prevRes.rows[0] as
@@ -634,6 +694,32 @@ export async function POST(req: NextRequest) {
 
       const chargedCents = Math.round(amountEur * 100)
       const buyerEmailNormalized = buyerEmail?.trim().toLowerCase() || null
+      const clientIp =
+        req.headers.get("cf-connecting-ip")?.trim() ||
+        req.headers.get("x-forwarded-for")?.split(",", 1)[0]?.trim() ||
+        "unknown"
+      const buyerCountryIp =
+        req.headers.get("cf-ipcountry")?.trim().toUpperCase() ||
+        buyerCountry?.trim().toUpperCase() ||
+        null
+      const consentText =
+        "Strinjam se, da se digitalna vsebina dobavi takoj, in potrjujem, da s tem izgubim pravico do odstopa od pogodbe (135. člen ZVPot-1)."
+      const consentHmacKey =
+        process.env.CONSENT_HMAC_SECRET?.trim() ||
+        process.env.ORDER_TOKEN_SECRET?.trim() ||
+        "dev-geopodatki-consent-hmac"
+      const consentTimestamp = new Date()
+      const consentAt = zvpot1WaiverAccepted
+        ? consentTimestamp.toISOString()
+        : null
+      const consentTextSha256 = zvpot1WaiverAccepted
+        ? createHash("sha256").update(consentText, "utf8").digest("hex")
+        : null
+      const consentIpHmac = zvpot1WaiverAccepted
+        ? createHmac("sha256", consentHmacKey)
+            .update(clientIp, "utf8")
+            .digest("hex")
+        : null
 
       // Unified order persistence (blueprint §1.1): the shared command always
       // stores amount_charged_cents, the normalized effectiveSku (annual
@@ -662,6 +748,11 @@ export async function POST(req: NextRequest) {
           buyerEmailNormalized,
           promoCodeId: appliedPromo?.promoCodeId ?? null,
           promoCode: appliedPromo?.code ?? null,
+          consentAt,
+          consentIpHmac,
+          consentTextSha256,
+          buyerCountryIp,
+          eNaslov: eNaslov?.trim() || null,
           deepOpn: {
             applied: deepOpnApplied,
             datasetVersion: deepOpnDatasetVersion,

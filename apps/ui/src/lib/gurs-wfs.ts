@@ -654,7 +654,7 @@ function parseParcelFeature(
   feat: RawWfsParcelFeature
 ): ParsedParcelFeature | null {
   const p = feat.properties
-  if (!p?.KO_ID || !p.ST_PARCELE) return null
+  if (!p?.KO_ID || !p.ST_PARCELE || !p.EID) return null
   const ringD96 = extractOuterRingD96(feat.geometry)
   if (!ringD96) return null
 
@@ -670,7 +670,8 @@ function parseParcelFeature(
         ])
       : ringCentroid(ringD96)
   const municipality = (p.RPE_OBCINE_NAZIV ?? koName) || "Slovenija"
-  const eid = String(p.EID ?? `10010000${String(koId)}00001`)
+  const eid = String(p.EID).trim()
+  if (!eid) return null
   const today = new Date()
   const snapshotDate = today.toISOString().slice(0, 10)
 
@@ -1562,10 +1563,52 @@ async function persistParcelToPostgis(
 ): Promise<void> {
   const pool = getGeoPool()
   if (!pool || ringD96.length < 3) return
+  const connectable = pool as {
+    connect?: () => Promise<{
+      query: NonNullable<typeof pool>["query"]
+      release: () => void
+    }>
+  }
+  let txClient: null | {
+    query: NonNullable<typeof pool>["query"]
+    release: () => void
+  } = null
+  if (typeof connectable.connect === "function") {
+    try {
+      txClient = await connectable.connect()
+    } catch {
+      txClient = null
+    }
+  }
+  const client = txClient ?? pool
   try {
     const wkt = ringD96ToMultiPolygonWkt(ringD96)
     const p = result.parcel
-    await pool.query(
+    if (txClient) await client.query("BEGIN")
+    const staleRes = await client.query<{ eid: string }>(
+      `DELETE FROM cadastre.parcels
+       WHERE ko_id = $1 AND parcel_number = $2 AND eid <> $3
+       RETURNING eid`,
+      [p.koId, p.parcelNumber, p.eid]
+    )
+    if (staleRes.rows.length > 0) {
+      try {
+        await client.query(
+          `INSERT INTO cadastre_meta.parcel_change_log (ko_id, parcel_number, old_eid, new_eid, change_type)
+           SELECT $1, $2, unnest($3::text[]), $4, 'eid_replaced'`,
+          [
+            p.koId,
+            p.parcelNumber,
+            staleRes.rows.map((r: { eid: string }) => r.eid),
+            p.eid,
+          ]
+        )
+      } catch {
+        // Non-fatal change log write failure
+      }
+    }
+
+    await client.query(
       `INSERT INTO cadastre.parcels (
          eid, ko_id, ko_name, parcel_number, municipality,
          area_official_m2, area_geom_m2, boundary_status,
@@ -1594,6 +1637,7 @@ async function persistParcelToPostgis(
         wkt,
       ]
     )
+    if (txClient) await client.query("COMMIT")
 
     if (result.inscribedRect || result.existingFzPct !== null) {
       const r = result.inscribedRect
@@ -1656,7 +1700,16 @@ async function persistParcelToPostgis(
       ]
     )
   } catch {
+    if (txClient) {
+      try {
+        await client.query("ROLLBACK")
+      } catch {
+        // Ignore rollback failure
+      }
+    }
     // Non-fatal write-through cache failure
+  } finally {
+    if (txClient) txClient.release()
   }
 }
 

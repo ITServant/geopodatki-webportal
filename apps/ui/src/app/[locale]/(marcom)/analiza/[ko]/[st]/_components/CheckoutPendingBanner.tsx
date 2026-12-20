@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 
+import { trackEvent } from "@/lib/analytics"
+
 export function CheckoutPendingBanner({
   orderId,
   sessionId,
@@ -34,6 +36,10 @@ export function CheckoutPendingBanner({
         if (res.ok) {
           const data = (await res.json()) as { paid?: boolean }
           if (data.paid && !cancelled) {
+            trackEvent({
+              name: "payment_completed",
+              props: { source: "checkout_poll" },
+            })
             setPolling(false)
             router.refresh()
 

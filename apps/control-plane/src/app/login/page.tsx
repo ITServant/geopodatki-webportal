@@ -7,6 +7,15 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 }
 
-export default function ControlPlaneLoginPage() {
-  return <LoginClient />
+export default async function ControlPlaneLoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ reason?: string }>
+}) {
+  const { reason } = await searchParams
+  const isProduction = process.env.NODE_ENV === "production"
+
+  return (
+    <LoginClient isProduction={isProduction} initialReason={reason ?? null} />
+  )
 }

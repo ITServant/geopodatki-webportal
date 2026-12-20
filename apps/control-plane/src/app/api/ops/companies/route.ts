@@ -113,11 +113,12 @@ export async function GET(req: NextRequest) {
         [includeTest]
       ),
       safeQuery(
-        `SELECT uc.id, uc.user_id, uc.company_id, uc.is_default,
+        `SELECT cm.id, cm.user_id, cm.company_id, (cm.role = 'owner') AS is_default, cm.role, cm.status,
                 c.legal_name, c.tax_number, c.is_vat_payer
-         FROM ops.user_company uc
-         JOIN ops.company c ON c.id = uc.company_id
-         ORDER BY uc.is_default DESC, uc.created_at DESC
+         FROM ops.company_member cm
+         JOIN ops.company c ON c.id = cm.company_id
+         WHERE cm.user_id IS NOT NULL
+         ORDER BY (cm.role = 'owner') DESC, cm.invited_at DESC
          LIMIT 40`
       ),
     ])

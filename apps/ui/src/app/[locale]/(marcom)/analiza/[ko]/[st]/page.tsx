@@ -1676,6 +1676,10 @@ export default async function AnalizaPage({
         <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-4 text-xs text-[var(--gp-ink-muted)]">
           {analysis.legalizationReadiness.safeHarborNoticeSl}
         </p>
+        <p className="text-center font-mono text-[11px] text-[var(--gp-ink-muted)]">
+          Podatki osveženi: {formatDateSI(new Date())} | Viri: GURS
+          (KN/REN/ETN), MNVP (PIS/OPN), ARSO, ZVKD
+        </p>
       </main>
       <MarcomFooter />
     </div>

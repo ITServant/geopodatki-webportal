@@ -376,6 +376,7 @@ export async function checkAnalizaEntitlement(input: {
            JOIN pricing.price_version pv ON pv.id = o.price_version_id
            WHERE o.order_id = $1
              AND o.payment_state = 'paid'
+             AND o.access_revoked_at IS NULL
              AND pv.sku = ANY($3)
              AND o.parcel_eid = ANY($2::text[])
            LIMIT 1`,

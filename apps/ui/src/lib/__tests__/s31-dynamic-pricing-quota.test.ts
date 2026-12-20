@@ -101,6 +101,7 @@ describe("Sprint S31 dynamic pricing & atomic B2B quotas", () => {
           sku: "bundle_deep_opn",
           paymentMethod: "bank_transfer",
           parcelEid: "100100000999999999",
+          zvpot1WaiverAccepted: true,
         }),
       })
     )
@@ -137,6 +138,7 @@ describe("Sprint S31 dynamic pricing & atomic B2B quotas", () => {
           sku: "bundle_deep_opn",
           paymentMethod: "bank_transfer",
           parcelEid: "100100000277540800",
+          zvpot1WaiverAccepted: true,
         }),
       })
     )

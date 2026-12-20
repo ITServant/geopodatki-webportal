@@ -88,22 +88,15 @@ export async function GET(req: NextRequest) {
     (async () => {
       try {
         return await sql.query<{ ytd_eur: string | number }>(
-          `SELECT COALESCE(ytd_eur, 0) AS ytd_eur
-           FROM ops.revenue_ytd
-           WHERE calendar_year = date_trunc('year', now())
-           LIMIT 1`
+          `SELECT COALESCE(SUM(COALESCE(o.amount_charged_cents, ROUND(pv.amount * 100)::int)), 0)::numeric / 100.0 AS ytd_eur
+           FROM ops.order_ext o
+           LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+           WHERE o.payment_state = 'paid'
+             AND COALESCE(o.is_test_mode, false) = false
+             AND COALESCE(o.paid_at, o.created_at) >= now() - interval '12 months'`
         )
       } catch {
-        try {
-          return await sql.query<{ ytd_eur: string | number }>(
-            `SELECT COALESCE(ytd_eur, 0) AS ytd_eur
-             FROM ops.revenue_ytd
-             WHERE tax_year = EXTRACT(YEAR FROM now() AT TIME ZONE 'Europe/Ljubljana')::int
-             LIMIT 1`
-          )
-        } catch {
-          return { rows: [] }
-        }
+        return { rows: [] }
       }
     })(),
     sql.query<{ key: string; value: number }>(

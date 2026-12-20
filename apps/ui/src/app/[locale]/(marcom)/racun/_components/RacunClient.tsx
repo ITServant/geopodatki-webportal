@@ -7,6 +7,8 @@ import {
   Copy,
   CreditCard,
   Download,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   Key,
   KeyRound,
@@ -133,7 +135,7 @@ interface PartnerBrandState {
 interface WorkspaceCompany {
   companyId: string
   legalName: string
-  role: "owner" | "admin" | "member"
+  role: "owner" | "manager" | "member"
   seatsLimit: number
   seatsUsed: number
   tier: "free" | "pro" | "pro_plus" | "studio"
@@ -174,9 +176,10 @@ export function RacunClient({
   const [passwordBusy, setPasswordBusy] = useState(false)
   const [currentPassword, setCurrentPassword] = useState("")
   const [newPassword, setNewPassword] = useState("")
+  const [showNewPassword, setShowNewPassword] = useState(false)
   const [company, setCompany] = useState<WorkspaceCompany | null>(null)
   const [inviteEmail, setInviteEmail] = useState("")
-  const [inviteRole, setInviteRole] = useState<"admin" | "member">("member")
+  const [inviteRole, setInviteRole] = useState<"manager" | "member">("member")
   const [teamBusy, setTeamBusy] = useState(false)
   const [teamMessage, setTeamMessage] = useState<string | null>(null)
 
@@ -1127,16 +1130,6 @@ export function RacunClient({
                 <button
                   type="button"
                   onClick={() => {
-                    void handleAddPasskey()
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2.5 py-1 text-xs font-medium text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                >
-                  <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                  Dodaj ključ Passkey
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
                     handleSignOut()
                   }}
                   className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2.5 py-1 text-xs font-medium text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
@@ -1863,7 +1856,7 @@ export function RacunClient({
                   <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
                     Zasedena mesta: {String(company.seatsUsed)} /{" "}
                     {String(company.seatsLimit)}
-                    {company.role === "owner" || company.role === "admin"
+                    {company.role === "owner" || company.role === "manager"
                       ? " · upravljate povabila in člane"
                       : " · član nima pravic upravljanja"}
                   </p>
@@ -1881,7 +1874,7 @@ export function RacunClient({
                           <span className="text-xs text-[var(--gp-ink-muted)]">
                             {m.role === "owner"
                               ? "Lastnik"
-                              : m.role === "admin"
+                              : m.role === "manager"
                                 ? "Skrbnik"
                                 : "Član"}
                             {m.status === "invited" ? " · povabljen" : ""}
@@ -1889,7 +1882,7 @@ export function RacunClient({
                           </span>
                         </span>
                         {(company.role === "owner" ||
-                          company.role === "admin") &&
+                          company.role === "manager") &&
                         m.role !== "owner" &&
                         m.status !== "revoked" ? (
                           <button
@@ -1911,7 +1904,7 @@ export function RacunClient({
                     ))}
                   </ul>
 
-                  {company.role === "owner" || company.role === "admin" ? (
+                  {company.role === "owner" || company.role === "manager" ? (
                     <form
                       onSubmit={(e) => {
                         handleInvite(e)
@@ -1931,12 +1924,12 @@ export function RacunClient({
                       <select
                         value={inviteRole}
                         onChange={(e) => {
-                          setInviteRole(e.target.value as "admin" | "member")
+                          setInviteRole(e.target.value as "manager" | "member")
                         }}
                         className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
                       >
                         <option value="member">Član</option>
-                        <option value="admin">Skrbnik</option>
+                        <option value="manager">Skrbnik</option>
                       </select>
                       <button
                         type="submit"
@@ -2000,19 +1993,38 @@ export function RacunClient({
                     >
                       Novo geslo (vsaj 8 znakov)
                     </label>
-                    <input
-                      id="varnost-new-password"
-                      type="password"
-                      autoComplete="new-password"
-                      required
-                      minLength={8}
-                      value={newPassword}
-                      onChange={(e) => {
-                        setNewPassword(e.target.value)
-                      }}
-                      placeholder="••••••••"
-                      className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2.5 text-sm outline-none focus:border-[var(--gp-accent)]"
-                    />
+                    <div className="relative">
+                      <input
+                        id="varnost-new-password"
+                        type={showNewPassword ? "text" : "password"}
+                        autoComplete="new-password"
+                        required
+                        minLength={8}
+                        value={newPassword}
+                        onChange={(e) => {
+                          setNewPassword(e.target.value)
+                        }}
+                        placeholder="••••••••"
+                        className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] py-2.5 pr-10 pl-3 text-sm outline-none focus:border-[var(--gp-accent)]"
+                      />
+                      <button
+                        type="button"
+                        aria-pressed={showNewPassword}
+                        aria-label={
+                          showNewPassword ? "Skrij geslo" : "Prikaži geslo"
+                        }
+                        onClick={() => {
+                          setShowNewPassword((prev) => !prev)
+                        }}
+                        className="absolute inset-y-0 right-0 flex items-center px-3 text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                      >
+                        {showNewPassword ? (
+                          <EyeOff className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <Eye className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <button

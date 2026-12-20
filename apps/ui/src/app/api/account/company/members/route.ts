@@ -28,8 +28,9 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 interface MembershipRow {
   id: string
   company_id: string
-  legal_name: string
-  role: "owner" | "admin" | "member"
+  user_id?: string | null
+  legal_name?: string
+  role: "owner" | "manager" | "member"
 }
 
 async function loadClient() {
@@ -142,7 +143,7 @@ export async function GET(req: NextRequest) {
     }))
     companies.push({
       companyId: m.company_id,
-      legalName: m.legal_name,
+      legalName: m.legal_name ?? "",
       role: m.role,
       seatsLimit,
       seatsUsed: members.filter(
@@ -187,7 +188,7 @@ export async function POST(req: NextRequest) {
     )
   }
   const role =
-    payload?.role === "admin" || payload?.role === "member"
+    payload?.role === "manager" || payload?.role === "member"
       ? payload.role
       : "member"
   const client = await loadClient()
@@ -207,7 +208,7 @@ export async function POST(req: NextRequest) {
           [companyId, session.user!.id]
         )
         const caller = callerRes.rows[0]
-        if (!caller || (caller.role !== "owner" && caller.role !== "admin")) {
+        if (!caller || (caller.role !== "owner" && caller.role !== "manager")) {
           return { error: "FORBIDDEN" }
         }
 
@@ -324,7 +325,7 @@ export async function DELETE(req: NextRequest) {
           [companyId, session.user!.id]
         )
         const caller = callerRes.rows[0]
-        if (!caller || (caller.role !== "owner" && caller.role !== "admin")) {
+        if (!caller || (caller.role !== "owner" && caller.role !== "manager")) {
           return { error: "FORBIDDEN" }
         }
 
@@ -376,6 +377,225 @@ export async function DELETE(req: NextRequest) {
   } catch {
     return NextResponse.json(
       { error: "Odstranitev člana ni uspela. Poskusite znova." },
+      { status: 503 }
+    )
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  let session: Awaited<ReturnType<typeof getSessionSSR>>
+  try {
+    session = await getSessionSSR(req.headers)
+  } catch {
+    session = null
+  }
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Prijava je obvezna." }, { status: 401 })
+  }
+  let body: unknown
+  try {
+    body = await req.json()
+  } catch {
+    body = null
+  }
+  const payload = (body ?? null) as null | {
+    action?: unknown
+    companyId?: unknown
+    memberId?: unknown
+    role?: unknown
+  }
+  const companyId =
+    typeof payload?.companyId === "string" ? payload.companyId : ""
+  const memberId = typeof payload?.memberId === "string" ? payload.memberId : ""
+
+  if (!companyId || !memberId) {
+    return NextResponse.json({ error: "Manjkajoči podatki." }, { status: 400 })
+  }
+
+  const client = await loadClient()
+  if (!client) {
+    return NextResponse.json({ error: "Baza ni dosegljiva." }, { status: 503 })
+  }
+
+  const action =
+    payload?.action === "transfer_ownership" ? "transfer_ownership" : "set_role"
+
+  if (action === "transfer_ownership") {
+    try {
+      const result = await runInPaymentTransaction(
+        client as unknown as PaymentPoolLike,
+        async (tx) => {
+          await tx.query(
+            `SELECT id FROM ops.company WHERE id = $1 FOR UPDATE`,
+            [companyId]
+          )
+          const callerRes = await tx.query<MembershipRow>(
+            `SELECT id, company_id, user_id, role
+             FROM ops.company_member
+             WHERE company_id = $1 AND user_id = $2 AND status = 'active'
+             LIMIT 1`,
+            [companyId, session.user!.id]
+          )
+          const caller = callerRes.rows[0]
+          if (!caller || caller.role !== "owner") {
+            return { error: "FORBIDDEN" }
+          }
+
+          const targetRes = await tx.query<MembershipRow>(
+            `SELECT id, company_id, user_id, role
+             FROM ops.company_member
+             WHERE id = $1 AND company_id = $2 AND status = 'active'
+             LIMIT 1`,
+            [memberId, companyId]
+          )
+          const target = targetRes.rows[0]
+          if (!target || !target.user_id) return { error: "NOT_FOUND" }
+          if (target.id === caller.id) return { error: "SAME_OWNER" }
+
+          // Demote old owner first so single active owner partial unique index is preserved
+          await tx.query(
+            `UPDATE ops.company_member
+             SET role = 'manager'
+             WHERE id = $1`,
+            [caller.id]
+          )
+          await tx.query(
+            `UPDATE ops.company_member
+             SET role = 'owner'
+             WHERE id = $1`,
+            [target.id]
+          )
+          await tx.query(
+            `INSERT INTO ops.company_audit_log (
+               company_id, actor_user_id, action, target_ref, metadata
+             ) VALUES ($1, $2, 'team.transfer_ownership', $3, $4::jsonb)`,
+            [
+              companyId,
+              session.user!.id,
+              target.id,
+              JSON.stringify({
+                fromMemberId: caller.id,
+                toMemberId: target.id,
+                toUserId: target.user_id,
+              }),
+            ]
+          )
+
+          return { error: null }
+        }
+      )
+
+      if (result.error === "FORBIDDEN") {
+        return NextResponse.json(
+          { error: "Lastništvo lahko prenese le trenutni lastnik podjetja." },
+          { status: 403 }
+        )
+      }
+      if (result.error === "NOT_FOUND") {
+        return NextResponse.json(
+          { error: "Aktivni član za prenos lastništva ni najden." },
+          { status: 404 }
+        )
+      }
+      if (result.error === "SAME_OWNER") {
+        return NextResponse.json(
+          { error: "Ta uporabnik je že lastnik podjetja." },
+          { status: 409 }
+        )
+      }
+
+      return NextResponse.json({ ok: true })
+    } catch {
+      return NextResponse.json(
+        { error: "Prenos lastništva ni uspel. Poskusite znova." },
+        { status: 503 }
+      )
+    }
+  }
+
+  const nextRole =
+    payload?.role === "manager" || payload?.role === "member"
+      ? payload.role
+      : null
+  if (!nextRole) {
+    return NextResponse.json(
+      { error: "Dovoljeni vlogi sta 'manager' (Skrbnik) in 'member' (Član)." },
+      { status: 400 }
+    )
+  }
+
+  try {
+    const result = await runInPaymentTransaction(
+      client as unknown as PaymentPoolLike,
+      async (tx) => {
+        const callerRes = await tx.query<MembershipRow>(
+          `SELECT id, company_id, role
+           FROM ops.company_member
+           WHERE company_id = $1 AND user_id = $2 AND status = 'active'
+           LIMIT 1`,
+          [companyId, session.user!.id]
+        )
+        const caller = callerRes.rows[0]
+        if (!caller || (caller.role !== "owner" && caller.role !== "manager")) {
+          return { error: "FORBIDDEN" }
+        }
+
+        const targetRes = await tx.query<MembershipRow>(
+          `SELECT id, company_id, role
+           FROM ops.company_member
+           WHERE id = $1 AND company_id = $2
+           LIMIT 1`,
+          [memberId, companyId]
+        )
+        const target = targetRes.rows[0]
+        if (!target) return { error: "NOT_FOUND" }
+        if (target.role === "owner") return { error: "OWNER" }
+
+        await tx.query(
+          `UPDATE ops.company_member
+           SET role = $2
+           WHERE id = $1`,
+          [memberId, nextRole]
+        )
+        await tx.query(
+          `INSERT INTO ops.company_audit_log (
+             company_id, actor_user_id, action, target_ref, metadata
+           ) VALUES ($1, $2, 'team.role_change', $3, $4::jsonb)`,
+          [
+            companyId,
+            session.user!.id,
+            memberId,
+            JSON.stringify({ previousRole: target.role, newRole: nextRole }),
+          ]
+        )
+
+        return { error: null }
+      }
+    )
+
+    if (result.error === "FORBIDDEN") {
+      return NextResponse.json(
+        { error: "Vlogo lahko spreminjata le lastnik in skrbnik podjetja." },
+        { status: 403 }
+      )
+    }
+    if (result.error === "NOT_FOUND") {
+      return NextResponse.json({ error: "Član ni najden." }, { status: 404 })
+    }
+    if (result.error === "OWNER") {
+      return NextResponse.json(
+        {
+          error:
+            "Vloge lastnika ni mogoče spremeniti neposredno. Uporabite prenos lastništva.",
+        },
+        { status: 409 }
+      )
+    }
+
+    return NextResponse.json({ ok: true, role: nextRole })
+  } catch {
+    return NextResponse.json(
+      { error: "Sprememba vloge ni uspela. Poskusite znova." },
       { status: 503 }
     )
   }

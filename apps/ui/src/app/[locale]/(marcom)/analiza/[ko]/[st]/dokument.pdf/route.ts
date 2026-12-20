@@ -138,7 +138,10 @@ export async function GET(
   const orderId =
     req.nextUrl.searchParams.get("orderId") ||
     req.nextUrl.searchParams.get("order")
-  const orderToken = req.nextUrl.searchParams.get("token")
+  const orderToken =
+    req.nextUrl.searchParams.get("token") ??
+    req.cookies.get("gp_order_access")?.value ??
+    null
   const entitlement = await assertEntitlement(
     {
       orderId,
@@ -383,6 +386,7 @@ export async function GET(
       "Content-Disposition": `attachment; filename="porocilo-${String(koId)}-${safeFileParcel}.pdf"`,
       ETag: `"${cacheKey}"`,
       "Cache-Control": "private, no-store",
+      "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
     },
   })

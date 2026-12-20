@@ -1,3 +1,4 @@
+import { isCityMunicipalityName } from "./deep-opn-resolver.js"
 import type { GeoSqlClient } from "../adapters/geohub-drsv-client.js"
 
 export type DeepOpnOverallStatus =
@@ -8,14 +9,127 @@ export type DeepOpnOverallStatus =
 
 export type DeepOpnParcelStatus = "eligible" | "ineligible" | "unknown"
 
+/**
+ * Per-parcel spatial basis for Deep-OPN coverage matrix (Sprint C D3).
+ */
+export type DeepOpnCoverageBasis =
+  | "direct"
+  | "superseding_act"
+  | "no_eup"
+  | "ambiguous"
+
 export interface ParcelDeepOpnEligibility {
   parcelEid: string
   status: DeepOpnParcelStatus
+  basis?: DeepOpnCoverageBasis
   reasonCodes: string[]
   primaryEupCode: string | null
   eupCodes: string[]
   coverageShare: number | null
+  parcelAreaM2?: number | null
   verbatimArticles: number
+}
+
+export interface CoverageMatrixInputParcel {
+  parcelEid: string
+  areaM2: number
+  basis: DeepOpnCoverageBasis
+  coverageShare?: number | null
+}
+
+export interface DeepOpnCoverageMatrixResult {
+  sellable: boolean
+  requiresUncoveredAck: boolean
+  directAreaM2: number
+  totalAreaM2: number
+  directAreaShare: number
+  coveredParcelEids: string[]
+  uncoveredParcelEids: string[]
+  recommendedFallbackSku: "full_report" | null
+  reason: "ok" | "below_50pct_area" | "ack_required" | "empty"
+}
+
+/**
+ * Evaluates flat 39,90 € multi-parcel Deep-OPN sellability (Sprint C D3):
+ * - Sellable iff >= 50% of project area is `direct`-covered AND buyer explicitly
+ *   acknowledges any uncovered parcels when partial.
+ * - Below 50% is blocked and recommends Full report (19,90 €).
+ */
+export function evaluateDeepOpnCoverageMatrix(
+  parcels: readonly CoverageMatrixInputParcel[],
+  options?: { uncoveredAcknowledged?: boolean }
+): DeepOpnCoverageMatrixResult {
+  if (parcels.length === 0) {
+    return {
+      sellable: false,
+      requiresUncoveredAck: false,
+      directAreaM2: 0,
+      totalAreaM2: 0,
+      directAreaShare: 0,
+      coveredParcelEids: [],
+      uncoveredParcelEids: [],
+      recommendedFallbackSku: "full_report",
+      reason: "empty",
+    }
+  }
+
+  let totalAreaM2 = 0
+  let directAreaM2 = 0
+  const coveredParcelEids: string[] = []
+  const uncoveredParcelEids: string[] = []
+
+  for (const p of parcels) {
+    const area = Number.isFinite(p.areaM2) && p.areaM2 > 0 ? p.areaM2 : 0
+    totalAreaM2 += area
+    if (p.basis === "direct") {
+      directAreaM2 += area
+      coveredParcelEids.push(p.parcelEid)
+    } else {
+      uncoveredParcelEids.push(p.parcelEid)
+    }
+  }
+
+  const directAreaShare = totalAreaM2 > 0 ? directAreaM2 / totalAreaM2 : 0
+  if (directAreaShare < 0.5) {
+    return {
+      sellable: false,
+      requiresUncoveredAck: false,
+      directAreaM2,
+      totalAreaM2,
+      directAreaShare: Number(directAreaShare.toFixed(4)),
+      coveredParcelEids,
+      uncoveredParcelEids,
+      recommendedFallbackSku: "full_report",
+      reason: "below_50pct_area",
+    }
+  }
+
+  const requiresUncoveredAck = uncoveredParcelEids.length > 0
+  if (requiresUncoveredAck && !options?.uncoveredAcknowledged) {
+    return {
+      sellable: false,
+      requiresUncoveredAck: true,
+      directAreaM2,
+      totalAreaM2,
+      directAreaShare: Number(directAreaShare.toFixed(4)),
+      coveredParcelEids,
+      uncoveredParcelEids,
+      recommendedFallbackSku: null,
+      reason: "ack_required",
+    }
+  }
+
+  return {
+    sellable: true,
+    requiresUncoveredAck,
+    directAreaM2,
+    totalAreaM2,
+    directAreaShare: Number(directAreaShare.toFixed(4)),
+    coveredParcelEids,
+    uncoveredParcelEids,
+    recommendedFallbackSku: null,
+    reason: "ok",
+  }
 }
 
 export interface DeepOpnEligibilityResult {
@@ -56,6 +170,7 @@ interface ComputedEligibilityRow {
   parcel_eid: string
   has_parcel: boolean
   has_geom: boolean
+  municipality: string | null
   is_city_muni: boolean
   is_park_10520: boolean
   primary_eup_code: string | null
@@ -102,7 +217,11 @@ function makeUnknownResult(
 export async function getDeepOpnEligibility(
   geoSql: GeoSqlClient | null | undefined,
   parcelEids: readonly string[],
-  options?: { datasetVersion?: string }
+  options?: {
+    datasetVersion?: string
+    /** Optional in-memory WKT geometry keyed by parcel EID to avoid racing persistParcelToPostgis(). */
+    parcelGeomWkt?: Record<string, string>
+  }
 ): Promise<DeepOpnEligibilityResult> {
   const eids = Array.from(
     new Set(parcelEids.map((e) => e.trim()).filter(Boolean))
@@ -150,6 +269,12 @@ export async function getDeepOpnEligibility(
       byEid.set(row.parcel_eid, {
         parcelEid: row.parcel_eid,
         status: row.status,
+        basis:
+          row.status === "eligible"
+            ? "direct"
+            : (row.reason_codes ?? []).includes("NO_EUP_INTERSECTION")
+              ? "no_eup"
+              : "ambiguous",
         reasonCodes: row.reason_codes ?? [],
         primaryEupCode: row.primary_eup_code ?? null,
         eupCodes: row.eup_codes ?? [],
@@ -161,25 +286,49 @@ export async function getDeepOpnEligibility(
 
     const missingEids = eids.filter((eid) => !byEid.has(eid))
     if (missingEids.length > 0) {
+      const missingWkt = missingEids.map(
+        (eid) => options?.parcelGeomWkt?.[eid] ?? null
+      )
       const computedRes = await geoSql.query<ComputedEligibilityRow>(
         `WITH target_eids AS (
-           SELECT unnest($1::text[]) AS parcel_eid
+           SELECT * FROM unnest($1::text[], $2::text[]) AS u(parcel_eid, wkt_override)
+         ),
+         parcel_src AS (
+           SELECT t.parcel_eid,
+                  (p.eid IS NOT NULL OR t.wkt_override IS NOT NULL) AS has_parcel,
+                  p.municipality,
+                  CASE
+                    WHEN t.wkt_override IS NOT NULL
+                      THEN ST_SetSRID(ST_GeomFromText(t.wkt_override), 3794)
+                    ELSE p.geom
+                  END AS geom
+           FROM target_eids t
+           LEFT JOIN cadastre.parcels p ON p.eid = t.parcel_eid
          ),
          parcel_zones AS (
-           SELECT t.parcel_eid,
-                  (p.eid IS NOT NULL) AS has_parcel,
-                  (p.geom IS NOT NULL) AS has_geom,
+           SELECT ps.parcel_eid,
+                  ps.has_parcel,
+                  (ps.geom IS NOT NULL) AS has_geom,
+                  ps.municipality,
                   COALESCE(z.is_city_municipality, false) AS is_city_muni,
                   COALESCE(z.nrp_code = '10520', false) AS is_park_10520,
                   z.eup_code,
                   CASE
-                    WHEN p.geom IS NOT NULL AND z.geom IS NOT NULL
-                      THEN ST_Area(ST_Intersection(z.geom, p.geom))
+                    WHEN ps.geom IS NOT NULL AND z.geom IS NOT NULL
+                      THEN ST_Area(ST_Intersection(z.geom, ps.geom))
                     ELSE 0
                   END AS intersection_area_m2,
                   CASE
-                    WHEN p.geom IS NOT NULL AND z.geom IS NOT NULL AND ST_Area(p.geom) > 0
-                      THEN LEAST(1.0, ST_Area(ST_Intersection(z.geom, p.geom)) / ST_Area(p.geom))
+                    WHEN ps.geom IS NOT NULL AND z.geom IS NOT NULL
+                      AND NOT ST_IsEmpty(ST_Buffer(ps.geom, -1.0))
+                      AND ST_Area(ST_Buffer(ps.geom, -1.0)) > 0
+                      THEN LEAST(
+                        1.0,
+                        ST_Area(ST_Intersection(z.geom, ST_Buffer(ps.geom, -1.0)))
+                          / ST_Area(ST_Buffer(ps.geom, -1.0))
+                      )
+                    WHEN ps.geom IS NOT NULL AND z.geom IS NOT NULL AND ST_Area(ps.geom) > 0
+                      THEN LEAST(1.0, ST_Area(ST_Intersection(z.geom, ps.geom)) / ST_Area(ps.geom))
                     ELSE 0
                   END AS zone_share,
                   (
@@ -191,16 +340,16 @@ export async function getDeepOpnEligibility(
                       AND a.confidence = 'verbatim'
                       AND (a.valid_to IS NULL OR a.valid_to >= CURRENT_DATE)
                   ) AS verbatim_articles
-           FROM target_eids t
-           LEFT JOIN cadastre.parcels p ON p.eid = t.parcel_eid
+           FROM parcel_src ps
            LEFT JOIN cadastre.opn_eup_zones z
-             ON p.geom IS NOT NULL
-            AND ST_Intersects(z.geom, p.geom)
+             ON ps.geom IS NOT NULL
+            AND ST_Intersects(z.geom, ps.geom)
          ),
          agg AS (
            SELECT parcel_eid,
                   BOOL_OR(has_parcel) AS has_parcel,
                   BOOL_OR(has_geom) AS has_geom,
+                  MAX(municipality) AS municipality,
                   BOOL_OR(is_city_muni) AS is_city_muni,
                   BOOL_OR(is_park_10520) AS is_park_10520,
                   (ARRAY_AGG(eup_code ORDER BY intersection_area_m2 DESC NULLS LAST)
@@ -230,6 +379,7 @@ export async function getDeepOpnEligibility(
          SELECT parcel_eid,
                 has_parcel,
                 has_geom,
+                municipality,
                 is_city_muni,
                 is_park_10520,
                 primary_eup_code,
@@ -238,7 +388,7 @@ export async function getDeepOpnEligibility(
                 intersection_area_m2,
                 verbatim_articles
          FROM agg`,
-        [missingEids]
+        [missingEids, missingWkt]
       )
 
       const computedByEid = new Map<string, ComputedEligibilityRow>()
@@ -253,11 +403,15 @@ export async function getDeepOpnEligibility(
         const coverageShare = Number(row?.coverage_share ?? 0)
         const intersectionArea = Number(row?.intersection_area_m2 ?? 0)
         const verbatimArticles = Number(row?.verbatim_articles ?? 0)
+        const isTransientMissing = !row || !row.has_parcel || !row.has_geom
+        const effectiveIsCityMuni =
+          Boolean(row?.is_city_muni) ||
+          isCityMunicipalityName(row?.municipality)
 
-        if (!row || !row.has_parcel || !row.has_geom) {
+        if (isTransientMissing) {
           reasonCodes.push("GEOM_MISSING")
         } else {
-          if (!row.is_city_muni) reasonCodes.push("NON_CITY_MUNI")
+          if (!effectiveIsCityMuni) reasonCodes.push("NON_CITY_MUNI")
           if (row.is_park_10520) reasonCodes.push("PUBLIC_GREEN_10520")
           if (!row.primary_eup_code) reasonCodes.push("NO_EUP_INTERSECTION")
           if (verbatimArticles <= 0) reasonCodes.push("NO_VERBATIM_ARTICLES")
@@ -265,7 +419,7 @@ export async function getDeepOpnEligibility(
             reasonCodes.push("INSUFFICIENT_EUP_COVERAGE")
           }
           if (
-            row.is_city_muni &&
+            effectiveIsCityMuni &&
             !row.is_park_10520 &&
             verbatimArticles > 0 &&
             (coverageShare >= 0.1 || intersectionArea >= 20)
@@ -285,31 +439,34 @@ export async function getDeepOpnEligibility(
         }
         byEid.set(eid, entry)
 
-        await geoSql.query(
-          `INSERT INTO opn.parcel_eligibility (
-             parcel_eid, dataset_version, status, reason_codes,
-             primary_eup_code, eup_codes, coverage_share, verbatim_articles
-           )
-           VALUES ($1, $2, $3, $4::text[], $5, $6::text[], $7, $8)
-           ON CONFLICT (parcel_eid, dataset_version) DO UPDATE
-             SET status = EXCLUDED.status,
-                 reason_codes = EXCLUDED.reason_codes,
-                 primary_eup_code = EXCLUDED.primary_eup_code,
-                 eup_codes = EXCLUDED.eup_codes,
-                 coverage_share = EXCLUDED.coverage_share,
-                 verbatim_articles = EXCLUDED.verbatim_articles,
-                 computed_at = now()`,
-          [
-            eid,
-            datasetVersion,
-            entry.status,
-            entry.reasonCodes,
-            entry.primaryEupCode,
-            entry.eupCodes,
-            entry.coverageShare,
-            entry.verbatimArticles,
-          ]
-        )
+        // Never persist transient states (GEOM_MISSING / ELIGIBILITY_UNAVAILABLE)
+        if (!isTransientMissing) {
+          await geoSql.query(
+            `INSERT INTO opn.parcel_eligibility (
+               parcel_eid, dataset_version, status, reason_codes,
+               primary_eup_code, eup_codes, coverage_share, verbatim_articles
+             )
+             VALUES ($1, $2, $3, $4::text[], $5, $6::text[], $7, $8)
+             ON CONFLICT (parcel_eid, dataset_version) DO UPDATE
+               SET status = EXCLUDED.status,
+                   reason_codes = EXCLUDED.reason_codes,
+                   primary_eup_code = EXCLUDED.primary_eup_code,
+                   eup_codes = EXCLUDED.eup_codes,
+                   coverage_share = EXCLUDED.coverage_share,
+                   verbatim_articles = EXCLUDED.verbatim_articles,
+                   computed_at = now()`,
+            [
+              eid,
+              datasetVersion,
+              entry.status,
+              entry.reasonCodes,
+              entry.primaryEupCode,
+              entry.eupCodes,
+              entry.coverageShare,
+              entry.verbatimArticles,
+            ]
+          )
+        }
       }
     }
 

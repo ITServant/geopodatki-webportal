@@ -2,8 +2,6 @@
 
 import { z } from "zod"
 
-import { getConsent } from "@/lib/cookie-consent"
-
 const TelemetryPropValueSchema = z.union([z.string(), z.number(), z.boolean()])
 const TelemetryPropsSchema = z.record(z.string(), TelemetryPropValueSchema)
 
@@ -20,6 +18,7 @@ export type TelemetryEvent = z.infer<typeof TelemetryEventSchema>
 
 declare global {
   interface Window {
+    doNotTrack?: string
     umami?: {
       track: (
         eventName: string,
@@ -27,15 +26,29 @@ declare global {
       ) => void
     }
   }
+  interface Navigator {
+    globalPrivacyControl?: boolean
+  }
+}
+
+/** Returns true when the browser sends Do Not Track (DNT) or Global Privacy Control (GPC). */
+export function isPrivacyOptOut(): boolean {
+  if (typeof window === "undefined") return true
+  const nav = typeof navigator !== "undefined" ? navigator : undefined
+  if (nav?.globalPrivacyControl === true) return true
+  const dnt = nav?.doNotTrack ?? window.doNotTrack
+  if (dnt === "1" || dnt === "yes") return true
+
+  return false
 }
 
 /**
- * Dispatches a PII-free analytics event to same-origin Umami (`/u`) strictly
- * when `getConsent()?.analytics === true`.
+ * Dispatches a PII-free analytics event to first-party cookieless Umami (`/u`)
+ * by default (D9), honoring DNT/GPC browser signals.
  */
 export function trackEvent(event: TelemetryEvent): boolean {
   if (typeof window === "undefined") return false
-  if (getConsent()?.analytics !== true) return false
+  if (isPrivacyOptOut()) return false
 
   const parsed = TelemetryEventSchema.safeParse(event)
   if (!parsed.success) return false

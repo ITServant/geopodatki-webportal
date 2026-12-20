@@ -68,7 +68,7 @@ export default async function ControlPlanePage() {
             </p>
             <div className="pt-2">
               <a
-                href="/login"
+                href={`/login?reason=${encodeURIComponent(auth.reason ?? "session_missing")}`}
                 className="inline-flex w-full items-center justify-center rounded-lg bg-[var(--gp-accent)] px-4 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent-strong)]"
               >
                 Prijava s ključem Passkey
@@ -170,10 +170,12 @@ export default async function ControlPlanePage() {
              AND created_at < now() - interval '48 hours'`
         ),
         safeAppQuery<{ ytd_eur: string | number }>(
-          `SELECT COALESCE(ytd_eur, 0) AS ytd_eur
-           FROM ops.revenue_ytd
-           WHERE calendar_year = date_trunc('year', now())
-           LIMIT 1`
+          `SELECT COALESCE(SUM(COALESCE(o.amount_charged_cents, ROUND(pv.amount * 100)::int)), 0)::numeric / 100.0 AS ytd_eur
+           FROM ops.order_ext o
+           LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+           WHERE o.payment_state = 'paid'
+             AND COALESCE(o.is_test_mode, false) = false
+             AND COALESCE(o.paid_at, o.created_at) >= now() - interval '12 months'`
         ),
       ])
 
@@ -202,7 +204,7 @@ export default async function ControlPlanePage() {
           ruleCode: pct >= 90 ? "ZDDV1_90_PCT" : "ZDDV1_80_PCT",
           severity: pct >= 90 ? "critical" : "warning",
           title: `Prag 60.000 € po 94. členu ZDDV-1 (${pct.toFixed(1).replace(".", ",")} %)`,
-          rationale: `Letni prihodek YTD znaša ${formattedYtd} € od 60.000,00 €. Posvetujte se z računovodstvom glede pravočasne DDV registracije.`,
+          rationale: `Tekoči 12-mesečni promet znaša ${formattedYtd} € od 60.000,00 € (opozorilo pri 80 % / 48.000,00 €). Posvetujte se z računovodstvom glede pravočasne DDV registracije.`,
           recommendedModule: null,
           status: "active",
         })

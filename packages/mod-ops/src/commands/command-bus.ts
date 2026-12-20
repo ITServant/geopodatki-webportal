@@ -39,8 +39,25 @@ export interface OpsSqlExecutor {
 }
 
 /**
+ * Validates the Slovenian 8-digit tax number Mod11 checksum (FURS standard).
+ */
+export function isValidSiTaxNumberMod11(digits: string): boolean {
+  if (!/^\d{8}$/.test(digits)) return false
+  const weights = [8, 7, 6, 5, 4, 3, 2] as const
+  let sum = 0
+  for (let i = 0; i < 7; i++) {
+    sum += Number(digits[i]) * weights[i]!
+  }
+  const remainder = sum % 11
+  if (remainder === 1) return false
+  const checkDigit = remainder === 0 ? 0 : 11 - remainder
+
+  return checkDigit === Number(digits.at(7))
+}
+
+/**
  * Normalizes a Slovenian tax number by removing whitespace and leading `SI` (case-insensitive)
- * so `SI12345678` and `12345678` resolve identically.
+ * and validating the 8-digit Mod11 checksum so `SI41827295` and `41827295` resolve identically.
  */
 export function normalizeSiTaxNumber(
   rawTaxNumber: string | null | undefined,
@@ -55,6 +72,11 @@ export function normalizeSiTaxNumber(
     if (!/^\d{8}$/.test(stripped)) {
       throw new Error(
         "Invalid Slovenian 8-digit tax_number after normalization"
+      )
+    }
+    if (!isValidSiTaxNumberMod11(stripped)) {
+      throw new Error(
+        "Invalid Slovenian tax_number checksum (Mod11 verification failed)"
       )
     }
 

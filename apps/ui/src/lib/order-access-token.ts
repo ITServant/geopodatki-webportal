@@ -14,16 +14,18 @@ interface OrderAccessTokenPayload {
 }
 
 function getSigningSecret(): string {
-  const secret =
-    process.env.PROMO_SIGNING_SECRET?.trim() ||
-    process.env.BETTER_AUTH_SECRET?.trim()
-  if (secret && secret.length >= 32) {
-    return secret
+  const orderSecret = process.env.ORDER_TOKEN_SECRET?.trim()
+  if (orderSecret && orderSecret.length >= 32) {
+    return orderSecret
   }
   if (process.env.NODE_ENV === "production") {
     throw new Error(
-      "PROMO_SIGNING_SECRET or BETTER_AUTH_SECRET (>= 32 chars) is required in production."
+      "ORDER_TOKEN_SECRET (>= 32 chars) is required in production (no fallback to BETTER_AUTH_SECRET)."
     )
+  }
+  const devFallback = process.env.PROMO_SIGNING_SECRET?.trim()
+  if (devFallback && devFallback.length >= 32) {
+    return devFallback
   }
 
   return "dev-geopodatki-order-access-secret-32chars"
@@ -36,12 +38,13 @@ function getSigningSecret(): string {
 export function signOrderAccessToken(
   orderId: string,
   parcelEid?: string | null,
-  ttlSeconds = 7 * 24 * 3600
+  ttlSeconds = 72 * 3600
 ): string {
+  const cappedTtl = Math.min(ttlSeconds, 72 * 3600)
   const payload: OrderAccessTokenPayload = {
     orderId,
     parcelEid: parcelEid?.trim() || null,
-    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+    exp: Math.floor(Date.now() / 1000) + cappedTtl,
   }
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("hex")
   const sig = createHmac("sha256", getSigningSecret())

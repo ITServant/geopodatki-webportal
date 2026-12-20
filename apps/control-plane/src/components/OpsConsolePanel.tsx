@@ -802,8 +802,8 @@ export function OpsConsolePanel({
                   : "text-[var(--gp-ink-muted)]"
             }`}
           >
-            {ytdPct.toFixed(1).replace(".", ",")} % od 60.000,00 € (normirani
-            s.p., 94. čl. ZDDV-1)
+            {ytdPct.toFixed(1).replace(".", ",")} % od 60.000,00 € (tekočih 12
+            mesecev, 94. čl. ZDDV-1)
           </p>
         </div>
 
@@ -905,9 +905,9 @@ export function OpsConsolePanel({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono">
               <div>
                 <span>
-                  Letni prihodki (2026): {formatEur(ordersData.ytdEur)} /{" "}
-                  {formatEur(ordersData.vatThresholdEur)} (normirani s.p., 94.
-                  člen ZDDV-1) · Opozorilo pri {ordersData.alertPct} %:{" "}
+                  Tekoči 12-mesečni promet: {formatEur(ordersData.ytdEur)} /{" "}
+                  {formatEur(ordersData.vatThresholdEur)} (94. člen ZDDV-1) ·
+                  Opozorilo pri {ordersData.alertPct} % (48.000,00 €):{" "}
                 </span>
                 <span
                   className={

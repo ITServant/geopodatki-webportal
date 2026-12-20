@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
 
-import { getDeepOpnEligibility } from "../opn/deep-opn-eligibility.js"
+import {
+  evaluateDeepOpnCoverageMatrix,
+  getDeepOpnEligibility,
+} from "../opn/deep-opn-eligibility.js"
 
 describe("getDeepOpnEligibility (Sprint A Track A3)", () => {
   it("fails closed with status=unknown when geoSql is null or throws", async () => {
@@ -108,5 +111,49 @@ describe("getDeepOpnEligibility (Sprint A Track A3)", () => {
     expect(res.status).toBe("eligible")
     expect(res.coveredParcelEids).toEqual(["100100000278430787"])
     expect(queryMock).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe("evaluateDeepOpnCoverageMatrix (Sprint C D3)", () => {
+  it("blocks 1/5 parcels at 30% direct area and recommends Full report", () => {
+    const res = evaluateDeepOpnCoverageMatrix([
+      { parcelEid: "p1", areaM2: 300, basis: "direct" },
+      { parcelEid: "p2", areaM2: 200, basis: "no_eup" },
+      { parcelEid: "p3", areaM2: 200, basis: "no_eup" },
+      { parcelEid: "p4", areaM2: 150, basis: "superseding_act" },
+      { parcelEid: "p5", areaM2: 150, basis: "ambiguous" },
+    ])
+    expect(res.sellable).toBe(false)
+    expect(res.reason).toBe("below_50pct_area")
+    expect(res.directAreaShare).toBe(0.3)
+    expect(res.recommendedFallbackSku).toBe("full_report")
+    expect(res.coveredParcelEids).toEqual(["p1"])
+    expect(res.uncoveredParcelEids).toEqual(["p2", "p3", "p4", "p5"])
+  })
+
+  it("allows 3/5 parcels at 70% direct area only with explicit uncovered-parcel tick", () => {
+    const parcels = [
+      { parcelEid: "p1", areaM2: 250, basis: "direct" as const },
+      { parcelEid: "p2", areaM2: 250, basis: "direct" as const },
+      { parcelEid: "p3", areaM2: 200, basis: "direct" as const },
+      { parcelEid: "p4", areaM2: 150, basis: "no_eup" as const },
+      { parcelEid: "p5", areaM2: 150, basis: "superseding_act" as const },
+    ]
+
+    const withoutAck = evaluateDeepOpnCoverageMatrix(parcels, {
+      uncoveredAcknowledged: false,
+    })
+    expect(withoutAck.sellable).toBe(false)
+    expect(withoutAck.requiresUncoveredAck).toBe(true)
+    expect(withoutAck.reason).toBe("ack_required")
+    expect(withoutAck.directAreaShare).toBe(0.7)
+
+    const withAck = evaluateDeepOpnCoverageMatrix(parcels, {
+      uncoveredAcknowledged: true,
+    })
+    expect(withAck.sellable).toBe(true)
+    expect(withAck.reason).toBe("ok")
+    expect(withAck.coveredParcelEids).toEqual(["p1", "p2", "p3"])
+    expect(withAck.uncoveredParcelEids).toEqual(["p4", "p5"])
   })
 })

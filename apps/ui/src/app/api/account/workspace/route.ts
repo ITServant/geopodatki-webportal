@@ -115,6 +115,7 @@ export async function GET(req: NextRequest) {
   } = null
 
   const conn = process.env.DATABASE_URL_APP?.trim()
+  const sectionErrors: string[] = []
   if (conn) {
     try {
       const db = getAppDb(conn) as unknown as {
@@ -123,9 +124,41 @@ export async function GET(req: NextRequest) {
       }
       const client = db.$client ?? db.session?.client
       if (client) {
+        // One-off claim for verified sessions only (no Gmail dot/+tag stripping)
+        if (verifiedEmail) {
+          try {
+            await client.query(
+              `UPDATE ops.order_ext
+               SET claimed_user_id = $1
+               WHERE buyer_email_normalized = lower(trim($2))
+                 AND claimed_user_id IS NULL`,
+              [userId, verifiedEmail]
+            )
+          } catch (err) {
+            console.error("[workspace] claim orders failed:", err)
+            sectionErrors.push("claim")
+          }
+        }
+
+        const safeQuery = async (
+          label: string,
+          sql: string,
+          params: unknown[]
+        ): Promise<{ rows: unknown[] }> => {
+          try {
+            return await client.query(sql, params)
+          } catch (err) {
+            console.error(`[workspace] query ${label} failed:`, err)
+            sectionErrors.push(label)
+
+            return { rows: [] }
+          }
+        }
+
         const [ordersRes, pendingRes, brandRes, memberRes, companySubRes] =
           await Promise.all([
-            client.query(
+            safeQuery(
+              "orders",
               `SELECT o.order_id,
                     o.parcel_eid,
                     o.payment_method,
@@ -148,12 +181,13 @@ export async function GET(req: NextRequest) {
              LEFT JOIN pricing.product p ON p.sku = pv.sku
              LEFT JOIN ops.accounting_outbox ao ON ao.order_id = o.order_id
              WHERE o.user_id = $1
-                OR ($2::text IS NOT NULL AND lower(o.acquisition->>'buyerEmail') = lower($2))
+                OR o.claimed_user_id = $1
              ORDER BY o.created_at DESC
              LIMIT 25`,
-              [userId, verifiedEmail]
+              [userId]
             ),
-            client.query(
+            safeQuery(
+              "pending_plan",
               `SELECT o.order_id,
                     o.payment_state,
                     o.payment_method,
@@ -163,28 +197,24 @@ export async function GET(req: NextRequest) {
              FROM ops.order_ext o
              JOIN pricing.price_version pv ON pv.id = o.price_version_id
              JOIN pricing.product p ON p.sku = pv.sku
-             WHERE o.user_id = $1
+             WHERE (o.user_id = $1 OR o.claimed_user_id = $1)
                AND o.payment_state IN ('pending', 'awaiting_bank_transfer')
                AND p.segment = 'business'
              ORDER BY o.created_at DESC
              LIMIT 5`,
               [userId]
             ),
-            (async () => {
-              try {
-                return await client.query(
-                  `SELECT mode, display_name, subtitle, footer_contact, accent_hex,
-                        logo_s3_key, updated_at
-                 FROM ops.partner_brand
-                 WHERE user_id = $1
-                 LIMIT 1`,
-                  [userId]
-                )
-              } catch {
-                return { rows: [] }
-              }
-            })(),
-            client.query(
+            safeQuery(
+              "brand",
+              `SELECT mode, display_name, subtitle, footer_contact, accent_hex,
+                      logo_s3_key, updated_at
+               FROM ops.partner_brand
+               WHERE user_id = $1
+               LIMIT 1`,
+              [userId]
+            ),
+            safeQuery(
+              "company_member",
               `SELECT cm.id, cm.company_id, cm.role, c.legal_name
              FROM ops.company_member cm
              JOIN ops.company c ON c.id = cm.company_id
@@ -193,7 +223,8 @@ export async function GET(req: NextRequest) {
              LIMIT 1`,
               [userId]
             ),
-            client.query(
+            safeQuery(
+              "company_subscription",
               `SELECT o.order_id, o.company_id, pv.sku, p.name_sl,
                     o.subscription_status, o.current_period_end,
                     o.cancel_at_period_end, o.stripe_customer_id
@@ -470,8 +501,9 @@ export async function GET(req: NextRequest) {
           }
         }
       }
-    } catch {
-      // DB unavailable; return empty orders cleanly
+    } catch (err) {
+      console.error("[workspace] DB error:", err)
+      sectionErrors.push("database")
     }
   }
 
@@ -487,6 +519,10 @@ export async function GET(req: NextRequest) {
     brand: brandSummary,
     company: companySummary,
     orders,
+    ...(sectionErrors.length > 0 && {
+      sectionErrors,
+      error: "Nekaterih podatkov računa trenutno ni bilo mogoče naložiti.",
+    }),
   })
 }
 

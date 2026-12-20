@@ -65,7 +65,9 @@ describe("/api/ops/accounting (S34)", () => {
       nonVatClause: string
     }
     expect(body.items).toHaveLength(1)
-    expect(body.nonVatClause).toBe("Cena je končna. Nismo zavezanci za DDV.")
+    expect(body.nonVatClause).toBe(
+      "DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1."
+    )
   })
 
   it("updates EOR code and resets status to pending on POST", async () => {

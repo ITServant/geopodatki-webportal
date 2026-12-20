@@ -21,10 +21,12 @@ import {
 } from "../index.js"
 
 describe("mod-ops Phase 1.5 core", () => {
-  it("normalizes SI tax_number consistently for SI12345678 and 12345678", () => {
-    expect(normalizeSiTaxNumber("SI 12345678", "SI")).toBe("12345678")
-    expect(normalizeSiTaxNumber("si12345678", "SI")).toBe("12345678")
-    expect(normalizeSiTaxNumber("12345678", "SI")).toBe("12345678")
+  it("normalizes SI tax_number consistently and enforces Mod11 checksum", () => {
+    expect(normalizeSiTaxNumber("SI 41827295", "SI")).toBe("41827295")
+    expect(normalizeSiTaxNumber("si41827295", "SI")).toBe("41827295")
+    expect(normalizeSiTaxNumber("41827295", "SI")).toBe("41827295")
+    expect(() => normalizeSiTaxNumber("12345678", "SI")).toThrow(/Mod11/)
+    expect(() => normalizeSiTaxNumber("SI 12345678", "SI")).toThrow(/Mod11/)
     expect(() => normalizeSiTaxNumber("SI1234", "SI")).toThrow(/8-digit/)
   })
 

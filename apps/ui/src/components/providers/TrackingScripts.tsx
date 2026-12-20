@@ -1,9 +1,9 @@
 "use client"
 
 import Script from "next/script"
-import { useEffect, useState } from "react"
+import { useSyncExternalStore } from "react"
 
-import { getConsent } from "@/lib/cookie-consent"
+import { isPrivacyOptOut } from "@/lib/analytics"
 import { getEnvVar } from "@/lib/env-vars"
 import { isDevelopment } from "@/lib/general-helpers"
 
@@ -34,28 +34,23 @@ export function TrackingScriptWrapper({
   )
 }
 
+function noop() {}
+const emptySubscribe = () => noop
+
 /**
- * Tracking scripts that require analytics consent.
- * Renders nothing until the user has opted into analytics cookies.
+ * First-party cookieless Umami analytics (`/u/*`).
+ * Loaded by default without consent gate (D9), honoring DNT and GPC signals.
  */
 function TrackingScripts() {
-  const [analyticsAllowed, setAnalyticsAllowed] = useState(false)
-
-  useEffect(() => {
-    const check = () => {
-      const consent = getConsent()
-      setAnalyticsAllowed(consent?.analytics ?? false)
-    }
-
-    check()
-    window.addEventListener("cookie-consent-changed", check)
-
-    return () => window.removeEventListener("cookie-consent-changed", check)
-  }, [])
+  const optedOut = useSyncExternalStore(
+    emptySubscribe,
+    isPrivacyOptOut,
+    () => true
+  )
 
   const umamiWebsiteId = getEnvVar("UMAMI_WEBSITE_ID")
 
-  if (!analyticsAllowed || !umamiWebsiteId) {
+  if (optedOut || !umamiWebsiteId) {
     return null
   }
 
@@ -65,6 +60,7 @@ function TrackingScripts() {
       src="/u/script.js"
       data-host-url="/u"
       data-website-id={umamiWebsiteId}
+      data-do-not-track="true"
       strategy="afterInteractive"
       defer
     />

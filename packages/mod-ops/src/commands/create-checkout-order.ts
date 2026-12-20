@@ -75,6 +75,14 @@ export interface CreateCheckoutOrderInput {
   subscriptionStatus?: "incomplete" | "active" | null
   /** For credit packs: total credits of the pack (pending row, 0 until paid). */
   creditsTotal?: number
+  /** ZVPot-1 Art. 135 durable consent metadata (Sprint C Phase 2). */
+  consentAt?: string | null
+  consentIpHmac?: string | null
+  consentTextSha256?: string | null
+  /** D7 country capture (Stripe BIN / CF IP country). */
+  buyerCountryCard?: string | null
+  buyerCountryIp?: string | null
+  eNaslov?: string | null
 }
 
 export interface CreateCheckoutOrderResult {
@@ -161,6 +169,12 @@ async function createCheckoutOrderInTx(
     deepOpn,
     subscriptionStatus,
     creditsTotal,
+    consentAt,
+    consentIpHmac,
+    consentTextSha256,
+    buyerCountryCard,
+    buyerCountryIp,
+    eNaslov,
   } = input
 
   const isPromo = paymentMethod === "promo_100"
@@ -208,10 +222,12 @@ async function createCheckoutOrderInTx(
        deep_opn_applied, deep_opn_dataset_version, deep_opn_covered_eids,
        is_test_mode, paid_at, proforma_status, promo_code_id, promo_code,
        subscription_status, amount_charged_cents, buyer_email_normalized,
-       payment_reference_rf
+       payment_reference_rf,
+       consent_at, consent_ip_hmac, consent_text_sha256,
+       buyer_country_card, buyer_country_ip, e_naslov
      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11,
                $12::jsonb, $13, $14, $15::text[], $16, $17, $18, $19, $20,
-               $21, $22, $23, $24)`,
+               $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)`,
     [
       orderId,
       parentOrderId ?? null,
@@ -237,6 +253,12 @@ async function createCheckoutOrderInTx(
       amountChargedCents,
       buyerEmailNormalized?.toLowerCase() ?? null,
       paymentReferenceRf,
+      consentAt ?? null,
+      consentIpHmac ?? null,
+      consentTextSha256 ?? null,
+      buyerCountryCard ?? null,
+      buyerCountryIp ?? null,
+      eNaslov ?? null,
     ]
   )
 

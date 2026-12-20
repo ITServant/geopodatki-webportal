@@ -168,11 +168,11 @@ export function PartnerjiClient() {
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2.5">
           <a
-            href="mailto:info@geopodatki.si?subject=Vpis%20v%20imenik%20partnerjev%20geopodatki.si"
+            href="mailto:podpora@geopodatki.si?subject=Vpis%20v%20imenik%20partnerjev%20geopodatki.si"
             className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
           >
             <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-            info@geopodatki.si
+            podpora@geopodatki.si
           </a>
           <Link
             href="/cenik?tab=podjetja"

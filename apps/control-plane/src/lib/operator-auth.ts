@@ -303,13 +303,9 @@ export async function authorizeControlPlaneOperator(
     }
   }
 
-  if (isProduction && verifiedCfEmail) {
-    return {
-      authorized: true,
-      status: 200,
-      actor: verifiedCfEmail,
-    }
-  }
+  // D5: In production, CF Access alone is NOT sufficient — a matching
+  // Passkey-authenticated Better Auth gp-admin session with role='admin'
+  // is also required. Always fall through to fail-closed 401 below.
 
   // Fail closed in production or whenever auth is explicitly configured
   if (

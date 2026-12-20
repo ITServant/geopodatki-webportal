@@ -491,6 +491,7 @@ export function renderEmailTemplate(
           ? `Prenos paketa GeoPackage GPKG: ${payload.gpkgUrl}`
           : "",
         `Dostop do računa in naročil: ${accountUrl}`,
+        "Potrditev soglasja (135. člen ZVPot-1): Strinjali ste se, da se digitalna vsebina dobavi takoj, in potrdili, da s tem izgubite pravico do odstopa od pogodbe.",
       ]
         .filter(Boolean)
         .join("\n\n")
@@ -526,6 +527,9 @@ export function renderEmailTemplate(
           `Moj račun: <a href="${escapeHtml(accountUrl)}">${escapeHtml(accountUrl)}</a>`
         )
       }
+      htmlParagraphs.push(
+        `<span style="font-size:12px;color:#57534e;">Potrditev soglasja (135. člen ZVPot-1): Strinjali ste se, da se digitalna vsebina dobavi takoj, in potrdili, da s tem izgubite pravico do odstopa od pogodbe.</span>`
+      )
 
       return { subject, text, html: wrapHtmlEmail(subject, htmlParagraphs) }
     }

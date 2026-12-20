@@ -71,6 +71,7 @@ export {
   evaluateCommandApproval,
   executeModOpsCommand,
   ModOpsCommandInputSchema,
+  isValidSiTaxNumberMod11,
   normalizeSiTaxNumber,
   type ApprovalGuardInput,
   type ApprovalGuardResult,

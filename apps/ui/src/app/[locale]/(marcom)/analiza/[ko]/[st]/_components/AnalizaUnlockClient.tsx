@@ -11,9 +11,13 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
+import { trackEvent } from "@/lib/analytics"
 import { formatEur } from "@/lib/format-si"
+
+const REVOLUT_SEPA_EXPLAINER =
+  "Prejemnik: ECO-VIVO d.o.o., Krakovska ulica 35, 1000 Ljubljana · Banka: Revolut Bank UAB (LT IBAN) · SEPA nakazilo v EUR brez dodatnih stroškov."
 
 interface UnlockOption {
   sku: string
@@ -121,6 +125,21 @@ export function AnalizaUnlockClient({
 
   const activeOption =
     unlockOptions.find((o) => o.sku === selectedSku) ?? unlockOptions[0]
+
+  useEffect(() => {
+    trackEvent({ name: "analiza_viewed", props: { ko: koId } })
+    const deepOpn = unlockOptions.find((o) => o.sku === "bundle_deep_opn")
+    if (deepOpn) {
+      if (deepOpn.disabled) {
+        trackEvent({
+          name: "deep_opn_ineligible",
+          props: { reason: deepOpn.unavailableReason ?? "unknown" },
+        })
+      } else {
+        trackEvent({ name: "opn_eligible", props: { ko: koId } })
+      }
+    }
+  }, [koId, unlockOptions])
 
   const isDeltaUpgradeEligible =
     Boolean(existingSingleOrder) && activeOption?.sku === "bundle_pdf_dxf"
@@ -240,6 +259,10 @@ export function AnalizaUnlockClient({
     setCheckoutBusy(true)
     setCheckoutError(null)
     setCheckoutResult(null)
+    trackEvent({
+      name: "checkout_started",
+      props: { sku: activeOption.sku, method: paymentMethod },
+    })
     try {
       const returnSearch = new URLSearchParams(window.location.search)
       returnSearch.delete("checkout")
@@ -529,6 +552,10 @@ export function AnalizaUnlockClient({
               type="button"
               onClick={() => {
                 setPaymentMethod("card")
+                trackEvent({
+                  name: "payment_method_selected",
+                  props: { method: "card" },
+                })
               }}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                 paymentMethod === "card"
@@ -543,6 +570,10 @@ export function AnalizaUnlockClient({
               type="button"
               onClick={() => {
                 setPaymentMethod("bank_transfer")
+                trackEvent({
+                  name: "payment_method_selected",
+                  props: { method: "bank_transfer" },
+                })
               }}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                 paymentMethod === "bank_transfer"
@@ -596,6 +627,20 @@ export function AnalizaUnlockClient({
           <p className="text-xs text-[var(--gp-ink-muted)]">
             {NON_VAT_PRICE_LABEL} Operater: ECO-VIVO d.o.o.
           </p>
+          <p className="text-[11px] leading-snug text-[var(--gp-ink-muted)]">
+            Če poročilo vsebuje napako v uradnih podatkih, vrnemo denar.
+          </p>
+          {activeOption?.sku === "bundle_pdf_dxf" ? (
+            <p className="text-[11px] leading-snug text-[var(--gp-ink-muted)]">
+              Preverjate več parcel?{" "}
+              <Link
+                href="/cenik?tab=zasebniki"
+                className="font-semibold text-[var(--gp-accent)] underline-offset-4 hover:underline"
+              >
+                Paketi 5 ali 10 vpogledov znižajo ceno na parcelo.
+              </Link>
+            </p>
+          ) : null}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <a
               href="/api/sample-pdf"
@@ -631,10 +676,15 @@ export function AnalizaUnlockClient({
                 {formatShortOrderId(checkoutResult.orderId)})
               </p>
               {checkoutResult.upn ? (
-                <p className="mt-1 text-[var(--gp-ink-muted)]">
-                  Sklic: {checkoutResult.upn.reference} · Rok plačila:{" "}
-                  {checkoutResult.upn.termDays} dni · Prejemnik: ECO-VIVO d.o.o.
-                </p>
+                <div className="mt-1 space-y-1 text-[var(--gp-ink-muted)]">
+                  <p>
+                    Sklic: {checkoutResult.upn.reference} · Rok plačila:{" "}
+                    {checkoutResult.upn.termDays} dni
+                  </p>
+                  <p className="text-[11px] leading-snug">
+                    {REVOLUT_SEPA_EXPLAINER}
+                  </p>
+                </div>
               ) : (
                 <p className="mt-1 text-[var(--gp-ink-muted)]">
                   {checkoutResult.message ??

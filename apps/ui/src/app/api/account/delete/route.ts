@@ -8,6 +8,7 @@ import { deleteObjectKey } from "@/lib/s3-storage"
 
 const DeleteAccountSchema = z.object({
   confirmText: z.string(),
+  soleOwnerAction: z.enum(["transfer_first", "archive_and_cancel"]).optional(),
 })
 
 export async function POST(req: NextRequest) {
@@ -60,8 +61,86 @@ export async function POST(req: NextRequest) {
   try {
     let logoKeyToDelete: string | null = null
     let activeStripeSubs: string[] = []
+    let soleOwnerConflict:
+      | {
+          companyId: string
+          legalName: string
+          otherMembers: number
+        }[]
+      | null = null
 
     await db.transaction(async (tx) => {
+      // Sole-owner check (Sprint C D1): prompt transfer first unless user explicitly opts to archive & cancel.
+      const ownedOrgsRes = await tx.execute<{
+        company_id: string
+        legal_name: string
+        other_members: number
+      }>(sql`
+        SELECT cm.company_id,
+               c.legal_name,
+               (
+                 SELECT COUNT(*)::int
+                 FROM ops.company_member cm2
+                 WHERE cm2.company_id = cm.company_id
+                   AND cm2.user_id IS DISTINCT FROM ${userId}
+                   AND cm2.status IN ('active', 'invited')
+               ) AS other_members
+        FROM ops.company_member cm
+        JOIN ops.company c ON c.id = cm.company_id
+        WHERE cm.user_id = ${userId}
+          AND cm.role = 'owner'
+          AND cm.status = 'active'
+      `)
+      const ownedOrgs = ownedOrgsRes?.rows ?? []
+
+      if (
+        ownedOrgs.length > 0 &&
+        parsed.data.soleOwnerAction !== "archive_and_cancel"
+      ) {
+        const hasOtherMembers = ownedOrgs.some(
+          (org) => Number(org.other_members) > 0
+        )
+        if (hasOtherMembers) {
+          soleOwnerConflict = ownedOrgs.map((o) => ({
+            companyId: o.company_id,
+            legalName: o.legal_name,
+            otherMembers: Number(o.other_members),
+          }))
+
+          return
+        }
+      }
+
+      if (
+        ownedOrgs.length > 0 &&
+        parsed.data.soleOwnerAction === "archive_and_cancel"
+      ) {
+        for (const org of ownedOrgs) {
+          await tx.execute(sql`
+            UPDATE ops.company
+            SET status = 'stale'
+            WHERE id = ${org.company_id}
+          `)
+          await tx.execute(sql`
+            UPDATE ops.subscription
+            SET cancel_at_period_end = true,
+                updated_at = now()
+            WHERE billing_company_id = ${org.company_id}
+              AND status IN ('active', 'trialing', 'past_due')
+          `)
+          await tx.execute(sql`
+            INSERT INTO ops.company_audit_log (
+              company_id, actor_user_id, action, target_ref, metadata
+            ) VALUES (
+              ${org.company_id},
+              ${userId},
+              'company.archive_on_owner_delete',
+              ${userId},
+              '{"cancelAtPeriodEnd": true}'::jsonb
+            )
+          `)
+        }
+      }
       const subsRes = await tx.execute<{ stripe_subscription_id: string }>(sql`
         SELECT stripe_subscription_id
         FROM ops.order_ext
@@ -126,6 +205,18 @@ export async function POST(req: NextRequest) {
         WHERE id = ${userId}
       `)
     })
+
+    if (soleOwnerConflict) {
+      return NextResponse.json(
+        {
+          error:
+            "Ste edini lastnik podjetja z drugimi člani. Pred izbrisom računa prenesite lastništvo ali izberite arhiviranje podjetja in preklic naročnine ob koncu obdobja.",
+          code: "SOLE_OWNER_TRANSFER_REQUIRED",
+          ownedCompanies: soleOwnerConflict,
+        },
+        { status: 409 }
+      )
+    }
 
     if (logoKeyToDelete) {
       await deleteObjectKey(logoKeyToDelete)

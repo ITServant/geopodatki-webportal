@@ -56,7 +56,7 @@ FROM node:24-slim AS runner
 ARG APP
 ENV NODE_ENV=production
 
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip python3-numpy \
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip python3-numpy fonts-dejavu-core \
   && pip3 install --no-cache-dir --break-system-packages ezdxf \
   && rm -rf /var/lib/apt/lists/*
 

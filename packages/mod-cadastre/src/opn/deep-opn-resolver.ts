@@ -187,12 +187,11 @@ export async function resolveDeepOpnForParcel(input: {
                   p.parcel_number
            FROM cadastre.parcels p
            JOIN cadastre.opn_eup_zones z
-             ON (ST_Intersects(z.geom, p.geom) OR ST_DWithin(z.geom, p.geom, 1.0))
+             ON ST_Intersects(z.geom, p.geom)
             AND COALESCE(z.nrp_code, '') <> '10520'
            WHERE (COALESCE(array_length($1::text[], 1), 0) > 0 AND p.eid = ANY($1::text[]))
               OR ($2::int IS NOT NULL AND COALESCE(array_length($3::text[], 1), 0) > 0 AND p.ko_id = $2 AND p.parcel_number = ANY($3::text[]))
-           ORDER BY ST_Intersects(z.geom, p.geom) DESC,
-                    ST_Area(ST_Intersection(z.geom, p.geom)) DESC
+           ORDER BY ST_Area(ST_Intersection(z.geom, p.geom)) DESC
            LIMIT 10`,
           [cleanEids, input.koId ?? null, cleanParcelNums]
         )

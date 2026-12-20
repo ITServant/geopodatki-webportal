@@ -65,6 +65,28 @@ const nextConfig = {
         : []),
     ],
   },
+  redirects: async () => [
+    {
+      source: "/pogoji-poslovanja",
+      destination: "/pravno/pogoji",
+      statusCode: 308,
+    },
+    {
+      source: "/:locale(sl|en|de)/pogoji-poslovanja",
+      destination: "/:locale/pravno/pogoji",
+      statusCode: 308,
+    },
+    {
+      source: "/zasebnost",
+      destination: "/pravno/zasebnost",
+      statusCode: 308,
+    },
+    {
+      source: "/:locale(sl|en|de)/zasebnost",
+      destination: "/:locale/pravno/zasebnost",
+      statusCode: 308,
+    },
+  ],
   headers: async () => [
     {
       source: "/:path*",

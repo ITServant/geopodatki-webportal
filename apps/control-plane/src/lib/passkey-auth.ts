@@ -195,7 +195,7 @@ function createAuthInstance(
       },
     },
     emailAndPassword: {
-      enabled: true,
+      enabled: process.env.NODE_ENV !== "production",
       disableSignUp: process.env.ADMIN_ALLOW_SIGNUP !== "true",
     },
     plugins: [
@@ -267,7 +267,11 @@ export function getControlPlaneAuth() {
     process.env.DATABASE_URL_CONTROL_PLANE ??
     process.env.DATABASE_URL
 
-  const secret = process.env.BETTER_AUTH_SECRET ?? ""
+  const secret = isProd
+    ? (process.env.ADMIN_BETTER_AUTH_SECRET?.trim() ?? "")
+    : process.env.ADMIN_BETTER_AUTH_SECRET?.trim() ||
+      process.env.BETTER_AUTH_SECRET?.trim() ||
+      ""
 
   if (!dbUrl || !secret) {
     return null

@@ -2,8 +2,9 @@ import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 
 import fontkit from "@pdf-lib/fontkit"
-import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib"
+import { PDFDocument, rgb, type PDFFont } from "pdf-lib"
 
+import { formatRfReferenceDisplay } from "../commands/create-checkout-order.js"
 import {
   ANNUAL_BUSINESS_RATE_CARD,
   BUSINESS_RATE_CARD,
@@ -23,26 +24,6 @@ const INK = rgb(0.059, 0.09, 0.137) // #0F172A
 const MUTED = rgb(0.353, 0.396, 0.44) // #5A6570
 const LINE = rgb(0.898, 0.871, 0.855) // #E5DEDA
 const WHITE = rgb(1, 1, 1)
-
-const DIACRITIC_MAP: Readonly<Record<string, string>> = {
-  č: "c",
-  Č: "C",
-  š: "s",
-  Š: "S",
-  ž: "z",
-  Ž: "Z",
-  "–": "-",
-  "—": "-",
-  "€": "EUR",
-}
-
-/** ASCII fallback used only when a TrueType UTF-8 font is unavailable. */
-function pdfAscii(input: string): string {
-  return String(input).replaceAll(
-    /[čČšŠžŽ–—€]/g,
-    (ch) => DIACRITIC_MAP[ch] ?? ch
-  )
-}
 
 let cachedFontPair: null | undefined | { regular: Uint8Array; bold: Uint8Array }
 
@@ -185,19 +166,16 @@ export async function buildBillingDocumentPdf(
 ): Promise<{ pdfBytes: Uint8Array }> {
   const doc = await PDFDocument.create()
   const fontBytes = loadDejaVuFontBytes()
-  let font: PDFFont
-  let fontBold: PDFFont
-  let isUnicode = false
-  if (fontBytes) {
-    doc.registerFontkit(fontkit)
-    font = await doc.embedFont(fontBytes.regular)
-    fontBold = await doc.embedFont(fontBytes.bold)
-    isUnicode = true
-  } else {
-    font = await doc.embedFont(StandardFonts.Helvetica)
-    fontBold = await doc.embedFont(StandardFonts.HelveticaBold)
+  if (!fontBytes) {
+    throw new Error(
+      "Missing DejaVuSans.ttf / DejaVuSans-Bold.ttf font files required for Unicode proforma PDF generation."
+    )
   }
-  const txt = (s: string): string => (isUnicode ? s : pdfAscii(s))
+  doc.registerFontkit(fontkit)
+  const font = await doc.embedFont(fontBytes.regular)
+  const fontBold = await doc.embedFont(fontBytes.bold)
+  const isUnicode = true
+  const txt = (s: string): string => s
   const page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT])
 
   // Terracotta brand band
@@ -254,7 +232,7 @@ export async function buildBillingDocumentPdf(
   const sellerName = input.sellerName ?? "ECO-VIVO d.o.o."
   const sellerDetail =
     input.sellerDetailSl ??
-    "Krakovska ulica 35, 1000 Ljubljana · Matična št.: 3955109000 · Davčna št.: 41827295 · info@geopodatki.si · geopodatki.si"
+    "Krakovska ulica 35, 1000 Ljubljana · Matična št.: 3955109000 · Davčna št.: 41827295 · podpora@geopodatki.si · geopodatki.si"
   const trimmedBuyerName = input.buyerName?.trim() || ""
   const trimmedBuyerEmail = input.buyerEmail?.trim() || ""
   const buyerLine = trimmedBuyerName || trimmedBuyerEmail || "Kupec"
@@ -278,7 +256,6 @@ export async function buildBillingDocumentPdf(
           input.buyerTaxNumber?.trim()
             ? `Davčna št.: ${input.buyerTaxNumber.trim()}`
             : "",
-          input.kind === "proforma" ? "Predračun za naročilo" : "",
         ]
   ).filter(Boolean)
 
@@ -436,7 +413,7 @@ export async function buildBillingDocumentPdf(
   y -= 24
   page.drawText(
     txt(input.kind === "proforma" ? "SKUPAJ ZA PLAČILO" : "SKUPAJ"),
-    { x: MARGIN + 340, y, size: 9.5, font: fontBold, color: INK }
+    { x: MARGIN + 300, y, size: 9.5, font: fontBold, color: INK }
   )
   page.drawText(formatEur(totalAmount, isUnicode), {
     x: MARGIN + 454,
@@ -456,8 +433,9 @@ export async function buildBillingDocumentPdf(
     color: INK,
   })
   y -= 18
+  const displayReference = formatRfReferenceDisplay(input.reference)
   const fieldRows: readonly (readonly [string, string])[] = [
-    ["Sklic", input.reference],
+    ["Sklic", displayReference],
     ["IBAN", input.iban ?? "LT063250086207963485"],
     ["BIC", input.bic ?? "REVOLT21"],
   ]
@@ -477,6 +455,25 @@ export async function buildBillingDocumentPdf(
       color: INK,
     })
     y -= 15
+  }
+  const revolutExplainer =
+    "Prejemnik: ECO-VIVO d.o.o., Krakovska ulica 35, 1000 Ljubljana · Banka: Revolut Bank UAB (LT IBAN) · SEPA nakazilo v EUR brez dodatnih stroškov."
+  for (const line of wrapLines(
+    font,
+    txt(revolutExplainer),
+    input.kind === "proforma" && input.epcQrPng?.length
+      ? PAGE_WIDTH - 2 * MARGIN - 128
+      : PAGE_WIDTH - 2 * MARGIN,
+    7.5
+  )) {
+    page.drawText(line, {
+      x: MARGIN,
+      y,
+      size: 7.5,
+      font,
+      color: MUTED,
+    })
+    y -= 11
   }
 
   // EPC QR PNG embedded directly on the Proforma document
@@ -519,7 +516,7 @@ export async function buildBillingDocumentPdf(
     color: LINE,
   })
   const footerLines = [
-    "Cena je končna. Nismo zavezanci za DDV (1. odstavek 94. člena ZDDV-1).",
+    "DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1.",
     input.kind === "proforma"
       ? `Rok plačila: ${input.dueAtSl ?? "15 dni"}. ${
           input.graceNoteSl ?? "Po 15 dneh mirovanja predračun preneha veljati."

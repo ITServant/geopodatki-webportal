@@ -124,6 +124,7 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
         paymentMethod: "card",
         parcelEid: "1001",
         municipality: "Mestna občina Ljubljana",
+        zvpot1WaiverAccepted: true,
       }),
     })
 

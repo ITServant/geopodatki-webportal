@@ -57,8 +57,8 @@ export async function runSepaProformaLifecycle(input: {
   }
 }): Promise<SepaProformaLifecycleResult> {
   const now = input.now ?? new Date()
-  const day3Cutoff = new Date(now.getTime() - 3 * MS_PER_DAY)
-  const day10Cutoff = new Date(now.getTime() - 10 * MS_PER_DAY)
+  const reminderWindowBeforeDueMs = 3 * MS_PER_DAY
+  const defaultTermDays = 15
 
   const pgClient: MinimalPgQueryClient = {
     query: async (text, params) => ({
@@ -78,7 +78,14 @@ export async function runSepaProformaLifecycle(input: {
      LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
      WHERE o.payment_method = 'bank_transfer'
        AND COALESCE(o.is_test_mode, false) = false
-       AND o.proforma_status IN ('awaiting_payment', 'reminded')`
+       AND COALESCE(o.payment_state, 'pending') <> 'paid'
+       AND o.proforma_status IN ('awaiting_payment', 'reminded')
+       AND NOT EXISTS (
+         SELECT 1
+         FROM ops.unmatched_bank_tx u
+         WHERE u.matched_order_id = o.order_id
+           AND u.status IN ('new', 'flagged')
+       )`
   )
 
   let reminded = 0
@@ -87,13 +94,14 @@ export async function runSepaProformaLifecycle(input: {
   for (const row of rows) {
     const createdAt = new Date(row.created_at)
     const expiresAt = row.expires_at ? new Date(row.expires_at) : null
+    const dueAt =
+      expiresAt !== null && Number.isFinite(expiresAt.getTime())
+        ? expiresAt
+        : Number.isFinite(createdAt.getTime())
+          ? new Date(createdAt.getTime() + defaultTermDays * MS_PER_DAY)
+          : null
 
-    const isExpired =
-      (expiresAt !== null &&
-        Number.isFinite(expiresAt.getTime()) &&
-        expiresAt.getTime() <= now.getTime()) ||
-      (Number.isFinite(createdAt.getTime()) &&
-        createdAt.getTime() <= day10Cutoff.getTime())
+    const isExpired = dueAt !== null && dueAt.getTime() <= now.getTime()
 
     if (isExpired) {
       await input.sql(
@@ -107,13 +115,15 @@ export async function runSepaProformaLifecycle(input: {
       continue
     }
 
-    const needsDay3Reminder =
+    // D6: send exactly 1 reminder at due_date - 3 days
+    const needsReminder =
       row.proforma_status === "awaiting_payment" &&
       !row.reminder_sent_at &&
-      Number.isFinite(createdAt.getTime()) &&
-      createdAt.getTime() <= day3Cutoff.getTime()
+      dueAt !== null &&
+      now.getTime() >= dueAt.getTime() - reminderWindowBeforeDueMs &&
+      now.getTime() < dueAt.getTime()
 
-    if (needsDay3Reminder) {
+    if (needsReminder) {
       const paymentRef = `SI00 ${row.order_id.slice(0, 8).toUpperCase()}`
       const amountCents = Number(row.unit_amount_cents)
 

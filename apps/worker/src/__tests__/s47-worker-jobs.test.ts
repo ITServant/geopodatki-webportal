@@ -119,7 +119,7 @@ describe("S47.2 Worker Scheduled & Lifecycle Jobs", () => {
     expect(inserted).toHaveLength(1)
   })
 
-  it("sends Day-3 SEPA reminder with EPC QR (BCD) and expires Day-10 proformas", async () => {
+  it("sends SEPA reminder at due_date - 3 days with EPC QR (BCD) and expires overdue proformas", async () => {
     const queries: { text: string; params?: readonly unknown[] }[] = []
     const now = new Date("2026-12-12T10:00:00Z")
 
@@ -133,8 +133,8 @@ describe("S47.2 Worker Scheduled & Lifecycle Jobs", () => {
           {
             order_id: "11111111-2222-3333-4444-555555555555",
             proforma_status: "awaiting_payment",
-            created_at: "2026-12-08T09:00:00Z",
-            expires_at: "2026-12-18T09:00:00Z",
+            created_at: "2026-11-30T09:00:00Z",
+            expires_at: "2026-12-14T09:00:00Z",
             reminder_sent_at: null,
             unit_amount_cents: 1900,
             buyer_email: "kupec@example.si",

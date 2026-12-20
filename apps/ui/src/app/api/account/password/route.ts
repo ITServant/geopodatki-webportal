@@ -46,17 +46,29 @@ export async function POST(req: NextRequest) {
     const api = auth.api as unknown as {
       setPassword?: (opts: {
         headers: Headers
-        body: { newPassword: string; userId: string }
+        body: {
+          newPassword: string
+          userId: string
+          revokeOtherSessions?: boolean
+        }
       }) => Promise<unknown>
       changePassword?: (opts: {
         headers: Headers
-        body: { currentPassword: string; newPassword: string }
+        body: {
+          currentPassword: string
+          newPassword: string
+          revokeOtherSessions?: boolean
+        }
       }) => Promise<unknown>
     }
     if (action === "set" && typeof api.setPassword === "function") {
       await api.setPassword({
         headers: req.headers,
-        body: { newPassword, userId: session.user.id },
+        body: {
+          newPassword,
+          userId: session.user.id,
+          revokeOtherSessions: true,
+        },
       })
     } else {
       await api.changePassword?.({
@@ -67,6 +79,7 @@ export async function POST(req: NextRequest) {
               ? payload.currentPassword
               : "",
           newPassword,
+          revokeOtherSessions: true,
         },
       })
     }
