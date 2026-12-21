@@ -651,6 +651,10 @@ export function buildReportV4Sections(
       if (input.legalizationVerdict) {
         const lv = input.legalizationVerdict
         if (lv.classLabelSl) {
+          const classClean = safeStr(lv.classLabelSl).replace(
+            /^([A-D])rok\b/i,
+            "$1 · rok"
+          )
           const cutoffFormatted = fmtCutoffLabelSl(lv.cutoffLabelSl)
           legBlocks.push({
             id: "leg-class",
@@ -658,9 +662,7 @@ export function buildReportV4Sections(
             datasetKey: "GURS_KN_STAVBE",
             tableCells: [
               "Razred in presečni datum",
-              [safeStr(lv.classLabelSl), cutoffFormatted]
-                .filter(Boolean)
-                .join(" · "),
+              [classClean, cutoffFormatted].filter(Boolean).join(" · "),
             ],
           })
         }
@@ -1162,7 +1164,7 @@ export function buildReportV4Sections(
       kind: "heading",
       datasetKey: "GURS_KN_PARCELE",
       keepWithNext: true,
-      textLines: ["Viri in svežina podatkov"],
+      textLines: ["Viri in osveževanje podatkov"],
     },
     {
       id: "prov-table-header",
@@ -1193,7 +1195,7 @@ export function buildReportV4Sections(
 
   sections.push({
     id: "dataset_provenance",
-    titleSl: "Viri in svežina podatkov",
+    titleSl: "Viri in osveževanje podatkov",
     datasetKey: "GURS_KN_PARCELE",
     blocks: provBlocks,
   })

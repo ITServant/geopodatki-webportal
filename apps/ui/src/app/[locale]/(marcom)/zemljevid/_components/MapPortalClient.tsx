@@ -3060,7 +3060,7 @@ export function MapPortalClient({
                 href={`/analiza/${String(matchedParcel.koId)}/${encodeURIComponent(urlParcelSlug)}?sku=bundle_deep_opn`}
                 data-testid="opn-supported-badge"
                 title="Odpri globinski OPN / EUP paket za to parcelo"
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-800 transition hover:border-emerald-500/50 hover:bg-emerald-500/20 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-300"
+                className="gp-badge-positive-solid inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition hover:opacity-90"
               >
                 ✓ OPN / EUP podprt
               </Link>
@@ -3322,26 +3322,26 @@ export function MapPortalClient({
                     {matchedUtilities.map((u) => (
                       <span
                         key={u.kind}
-                        className={`inline-flex min-w-0 items-center gap-1.5 truncate rounded-lg border px-2 py-1 font-medium ${
+                        className={`inline-flex min-w-0 items-center gap-1.5 truncate rounded-lg px-2 py-1 font-medium ${
                           u.opuscenost
-                            ? "border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)]"
-                            : "border-emerald-500/25 bg-emerald-500/10 text-emerald-900 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-200"
+                            ? "border border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)]"
+                            : "gp-chip-positive-soft"
                         }`}
                         title={`${u.kind} (${u.opuscenost ? "Ni zaznano" : "Zaznano v bližini"})`}
                       >
                         {u.kind === "Vodovod" ? (
                           <Droplets
-                            className={`h-3 w-3 shrink-0 ${u.opuscenost ? "text-[var(--gp-ink-muted)]" : "text-[var(--gp-status-ok)]"}`}
+                            className={`h-3 w-3 shrink-0 ${u.opuscenost ? "text-[var(--gp-ink-muted)]" : "text-[var(--gp-positive-soft-fg)]"}`}
                             aria-hidden="true"
                           />
                         ) : u.kind === "Elektrika" ? (
                           <Zap
-                            className={`h-3 w-3 shrink-0 ${u.opuscenost ? "text-[var(--gp-ink-muted)]" : "text-[var(--gp-status-ok)]"}`}
+                            className={`h-3 w-3 shrink-0 ${u.opuscenost ? "text-[var(--gp-ink-muted)]" : "text-[var(--gp-positive-soft-fg)]"}`}
                             aria-hidden="true"
                           />
                         ) : (
                           <Route
-                            className={`h-3 w-3 shrink-0 ${u.opuscenost ? "text-[var(--gp-ink-muted)]" : "text-[var(--gp-status-ok)]"}`}
+                            className={`h-3 w-3 shrink-0 ${u.opuscenost ? "text-[var(--gp-ink-muted)]" : "text-[var(--gp-positive-soft-fg)]"}`}
                             aria-hidden="true"
                           />
                         )}
@@ -3582,7 +3582,7 @@ export function MapPortalClient({
               </li>
             </ul>
             {isOpnSupported ? (
-              <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300">
+              <p className="border-border bg-muted/40 text-foreground rounded-lg border px-2.5 py-1.5 text-[11px] font-medium">
                 Za to mestno občino so na voljo preverjeni parametri odloka (OPN
                 / EUP) — globinska analiza in CAD paket{" "}
                 <span className="gp-num font-semibold">

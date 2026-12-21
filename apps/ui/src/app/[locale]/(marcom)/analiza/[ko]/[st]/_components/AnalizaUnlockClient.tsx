@@ -377,13 +377,13 @@ export function AnalizaUnlockClient({
                   : selected
                     ? "cursor-pointer border-[var(--gp-accent-strong)] bg-[var(--gp-surface)] ring-2 ring-[var(--gp-accent-strong)]/25"
                     : isRecommendedOpn
-                      ? "cursor-pointer border-emerald-600/40 bg-[var(--gp-surface)] hover:border-[var(--gp-accent)]"
+                      ? "gp-card-positive-accent cursor-pointer bg-[var(--gp-surface)] hover:border-[var(--gp-accent)]"
                       : "cursor-pointer border-[var(--gp-line)] bg-[var(--gp-surface)] hover:border-[var(--gp-accent)]"
               }`}
             >
               <div>
                 {isRecommendedOpn ? (
-                  <span className="mb-2 inline-flex items-center rounded-full border border-emerald-600/30 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                  <span className="gp-badge-positive-solid mb-2 inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
                     Priporočeno · OPN na voljo
                   </span>
                 ) : null}
@@ -624,7 +624,7 @@ export function AnalizaUnlockClient({
               onChange={(e) => {
                 setZvpot1WaiverAccepted(e.target.checked)
               }}
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-[var(--gp-line-control)] accent-[var(--gp-accent-strong)]"
+              className="mt-0.5 h-4 w-4 shrink-0"
             />
             <span>
               Strinjam se s takojšnjim začetkom dobave digitalne vsebine in se
@@ -667,7 +667,11 @@ export function AnalizaUnlockClient({
             disabled={checkoutBusy}
             className="w-full rounded-full bg-[var(--gp-accent-strong)] px-4 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
           >
-            {checkoutBusy ? "Pripravljam naročilo..." : "Nadaljujte na plačilo"}
+            {checkoutBusy
+              ? "Pripravljam naročilo..."
+              : paymentMethod === "bank_transfer"
+                ? "Izdajte SEPA predračun →"
+                : "Nadaljujte na kartično plačilo →"}
           </button>
           {checkoutError ? (
             <p

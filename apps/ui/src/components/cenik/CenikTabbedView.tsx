@@ -140,14 +140,14 @@ export function CenikTabbedView({
               .map((freeItem) => (
                 <div
                   key={freeItem.sku}
-                  className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--gp-status-ok)]/40 bg-[var(--gp-surface)] p-5 shadow-sm sm:flex-row sm:items-center"
+                  className="gp-card-positive-accent flex flex-col justify-between gap-4 rounded-2xl border bg-[var(--gp-surface)] p-5 shadow-sm sm:flex-row sm:items-center"
                 >
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
                         {freeItem.nameSl}
                       </h2>
-                      <span className="gp-num rounded-full bg-[var(--gp-status-ok)] px-2.5 py-0.5 text-xs font-semibold text-[var(--gp-status-contrast)]">
+                      <span className="gp-badge-positive-solid gp-num rounded-full px-2.5 py-0.5 text-xs font-semibold">
                         {formatEur(freeItem.amountEur)} · Brez prijave
                       </span>
                     </div>
@@ -225,7 +225,7 @@ export function CenikTabbedView({
                         {featuresToShow.map((feat) => (
                           <li key={feat} className="flex items-start gap-2">
                             <Check
-                              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-status-ok)]"
+                              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-positive-soft-fg)]"
                               aria-hidden="true"
                             />
                             <span>{feat}</span>
@@ -407,7 +407,7 @@ export function CenikTabbedView({
                         {item.featuresSl.map((feat) => (
                           <li key={feat} className="flex items-start gap-2">
                             <Check
-                              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-status-ok)]"
+                              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-positive-soft-fg)]"
                               aria-hidden="true"
                             />
                             <span>{feat}</span>

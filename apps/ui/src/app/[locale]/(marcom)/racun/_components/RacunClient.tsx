@@ -944,11 +944,11 @@ export function RacunClient({
             {authTab === "magic" ? (
               <div className="space-y-3 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 text-sm">
                 {checkoutSuccess ? (
-                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-emerald-950">
+                  <div className="gp-chip-positive-soft rounded-lg p-3">
                     <p className="font-semibold">
                       Plačilo je uspešno zaključeno!
                     </p>
-                    <p className="mt-0.5 text-xs text-emerald-900/90">
+                    <p className="mt-0.5 text-xs opacity-90">
                       Naročilo{" "}
                       {checkoutOrderId
                         ? `#${checkoutOrderId.slice(0, 8).toUpperCase()} `

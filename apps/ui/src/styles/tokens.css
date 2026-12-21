@@ -25,6 +25,14 @@
   --gp-status-danger: #B91C1C;
   --gp-status-contrast: #FFFFFF;
 
+  /* Unified Semantic Positive / Green Tokens (WCAG AA >= 4.5:1) */
+  --gp-positive-solid-bg: #047857;
+  --gp-positive-solid-fg: #FFFFFF;
+  --gp-positive-soft-bg: #ECFDF5;
+  --gp-positive-soft-fg: #065F46;
+  --gp-positive-soft-border: #A7F3D0;
+  --gp-positive-accent-border: #10B981;
+
   /* Glassmorphism & Map Surfaces */
   --gp-nav-bg: rgb(255 255 255 / 0.92);
   --gp-nav-shadow: 0 10px 28px -12px rgb(15 23 42 / 0.22);
@@ -79,6 +87,14 @@
   --gp-status-danger: #B91C1C;
   --gp-status-contrast: #FFFFFF;
 
+  /* Unified Semantic Positive / Green Tokens (WCAG AA >= 4.5:1) */
+  --gp-positive-solid-bg: #059669;
+  --gp-positive-solid-fg: #FFFFFF;
+  --gp-positive-soft-bg: rgba(6, 78, 59, 0.45);
+  --gp-positive-soft-fg: #A7F3D0;
+  --gp-positive-soft-border: #065F46;
+  --gp-positive-accent-border: #34D399;
+
   /* Glassmorphism & Map Surfaces */
   --gp-nav-bg: rgb(19 28 43 / 0.9);
   --gp-nav-shadow: 0 10px 28px -12px rgb(0 0 0 / 0.55);
@@ -108,8 +124,32 @@
   --gp-map-label-halo: #0B111A;
 }
 
+.dark {
+  --gp-positive-solid-bg: #059669;
+  --gp-positive-solid-fg: #FFFFFF;
+  --gp-positive-soft-bg: rgba(6, 78, 59, 0.45);
+  --gp-positive-soft-fg: #A7F3D0;
+  --gp-positive-soft-border: #065F46;
+  --gp-positive-accent-border: #34D399;
+}
+
 .gp-num {
   font-variant-numeric: tabular-nums;
+}
+
+.gp-badge-positive-solid {
+  background-color: var(--gp-positive-solid-bg);
+  color: var(--gp-positive-solid-fg);
+}
+
+.gp-chip-positive-soft {
+  background-color: var(--gp-positive-soft-bg);
+  color: var(--gp-positive-soft-fg);
+  border: 1px solid var(--gp-positive-soft-border);
+}
+
+.gp-card-positive-accent {
+  border-color: var(--gp-positive-accent-border);
 }
 
 @keyframes gp-nav-condense {

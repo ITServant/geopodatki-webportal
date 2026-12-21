@@ -323,10 +323,31 @@ export default async function AnalizaPage({
       : [summary.parcelNumber]
   const coveredParcels = spatialExtras.deepOpnCoveredParcels
   const uncoveredParcels = spatialExtras.deepOpnUncoveredParcels
-  const coveredAreaShare =
+  const linkedParcelsList = summary.linkedParcels ?? []
+  const coveredSet = new Set(coveredParcels)
+  const totalLinkedArea = linkedParcelsList.reduce(
+    (s, lp) => s + (Number.isFinite(lp.areaOfficialM2) ? lp.areaOfficialM2 : 0),
+    0
+  )
+  const coveredLinkedArea = linkedParcelsList.reduce(
+    (s, lp) =>
+      coveredSet.has(lp.parcelNumber) && Number.isFinite(lp.areaOfficialM2)
+        ? s + lp.areaOfficialM2
+        : s,
+    0
+  )
+  const linkedCoveredAreaShare =
+    totalLinkedArea > 0 && coveredParcels.length > 0
+      ? Number((coveredLinkedArea / totalLinkedArea).toFixed(4))
+      : null
+  const eligibilityCoveredAreaShare =
     "coveredAreaShare" in deepOpnEligibility
       ? (deepOpnEligibility.coveredAreaShare ?? null)
       : null
+  const coveredAreaShare =
+    linkedCoveredAreaShare !== null
+      ? linkedCoveredAreaShare
+      : eligibilityCoveredAreaShare
   const isPartialDeepOpn =
     hasDeepOpnCoverage &&
     coveredParcels.length > 0 &&
@@ -410,13 +431,13 @@ export default async function AnalizaPage({
         </div>
 
         {checkoutSuccess && unlocked ? (
-          <div className="flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-sm text-emerald-950 sm:flex-row sm:items-center sm:justify-between">
+          <div className="gp-chip-positive-soft flex flex-col gap-3 rounded-xl px-4 py-3.5 text-sm sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="font-semibold">
                 Hvala za naročilo! Vaše poročilo in datoteke so odklenjeni
                 spodaj.
               </p>
-              <p className="mt-0.5 text-xs text-emerald-900/90">
+              <p className="mt-0.5 text-xs opacity-90">
                 Kopijo povezave za dostop smo poslali tudi na vaš e-poštni
                 naslov.
               </p>
@@ -435,14 +456,14 @@ export default async function AnalizaPage({
                 <>
                   <a
                     href={`/analiza/${String(summary.koId)}/${primarySlug}/skica.dxf${dxfDownloadQuery}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-950 transition hover:border-[var(--gp-accent)]"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-positive-soft-border)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-positive-soft-fg)] transition hover:border-[var(--gp-accent)]"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     DXF
                   </a>
                   <a
                     href={`/analiza/${String(summary.koId)}/${primarySlug}/skica.gpkg${baseDownloadQuery}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-950 transition hover:border-[var(--gp-accent)]"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-positive-soft-border)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-positive-soft-fg)] transition hover:border-[var(--gp-accent)]"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     GPKG

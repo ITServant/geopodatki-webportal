@@ -124,8 +124,8 @@ function makeBaseInput(overrides?: Partial<ReportV4Input>): ReportV4Input {
 }
 
 describe("Sprint 2 PDF v4 parity, cache version, and MAP_OVERLAY_STYLES", () => {
-  it("bumps REPORT_V4_RENDERER_VERSION to 2.5.0", () => {
-    expect(REPORT_V4_RENDERER_VERSION).toBe("pdf-v4-3pass-2.5.0")
+  it("bumps REPORT_V4_RENDERER_VERSION to 2.6.0", () => {
+    expect(REPORT_V4_RENDERER_VERSION).toBe("pdf-v4-3pass-2.6.0")
   })
 
   it("formats class/cutoff date, utility cost thousands dot + en-dash, and radon translation", () => {
@@ -264,14 +264,14 @@ describe("Sprint 2 PDF v4 parity, cache version, and MAP_OVERLAY_STYLES", () => 
               "3. Kompozitni indeksi in priporočeni koraki",
               "4. Podrobni prostorski izvedbeni pogoji (OPN / EUP)",
               "5. Kartografske priloge",
-              "6. Viri in svežina podatkov",
+              "6. Viri in osveževanje podatkov",
             ]
           : [
               "1. Zazidljivost, stavbe in dovoljenja",
               "2. Varstveni režimi, tveganja in okolje",
               "3. Kompozitni indeksi in priporočeni koraki",
               "4. Kartografske priloge",
-              "5. Viri in svežina podatkov",
+              "5. Viri in osveževanje podatkov",
             ]
 
         for (const chTitle of expectedChapters) {
@@ -282,6 +282,22 @@ describe("Sprint 2 PDF v4 parity, cache version, and MAP_OVERLAY_STYLES", () => 
           expect(match, `Missing TOC entry for ${chTitle}`).not.toBeNull()
           const targetBodyPage = Number(match![1])
           expect(pages[targetBodyPage + 1]).toContain(chTitle)
+        }
+
+        // Verify no duplicate H1/H2 heading for OPN or Viri chapters
+        const bodyAll = pages.slice(2).join("\f")
+        expect(bodyAll).not.toContain("Viri in svežina podatkov")
+        expect(
+          (bodyAll.match(/Viri in osveževanje podatkov/g) ?? []).length
+        ).toBe(1)
+        if (includeOpn) {
+          expect(
+            (
+              bodyAll.match(
+                /Podrobni prostorski izvedbeni pogoji \(OPN \/ EUP\)/g
+              ) ?? []
+            ).length
+          ).toBe(1)
         }
       } finally {
         rmSync(tmpDir, { recursive: true, force: true })

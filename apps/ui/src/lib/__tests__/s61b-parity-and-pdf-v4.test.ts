@@ -253,11 +253,11 @@ describe("S61b Cross-Surface Parity, Honest Guards & 7-Page PDF v4", () => {
       expect(pages[2]).toContain("poteka po parceli")
       expect(pages[2]).toContain("16,0 m od meje parcele")
 
-      // S55 honest notices + PVGIS appear cleanly before Viri in svežina podatkov in Zone B
+      // S55 honest notices + PVGIS appear cleanly before Viri in osveževanje podatkov in Zone B
       const bodyTxt = pages.slice(2).join("\f")
       const s55Idx = bodyTxt.indexOf(S55_SYNCING_NOTICE_SL)
       const pvgisIdx = bodyTxt.indexOf("1185 kWh/kWp")
-      const viriIdx = bodyTxt.indexOf("Viri in svežina podatkov")
+      const viriIdx = bodyTxt.indexOf("Viri in osveževanje podatkov")
       expect(s55Idx).toBeGreaterThan(-1)
       expect(pvgisIdx).toBeGreaterThan(-1)
       expect(viriIdx).toBeGreaterThan(-1)

@@ -194,7 +194,7 @@ function measureBlock(
       wrappedLines: [...col1Lines, ...col2Lines],
       col1Lines,
       col2Lines,
-      height: rowLines * 12 + 8,
+      height: rowLines * 11.5 + 5,
     }
   }
 
@@ -354,7 +354,7 @@ export async function renderReportPdfV4(
     },
     {
       key: "provenance",
-      titleSl: "Viri in svežina podatkov",
+      titleSl: "Viri in osveževanje podatkov",
       sectionIds: ["dataset_provenance"],
     },
   ]
@@ -383,12 +383,19 @@ export async function renderReportPdfV4(
       }
     } else {
       const items: MeasuredBlock[] = []
+      const normalizedChapterTitle = def.titleSl.trim().toLowerCase()
       for (const sid of def.sectionIds) {
         const sec = sectionById.get(sid)
         if (sec) {
           assignedSectionIds.add(sid)
           for (const blk of sec.blocks) {
-            items.push(measureBlock(blk, sec.id, regular, bold))
+            const isDuplicateChapterHeading =
+              blk.kind === "heading" &&
+              (blk.textLines ?? []).join(" ").trim().toLowerCase() ===
+                normalizedChapterTitle
+            if (!isDuplicateChapterHeading) {
+              items.push(measureBlock(blk, sec.id, regular, bold))
+            }
           }
         }
       }
@@ -870,7 +877,7 @@ export async function renderReportPdfV4(
           topY: yStart,
           font: bold,
           size: 8.6,
-          lineHeight: 12,
+          lineHeight: 11.5,
           color: b.isBold ? muted : ink,
         })
         drawWrappedLines(page, c2, {
@@ -878,7 +885,7 @@ export async function renderReportPdfV4(
           topY: yStart,
           font: b.isBold ? bold : regular,
           size: 8.6,
-          lineHeight: 12,
+          lineHeight: 11.5,
           color: b.isBold ? muted : ink,
         })
         pushText(`${c1.join(" ")} ${c2.join(" ")}`)
@@ -1466,8 +1473,12 @@ export async function renderReportPdfV4(
         usedOnPage = 0
       }
 
-      y = renderMeasuredBlock(page, item, y, defaultGap)
-      usedOnPage += item.height + defaultGap
+      const itemGap =
+        ch.key === "overview" && item.block.kind === "table_row"
+          ? 4
+          : defaultGap
+      y = renderMeasuredBlock(page, item, y, itemGap)
+      usedOnPage += item.height + itemGap
       isFirstAfterH1 = false
     }
     pageFillRatios.push(
@@ -1555,7 +1566,7 @@ export async function renderReportPdfV4(
   const limTitle = "Omejitve poročila in opombe"
   const limParagraphs: string[] = [
     "To poročilo združuje uradne prostorske evidence (GURS KN, MNVP OPN, ZVKD eVRD, DRSV, ARSO, ETN) in je informativne narave. Ne predstavlja pravnega mnenja, uradne cenitve po ZUPPS ali zemljiškoknjižnega izpiska. Zaključki o ZVEtL, domnevi GD/UD po 150. čl. GZ-1 ter cenovni razponi ETN so informativni in označeni kot možni.",
-    "Svežina podatkov: vsak podatek v poročilu izhaja iz datuma zadnje sinhronizacije posamezne javne evidence (podroben seznam virov in datumov je naveden v zadnjem poglavju Viri in svežina podatkov).",
+    "Osveževanje podatkov: vsak podatek v poročilu izhaja iz datuma zadnje sinhronizacije posamezne javne evidence (podroben seznam virov in datumov je naveden v zadnjem poglavju Viri in osveževanje podatkov).",
   ]
   if (
     input.deepOpn &&
