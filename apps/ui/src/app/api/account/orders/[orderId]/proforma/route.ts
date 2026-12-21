@@ -1,0 +1,192 @@
+import {
+  buildEpcQrPng,
+  buildProformaPdf,
+  formatLjubljanaDateSl,
+  formatShortOrderId,
+  lookupSkuLabelSl,
+  proformaNumberFromReference,
+} from "@itservant/mod-ops"
+import { getAppDb } from "@repo/db"
+import { NextResponse, type NextRequest } from "next/server"
+
+import { getSessionSSR } from "@/lib/auth"
+
+interface DrizzleSessionClient {
+  query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
+}
+
+const DEFAULT_SEPA_IBAN = "SI56020100253114441"
+const DEFAULT_SEPA_BIC = "LJBASI2X"
+const DEFAULT_RECIPIENT_NAME = "ECO-VIVO d.o.o."
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ orderId: string }> }
+) {
+  let session: Awaited<ReturnType<typeof getSessionSSR>>
+  try {
+    session = await getSessionSSR(req.headers)
+  } catch {
+    session = null
+  }
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Prijava je obvezna." }, { status: 401 })
+  }
+
+  const { orderId } = await context.params
+  const conn = process.env.DATABASE_URL_APP?.trim()
+  if (!conn) {
+    return NextResponse.json(
+      { error: "Podatkovna baza trenutno ni na voljo." },
+      { status: 503 }
+    )
+  }
+
+  const db = getAppDb(conn) as unknown as {
+    $client?: DrizzleSessionClient
+    session?: { client?: DrizzleSessionClient }
+  }
+  const client = db.$client ?? db.session?.client
+  if (!client) {
+    return NextResponse.json(
+      { error: "Podatkovna baza trenutno ni na voljo." },
+      { status: 503 }
+    )
+  }
+
+  const res = await client.query(
+    `SELECT o.order_id,
+            o.user_id,
+            o.claimed_user_id,
+            o.payment_method,
+            o.payment_state,
+            o.payment_reference_rf,
+            o.amount_charged_cents,
+            o.billing_snapshot_json,
+            o.acquisition->>'buyerEmail' AS buyer_email,
+            o.created_at,
+            pv.sku,
+            COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
+            p.name_sl
+     FROM ops.order_ext o
+     LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+     LEFT JOIN pricing.product p ON p.sku = pv.sku
+     WHERE o.order_id = $1
+       AND (o.user_id = $2 OR o.claimed_user_id = $2)
+     LIMIT 1`,
+    [orderId, session.user.id]
+  )
+
+  const order = res.rows[0] as
+    | undefined
+    | {
+        order_id: string
+        payment_method: string
+        payment_state: string
+        payment_reference_rf: string | null
+        amount_charged_cents: number | null
+        unit_amount_cents: number
+        billing_snapshot_json: null | {
+          legalName?: string | null
+          taxNumber?: string | null
+          address?: string | null
+          postalCode?: string | null
+          city?: string | null
+        }
+        buyer_email: string | null
+        created_at: string
+        sku: string | null
+        name_sl: string | null
+      }
+
+  if (!order) {
+    return NextResponse.json(
+      { error: "Naročilo ni bilo najdeno." },
+      { status: 404 }
+    )
+  }
+
+  const isSepa =
+    order.payment_method === "bank_transfer" ||
+    order.payment_state === "awaiting_bank_transfer"
+  if (!isSepa || order.payment_state === "paid") {
+    return NextResponse.json(
+      { error: "Predračun je na voljo samo za neplačana SEPA naročila." },
+      { status: 400 }
+    )
+  }
+
+  const amountEurCents = Number(
+    order.amount_charged_cents ?? order.unit_amount_cents ?? 0
+  )
+  const reference =
+    order.payment_reference_rf?.trim() ||
+    `RF00${order.order_id.replaceAll("-", "").slice(0, 12).toUpperCase()}`
+  const orderShortId = formatShortOrderId(order.order_id)
+  const proformaNumber = proformaNumberFromReference(reference, order.order_id)
+
+  const createdDate = new Date(order.created_at)
+  const dueDate = new Date(createdDate.getTime() + 15 * 24 * 60 * 60 * 1000)
+
+  const iban = process.env.SEPA_IBAN?.trim() || DEFAULT_SEPA_IBAN
+  const bic = process.env.SEPA_BIC?.trim() || DEFAULT_SEPA_BIC
+  const recipientName =
+    process.env.SEPA_RECIPIENT_NAME?.trim() || DEFAULT_RECIPIENT_NAME
+
+  let epcQrPng: Uint8Array | undefined
+  try {
+    const qr = await buildEpcQrPng({
+      iban,
+      bic,
+      recipientName,
+      amountEurCents,
+      reference,
+      infoLine2: "SEPA nakazilo na račun podjetja",
+    })
+    epcQrPng = qr.pngBytes
+  } catch {
+    // Non-fatal: proforma PDF still renders without QR
+  }
+
+  const skuLabel =
+    order.name_sl?.trim() ||
+    (order.sku ? lookupSkuLabelSl(order.sku) : "Geopodatki storitev")
+
+  const { pdfBytes } = await buildProformaPdf({
+    documentNumber: proformaNumber,
+    orderId: order.order_id,
+    orderShortId,
+    issuedAtSl: formatLjubljanaDateSl(createdDate),
+    dueAtSl: formatLjubljanaDateSl(dueDate),
+    buyerName: order.billing_snapshot_json?.legalName ?? undefined,
+    buyerEmail: order.buyer_email ?? session.user.email ?? undefined,
+    buyerAddress: order.billing_snapshot_json?.address ?? undefined,
+    buyerPostalCode: order.billing_snapshot_json?.postalCode ?? undefined,
+    buyerCity: order.billing_snapshot_json?.city ?? undefined,
+    buyerTaxNumber: order.billing_snapshot_json?.taxNumber ?? undefined,
+    reference,
+    iban,
+    bic,
+    items: [
+      {
+        labelSl: `${skuLabel} (${orderShortId})`,
+        unitLabelSl: "kos",
+        qty: 1,
+        unitAmountEur: amountEurCents / 100,
+      },
+    ],
+    amountEurCents,
+    epcQrPng,
+  })
+
+  return new NextResponse(Buffer.from(pdfBytes), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="predracun-${proformaNumber}.pdf"`,
+      "Cache-Control": "private, no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+    },
+  })
+}

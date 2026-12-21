@@ -32,6 +32,11 @@ import {
 } from "@/components/billing/CompanyAutocomplete"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import {
+  canCreateApiKeys,
+  formatGroupedRfReference,
+  isAbandonedPendingCardOrder,
+} from "@/lib/account-entitlements"
 import { authClient, getSessionCSR } from "@/lib/auth-client"
 import {
   formatAreaM2,
@@ -57,6 +62,8 @@ interface WorkspaceOrder {
   paymentMethod: string
   paymentState: string
   amountEur?: number | null
+  paymentReferenceRf?: string | null
+  dueDate?: string | null
   invoiceNumber?: string | null
   billingSnapshot?: null | {
     billingMode?: string
@@ -174,11 +181,14 @@ export function RacunClient({
   const [magicLinkEmail, setMagicLinkEmail] = useState("")
   const [magicLinkBusy, setMagicLinkBusy] = useState(false)
   const [authTab, setAuthTab] = useState<"magic" | "password">("magic")
+  const [hasPassword, setHasPassword] = useState(false)
   const [passwordMessage, setPasswordMessage] = useState<string | null>(null)
   const [passwordBusy, setPasswordBusy] = useState(false)
   const [currentPassword, setCurrentPassword] = useState("")
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false)
   const [newPassword, setNewPassword] = useState("")
   const [showNewPassword, setShowNewPassword] = useState(false)
+  const [planChangeOpen, setPlanChangeOpen] = useState(false)
   const [company, setCompany] = useState<WorkspaceCompany | null>(null)
   const [inviteEmail, setInviteEmail] = useState("")
   const [inviteRole, setInviteRole] = useState<"manager" | "member">("member")
@@ -306,6 +316,7 @@ export function RacunClient({
 
   const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([])
   const [newKeyLabel, setNewKeyLabel] = useState("")
+  const [apiKeyError, setApiKeyError] = useState<string | null>(null)
   const [createdRawKey, setCreatedRawKey] = useState<string | null>(null)
   const [copiedKey, setCopiedKey] = useState(false)
 
@@ -344,6 +355,7 @@ export function RacunClient({
       if (wsRes.ok) {
         const wsData = (await wsRes.json()) as {
           signedIn?: boolean
+          hasPassword?: boolean
           user?: null | { email?: string | null }
           plan?: WorkspacePlan
           pendingPlan?: null | {
@@ -359,6 +371,9 @@ export function RacunClient({
           orders?: WorkspaceOrder[]
         }
         setSignedIn(Boolean(wsData.signedIn || sessionEmail))
+        if (typeof wsData.hasPassword === "boolean") {
+          setHasPassword(wsData.hasPassword)
+        }
         setUserEmail(sessionEmail ?? wsData.user?.email ?? null)
         setOrders(wsData.orders ?? [])
         setPendingPlan(wsData.pendingPlan ?? null)
@@ -383,7 +398,24 @@ export function RacunClient({
         const compData = (await compRes.json()) as {
           companies?: SavedCompanyItem[]
         }
-        setSavedCompanies(compData.companies ?? [])
+        const loadedCompanies = compData.companies ?? []
+        setSavedCompanies(loadedCompanies)
+        const defaultComp =
+          loadedCompanies.find((c) => c.isDefault) ?? loadedCompanies[0]
+        if (defaultComp) {
+          setCompanyId((prev) => prev ?? defaultComp.companyId)
+          setCompanyName((prev) => prev || defaultComp.legalName)
+          setTaxNumber(
+            (prev) =>
+              prev ||
+              (defaultComp.isVatPayer
+                ? `SI${defaultComp.taxNumber}`
+                : defaultComp.taxNumber)
+          )
+          setCompanyAddress((prev) => prev || defaultComp.address || "")
+          setCompanyPostalCode((prev) => prev || defaultComp.postalCode || "")
+          setCompanyCity((prev) => prev || defaultComp.city || "")
+        }
       }
     } catch {
       // Ignore network errors during initial load
@@ -691,13 +723,14 @@ export function RacunClient({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          action: currentPassword.trim() ? "change" : "set",
+          action: hasPassword && currentPassword.trim() ? "change" : "set",
           currentPassword: currentPassword.trim(),
           newPassword,
         }),
       })
       const data = (await res.json()) as { ok?: boolean; error?: string }
       if (res.ok && data.ok) {
+        setHasPassword(true)
         setPasswordMessage("Geslo je uspešno shranjeno.")
         setNewPassword("")
         setCurrentPassword("")
@@ -853,6 +886,7 @@ export function RacunClient({
   const handleCreateApiKey = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!newKeyLabel.trim()) return
+    setApiKeyError(null)
     const res = await fetch("/api/account/api-keys", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -867,6 +901,17 @@ export function RacunClient({
       setCopiedKey(false)
       setApiKeys((prev) => [data.key, ...prev])
       setNewKeyLabel("")
+    } else {
+      let errMessage = "Ustvarjanje API ključa ni uspelo."
+      try {
+        const errData = (await res.json()) as null | { error?: string }
+        if (errData?.error) {
+          errMessage = errData.error
+        }
+      } catch {
+        // Non-JSON response
+      }
+      setApiKeyError(errMessage)
     }
   }
 
@@ -1244,143 +1289,161 @@ export function RacunClient({
                   ) : null}
                 </div>
 
-                <div className="mt-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label
-                      htmlFor="racun-plan-select"
-                      className="text-xs font-semibold text-[var(--gp-ink)]"
-                    >
-                      Izberite paket za aktivacijo:
-                    </label>
-                    <div className="inline-flex rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-0.5 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBillingCycle("monthly")
-                        }}
-                        className={`rounded-full px-3 py-1 font-semibold ${
-                          billingCycle === "monthly"
-                            ? "bg-[var(--gp-surface)] text-[var(--gp-ink)]"
-                            : "text-[var(--gp-ink-muted)]"
-                        }`}
-                      >
-                        Mesečno
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBillingCycle("annual")
-                        }}
-                        className={`rounded-full px-3 py-1 font-semibold ${
-                          billingCycle === "annual"
-                            ? "bg-[var(--gp-surface)] text-[var(--gp-ink)]"
-                            : "text-[var(--gp-ink-muted)]"
-                        }`}
-                      >
-                        Letno (-20 %)
-                      </button>
-                    </div>
-                  </div>
-
-                  <select
-                    id="racun-plan-select"
-                    value={selectedPlanSku}
-                    onChange={(e) => {
-                      setSelectedPlanSku(e.target.value)
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    aria-expanded={planChangeOpen}
+                    onClick={() => {
+                      setPlanChangeOpen((prev) => !prev)
                     }}
-                    className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3.5 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
                   >
-                    {planOptions.map((opt) => (
-                      <option key={opt.sku} value={opt.sku}>
-                        {opt.nameSl} —{" "}
-                        {formatEur(
-                          billingCycle === "annual" &&
-                            opt.sku !== "b2b_pro_prepaid_6m"
-                            ? opt.annualMonthlyEur * 12
-                            : opt.monthlyEur
-                        )}
-                      </option>
-                    ))}
-                  </select>
-
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <CompanyAutocomplete
-                      value={companyName}
-                      onValueChange={(val) => {
-                        setCompanyName(val)
-                        setCompanyId(null)
-                      }}
-                      onSelect={(c: CompanyCandidate) => {
-                        setCompanyId(c.id ?? null)
-                        setCompanyName(c.name)
-                        setTaxNumber(c.isVatPayer ? `SI${c.taxId}` : c.taxId)
-                        setCompanyAddress(c.address ?? "")
-                        setCompanyPostalCode(c.postalCode ?? "")
-                        setCompanyCity(c.city ?? "")
-                      }}
-                      hideLabel
-                      ariaLabel="Naziv podjetja"
-                      placeholder="Naziv podjetja (za račun)"
-                      inputClassName="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] py-2 pr-8 pl-9 text-xs outline-none focus:border-[var(--gp-accent)]"
-                    />
-                    <input
-                      type="text"
-                      value={taxNumber}
-                      onChange={(e) => {
-                        setTaxNumber(e.target.value)
-                        setCompanyId(null)
-                      }}
-                      placeholder="Davčna številka (npr. SI12345678)"
-                      aria-label="Davčna številka"
-                      className="rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-xs outline-none focus:border-[var(--gp-accent)]"
-                    />
-                  </div>
-
-                  <p className="text-xs text-[var(--gp-ink-muted)]">
-                    Znesek za plačilo:{" "}
-                    <strong className="gp-num text-[var(--gp-ink)]">
-                      {formatEur(effectivePlanPrice)}
-                    </strong>
-                  </p>
-
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={planBusy}
-                      onClick={() => {
-                        handleActivatePlan("card")
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
-                    >
-                      <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
-                      Aktivacija s kartico (Stripe)
-                    </button>
-                    <button
-                      type="button"
-                      disabled={planBusy}
-                      onClick={() => {
-                        handleActivatePlan("bank_transfer")
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] disabled:opacity-50"
-                    >
-                      <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
-                      Predračun (SEPA nakazilo na račun podjetja)
-                    </button>
-                  </div>
-                  {planError ? (
-                    <div
-                      role="alert"
-                      className="rounded-xl border border-[var(--gp-status-warn)] bg-[var(--gp-bg)] p-3 text-xs font-medium text-[var(--gp-status-warn)]"
-                    >
-                      {planError}
-                    </div>
-                  ) : null}
-                  {planResult ? (
-                    <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs text-[var(--gp-ink)]">
-                      {planResult}
-                    </p>
-                  ) : null}
+                    {planChangeOpen ? "Skrij izbiro paketa" : "Spremeni paket"}
+                  </button>
                 </div>
+
+                {planChangeOpen ? (
+                  <div className="mt-4 space-y-3 border-t border-[var(--gp-line)] pt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="racun-plan-select"
+                        className="text-xs font-semibold text-[var(--gp-ink)]"
+                      >
+                        Izberite paket za aktivacijo:
+                      </label>
+                      <div className="inline-flex rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-0.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBillingCycle("monthly")
+                          }}
+                          className={`rounded-full px-3 py-1 font-semibold ${
+                            billingCycle === "monthly"
+                              ? "bg-[var(--gp-surface)] text-[var(--gp-ink)]"
+                              : "text-[var(--gp-ink-muted)]"
+                          }`}
+                        >
+                          Mesečno
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBillingCycle("annual")
+                          }}
+                          className={`rounded-full px-3 py-1 font-semibold ${
+                            billingCycle === "annual"
+                              ? "bg-[var(--gp-surface)] text-[var(--gp-ink)]"
+                              : "text-[var(--gp-ink-muted)]"
+                          }`}
+                        >
+                          Letno (-20 %)
+                        </button>
+                      </div>
+                    </div>
+
+                    <select
+                      id="racun-plan-select"
+                      value={selectedPlanSku}
+                      onChange={(e) => {
+                        setSelectedPlanSku(e.target.value)
+                      }}
+                      className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm"
+                    >
+                      {planOptions.map((opt) => (
+                        <option key={opt.sku} value={opt.sku}>
+                          {opt.nameSl} —{" "}
+                          {formatEur(
+                            billingCycle === "annual" &&
+                              opt.sku !== "b2b_pro_prepaid_6m"
+                              ? opt.annualMonthlyEur * 12
+                              : opt.monthlyEur
+                          )}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <CompanyAutocomplete
+                        value={companyName}
+                        onValueChange={(val) => {
+                          setCompanyName(val)
+                          setCompanyId(null)
+                        }}
+                        onSelect={(c: CompanyCandidate) => {
+                          setCompanyId(c.id ?? null)
+                          setCompanyName(c.name)
+                          setTaxNumber(c.isVatPayer ? `SI${c.taxId}` : c.taxId)
+                          setCompanyAddress(c.address ?? "")
+                          setCompanyPostalCode(c.postalCode ?? "")
+                          setCompanyCity(c.city ?? "")
+                        }}
+                        hideLabel
+                        ariaLabel="Naziv podjetja"
+                        placeholder="Naziv podjetja (za račun)"
+                        inputClassName="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] py-2 pr-8 pl-9 text-xs outline-none focus:border-[var(--gp-accent)]"
+                      />
+                      <input
+                        type="text"
+                        value={taxNumber}
+                        onChange={(e) => {
+                          setTaxNumber(e.target.value)
+                          setCompanyId(null)
+                        }}
+                        placeholder="Davčna številka (npr. SI12345678)"
+                        aria-label="Davčna številka"
+                        className="rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-xs outline-none focus:border-[var(--gp-accent)]"
+                      />
+                    </div>
+
+                    <p className="text-xs text-[var(--gp-ink-muted)]">
+                      Znesek za plačilo:{" "}
+                      <strong className="gp-num text-[var(--gp-ink)]">
+                        {formatEur(effectivePlanPrice)}
+                      </strong>
+                    </p>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={planBusy}
+                        onClick={() => {
+                          handleActivatePlan("card")
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
+                      >
+                        <CreditCard
+                          className="h-3.5 w-3.5"
+                          aria-hidden="true"
+                        />
+                        Aktivacija s kartico (Stripe)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={planBusy}
+                        onClick={() => {
+                          handleActivatePlan("bank_transfer")
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] disabled:opacity-50"
+                      >
+                        <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
+                        Predračun (SEPA nakazilo na račun podjetja)
+                      </button>
+                    </div>
+                    {planError ? (
+                      <div
+                        role="alert"
+                        className="rounded-xl border border-[var(--gp-status-warn)] bg-[var(--gp-bg)] p-3 text-xs font-medium text-[var(--gp-status-warn)]"
+                      >
+                        {planError}
+                      </div>
+                    ) : null}
+                    {planResult ? (
+                      <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs text-[var(--gp-ink)]">
+                        {planResult}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
               </section>
 
               {/* 2. Moji nakupi in prenosi */}
@@ -1416,14 +1479,16 @@ export function RacunClient({
                     .
                   </div>
                 ) : (
-                  <ul className="mt-4 space-y-3">
+                  <ul className="mt-4 list-none space-y-3 pl-0">
                     {orders.map((order) => {
+                      const isAbandoned = isAbandonedPendingCardOrder(order)
                       const isUnpaid =
                         order.paymentState === "pending" ||
                         order.paymentState === "awaiting_bank_transfer"
                       const isProforma =
                         order.paymentMethod === "bank_transfer" ||
                         order.paymentState === "awaiting_bank_transfer"
+                      const isUnpaidSepa = isProforma && isUnpaid
                       const isEditing = editingOrderId === order.orderId
                       const billingLabel =
                         order.billingSnapshot?.billingMode === "company" &&
@@ -1442,7 +1507,7 @@ export function RacunClient({
                                 <p className="font-semibold">
                                   {order.invoiceNumber
                                     ? `Račun ${order.invoiceNumber}`
-                                    : isProforma && isUnpaid
+                                    : isUnpaidSepa
                                       ? `Predračun ${formatShortOrderId(order.orderId)}`
                                       : `Naročilo ${formatShortOrderId(order.orderId)}`}
                                 </p>
@@ -1461,6 +1526,16 @@ export function RacunClient({
                                     Račun zaklenjen
                                   </span>
                                 ) : null}
+                                {isUnpaidSepa ? (
+                                  <span className="rounded-full bg-[var(--gp-status-warn)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--gp-status-warn)]">
+                                    Čaka na plačilo
+                                  </span>
+                                ) : null}
+                                {isAbandoned ? (
+                                  <span className="rounded-full bg-[var(--gp-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--gp-ink-muted)]">
+                                    Nedokončano plačilo
+                                  </span>
+                                ) : null}
                                 {order.isTestMode ? (
                                   <span className="rounded-full bg-[var(--gp-status-warn)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--gp-status-warn)]">
                                     TEST
@@ -1471,25 +1546,65 @@ export function RacunClient({
                                 {order.productName ?? order.sku ?? "Paket"} ·{" "}
                                 {order.paymentState === "paid"
                                   ? "Plačano"
-                                  : order.paymentState === "pending"
-                                    ? "V obdelavi"
-                                    : order.paymentState ===
-                                        "awaiting_bank_transfer"
-                                      ? "Čaka SEPA plačilo"
-                                      : order.paymentState === "refunded"
-                                        ? "Povrnjeno"
-                                        : order.paymentState === "failed"
-                                          ? "Neuspešno"
-                                          : order.paymentState}{" "}
+                                  : isAbandoned
+                                    ? "Nedokončano plačilo"
+                                    : order.paymentState === "pending"
+                                      ? "V obdelavi"
+                                      : order.paymentState ===
+                                          "awaiting_bank_transfer"
+                                        ? "Čaka na plačilo"
+                                        : order.paymentState === "refunded"
+                                          ? "Povrnjeno"
+                                          : order.paymentState === "failed"
+                                            ? "Neuspešno"
+                                            : order.paymentState}{" "}
                                 {order.koId && order.parcelNumber
                                   ? `· Parcela ${order.parcelNumber} (k.o. ${String(order.koId)}) `
                                   : ""}
                                 · {formatDateTimeSI(order.createdAt)} · Plačnik:{" "}
                                 {billingLabel}
                               </p>
+                              {isUnpaidSepa &&
+                              (order.paymentReferenceRf || order.dueDate) ? (
+                                <p className="mt-1 font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                                  {order.paymentReferenceRf ? (
+                                    <>
+                                      Sklic:{" "}
+                                      <strong className="text-[var(--gp-ink)]">
+                                        {formatGroupedRfReference(
+                                          order.paymentReferenceRf
+                                        )}
+                                      </strong>
+                                    </>
+                                  ) : null}
+                                  {order.paymentReferenceRf && order.dueDate
+                                    ? " · "
+                                    : ""}
+                                  {order.dueDate ? (
+                                    <>
+                                      Rok plačila:{" "}
+                                      <strong className="text-[var(--gp-ink)]">
+                                        {formatDateSI(order.dueDate)}
+                                      </strong>
+                                    </>
+                                  ) : null}
+                                </p>
+                              ) : null}
                             </div>
                             <div className="flex flex-wrap items-center gap-2 text-xs">
-                              {isUnpaid ? (
+                              {isUnpaidSepa ? (
+                                <a
+                                  href={`/api/account/orders/${encodeURIComponent(order.orderId)}/proforma`}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-accent)]/50 px-2.5 py-1 font-semibold text-[var(--gp-accent)] hover:bg-[var(--gp-accent)]/10"
+                                >
+                                  <Download
+                                    className="h-3 w-3"
+                                    aria-hidden="true"
+                                  />
+                                  Prenesi predračun (PDF)
+                                </a>
+                              ) : null}
+                              {isUnpaid && !isAbandoned ? (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1867,18 +1982,18 @@ export function RacunClient({
                       aria-hidden="true"
                     />
                     <h2 className="text-lg font-bold">
-                      Ekipa — {company.legalName}
+                      Člani ekipe ({String(company.seatsUsed)} /{" "}
+                      {String(company.seatsLimit)} sedežev)
                     </h2>
                   </div>
                   <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                    Zasedena mesta: {String(company.seatsUsed)} /{" "}
-                    {String(company.seatsLimit)}
+                    Podjetje: {company.legalName}
                     {company.role === "owner" || company.role === "manager"
                       ? " · upravljate povabila in člane"
                       : " · član nima pravic upravljanja"}
                   </p>
 
-                  <ul className="mt-3 space-y-2 text-sm">
+                  <ul className="mt-3 list-none space-y-2 pl-0 text-sm">
                     {company.members.map((m) => (
                       <li
                         key={m.id}
@@ -1984,25 +2099,48 @@ export function RacunClient({
                   }}
                   className="mt-4 space-y-3"
                 >
-                  <div>
-                    <label
-                      htmlFor="varnost-current-password"
-                      className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
-                    >
-                      Trenutno geslo (če je že nastavljeno)
-                    </label>
-                    <input
-                      id="varnost-current-password"
-                      type="password"
-                      autoComplete="current-password"
-                      value={currentPassword}
-                      onChange={(e) => {
-                        setCurrentPassword(e.target.value)
-                      }}
-                      placeholder="••••••••"
-                      className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2.5 text-sm outline-none focus:border-[var(--gp-accent)]"
-                    />
-                  </div>
+                  {hasPassword ? (
+                    <div>
+                      <label
+                        htmlFor="varnost-current-password"
+                        className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
+                      >
+                        Trenutno geslo
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="varnost-current-password"
+                          type={showCurrentPassword ? "text" : "password"}
+                          autoComplete="current-password"
+                          value={currentPassword}
+                          onChange={(e) => {
+                            setCurrentPassword(e.target.value)
+                          }}
+                          placeholder="••••••••"
+                          className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] py-2.5 pr-10 pl-3 text-sm outline-none focus:border-[var(--gp-accent)]"
+                        />
+                        <button
+                          type="button"
+                          aria-pressed={showCurrentPassword}
+                          aria-label={
+                            showCurrentPassword
+                              ? "Skrij trenutno geslo"
+                              : "Prikaži trenutno geslo"
+                          }
+                          onClick={() => {
+                            setShowCurrentPassword((prev) => !prev)
+                          }}
+                          className="absolute inset-y-0 right-0 flex items-center px-3 text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                        >
+                          {showCurrentPassword ? (
+                            <EyeOff className="h-4 w-4" aria-hidden="true" />
+                          ) : (
+                            <Eye className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
                   <div>
                     <label
                       htmlFor="varnost-new-password"
@@ -2179,8 +2317,9 @@ export function RacunClient({
                   </Link>
                 </div>
                 <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                  Na brezplačnem paketu je API dostop omejen. Za produkcijske
-                  zahtevke nadgradite na paket Pro, Pro+ ali Studio.
+                  {canCreateApiKeys(activePlan.tier)
+                    ? `API dostop je odklenjen za vaš aktivni paket (${activePlan.nameSl}). Uporabite glavo X-API-Key za produkcijske zahtevke.`
+                    : "Na brezplačnem paketu je API dostop omejen. Za produkcijske zahtevke nadgradite na paket Pro, Pro+ ali Studio."}
                 </p>
 
                 <form
@@ -2201,12 +2340,22 @@ export function RacunClient({
                   />
                   <button
                     type="submit"
-                    disabled={!newKeyLabel.trim()}
+                    disabled={
+                      !newKeyLabel.trim() || !canCreateApiKeys(activePlan.tier)
+                    }
                     className="shrink-0 rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
                   >
                     Ustvarite ključ
                   </button>
                 </form>
+                {apiKeyError ? (
+                  <p
+                    role="alert"
+                    className="mt-2 text-xs font-medium text-[var(--gp-status-warn)]"
+                  >
+                    {apiKeyError}
+                  </p>
+                ) : null}
 
                 {createdRawKey ? (
                   <div className="mt-3 rounded-xl border border-[var(--gp-status-ok)]/40 bg-[var(--gp-bg)] p-3 text-xs">
@@ -2401,21 +2550,32 @@ export function RacunClient({
                     </div>
 
                     <div>
-                      <label
-                        htmlFor="brand-logo"
-                        className="block font-semibold text-[var(--gp-ink)]"
-                      >
+                      <span className="block font-semibold text-[var(--gp-ink)]">
                         Logotip (PNG, JPEG ali WebP, do 512 KB)
-                      </label>
-                      <input
-                        id="brand-logo"
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={(e) =>
-                          setBrandLogoFile(e.target.files?.[0] ?? null)
-                        }
-                        className="mt-1 block w-full text-xs text-[var(--gp-ink-muted)]"
-                      />
+                      </span>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                        <input
+                          id="brand-logo"
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={(e) =>
+                            setBrandLogoFile(e.target.files?.[0] ?? null)
+                          }
+                          className="sr-only"
+                        />
+                        <label
+                          htmlFor="brand-logo"
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+                        >
+                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                          Izberi logotip
+                        </label>
+                        <span className="text-xs text-[var(--gp-ink-muted)]">
+                          {brandLogoFile
+                            ? brandLogoFile.name
+                            : "Datoteka ni izbrana"}
+                        </span>
+                      </div>
                     </div>
 
                     {brandState?.logoPreviewUrl ? (

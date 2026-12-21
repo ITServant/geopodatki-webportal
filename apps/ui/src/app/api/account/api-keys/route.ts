@@ -181,8 +181,7 @@ export async function POST(req: NextRequest) {
         `SELECT o.order_id
          FROM ops.order_ext o
          JOIN pricing.price_version pv ON pv.id = o.price_version_id
-         WHERE o.user_id = $1
-           AND o.payment_state = 'paid'
+         WHERE o.payment_state = 'paid'
            AND COALESCE(o.subscription_status, 'active') IN ('active', 'trialing')
            AND pv.sku IN (
              'b2b_pro_monthly', 'b2b_pro_annual', 'b2b_pro_prepaid_6m',
@@ -190,6 +189,17 @@ export async function POST(req: NextRequest) {
              'b2b_studio_monthly', 'b2b_studio_annual'
            )
            AND o.created_at >= now() - interval '366 days'
+           AND (
+             o.user_id = $1
+             OR o.claimed_user_id = $1
+             OR EXISTS (
+               SELECT 1
+               FROM ops.company_member cm
+               WHERE cm.company_id = o.company_id
+                 AND cm.user_id = $1
+                 AND cm.status = 'active'
+             )
+           )
          LIMIT 1`,
         [userId]
       ),

@@ -16,6 +16,7 @@ import {
 } from "@/lib/db-control-plane"
 import { authorizeControlPlaneOperator } from "@/lib/operator-auth"
 import { getGeoSqlExecutor, getOpsSqlExecutor } from "@/lib/ops-db"
+import { classifyPisrsAlert } from "@/lib/pisrs-alert"
 import { fetchUmamiStats } from "@/lib/umami-client"
 
 export const dynamic = "force-dynamic"
@@ -167,6 +168,7 @@ export default async function ControlPlanePage() {
           `SELECT COUNT(*)::int AS overdue_count
            FROM ops.accounting_outbox
            WHERE status = 'awaiting_eor'
+             AND COALESCE(is_test_mode, false) = false
              AND created_at < now() - interval '48 hours'`
         ),
         safeAppQuery<{ ytd_eur: string | number }>(
@@ -257,14 +259,26 @@ export default async function ControlPlanePage() {
       }
 
       const pisrsDiff = pisrsRes.rows[0]?.pisrs_diff_summary
-      if (pisrsDiff) {
+      const pisrsKind = classifyPisrsAlert(pisrsDiff)
+      if (pisrsKind === "FETCH_ERROR") {
+        alerts.push({
+          id: "sys-pisrs-fetch-error",
+          brandId: "geopodatki",
+          ruleCode: "PISRS_FETCH_ERROR",
+          severity: "warning",
+          title: "Napaka pri preverjanju PISRS (FETCH_ERROR)",
+          rationale: `${pisrsDiff ?? "PISRS API ni dosegljiv."} To ni sprememba zakonodaje — preverite dostopnost vira PISRS.`,
+          recommendedModule: null,
+          status: "active",
+        })
+      } else if (pisrsKind === "LAW_CHANGED") {
         alerts.push({
           id: "sys-pisrs-diff",
           brandId: "geopodatki",
-          ruleCode: "PISRS_DIFF",
+          ruleCode: "LAW_CHANGED",
           severity: "warning",
           title: "Zaznana sprememba zakonodaje v PISRS",
-          rationale: pisrsDiff,
+          rationale: pisrsDiff ?? "",
           recommendedModule: null,
           status: "active",
         })

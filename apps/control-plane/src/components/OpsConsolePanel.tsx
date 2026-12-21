@@ -84,6 +84,8 @@ interface SubscriptionRowItem {
   billing_company_name: string | null
   billing_company_tax_number: string | null
   is_test_mode: boolean
+  seats_limit?: number
+  seats_used?: number
 }
 
 interface UmamiAnalyticsData {
@@ -127,6 +129,7 @@ type ConsoleTab =
   | "accounting"
   | "opn_rules"
   | "users"
+  | "emails"
   | "analytics"
   | "commands"
   | "sql"
@@ -724,6 +727,7 @@ export function OpsConsolePanel({
     { id: "accounting", label: "Računovodstvo (Minimax)" },
     { id: "opn_rules", label: "OPN in zakonodaja" },
     { id: "users", label: "Uporabniki" },
+    { id: "emails", label: "Odposlana e-pošta" },
     { id: "analytics", label: "Analitika" },
   ]
 
@@ -788,7 +792,7 @@ export function OpsConsolePanel({
 
         <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-4">
           <p className="text-[11px] font-medium text-[var(--gp-ink-muted)]">
-            Letni prihodki (2026)
+            Tekoči 12-mesečni promet
           </p>
           <p className="mt-1 font-mono text-xl font-semibold text-[var(--gp-ink)]">
             {formatEur(ordersData.ytdEur)}
@@ -802,8 +806,8 @@ export function OpsConsolePanel({
                   : "text-[var(--gp-ink-muted)]"
             }`}
           >
-            {ytdPct.toFixed(1).replace(".", ",")} % od 60.000,00 € (tekočih 12
-            mesecev, 94. čl. ZDDV-1)
+            {ytdPct.toFixed(1).replace(".", ",")} % od 60.000,00 € (94. člen
+            ZDDV-1 · prag 80 %: 48.000,00 €)
           </p>
         </div>
 
@@ -1096,7 +1100,8 @@ export function OpsConsolePanel({
                           </td>
                           <td className="px-3 py-2">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {!isPaid && ord.payment_state !== "refunded" ? (
+                              {awaitingSepa &&
+                              ord.payment_method === "bank_transfer" ? (
                                 <button
                                   type="button"
                                   disabled={confirmingOrderId === ord.order_id}
@@ -1275,12 +1280,20 @@ export function OpsConsolePanel({
                         className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono text-[11px]"
                       >
                         <div>
-                          <div className="text-[var(--gp-ink)]">
-                            {sub.sku} · {sub.status}
+                          <div className="flex flex-wrap items-center gap-1.5 text-[var(--gp-ink)]">
+                            <span>
+                              {formatSkuLabelSl(sub.sku)} · {sub.status}
+                            </span>
+                            {sub.is_test_mode ? (
+                              <span className="rounded bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                                TEST
+                              </span>
+                            ) : null}
                           </div>
                           <div className="text-[10px] text-[var(--gp-ink-muted)]">
                             Uporabnik: {sub.user_id.slice(0, 12)} · Podjetje:{" "}
-                            {sub.billing_company_name ?? "B2C"}
+                            {sub.billing_company_name ?? "B2C"} · Sedeži:{" "}
+                            {sub.seats_used ?? 0} / {sub.seats_limit ?? 1}
                           </div>
                         </div>
                         <select
@@ -1947,6 +1960,9 @@ export function OpsConsolePanel({
 
         {/* Uporabniki */}
         {tab === "users" ? <UsersTabPanel /> : null}
+
+        {/* Odposlana e-pošta */}
+        {tab === "emails" ? <EmailsTabPanel /> : null}
       </div>
 
       {/* Bottom Zadnje aktivnosti summary feed */}
@@ -2668,6 +2684,7 @@ interface AdminUserRow {
   role: "admin" | "user" | "b2b" | "revoked"
   created_at: string
   email_verified: boolean
+  passkey_count?: number
   company_id: string | null
   company_name: string | null
   company_tax_number: string | null
@@ -2977,9 +2994,10 @@ function UsersTabPanel() {
         <table className="w-full text-left font-mono text-[11px]">
           <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
             <tr>
-              <th className="px-3 py-2.5">Ime</th>
+              <th className="px-3 py-2.5">Ime / Tip</th>
               <th className="px-3 py-2.5">E-naslov</th>
               <th className="px-3 py-2.5">Vloga</th>
+              <th className="px-3 py-2.5">Preverjanje / Passkey</th>
               <th className="px-3 py-2.5">Povezano podjetje</th>
               <th className="px-3 py-2.5">Registracija</th>
               <th className="px-3 py-2.5 text-right">Dejanja</th>
@@ -2989,7 +3007,7 @@ function UsersTabPanel() {
             {loading ? (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
                 >
                   Nalagam uporabnike...
@@ -2998,79 +3016,211 @@ function UsersTabPanel() {
             ) : users.length === 0 ? (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
                 >
                   Ni registriranih uporabnikov.
                 </td>
               </tr>
             ) : (
-              users.map((u) => (
-                <tr key={u.id} className="hover:bg-[var(--gp-bg)]/50">
-                  <td className="px-3 py-2.5 font-semibold text-[var(--gp-ink)]">
-                    {u.name || "—"}
+              [...users]
+                .sort((a, b) =>
+                  a.role === "admin" && b.role !== "admin"
+                    ? -1
+                    : b.role === "admin" && a.role !== "admin"
+                      ? 1
+                      : 0
+                )
+                .map((u) => (
+                  <tr key={u.id} className="hover:bg-[var(--gp-bg)]/50">
+                    <td className="px-3 py-2.5 font-semibold text-[var(--gp-ink)]">
+                      <div>{u.name || "—"}</div>
+                      <span
+                        className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[9px] font-medium ${
+                          u.role === "admin"
+                            ? "bg-purple-950/60 text-purple-300"
+                            : "bg-zinc-800 text-zinc-300"
+                        }`}
+                      >
+                        {u.role === "admin"
+                          ? "Operater platforme"
+                          : "Stranka / B2B"}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-[var(--gp-ink)]">
+                      {u.email}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <select
+                        aria-label={`Vloga za ${u.email}`}
+                        value={u.role === "revoked" ? "user" : u.role}
+                        disabled={u.role === "revoked"}
+                        onChange={(e) =>
+                          void handleRoleChange(
+                            u.id,
+                            e.target.value as "admin" | "user" | "b2b"
+                          )
+                        }
+                        className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px]"
+                      >
+                        <option value="admin">Administrator</option>
+                        <option value="user">Uporabnik</option>
+                        <option value="b2b">Podjetje / B2B</option>
+                      </select>
+                      {u.role === "revoked" ? (
+                        <span className="ml-1.5 rounded bg-red-950/60 px-1.5 py-0.5 text-[10px] text-red-300">
+                          {USER_ROLE_LABELS.revoked}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] ${
+                            u.email_verified
+                              ? "bg-emerald-950/60 text-emerald-300"
+                              : "bg-amber-950/60 text-amber-300"
+                          }`}
+                        >
+                          {u.email_verified ? "E-pošta OK" : "Nepreverjen"}
+                        </span>
+                        <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">
+                          Passkey: {u.passkey_count ?? 0}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                      {u.company_name
+                        ? `${u.company_name}${u.company_tax_number ? ` (${u.company_tax_number})` : ""}`
+                        : "—"}
+                    </td>
+                    <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                      {formatDateSl(u.created_at)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {u.role !== "revoked" ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleRevoke(u.id)}
+                            className="rounded-lg border border-red-500/40 px-2.5 py-1 text-[10px] font-semibold text-red-300 hover:bg-red-500/10"
+                          >
+                            Odstrani dostop
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleRoleChange(u.id, "user")}
+                            className="rounded-lg border border-emerald-500/40 px-2.5 py-1 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/10"
+                          >
+                            Obnovi dostop
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteUser(u)}
+                          className="rounded-lg border border-[var(--gp-border)] px-2.5 py-1 text-[10px] font-semibold text-[var(--gp-ink-muted)] hover:border-red-500/40 hover:text-red-300"
+                        >
+                          Izbriši
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+interface EmailLogRow {
+  dedupe_key: string
+  to_email: string
+  template: string | null
+  provider_message_id: string | null
+  sent_at: string
+  error: string | null
+  dedupe_scope: string | null
+}
+
+function EmailsTabPanel() {
+  const [emails, setEmails] = useState<EmailLogRow[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    void (async () => {
+      setLoading(true)
+      try {
+        const res = await fetch("/api/ops/emails")
+        if (res.ok) {
+          const data = (await res.json()) as { emails?: EmailLogRow[] }
+          setEmails(data.emails ?? [])
+        }
+      } finally {
+        setLoading(false)
+      }
+    })()
+  }, [])
+
+  return (
+    <div className="mt-4 space-y-4 text-xs">
+      <div className="overflow-x-auto rounded-xl border border-[var(--gp-border)]">
+        <table className="w-full text-left font-mono text-[11px]">
+          <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
+            <tr>
+              <th className="px-3 py-2.5">Čas</th>
+              <th className="px-3 py-2.5">Prejemnik</th>
+              <th className="px-3 py-2.5">Predloga</th>
+              <th className="px-3 py-2.5">Status</th>
+              <th className="px-3 py-2.5">Ključ / Opomba</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--gp-border)]">
+            {loading ? (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
+                >
+                  Nalagam odposlano e-pošto...
+                </td>
+              </tr>
+            ) : emails.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
+                >
+                  Ni zabeležene odposlane e-pošte.
+                </td>
+              </tr>
+            ) : (
+              emails.map((em) => (
+                <tr key={em.dedupe_key} className="hover:bg-[var(--gp-bg)]/50">
+                  <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                    {formatDateSl(em.sent_at)}
                   </td>
                   <td className="px-3 py-2.5 text-[var(--gp-ink)]">
-                    {u.email}
+                    {em.to_email}
+                  </td>
+                  <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                    {em.template ?? "—"}
                   </td>
                   <td className="px-3 py-2.5">
-                    <select
-                      aria-label={`Vloga za ${u.email}`}
-                      value={u.role === "revoked" ? "user" : u.role}
-                      disabled={u.role === "revoked"}
-                      onChange={(e) =>
-                        void handleRoleChange(
-                          u.id,
-                          e.target.value as "admin" | "user" | "b2b"
-                        )
-                      }
-                      className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px]"
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] ${
+                        em.error
+                          ? "bg-red-950/60 text-red-300"
+                          : "bg-emerald-950/60 text-emerald-300"
+                      }`}
                     >
-                      <option value="admin">Administrator</option>
-                      <option value="user">Uporabnik</option>
-                      <option value="b2b">Podjetje / B2B</option>
-                    </select>
-                    {u.role === "revoked" ? (
-                      <span className="ml-1.5 rounded bg-red-950/60 px-1.5 py-0.5 text-[10px] text-red-300">
-                        {USER_ROLE_LABELS.revoked}
-                      </span>
-                    ) : null}
+                      {em.error ? "Napaka" : "Poslano"}
+                    </span>
                   </td>
-                  <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
-                    {u.company_name
-                      ? `${u.company_name}${u.company_tax_number ? ` (${u.company_tax_number})` : ""}`
-                      : "—"}
-                  </td>
-                  <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
-                    {formatDateSl(u.created_at)}
-                  </td>
-                  <td className="px-3 py-2.5 text-right">
-                    <div className="inline-flex items-center justify-end gap-1.5">
-                      {u.role !== "revoked" ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleRevoke(u.id)}
-                          className="rounded-lg border border-red-500/40 px-2.5 py-1 text-[10px] font-semibold text-red-300 hover:bg-red-500/10"
-                        >
-                          Odstrani dostop
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleRoleChange(u.id, "user")}
-                          className="rounded-lg border border-emerald-500/40 px-2.5 py-1 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/10"
-                        >
-                          Obnovi dostop
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteUser(u)}
-                        className="rounded-lg border border-[var(--gp-border)] px-2.5 py-1 text-[10px] font-semibold text-[var(--gp-ink-muted)] hover:border-red-500/40 hover:text-red-300"
-                      >
-                        Izbriši
-                      </button>
-                    </div>
+                  <td className="max-w-xs truncate px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                    {em.error ?? em.dedupe_scope ?? em.dedupe_key}
                   </td>
                 </tr>
               ))

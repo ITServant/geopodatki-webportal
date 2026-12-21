@@ -79,6 +79,16 @@ const CREDIT_PACK_SKUS = new Set([
   "credit_pack_50",
 ])
 
+const B2B_SUBSCRIPTION_SKUS = new Set([
+  "b2b_pro_monthly",
+  "b2b_pro_annual",
+  "b2b_pro_prepaid_6m",
+  "b2b_pro_plus_monthly",
+  "b2b_pro_plus_annual",
+  "b2b_studio_monthly",
+  "b2b_studio_annual",
+])
+
 function getEvidenceExternalId(
   orderId: string,
   evidence: PaymentEvidence
@@ -318,6 +328,39 @@ export async function markOrderPaid(
        )`,
       [stripeSubId, order.user_id, order.sku]
     )
+  }
+
+  // Bootstrap the owner row in ops.company_member when a B2B subscription is
+  // activated so "Člani ekipe (X / Y sedežev)" renders immediately on /racun.
+  if (
+    order.company_id &&
+    order.user_id &&
+    order.sku &&
+    B2B_SUBSCRIPTION_SKUS.has(order.sku)
+  ) {
+    try {
+      await tx.query("SAVEPOINT owner_member_sp")
+      await tx.query(
+        `INSERT INTO ops.company_member (
+           company_id, user_id, invited_email, role, status,
+           invited_by, invited_at, accepted_at
+         )
+         VALUES ($1, $2, COALESCE($3, ''), 'owner', 'active', $2, now(), now())
+         ON CONFLICT DO NOTHING`,
+        [
+          order.company_id,
+          order.user_id,
+          order.buyer_email?.toLowerCase() ?? null,
+        ]
+      )
+      await tx.query("RELEASE SAVEPOINT owner_member_sp")
+    } catch {
+      try {
+        await tx.query("ROLLBACK TO SAVEPOINT owner_member_sp")
+      } catch {
+        // Ignore savepoint rollback error in mocked/non-PG clients
+      }
+    }
   }
 
   const outboxPaymentMethod =

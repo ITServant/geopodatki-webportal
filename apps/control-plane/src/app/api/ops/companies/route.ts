@@ -104,7 +104,18 @@ export async function GET(req: NextRequest) {
                 s.cancel_at_period_end, s.billing_company_id,
                 COALESCE(s.is_test_mode, false) AS is_test_mode,
                 c.legal_name AS billing_company_name,
-                c.tax_number AS billing_company_tax_number
+                c.tax_number AS billing_company_tax_number,
+                CASE
+                  WHEN s.sku LIKE 'b2b_studio%' THEN 5
+                  WHEN s.sku LIKE 'b2b_pro_plus%' THEN 3
+                  ELSE 1
+                END AS seats_limit,
+                COALESCE((
+                  SELECT COUNT(*)::int
+                  FROM ops.company_member cm
+                  WHERE cm.company_id = s.billing_company_id
+                    AND cm.status IN ('active', 'invited')
+                ), 0) AS seats_used
          FROM ops.subscription s
          LEFT JOIN ops.company c ON c.id = s.billing_company_id
          WHERE ($1::boolean OR COALESCE(s.is_test_mode, false) = false)

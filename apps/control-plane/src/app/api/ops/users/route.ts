@@ -83,6 +83,11 @@ export async function GET(req: NextRequest) {
               COALESCE(u.role, 'user') AS role,
               u."createdAt" AS created_at,
               u."emailVerified" AS email_verified,
+              COALESCE((
+                SELECT COUNT(*)::int
+                FROM "passkey" pk
+                WHERE pk."userId" = u.id
+              ), 0) AS passkey_count,
               c.id AS company_id,
               c.legal_name AS company_name,
               c.tax_number AS company_tax_number

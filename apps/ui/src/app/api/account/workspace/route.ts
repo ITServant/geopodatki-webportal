@@ -48,6 +48,8 @@ export async function GET(req: NextRequest) {
     paymentMethod: string
     paymentState: string
     amountEur: number | null
+    paymentReferenceRf: string | null
+    dueDate: string | null
     invoiceNumber: string | null
     billingSnapshot: Record<string, unknown> | null
     isTestMode: boolean
@@ -55,6 +57,8 @@ export async function GET(req: NextRequest) {
     koId?: number
     parcelNumber?: string
   }[] = []
+
+  let hasPassword = false
 
   let activePlan: {
     code: string
@@ -155,14 +159,22 @@ export async function GET(req: NextRequest) {
           }
         }
 
-        const [ordersRes, pendingRes, brandRes, memberRes, companySubRes] =
-          await Promise.all([
-            safeQuery(
-              "orders",
-              `SELECT o.order_id,
+        const [
+          ordersRes,
+          pendingRes,
+          brandRes,
+          memberRes,
+          companySubRes,
+          passwordRes,
+        ] = await Promise.all([
+          safeQuery(
+            "orders",
+            `SELECT o.order_id,
                     o.parcel_eid,
                     o.payment_method,
                     o.payment_state,
+                    o.payment_reference_rf,
+                    o.amount_charged_cents,
                     o.company_id,
                     o.billing_snapshot_json,
                     o.is_test_mode,
@@ -184,11 +196,11 @@ export async function GET(req: NextRequest) {
                 OR o.claimed_user_id = $1
              ORDER BY o.created_at DESC
              LIMIT 25`,
-              [userId]
-            ),
-            safeQuery(
-              "pending_plan",
-              `SELECT o.order_id,
+            [userId]
+          ),
+          safeQuery(
+            "pending_plan",
+            `SELECT o.order_id,
                     o.payment_state,
                     o.payment_method,
                     o.created_at,
@@ -202,30 +214,30 @@ export async function GET(req: NextRequest) {
                AND p.segment = 'business'
              ORDER BY o.created_at DESC
              LIMIT 5`,
-              [userId]
-            ),
-            safeQuery(
-              "brand",
-              `SELECT mode, display_name, subtitle, footer_contact, accent_hex,
+            [userId]
+          ),
+          safeQuery(
+            "brand",
+            `SELECT mode, display_name, subtitle, footer_contact, accent_hex,
                       logo_s3_key, updated_at
                FROM ops.partner_brand
                WHERE user_id = $1
                LIMIT 1`,
-              [userId]
-            ),
-            safeQuery(
-              "company_member",
-              `SELECT cm.id, cm.company_id, cm.role, c.legal_name
+            [userId]
+          ),
+          safeQuery(
+            "company_member",
+            `SELECT cm.id, cm.company_id, cm.role, c.legal_name
              FROM ops.company_member cm
              JOIN ops.company c ON c.id = cm.company_id
              WHERE cm.user_id = $1 AND cm.status = 'active'
              ORDER BY (cm.role = 'owner') DESC, cm.accepted_at ASC
              LIMIT 1`,
-              [userId]
-            ),
-            safeQuery(
-              "company_subscription",
-              `SELECT o.order_id, o.company_id, pv.sku, p.name_sl,
+            [userId]
+          ),
+          safeQuery(
+            "company_subscription",
+            `SELECT o.order_id, o.company_id, pv.sku, p.name_sl,
                     o.subscription_status, o.current_period_end,
                     o.cancel_at_period_end, o.stripe_customer_id
              FROM ops.order_ext o
@@ -239,15 +251,30 @@ export async function GET(req: NextRequest) {
                AND o.created_at >= now() - interval '366 days'
              ORDER BY o.created_at DESC
              LIMIT 1`,
-              [userId, Array.from(B2B_PLAN_SKUS)]
-            ),
-          ])
+            [userId, Array.from(B2B_PLAN_SKUS)]
+          ),
+          safeQuery(
+            "has_password",
+            `SELECT 1 AS ok
+               FROM "account"
+               WHERE "userId" = $1
+                 AND "providerId" = 'credential'
+                 AND password IS NOT NULL
+                 AND length(password) > 0
+               LIMIT 1`,
+            [userId]
+          ),
+        ])
+
+        hasPassword = passwordRes.rows.length > 0
 
         const orderRows = ordersRes.rows as {
           order_id: string
           parcel_eid: string | null
           payment_method: string
           payment_state: string
+          payment_reference_rf: string | null
+          amount_charged_cents: number | null
           company_id: string | null
           billing_snapshot_json: Record<string, unknown> | null
           is_test_mode: boolean | null
@@ -302,6 +329,21 @@ export async function GET(req: NextRequest) {
           const pInfo = row.parcel_eid
             ? parcelMap.get(row.parcel_eid)
             : undefined
+          const isSepa =
+            row.payment_method === "bank_transfer" ||
+            row.payment_state === "awaiting_bank_transfer"
+          const createdDate = new Date(row.created_at)
+          const dueDateMs = createdDate.getTime() + 15 * 24 * 60 * 60 * 1000
+          const dueDateObj = new Date(dueDateMs)
+          const dueDate =
+            isSepa && Number.isFinite(createdDate.getTime())
+              ? dueDateObj.toISOString()
+              : null
+          const resolvedAmountEur =
+            row.amount_charged_cents !== null &&
+            row.amount_charged_cents !== undefined
+              ? row.amount_charged_cents / 100
+              : row.amount_eur
           orders.push({
             orderId: row.order_id,
             sku: row.sku,
@@ -309,7 +351,9 @@ export async function GET(req: NextRequest) {
             parcelEid: row.parcel_eid,
             paymentMethod: row.payment_method,
             paymentState: row.payment_state,
-            amountEur: row.amount_eur,
+            amountEur: resolvedAmountEur,
+            paymentReferenceRf: row.payment_reference_rf,
+            dueDate,
             invoiceNumber: row.invoice_number,
             billingSnapshot: row.billing_snapshot_json,
             isTestMode: Boolean(row.is_test_mode),
@@ -509,6 +553,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     signedIn: true,
+    hasPassword,
     user: {
       id: userId,
       email: userEmail,
