@@ -122,9 +122,31 @@ export interface S55PerksInput {
   }
 }
 
+export interface ReportV4DeepOpnArticle {
+  articleNo: string
+  paragraphNo?: string | null
+  topic: string
+  titleSl: string
+  verbatimText: string
+  citationLocator: string
+}
+
+export interface ReportV4DeepOpn {
+  eupCode?: string | null
+  eupName?: string | null
+  opnActRef?: string | null
+  uradniListRef?: string | null
+  coveredParcelCount?: number
+  totalParcelCount?: number
+  uncoveredParcelNumbers?: string[]
+  articles: ReportV4DeepOpnArticle[]
+}
+
 export interface ReportV4Input {
   subjectKey: string
   archetype: PropertyArchetype
+  /** Optional display override, e.g. "VEČSTANOVANJSKA STAVBA" for >3-unit blocks */
+  archetypeLabelOverrideSl?: string | null
   classifierVersion: string
   parcelBundleHash: string
   municipalityName: string
@@ -183,6 +205,8 @@ export interface ReportV4Input {
   }
   /** S59: Active B2B white-label / co-brand organization branding (Pro+ & Studio) */
   branding?: PdfWhiteLabelBranding | null
+  /** S70: Deep OPN / EUP decree articles for 39,90 € bundle_deep_opn PDFs */
+  deepOpn?: ReportV4DeepOpn | null
 }
 
 export interface PdfV4BuildResult {

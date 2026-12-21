@@ -1021,6 +1021,7 @@ export interface ParcelV4RenderExtras {
   etnSales?: ReportV4Input["etnSales"]
   etnRentals?: ReportV4Input["etnRentals"]
   branding?: ReportV4Input["branding"]
+  deepOpn?: ReportV4Input["deepOpn"]
 }
 
 export function buildReportV4InputFromParcelSummary(
@@ -1094,7 +1095,26 @@ export function buildReportV4InputFromParcelSummary(
 
   const linkedNums = summary.linkedParcels?.map((lp) => lp.parcelNumber) ?? []
   const parcelLabel =
-    linkedNums.length > 1 ? linkedNums.join(" + ") : summary.parcelNumber
+    linkedNums.length > 3
+      ? `${summary.parcelNumber} (+ ${String(linkedNums.length - 1)} združenih parcel)`
+      : linkedNums.length > 1
+        ? linkedNums.join(" + ")
+        : summary.parcelNumber
+  const isMultiUnitBlock =
+    archetype === "HISA" &&
+    (summary.buildings ?? []).some((b) => {
+      const label = (b.typeLabel ?? "").toLowerCase()
+
+      return (
+        label.includes("večstanovanjsk") ||
+        label.includes("blok") ||
+        label.includes("stolpnic") ||
+        (typeof b.floors === "number" && b.floors >= 4)
+      )
+    })
+  const archetypeLabelOverrideSl = isMultiUnitBlock
+    ? "VEČSTANOVANJSKA STAVBA"
+    : null
   const linkedAreaSum =
     summary.linkedParcels && summary.linkedParcels.length > 1
       ? summary.linkedParcels.reduce(
@@ -1166,6 +1186,7 @@ export function buildReportV4InputFromParcelSummary(
   return {
     subjectKey: buildSubjectKey({ type: "parcel", eid: summary.eid }),
     archetype,
+    archetypeLabelOverrideSl,
     classifierVersion: CLASSIFIER_VERSION,
     parcelBundleHash:
       linkedNums.length > 1 ? computeSortedVersionedHash(linkedNums) : "",
@@ -1251,7 +1272,9 @@ export function buildReportV4InputFromParcelSummary(
     ],
     buildableRectAreaM2: summary.inscribedRect?.areaM2 ?? null,
     freeRectAreaM2:
-      freeInscribedRect?.areaM2 ?? summary.inscribedRect?.areaM2 ?? null,
+      freeInscribedRect && freeInscribedRect.areaM2 > 0
+        ? freeInscribedRect.areaM2
+        : (summary.inscribedRect?.areaM2 ?? null),
     buildableAreaM2: effectiveParcelAreaM2,
     parcelAreaM2: effectiveParcelAreaM2,
     nrpSplit: summary.nrpSplit.map((n) => ({
@@ -1288,6 +1311,7 @@ export function buildReportV4InputFromParcelSummary(
     etnRentals: extras?.etnRentals ?? null,
     s55Perks: extras?.s55Perks ?? null,
     branding: extras?.branding ?? null,
+    deepOpn: extras?.deepOpn ?? null,
   }
 }
 

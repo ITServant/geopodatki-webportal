@@ -4,7 +4,7 @@ export function resolveResendSenderAddress(): string {
   return (
     process.env.RESEND_FROM?.trim() ||
     process.env.EMAIL_FROM?.trim() ||
-    "podpora@geopodatki.si"
+    "Geopodatki.si <podpora@geopodatki.si>"
   )
 }
 

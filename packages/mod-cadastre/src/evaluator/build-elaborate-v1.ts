@@ -321,14 +321,14 @@ export function buildElaborateV1(input: ElaborateV1Input): ElaborateV1 {
     )
   ) {
     recommendedNextSteps.push({
-      step: "Naročite geodetsko dokumentacijo za vpis stavbe v kataster nepremičnin in posnetek obstoječega stanja",
+      step: "Naročite geodetsko dokumentacijo za vpis stavbe v kataster nepremičnin in posnetek obstoječega stanja (le v primeru, če objekt nima veljavnega GD/UD)",
       providerType: "geodet",
       leadHook: "geodet_vpis_stavbe",
       legalBasis: "GZ-1C, 146.a čl.",
     })
   } else {
     recommendedNextSteps.push({
-      step: "Naročite posnetek obstoječega stanja in geodetsko preveritev dejanskega obsega stavbe",
+      step: "Naročite posnetek obstoječega stanja in geodetsko preveritev dejanskega obsega stavbe (le v primeru, če objekt nima veljavnega GD/UD)",
       providerType: "geodet",
       leadHook: "geodet_precheck",
       legalBasis: "GZ-1C, 146.a čl.",

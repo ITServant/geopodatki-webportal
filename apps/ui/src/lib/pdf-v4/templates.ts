@@ -9,6 +9,13 @@ import {
 import type { PdfBlock, PdfSection, ReportV4Input } from "./types"
 import { sanitizePdfV4Text } from "./typography"
 
+function fmtDateSlPravopis(raw: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim())
+  if (!m) return raw
+
+  return `${Number(m[3])}. ${Number(m[2])}. ${m[1]}`
+}
+
 function fmtDecimal(val: number, decimals = 1): string {
   return val.toLocaleString("sl-SI", {
     minimumFractionDigits: decimals,
@@ -776,6 +783,85 @@ export function buildReportV4Sections(
     }
   }
 
+  // 3d. S70 Deep OPN / EUP decree articles (39,90 € bundle_deep_opn)
+  if (input.deepOpn && input.deepOpn.articles.length > 0) {
+    const opn = input.deepOpn
+    const opnBlocks: PdfBlock[] = [
+      {
+        id: "deep-opn-heading",
+        kind: "heading",
+        datasetKey: "MNVP_OPN_NRP",
+        keepWithNext: true,
+        textLines: ["Podrobni prostorski izvedbeni pogoji (OPN / EUP)"],
+      },
+    ]
+
+    if (opn.eupCode || opn.opnActRef) {
+      opnBlocks.push({
+        id: "deep-opn-meta",
+        kind: "table_row",
+        datasetKey: "MNVP_OPN_NRP",
+        tableCells: [
+          "Enota urejanja prostora (EUP)",
+          [
+            opn.eupCode
+              ? `${opn.eupCode}${opn.eupName ? ` (${opn.eupName})` : ""}`
+              : null,
+            opn.opnActRef ?? opn.uradniListRef ?? null,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ],
+      })
+    }
+
+    if (
+      typeof opn.coveredParcelCount === "number" &&
+      typeof opn.totalParcelCount === "number" &&
+      opn.totalParcelCount > 0 &&
+      opn.coveredParcelCount < opn.totalParcelCount
+    ) {
+      const uncov = opn.uncoveredParcelNumbers?.length
+        ? ` Nepokrite parcele: ${opn.uncoveredParcelNumbers.join(", ")}.`
+        : ""
+      opnBlocks.push({
+        id: "deep-opn-partial-coverage",
+        kind: "callout",
+        datasetKey: "MNVP_OPN_NRP",
+        calloutTitle: `Delna pokritost OPN/EUP: ${String(opn.coveredParcelCount)}/${String(opn.totalParcelCount)} parcel`,
+        calloutBody: `Preverjeni členi odloka se nanašajo na ${String(opn.coveredParcelCount)} od ${String(opn.totalParcelCount)} parcel v obravnavanem sklopu.${uncov}`,
+      })
+    }
+
+    for (let i = 0; i < opn.articles.length; i++) {
+      const art = opn.articles[i]!
+      const label = [
+        art.articleNo ? `${art.articleNo}. člen` : art.topic,
+        art.paragraphNo ? `(${art.paragraphNo})` : null,
+        art.titleSl ? `— ${art.titleSl}` : null,
+      ]
+        .filter(Boolean)
+        .join(" ")
+      const cleanedBody = art.verbatimText
+        .replace(/\s+(?:\d{1,3}\.\s*člen\.?(?:\s*\([^)]{1,80}\))?)\s*$/i, "")
+        .trim()
+      opnBlocks.push({
+        id: `deep-opn-art-${String(i)}`,
+        kind: "callout",
+        datasetKey: "MNVP_OPN_NRP",
+        calloutTitle: safeStr(label, `Člen OPN ${String(i + 1)}`),
+        calloutBody: `${safeStr(cleanedBody)}${art.citationLocator ? ` [Vir: ${art.citationLocator}]` : ""}`,
+      })
+    }
+
+    sections.push({
+      id: "deep_opn_eup_articles",
+      titleSl: "Podrobni OPN / EUP pogoji",
+      datasetKey: "MNVP_OPN_NRP",
+      blocks: opnBlocks,
+    })
+  }
+
   // 4. Dataset Provenance & Freshness Guard table (ADR-08)
   const provBlocks: PdfBlock[] = [
     {
@@ -806,7 +892,7 @@ export function buildReportV4Sections(
       datasetKey: key as DatasetKey,
       tableCells: [
         datasetLabel,
-        `${entry.source} (stanje ${entry.as_of}${staleTag})`,
+        `${entry.source} (stanje ${fmtDateSlPravopis(entry.as_of)}${staleTag})`,
         confLabel,
       ],
     })

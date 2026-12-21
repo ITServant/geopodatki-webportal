@@ -1035,8 +1035,18 @@ export function computeRemainingBuildableHeadroom(opts: {
   existingGfaM2?: number
   sourceLabel?: string
 }): ParcelReportBuildableHeadroom | null {
-  const fzMax = opts.fzMax ?? null
-  const fiMax = opts.fiMax ?? null
+  const rawFz = opts.fzMax ?? null
+  const rawFi = opts.fiMax ?? null
+  if (rawFz === null && rawFi === null) return null
+
+  const fzMax =
+    rawFz !== null && Number.isFinite(rawFz) && rawFz > 0
+      ? rawFz > 1 && rawFz <= 100
+        ? rawFz / 100
+        : rawFz
+      : null
+  const fiMax =
+    rawFi !== null && Number.isFinite(rawFi) && rawFi > 0 ? rawFi : null
   if (fzMax === null && fiMax === null) return null
 
   const existingFootprintM2 = round2(Math.max(0, opts.existingFootprintM2 ?? 0))

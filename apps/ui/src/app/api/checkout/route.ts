@@ -277,6 +277,89 @@ export async function POST(req: NextRequest) {
     )
   }
 
+  // Safeguard A: Server-side multi-parcel cap.
+  // Keep .max(50) in schema: <= 5 deduplicated parcels allowed (manual join).
+  // > 5 parcels allowed ONLY when every submitted parcel belongs to the
+  // authoritative default-linked building (stavbišče) set for (koId, parcelNumber).
+  const dedupedSubmittedParcels = Array.from(
+    new Set(
+      [
+        ...(bodyParcelNumbers ?? []),
+        ...(bodyParcelNumber?.trim() ? [bodyParcelNumber.trim()] : []),
+      ]
+        .map((p) => p.trim())
+        .filter(Boolean)
+    )
+  )
+  const dedupedSubmittedEids = Array.from(
+    new Set(
+      [...(parcelEids ?? []), ...(parcelEid?.trim() ? [parcelEid.trim()] : [])]
+        .map((e) => e.trim())
+        .filter(Boolean)
+    )
+  )
+  const submittedParcelCount = Math.max(
+    dedupedSubmittedParcels.length,
+    dedupedSubmittedEids.length
+  )
+  if (submittedParcelCount > 5) {
+    const manualCapError = () =>
+      NextResponse.json(
+        {
+          error:
+            "Ročno lahko združite največ 5 parcel; več parcel je dovoljenih le za samodejno povezan gradbeni sklop.",
+          code: "MANUAL_PARCEL_LIMIT_EXCEEDED",
+        },
+        { status: 400 }
+      )
+    const geoPool = getGeoPool()
+    if (!geoPool || !bodyKoId || !bodyParcelNumber?.trim()) {
+      return manualCapError()
+    }
+    try {
+      const linkedRes = await geoPool.query<{
+        eid: string
+        parcel_number: string
+      }>(
+        `WITH primary_p AS (
+           SELECT eid, ko_id, parcel_number, geom
+           FROM cadastre.parcels
+           WHERE ko_id = $1 AND parcel_number = $2
+           LIMIT 1
+         ),
+         matched_buildings AS (
+           SELECT DISTINCT b.stavba_eid, b.geom
+           FROM cadastre.buildings b
+           JOIN primary_p pp ON (
+             b.parcel_eid = pp.eid
+             OR (b.geom IS NOT NULL AND pp.geom IS NOT NULL AND ST_Intersects(pp.geom, b.geom))
+           )
+         )
+         SELECT DISTINCT p2.eid, p2.parcel_number
+         FROM cadastre.parcels p2
+         JOIN matched_buildings mb ON (
+           p2.eid = (SELECT parcel_eid FROM cadastre.buildings WHERE stavba_eid = mb.stavba_eid LIMIT 1)
+           OR (mb.geom IS NOT NULL AND p2.geom IS NOT NULL AND ST_Intersects(p2.geom, mb.geom))
+         )
+         WHERE p2.ko_id = $1`,
+        [bodyKoId, bodyParcelNumber.trim()]
+      )
+      const allowedEids = new Set(linkedRes.rows.map((r) => r.eid.trim()))
+      const allowedNums = new Set(
+        linkedRes.rows.map((r) => r.parcel_number.trim())
+      )
+      const numsValid = dedupedSubmittedParcels.every((pn) =>
+        allowedNums.has(pn)
+      )
+      const eidsValid = dedupedSubmittedEids.every((e) => allowedEids.has(e))
+      if (linkedRes.rows.length === 0 || !numsValid || !eidsValid) {
+        return manualCapError()
+      }
+    } catch {
+      return manualCapError()
+    }
+  }
+
   const topupRule = TOPUP_BY_SKU[sku]
   if (topupRule) {
     if (!sessionUserId) {
@@ -938,6 +1021,10 @@ export async function POST(req: NextRequest) {
             accountUrl: `${appUrl}/racun`,
             buyerName: companyName?.trim() || null,
             buyerTaxNumber: taxNumber?.trim() || null,
+            sku,
+            billingCycle: parsed.data.billingCycle ?? null,
+            parcelLabel: bodyParcelNumber?.trim() || null,
+            koName: bodyKoId ? String(bodyKoId) : null,
           },
         },
         `sepa-instructions:${orderId}`

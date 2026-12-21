@@ -27,6 +27,31 @@ const TABLE_HEADER_BG = rgb(0.976, 0.98, 0.984) // #F9FAFB
 const WHITE = rgb(1, 1, 1)
 
 let cachedFontPair: null | undefined | { regular: Uint8Array; bold: Uint8Array }
+let cachedLogoPngBytes: null | undefined | Uint8Array
+
+function loadLogoPngBytes(): null | Uint8Array {
+  if (cachedLogoPngBytes !== undefined) return cachedLogoPngBytes
+  const candidates = [
+    path.resolve(process.cwd(), "assets/geopodatki-logo.png"),
+    path.resolve(process.cwd(), "packages/mod-ops/assets/geopodatki-logo.png"),
+    path.resolve(
+      process.cwd(),
+      "../../packages/mod-ops/assets/geopodatki-logo.png"
+    ),
+    path.resolve(process.cwd(), "public/images/geopodatki-logo.png"),
+    path.resolve(process.cwd(), "apps/ui/public/images/geopodatki-logo.png"),
+  ]
+  for (const p of candidates) {
+    if (existsSync(p)) {
+      cachedLogoPngBytes = new Uint8Array(readFileSync(p))
+
+      return cachedLogoPngBytes
+    }
+  }
+  cachedLogoPngBytes = null
+
+  return null
+}
 
 function loadDejaVuFontBytes(): null | {
   regular: Uint8Array
@@ -210,42 +235,69 @@ export async function buildBillingDocumentPdf(
     color: WHITE,
   })
 
+  const logoBytes = loadLogoPngBytes()
+  let brandPng = null
+  if (logoBytes) {
+    try {
+      brandPng = await doc.embedPng(logoBytes)
+    } catch {
+      brandPng = null
+    }
+  }
+
   const brandSize = 16
   const brandY = PAGE_HEIGHT - 56
-  const geWidth = fontBold.widthOfTextAtSize("ge", brandSize)
-  page.drawText(txt("ge"), {
-    x: MARGIN,
-    y: brandY,
-    size: brandSize,
-    font: fontBold,
-    color: INK,
-  })
+  if (brandPng) {
+    const dims = brandPng.scale(1)
+    const maxH = 22
+    const scale = Math.min(
+      maxH / Math.max(1, dims.height),
+      132 / Math.max(1, dims.width)
+    )
+    const lw = dims.width * scale
+    const lh = dims.height * scale
+    page.drawImage(brandPng, {
+      x: MARGIN,
+      y: brandY - 5,
+      width: lw,
+      height: lh,
+    })
+  } else {
+    const geWidth = fontBold.widthOfTextAtSize("ge", brandSize)
+    page.drawText(txt("ge"), {
+      x: MARGIN,
+      y: brandY,
+      size: brandSize,
+      font: fontBold,
+      color: INK,
+    })
 
-  // Vector-drawn terracotta target `◎` mark between `ge` and `podatki`
-  const markRadius = 5.4
-  const markCenterX = MARGIN + geWidth + markRadius + 1.4
-  const markCenterY = brandY + 4.9
-  page.drawCircle({
-    x: markCenterX,
-    y: markCenterY,
-    size: markRadius,
-    borderColor: TERRACOTTA,
-    borderWidth: 1.6,
-  })
-  page.drawCircle({
-    x: markCenterX,
-    y: markCenterY,
-    size: 2.1,
-    color: TERRACOTTA,
-  })
+    // Vector-drawn terracotta target `◎` mark fallback between `ge` and `podatki`
+    const markRadius = 5.4
+    const markCenterX = MARGIN + geWidth + markRadius + 1.4
+    const markCenterY = brandY + 4.9
+    page.drawCircle({
+      x: markCenterX,
+      y: markCenterY,
+      size: markRadius,
+      borderColor: TERRACOTTA,
+      borderWidth: 1.6,
+    })
+    page.drawCircle({
+      x: markCenterX,
+      y: markCenterY,
+      size: 2.1,
+      color: TERRACOTTA,
+    })
 
-  page.drawText(txt("podatki"), {
-    x: markCenterX + markRadius + 1.4,
-    y: brandY,
-    size: brandSize,
-    font: fontBold,
-    color: INK,
-  })
+    page.drawText(txt("podatki"), {
+      x: markCenterX + markRadius + 1.4,
+      y: brandY,
+      size: brandSize,
+      font: fontBold,
+      color: INK,
+    })
+  }
 
   const docTitle = input.kind === "proforma" ? "PREDRAČUN" : "RAČUN"
   const docTitleSize = 20
@@ -303,7 +355,7 @@ export async function buildBillingDocumentPdf(
   const sellerDetail = (
     input.sellerDetailSl ??
     "Krakovska ulica 35, 1000 Ljubljana · Matična št.: 3955109000 · Davčna št.: 41827295 · podpora@geopodatki.si · geopodatki.si"
-  ).replaceAll("Davčna št.: 41827295.", "Davčna št.: 41827295")
+  ).replaceAll(/\b(41827295)\.(?=\s|$|·)/g, "$1")
   const trimmedBuyerName = input.buyerName?.trim() || ""
   const trimmedBuyerEmail = input.buyerEmail?.trim() || ""
   const buyerLine = trimmedBuyerName || trimmedBuyerEmail || "Kupec"

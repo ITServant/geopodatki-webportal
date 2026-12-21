@@ -425,6 +425,8 @@ export async function POST(req: NextRequest) {
             buyerPostalCode: parsed.data.companyPostalCode.trim() || null,
             buyerCity: parsed.data.companyCity.trim() || null,
             buyerTaxNumber: normalizeSiTaxNumber(taxNumber),
+            sku,
+            billingCycle: parsed.data.billingCycle ?? null,
           },
         },
         `b2b-sepa:${orderId}`

@@ -1400,90 +1400,91 @@ export default async function AnalizaPage({
                 ) : null}
 
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs">
-                    <p className="font-semibold text-[var(--gp-ink)]">
-                      GURS ETN (3-letna mediana)
-                    </p>
-                    {parcelReport.waveB.etnMarketMedian ? (
-                      parcelReport.waveB.etnMarketMedian
-                        .suppressedDueToSmallSample ? (
-                        <div className="mt-1 space-y-1 text-[var(--gp-ink-muted)]">
-                          <p>
-                            Skrito zaradi premajhnega vzorca (n ={" "}
-                            {parcelReport.waveB.etnMarketMedian.sampleCount}{" "}
-                            &lt; 5) ·{" "}
+                  {parcelReport.waveB.etnMarketMedian ||
+                  parcelReport.waveB.valuationRen ? (
+                    <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs">
+                      <p className="font-semibold text-[var(--gp-ink)]">
+                        GURS ETN (3-letna mediana)
+                      </p>
+                      {parcelReport.waveB.etnMarketMedian ? (
+                        parcelReport.waveB.etnMarketMedian
+                          .suppressedDueToSmallSample ? (
+                          <div className="mt-1 space-y-1 text-[var(--gp-ink-muted)]">
+                            <p>
+                              Skrito zaradi premajhnega vzorca (n ={" "}
+                              {parcelReport.waveB.etnMarketMedian.sampleCount}{" "}
+                              &lt; 5) ·{" "}
+                              {parcelReport.waveB.etnMarketMedian.sourceLicense}
+                            </p>
+                            {parcelReport.waveB.valuationRen ? (
+                              <p className="text-[var(--gp-ink)]">
+                                <strong>
+                                  {parcelReport.waveB.valuationRen.labelSl}:
+                                </strong>{" "}
+                                {parcelReport.waveB.valuationRen
+                                  .generalizedValueEur !== null &&
+                                parcelReport.waveB.valuationRen
+                                  .generalizedValueEur > 0
+                                  ? `${formatDecimalSI(parcelReport.waveB.valuationRen.generalizedValueEur, 0)} €`
+                                  : "Ni zabeleženih primerljivih poslov v zadnjih 2 letih"}
+                                {parcelReport.waveB.valuationRen.valueEurM2 !==
+                                  null &&
+                                parcelReport.waveB.valuationRen.valueEurM2 > 0
+                                  ? ` (${formatDecimalSI(parcelReport.waveB.valuationRen.valueEurM2, 0)} €/m²)`
+                                  : ""}{" "}
+                                ·{" "}
+                                {
+                                  parcelReport.waveB.valuationRen
+                                    .sourceAttribution
+                                }
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <p className="gp-num mt-1 font-mono text-[var(--gp-ink)]">
+                            {parcelReport.waveB.etnMarketMedian.medianEurM2 !==
+                              null &&
+                            parcelReport.waveB.etnMarketMedian.medianEurM2 > 0
+                              ? `${formatDecimalSI(parcelReport.waveB.etnMarketMedian.medianEurM2, 0)} €/m²`
+                              : "Ni zabeleženih primerljivih poslov v zadnjih 2 letih"}{" "}
+                            (n ={" "}
+                            {parcelReport.waveB.etnMarketMedian.sampleCount}) ·{" "}
                             {parcelReport.waveB.etnMarketMedian.sourceLicense}
                           </p>
-                          {parcelReport.waveB.valuationRen ? (
-                            <p className="text-[var(--gp-ink)]">
-                              <strong>
-                                {parcelReport.waveB.valuationRen.labelSl}:
-                              </strong>{" "}
-                              {parcelReport.waveB.valuationRen
-                                .generalizedValueEur !== null &&
-                              parcelReport.waveB.valuationRen
-                                .generalizedValueEur > 0
-                                ? `${formatDecimalSI(parcelReport.waveB.valuationRen.generalizedValueEur, 0)} €`
-                                : "Ni zabeleženih primerljivih poslov v zadnjih 2 letih"}
-                              {parcelReport.waveB.valuationRen.valueEurM2 !==
-                                null &&
-                              parcelReport.waveB.valuationRen.valueEurM2 > 0
-                                ? ` (${formatDecimalSI(parcelReport.waveB.valuationRen.valueEurM2, 0)} €/m²)`
-                                : ""}{" "}
-                              ·{" "}
-                              {
-                                parcelReport.waveB.valuationRen
-                                  .sourceAttribution
-                              }
-                            </p>
-                          ) : null}
+                        )
+                      ) : parcelReport.waveB.valuationRen ? (
+                        <div className="mt-1 space-y-1 text-[var(--gp-ink)]">
+                          <p className="font-medium">
+                            {parcelReport.waveB.valuationRen.labelSl}
+                          </p>
+                          <p className="gp-num font-mono text-[var(--gp-ink-muted)]">
+                            {parcelReport.waveB.valuationRen
+                              .generalizedValueEur !== null &&
+                            parcelReport.waveB.valuationRen
+                              .generalizedValueEur > 0
+                              ? `${formatDecimalSI(parcelReport.waveB.valuationRen.generalizedValueEur, 0)} €`
+                              : "Ni zabeleženih primerljivih poslov v zadnjih 2 letih"}
+                            {parcelReport.waveB.valuationRen.valueEurM2 !==
+                              null &&
+                            parcelReport.waveB.valuationRen.valueEurM2 > 0
+                              ? ` (${formatDecimalSI(parcelReport.waveB.valuationRen.valueEurM2, 0)} €/m²)`
+                              : ""}
+                            {parcelReport.waveB.valuationRen.valuationZone
+                              ? ` · cona ${parcelReport.waveB.valuationRen.valuationZone}`
+                              : ""}{" "}
+                            ·{" "}
+                            {parcelReport.waveB.valuationRen.sourceAttribution}
+                          </p>
                         </div>
-                      ) : (
-                        <p className="gp-num mt-1 font-mono text-[var(--gp-ink)]">
-                          {parcelReport.waveB.etnMarketMedian.medianEurM2 !==
-                            null &&
-                          parcelReport.waveB.etnMarketMedian.medianEurM2 > 0
-                            ? `${formatDecimalSI(parcelReport.waveB.etnMarketMedian.medianEurM2, 0)} €/m²`
-                            : "Ni zabeleženih primerljivih poslov v zadnjih 2 letih"}{" "}
-                          (n = {parcelReport.waveB.etnMarketMedian.sampleCount})
-                          · {parcelReport.waveB.etnMarketMedian.sourceLicense}
-                        </p>
-                      )
-                    ) : parcelReport.waveB.valuationRen ? (
-                      <div className="mt-1 space-y-1 text-[var(--gp-ink)]">
-                        <p className="font-medium">
-                          {parcelReport.waveB.valuationRen.labelSl}
-                        </p>
-                        <p className="gp-num font-mono text-[var(--gp-ink-muted)]">
-                          {parcelReport.waveB.valuationRen
-                            .generalizedValueEur !== null &&
-                          parcelReport.waveB.valuationRen.generalizedValueEur >
-                            0
-                            ? `${formatDecimalSI(parcelReport.waveB.valuationRen.generalizedValueEur, 0)} €`
-                            : "Ni zabeleženih primerljivih poslov v zadnjih 2 letih"}
-                          {parcelReport.waveB.valuationRen.valueEurM2 !==
-                            null &&
-                          parcelReport.waveB.valuationRen.valueEurM2 > 0
-                            ? ` (${formatDecimalSI(parcelReport.waveB.valuationRen.valueEurM2, 0)} €/m²)`
-                            : ""}
-                          {parcelReport.waveB.valuationRen.valuationZone
-                            ? ` · cona ${parcelReport.waveB.valuationRen.valuationZone}`
-                            : ""}{" "}
-                          · {parcelReport.waveB.valuationRen.sourceAttribution}
-                        </p>
-                      </div>
-                    ) : (
-                      <p className="mt-1 text-[var(--gp-ink-muted)]">
-                        Ni podatkov ETN (CC BY 4.0)
-                      </p>
-                    )}
-                  </div>
+                      ) : null}
+                    </div>
+                  ) : null}
 
-                  <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs">
-                    <p className="font-semibold text-[var(--gp-ink)]">
-                      Dostopnost (Cestno in peš omrežje GURS RPE)
-                    </p>
-                    {parcelReport.waveB.accessibility ? (
+                  {parcelReport.waveB.accessibility ? (
+                    <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs">
+                      <p className="font-semibold text-[var(--gp-ink)]">
+                        Dostopnost (Cestno in peš omrežje GURS RPE)
+                      </p>
                       <div className="gp-num mt-1 space-y-1 text-[var(--gp-ink-muted)]">
                         <p>
                           OŠ{" "}
@@ -1528,18 +1529,14 @@ export default async function AnalizaPage({
                           </p>
                         ) : null}
                       </div>
-                    ) : (
-                      <p className="mt-1 text-[var(--gp-ink-muted)]">
-                        Podatek še ni izračunan
-                      </p>
-                    )}
-                  </div>
+                    </div>
+                  ) : null}
 
-                  <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs">
-                    <p className="font-semibold text-[var(--gp-ink)]">
-                      LiDAR / DMR naklon in sončni potencial
-                    </p>
-                    {parcelReport.waveB.lidarSolar ? (
+                  {parcelReport.waveB.lidarSolar ? (
+                    <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs">
+                      <p className="font-semibold text-[var(--gp-ink)]">
+                        LiDAR / DMR naklon in sončni potencial
+                      </p>
                       <p className="gp-num mt-1 text-[var(--gp-ink-muted)]">
                         &gt;15 %:{" "}
                         {parcelReport.waveB.lidarSolar.slopeGt15Pct ?? "—"} % ·
@@ -1553,29 +1550,21 @@ export default async function AnalizaPage({
                           ? ` (${formatDecimalSI(parcelReport.waveB.lidarSolar.estimatedAnnualYieldKwh, 0)} kWh/leto)`
                           : ""}
                       </p>
-                    ) : (
-                      <p className="mt-1 text-[var(--gp-ink-muted)]">
-                        LiDAR / DMR sloj ni obdelan
-                      </p>
-                    )}
-                  </div>
+                    </div>
+                  ) : null}
 
-                  <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs">
-                    <p className="font-semibold text-[var(--gp-ink)]">
-                      AKOS optična omrežja (FTTH)
-                    </p>
-                    {parcelReport.waveB.telecom ? (
+                  {parcelReport.waveB.telecom ? (
+                    <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs">
+                      <p className="font-semibold text-[var(--gp-ink)]">
+                        AKOS optična omrežja (FTTH)
+                      </p>
                       <p className="gp-num mt-1 text-[var(--gp-ink-muted)]">
                         {parcelReport.waveB.telecom.ftthAvailable
                           ? `Optika na voljo (${parcelReport.waveB.telecom.maxDownMbps ?? "?"} Mbps, ${parcelReport.waveB.telecom.providerCount} op.)`
                           : "Brez potrjene FTTH pokritosti"}
                       </p>
-                    ) : (
-                      <p className="mt-1 text-[var(--gp-ink-muted)]">
-                        Podatki AKOS niso na voljo
-                      </p>
-                    )}
-                  </div>
+                    </div>
+                  ) : null}
 
                   {parcelReport.waveB.roadAccess ? (
                     <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs sm:col-span-2 lg:col-span-4">

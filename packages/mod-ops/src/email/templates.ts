@@ -120,6 +120,10 @@ export type EmailTemplatePayload =
       buyerPostalCode?: string | null
       buyerCity?: string | null
       buyerTaxNumber?: string | null
+      sku?: string | null
+      billingCycle?: "monthly" | "annual" | null
+      parcelLabel?: string | null
+      koName?: string | null
     }
   | {
       template: "order_expired"
@@ -249,12 +253,12 @@ export function formatLjubljanaDueDate15Days(from: Date = new Date()): string {
   const due = new Date(from.getTime() + 15 * 24 * 60 * 60 * 1000)
   const fmt = new Intl.DateTimeFormat("sl-SI", {
     timeZone: "Europe/Ljubljana",
-    day: "2-digit",
-    month: "2-digit",
+    day: "numeric",
+    month: "numeric",
     year: "numeric",
   })
 
-  return fmt.format(due)
+  return fmt.format(due).replaceAll(/\.\s*/g, ". ").replace(/\. $/, "")
 }
 
 export function signInvoiceLinkToken(
@@ -306,7 +310,7 @@ export function formatShortOrderId(orderId: string): string {
   return `#${cleaned.slice(0, 8).toUpperCase()}`
 }
 
-/** `dd. mm. yyyy` in Europe/Ljubljana (no time part). */
+/** `D. M. YYYY` in Europe/Ljubljana (Slovenian Pravopis, no leading zeros). */
 export function formatLjubljanaDateSl(date: Date = new Date()): string {
   const fmt = new Intl.DateTimeFormat("sl-SI", {
     timeZone: "Europe/Ljubljana",
@@ -315,7 +319,7 @@ export function formatLjubljanaDateSl(date: Date = new Date()): string {
     year: "numeric",
   })
 
-  return fmt.format(date)
+  return fmt.format(date).replaceAll(/\.\s*/g, ". ").replace(/\. $/, "")
 }
 
 /**

@@ -350,6 +350,32 @@ export async function GET(
           }
         : null
 
+    const totalLinkedParcels = Math.max(1, summary.linkedParcels?.length ?? 1)
+    const coveredCount = spatialExtras.deepOpnCoveredParcels.length
+    const deepOpnForPdf =
+      spatialExtras.opnArticles.length > 0
+        ? {
+            eupCode: spatialExtras.opnEupCode,
+            eupName: spatialExtras.opnEupName,
+            opnActRef: spatialExtras.opnActRef,
+            uradniListRef: spatialExtras.uradniListRef,
+            coveredParcelCount: coveredCount > 0 ? coveredCount : undefined,
+            totalParcelCount: coveredCount > 0 ? totalLinkedParcels : undefined,
+            uncoveredParcelNumbers:
+              spatialExtras.deepOpnUncoveredParcels.length > 0
+                ? spatialExtras.deepOpnUncoveredParcels
+                : undefined,
+            articles: spatialExtras.opnArticles.map((art) => ({
+              articleNo: art.articleNo,
+              paragraphNo: art.paragraphNo,
+              topic: art.topic,
+              titleSl: art.titleSl,
+              verbatimText: art.verbatimText,
+              citationLocator: art.citationLocator,
+            })),
+          }
+        : null
+
     const v4Input = buildReportV4InputFromParcelSummary(summary, elaborate, {
       dofPngBytes: dofSnapshot?.pngBytes ?? null,
       dofBbox: dofSnapshot?.bbox ?? null,
@@ -367,6 +393,7 @@ export async function GET(
       renValuation,
       etnSales,
       branding: whiteLabelBranding,
+      deepOpn: deepOpnForPdf,
     })
     const built = await buildReportPdfV4(v4Input, { cacheDb: geoPool })
     pdfBytes = built.pdfBytes

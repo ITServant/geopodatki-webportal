@@ -407,9 +407,19 @@ export function buildParcelReportFromData(
       r.parameter.toUpperCase().includes(paramKey)
     )
     if (!rule) return null
-    const n = Number(rule.value.replace(",", ".").replaceAll(/[^\d.]/g, ""))
+    const raw = rule.value
+    const hasPct = raw.includes("%")
+    const n = Number(raw.replace(",", ".").replaceAll(/[^\d.]/g, ""))
+    if (!Number.isFinite(n) || n <= 0) return null
+    // Normalize percentage-encoded FZ (e.g. "40 %" or "40" -> 0.40) and FI percentage strings
+    if (paramKey === "FZ" && (hasPct || (n > 1 && n <= 100))) {
+      return n / 100
+    }
+    if (paramKey === "FI" && hasPct) {
+      return n / 100
+    }
 
-    return Number.isFinite(n) && n > 0 ? n : null
+    return n
   }
 
   const fzMax = parseOpnNumeric("FZ")

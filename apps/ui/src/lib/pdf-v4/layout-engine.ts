@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto"
+import { existsSync, readFileSync } from "node:fs"
+import path from "node:path"
 
 import type { DatasetKey } from "@itservant/mod-cadastre"
 import fontkit from "@pdf-lib/fontkit"
@@ -43,6 +45,38 @@ import {
 const PAGE_W = 595.28
 const PAGE_H = 841.89
 const MARGIN = 42
+
+let cachedDefaultLogoBytes: Uint8Array | null | undefined
+
+function loadDefaultGeopodatkiLogoBytes(): Uint8Array | null {
+  if (cachedDefaultLogoBytes !== undefined) return cachedDefaultLogoBytes
+  const candidates = [
+    path.resolve(process.cwd(), "public/images/geopodatki-logo.png"),
+    path.resolve(process.cwd(), "apps/ui/public/images/geopodatki-logo.png"),
+    path.resolve(
+      process.cwd(),
+      "../../packages/mod-ops/assets/geopodatki-logo.png"
+    ),
+    path.resolve(process.cwd(), "packages/mod-ops/assets/geopodatki-logo.png"),
+  ]
+  for (const p of candidates) {
+    if (existsSync(p)) {
+      cachedDefaultLogoBytes = new Uint8Array(readFileSync(p))
+
+      return cachedDefaultLogoBytes
+    }
+  }
+  cachedDefaultLogoBytes = null
+
+  return null
+}
+
+function formatDateSlPravopis(isoOrDate: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoOrDate.trim())
+  if (!m) return isoOrDate
+
+  return `${Number(m[3])}. ${Number(m[2])}. ${m[1]}`
+}
 const CONTENT_W = PAGE_W - MARGIN * 2
 const TOP_START_Y = PAGE_H - 64
 const BOTTOM_LIMIT_Y = 56
@@ -439,6 +473,14 @@ export async function renderReportPdfV4(
     }
   }
 
+  let defaultLogoImg: PDFImage | null = null
+  if (!activeBranding) {
+    const defLogoBytes = loadDefaultGeopodatkiLogoBytes()
+    if (defLogoBytes) {
+      defaultLogoImg = await embedRasterSafe(defLogoBytes)
+    }
+  }
+
   // Page 1: Cover / Hero
   const cover = doc.addPage([PAGE_W, PAGE_H])
   let cy = PAGE_H - 32
@@ -479,10 +521,27 @@ export async function renderReportPdfV4(
     })
     pushText(brandHeaderName)
   } else {
-    drawGeopodatkiVectorLogo(cover, coverHeaderX, cy - 1, {
-      fontSize: 13,
-      boldFont: bold,
-    })
+    if (defaultLogoImg) {
+      const dims = defaultLogoImg.scale(1)
+      const maxH = 18
+      const scale = Math.min(
+        maxH / Math.max(1, dims.height),
+        104 / Math.max(1, dims.width)
+      )
+      const lw = dims.width * scale
+      const lh = dims.height * scale
+      cover.drawImage(defaultLogoImg, {
+        x: coverHeaderX,
+        y: cy - lh + 11,
+        width: lw,
+        height: lh,
+      })
+    } else {
+      drawGeopodatkiVectorLogo(cover, coverHeaderX, cy - 1, {
+        fontSize: 13,
+        boldFont: bold,
+      })
+    }
     pushText("geopodatki")
   }
   cover.drawLine({
@@ -501,7 +560,9 @@ export async function renderReportPdfV4(
     POSLOVNO: "POSLOVNI OBJEKT",
   }
   const archetypeLabelSl =
-    ARCHETYPE_TITLE_SL[input.archetype] ?? input.archetype
+    input.archetypeLabelOverrideSl?.trim() ||
+    ARCHETYPE_TITLE_SL[input.archetype] ||
+    input.archetype
   const subtitleLabel = `PROSTORSKO IN NEPREMIČNINSKO POROČILO · ${archetypeLabelSl}`
   cover.drawText(subtitleLabel, {
     x: MARGIN,
@@ -1097,7 +1158,17 @@ export async function renderReportPdfV4(
 
     // Corner title pill inside map frame
     if (mapItem.cornerPillText) {
-      const pillText = sanitizePdfV4Text(mapItem.cornerPillText)
+      let pillText = sanitizePdfV4Text(mapItem.cornerPillText)
+      const maxPillTextW = CONTENT_W - 76
+      if (bold.widthOfTextAtSize(pillText, 7.5) > maxPillTextW) {
+        while (
+          pillText.length > 4 &&
+          bold.widthOfTextAtSize(`${pillText}…`, 7.5) > maxPillTextW
+        ) {
+          pillText = pillText.slice(0, -1).trimEnd()
+        }
+        pillText = `${pillText}…`
+      }
       const pillW = Math.min(
         CONTENT_W - 60,
         bold.widthOfTextAtSize(pillText, 7.5) + 14
@@ -1207,7 +1278,7 @@ export async function renderReportPdfV4(
   const allPages: PDFPage[] = doc.getPages()
   const totalPages = allPages.length
   assertDigitsPreEncoded(regular, bold)
-  const dateSl = input.generatedAtIso.slice(0, 10)
+  const dateSl = formatDateSlPravopis(input.generatedAtIso.slice(0, 10))
   const legalAttribution = activeBranding
     ? `Podatkovna podlaga: geopodatki.si (CC BY 4.0)${activeBranding.contactLine ? ` · ${activeBranding.contactLine}` : ""}`
     : "Podatkovna podlaga: GURS / MNVP / DRSV / ZVKD (CC BY 4.0)"
@@ -1238,11 +1309,34 @@ export async function renderReportPdfV4(
           runningHeaderX += lw + 6
         }
       } else {
-        const logoW = drawGeopodatkiVectorLogo(p, runningHeaderX, PAGE_H - 24, {
-          fontSize: 9.2,
-          boldFont: bold,
-        })
-        runningHeaderX += logoW + 4
+        if (defaultLogoImg) {
+          const dims = defaultLogoImg.scale(1)
+          const maxH = 12
+          const scale = Math.min(
+            maxH / Math.max(1, dims.height),
+            64 / Math.max(1, dims.width)
+          )
+          const lw = dims.width * scale
+          const lh = dims.height * scale
+          p.drawImage(defaultLogoImg, {
+            x: runningHeaderX,
+            y: PAGE_H - 25 - (lh - 9) / 2,
+            width: lw,
+            height: lh,
+          })
+          runningHeaderX += lw + 6
+        } else {
+          const logoW = drawGeopodatkiVectorLogo(
+            p,
+            runningHeaderX,
+            PAGE_H - 24,
+            {
+              fontSize: 9.2,
+              boldFont: bold,
+            }
+          )
+          runningHeaderX += logoW + 4
+        }
         headerLeft = `· k. o. ${input.koName} / parcela ${input.parcelLabel}`
       }
       const headerLeftMaxW = PAGE_W - MARGIN - runningHeaderX - eidW - 14

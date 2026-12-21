@@ -347,17 +347,19 @@ describe("mod-ops transactional email templates (S56 19-template suite)", () => 
     infoSpy.mockRestore()
   })
 
-  it("uses unified RESEND_FROM -> EMAIL_FROM -> podpora@geopodatki.si fallback", () => {
+  it("uses unified RESEND_FROM -> EMAIL_FROM -> Geopodatki.si <podpora@geopodatki.si> fallback", () => {
     vi.stubEnv("RESEND_FROM", "")
     vi.stubEnv("EMAIL_FROM", "")
-    expect(resolveResendSenderAddress()).toBe("podpora@geopodatki.si")
+    expect(resolveResendSenderAddress()).toBe(
+      "Geopodatki.si <podpora@geopodatki.si>"
+    )
 
     vi.stubEnv("EMAIL_FROM", "podpora@geopodatki.si")
     expect(resolveResendSenderAddress()).toBe("podpora@geopodatki.si")
 
-    vi.stubEnv("RESEND_FROM", "geopodatki.si <podpora@geopodatki.si>")
+    vi.stubEnv("RESEND_FROM", "Geopodatki.si <podpora@geopodatki.si>")
     expect(resolveResendSenderAddress()).toBe(
-      "geopodatki.si <podpora@geopodatki.si>"
+      "Geopodatki.si <podpora@geopodatki.si>"
     )
   })
 

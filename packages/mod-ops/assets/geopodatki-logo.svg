@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 218 42" width="218" height="42" fill="none">
+  <text x="2" y="31" font-family="DejaVu Sans, Inter, Arial, sans-serif" font-size="30" font-weight="700" letter-spacing="-0.8" fill="#111827">ge</text>
+  <g transform="translate(41.5, 11.2) scale(0.98)">
+    <path d="M 20.42 13.18 A 8.5 8.5 0 1 1 10.82 3.58" stroke="#111827" stroke-width="2.9" stroke-linecap="butt" fill="none"/>
+    <path d="M 13.18 3.58 A 8.5 8.5 0 0 1 20.42 10.82" stroke="#C8431A" stroke-width="2.9" stroke-linecap="butt" fill="none"/>
+    <circle cx="12" cy="12" r="2.7" fill="#C8431A"/>
+  </g>
+  <text x="64" y="31" font-family="DejaVu Sans, Inter, Arial, sans-serif" font-size="30" font-weight="700" letter-spacing="-0.8" fill="#111827">podatki</text>
+</svg>

@@ -134,6 +134,19 @@ export interface DeepOpnResolution {
   uncoveredParcelNumbers?: string[]
 }
 
+/**
+ * Strips trailing next-section header bleed sometimes captured by OPN decree
+ * scrapers (e.g. a lone trailing heading like `\n\n12. člen\n(naslednji...)` or
+ * `\n\n3.4.2. Naslov naslednjega poglavja` at the end of an article excerpt).
+ */
+export function stripTrailingOpnHeaderBleed(text: string): string {
+  return text
+    .replace(/\s+(?:\d{1,3}\.\s*člen\.?(?:\s*\([^)]{1,80}\))?)\s*$/i, "")
+    .replace(/\s+(?:[A-ZČŠŽ0-9][^\n]{0,70}\s*:\s*)$/, "")
+    .replace(/\n{2,}(?:\d+(?:\.\d+)*\.?\s+[A-ZČŠŽ][^\n]{0,90})\s*$/, "")
+    .trim()
+}
+
 export async function resolveDeepOpnForParcel(input: {
   geoSql?: GeoSqlClient | null
   municipality: string
@@ -326,8 +339,8 @@ export async function resolveDeepOpnForParcel(input: {
       articleNo: a.article_no,
       paragraphNo: a.paragraph_no,
       topic: a.topic,
-      titleSl: a.title_sl,
-      verbatimText: a.verbatim_text,
+      titleSl: stripTrailingOpnHeaderBleed(a.title_sl),
+      verbatimText: stripTrailingOpnHeaderBleed(a.verbatim_text),
       parameters: a.parameters_json ?? {},
       citationLocator: a.citation_locator,
       uradniListRef: a.uradni_list_ref,
