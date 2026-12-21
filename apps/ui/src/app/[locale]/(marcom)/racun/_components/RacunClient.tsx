@@ -178,6 +178,9 @@ export function RacunClient({
   const [loginPassword, setLoginPassword] = useState("")
   const [authBusy, setAuthBusy] = useState(false)
   const [authMessage, setAuthMessage] = useState<string | null>(null)
+  const [authMessageTone, setAuthMessageTone] = useState<"success" | "warn">(
+    "warn"
+  )
   const [magicLinkEmail, setMagicLinkEmail] = useState("")
   const [magicLinkBusy, setMagicLinkBusy] = useState(false)
   const [authTab, setAuthTab] = useState<"magic" | "password">("magic")
@@ -198,6 +201,7 @@ export function RacunClient({
   const handleSendMagicLink = async () => {
     const clean = (magicLinkEmail || loginEmail).trim()
     if (!clean || !clean.includes("@")) {
+      setAuthMessageTone("warn")
       setAuthMessage(
         "Vnesite e-poštni naslov, uporabljen pri naročilu, za pošiljanje povezave za prijavo."
       )
@@ -220,16 +224,19 @@ export function RacunClient({
         callbackURL: "/racun",
       })
       if (res?.error) {
+        setAuthMessageTone("warn")
         setAuthMessage(
           res.error.message ??
             "Pošiljanje čarobne povezave ni uspelo. Poskusite znova."
         )
       } else {
+        setAuthMessageTone("success")
         setAuthMessage(
           `Povezava za enoklik prijavo je bila poslana na ${clean}. Preverite e-poštni predal.`
         )
       }
     } catch {
+      setAuthMessageTone("warn")
       setAuthMessage("Pošiljanje čarobne povezave ni uspelo.")
     } finally {
       setMagicLinkBusy(false)
@@ -1162,9 +1169,17 @@ export function RacunClient({
             ) : null}
 
             {authMessage ? (
-              <p className="text-center text-xs font-medium text-[var(--gp-status-warn)]">
+              <div
+                role="status"
+                aria-live="polite"
+                className={
+                  authMessageTone === "success"
+                    ? "gp-chip-positive-soft rounded-xl px-4 py-3 text-center text-xs font-medium"
+                    : "rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-center text-xs font-medium text-amber-950"
+                }
+              >
                 {authMessage}
-              </p>
+              </div>
             ) : null}
           </section>
         ) : (

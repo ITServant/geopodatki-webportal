@@ -280,14 +280,14 @@ export function IskalnikClient({
           </div>
 
           <label className="space-y-1 text-xs font-medium text-[var(--gp-ink-muted)]">
-            <span>Največji naklon (°)</span>
+            <span>Največji naklon (%)</span>
             <input
               type="number"
               value={maxSlope}
               onChange={(e) => {
                 setMaxSlope(e.target.value)
               }}
-              placeholder="Maks. °"
+              placeholder="Maks. %"
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)]"
             />
           </label>
@@ -322,9 +322,11 @@ export function IskalnikClient({
             <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
               {hasSearched ? "Rezultati iskanja" : "Primeri zadetkov"}
             </h2>
-            <span className="rounded-full bg-[var(--gp-surface-muted)] px-3 py-1 font-mono text-xs font-semibold text-[var(--gp-ink-muted)]">
-              {formatFoundParcelsSl(results.length)}
-            </span>
+            {hasSearched ? (
+              <span className="rounded-full bg-[var(--gp-surface-muted)] px-3 py-1 font-mono text-xs font-semibold text-[var(--gp-ink-muted)]">
+                {formatFoundParcelsSl(results.length)}
+              </span>
+            ) : null}
           </div>
 
           {results.length === 0 ? (

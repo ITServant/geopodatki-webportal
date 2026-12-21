@@ -4220,7 +4220,7 @@ export function MapPortalClient({
                   />
                 </button>
                 {extraLayersOpen ? (
-                  <div className="absolute top-full right-0 z-40 mt-1.5 w-60 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1.5 shadow-lg">
+                  <div className="absolute top-full right-0 z-40 mt-1.5 w-72 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-2 shadow-lg">
                     {DRSV_OVERLAYS.slice(2).map((ov) => {
                       const active = isDrsvActive(ov.id)
 
@@ -4232,21 +4232,27 @@ export function MapPortalClient({
                           onClick={() => {
                             toggleDrsvOverlay(ov.id)
                           }}
-                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                          className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
                             active
-                              ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
+                              ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
                               : "text-[var(--gp-ink)] hover:bg-[var(--gp-surface-muted)]"
                           }`}
                         >
-                          <span className="inline-flex items-center gap-2">
+                          <span className="inline-flex min-w-0 items-center gap-2">
                             <span
-                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/15"
                               style={{ backgroundColor: ov.swatch }}
                               aria-hidden="true"
                             />
-                            {ov.label}
+                            <span className="truncate">{ov.label}</span>
                           </span>
-                          <span className="text-[10px] opacity-80">
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] leading-none font-semibold ${
+                              active
+                                ? "bg-white/20 text-[var(--gp-accent-contrast)]"
+                                : "border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] text-[var(--gp-ink)]"
+                            }`}
+                          >
                             {active ? "Vklopljeno" : "Izklopljeno"}
                           </span>
                         </button>

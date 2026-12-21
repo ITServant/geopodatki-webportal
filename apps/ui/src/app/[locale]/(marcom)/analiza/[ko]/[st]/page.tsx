@@ -55,8 +55,8 @@ export const metadata: Metadata = {
 
 const CUTOFF_STATUS_SL: Record<"proposed" | "enacted" | "superseded", string> =
   {
-    proposed: "predlagani rok (GZ-1C)",
-    enacted: "veljavni rok (GZ-1C)",
+    proposed: "predlagani rok, GZ-1C",
+    enacted: "veljavni rok, GZ-1C",
     superseded: "nadomeščeni rok",
   }
 

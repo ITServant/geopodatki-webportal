@@ -207,12 +207,12 @@ export function CenikTabbedView({
                     }`}
                   >
                     {item.highlighted ? (
-                      <span className="absolute -top-3 left-5 rounded-full bg-[var(--gp-accent)] px-3 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--gp-accent-contrast)] shadow-sm">
+                      <span className="absolute -top-3 left-5 rounded-full bg-[var(--gp-accent-strong)] px-3 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--gp-accent-contrast)] shadow-sm">
                         {item.highlightBadgeSl ?? "Najbolj priljubljeno"}
                       </span>
                     ) : null}
                     <div>
-                      <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+                      <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)] md:min-h-[3.5rem]">
                         {item.nameSl}
                       </h2>
                       <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
@@ -382,7 +382,7 @@ export function CenikTabbedView({
                     }`}
                   >
                     {item.highlighted ? (
-                      <span className="absolute -top-3 left-5 rounded-full bg-[var(--gp-accent)] px-3 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--gp-accent-contrast)] shadow-sm">
+                      <span className="absolute -top-3 left-5 rounded-full bg-[var(--gp-accent-strong)] px-3 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--gp-accent-contrast)] shadow-sm">
                         Najbolj priljubljeno
                       </span>
                     ) : null}
@@ -469,7 +469,7 @@ export function CenikTabbedView({
                             {pack.nameSl}
                           </h3>
                           {pack.highlighted ? (
-                            <span className="shrink-0 rounded-full bg-[var(--gp-accent)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gp-accent-contrast)]">
+                            <span className="shrink-0 rounded-full bg-[var(--gp-accent-strong)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gp-accent-contrast)]">
                               {pack.highlightBadgeSl ?? "Najboljša vrednost"}
                             </span>
                           ) : null}

@@ -105,6 +105,29 @@ function dxfLwPolyline(
   return lines.join("\n")
 }
 
+export function transliterateDxfAscii(text: string): string {
+  const map: Record<string, string> = {
+    č: "c",
+    Č: "C",
+    š: "s",
+    Š: "S",
+    ž: "z",
+    Ž: "Z",
+    ć: "c",
+    Ć: "C",
+    đ: "d",
+    Đ: "D",
+  }
+
+  return text
+    .replaceAll(/[čČšŠžŽćĆđĐ]/g, (ch) => map[ch] ?? ch)
+    .normalize("NFD")
+    .replaceAll(/[\u{300}-\u{36F}]/gu, "")
+    .replaceAll(/[\r\n]+/g, " ")
+    .replaceAll(/[^\u{20}-\u{7E}]/gu, " ")
+    .trim()
+}
+
 function dxfText(
   layer: string,
   x: number,
@@ -124,7 +147,7 @@ function dxfText(
     "40",
     height.toFixed(2),
     "1",
-    text.replaceAll(/[\r\n]+/g, " "),
+    transliterateDxfAscii(text),
   ].join("\n")
 }
 
@@ -222,6 +245,10 @@ export function buildAnalizaDxf(
     "$ACADVER",
     "1",
     "AC1015",
+    "9",
+    "$DWGCODEPAGE",
+    "3",
+    "ANSI_1252",
     "9",
     "$INSUNITS",
     "70",

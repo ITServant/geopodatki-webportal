@@ -129,6 +129,12 @@ export default async function RootLayout({
           fontIbmPlexMono.variable
         )}
       >
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-[var(--gp-accent-strong)] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--gp-accent-contrast)] focus:shadow-lg focus:outline-none"
+        >
+          Preskoči na vsebino
+        </a>
         <script
           id="csr-config"
           dangerouslySetInnerHTML={{
@@ -149,9 +155,9 @@ export default async function RootLayout({
                 </ErrorBoundary>
               </MarketingChromeSwitch>
 
-              <div className="flex-1">
+              <main id="main-content" className="flex-1">
                 <div>{children}</div>
-              </div>
+              </main>
 
               <TailwindIndicator />
 

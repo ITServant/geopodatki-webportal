@@ -60,7 +60,7 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
       "Celotna analiza legalizacije (GZ-1 / GZ-1B / GZ-1C) s preverjanjem tlorisa stavb",
       "3 kompozitni indeksi (0–100) z izključitvenimi omejitvami",
       "Odprti prostorski podatki: ETN ocena vrednosti, priključni pasovi ZKGJI, LiDAR in FTTH",
-      "Pravila OPN s citati, mnenjedajalci in naslednji koraki",
+      "Pregled namenske rabe OPN, mnenjedajalci in naslednji koraki",
     ],
   },
   {
@@ -124,6 +124,7 @@ export const CREDIT_PACK_RATE_CARD: readonly PriceVersionDisplay[] = [
     validityMonths: 12,
     featuresSl: [
       "5× Celoten paket (Poročilo PDF, DXF in GPKG)",
+      "Prihranek 20,50 € glede na posamezne nakupe",
       "Veljavnost 12 mesecev od plačila",
       "Enkraten nakup brez naročnine · enoten račun",
     ],
@@ -161,7 +162,7 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     featuresSl: [
       "7 vpogledov / celotnih paketov na mesec (PDF, DXF in GPKG)",
       "60 DXF izvozov/mes (nad kvoto 0,60 €/DXF)",
-      "1 uporabnik, API 1 000 zahtev/mes",
+      "1 uporabnik, API 1.000 zahtev/mes",
       "Dokup paketa nad kvoto: 19,00 € / paket",
     ],
   },
@@ -180,7 +181,7 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
       "Vse iz paketa Pro, plus:",
       "25 vpogledov / celotnih paketov na mesec (vključno z globinskim OPN)",
       "200 DXF izvozov/mes (nad kvoto 0,60 €/DXF)",
-      "Lasten logotip na PDF poročilih, 3 uporabniki, API 5 000/mes",
+      "Lasten logotip na PDF poročilih, 3 uporabniki, API 5.000 zahtev/mes",
       "Dokup paketa nad kvoto: 14,00 € / paket",
     ],
   },
@@ -197,7 +198,7 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
       "Vse iz paketa Pro+, plus:",
       "70 vpogledov / celotnih paketov na mesec (vključno z globinskim OPN)",
       "500 DXF izvozov/mes (nad kvoto 0,60 €/DXF)",
-      "Bela oznaka (white-label), 5 uporabnikov, API 20 000/mes",
+      "Bela oznaka (white-label), 5 uporabnikov, API 20.000 zahtev/mes",
       "Dokup paketa nad kvoto: 9,00 € / paket",
     ],
   },

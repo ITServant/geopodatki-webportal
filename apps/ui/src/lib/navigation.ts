@@ -17,11 +17,7 @@ export const routing = defineRouting({
 
   localeDetection: false,
 
-  localeCookie: {
-    name: "NEXT_LOCALE",
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-  },
+  localeCookie: false,
 })
 
 // https://next-intl-docs.vercel.app/docs/routing/navigation

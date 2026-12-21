@@ -248,7 +248,7 @@ export function IzracunClient() {
               onChange={(e) => {
                 setNetFactorInput(e.target.value)
               }}
-              placeholder={String(DEFAULT_NET_TO_GROSS_FACTOR_PCT)}
+              placeholder={formatDecimalSI(DEFAULT_NET_TO_GROSS_FACTOR_PCT, 1)}
               className="gp-num w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-[var(--gp-ink)]"
             />
             <span className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">

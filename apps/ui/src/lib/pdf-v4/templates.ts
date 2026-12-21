@@ -1172,7 +1172,7 @@ export function buildReportV4Sections(
       datasetKey: "GURS_KN_PARCELE",
       isBold: true,
       keepWithNext: true,
-      tableCells: ["Vir podatkov", "Zbirka / Stanje"],
+      tableCells: ["Vir podatkov", "Zbirka / Stanje", "Zanesljivost"],
     },
   ]
 

@@ -12,6 +12,7 @@ import { customSession, magicLink } from "better-auth/plugins"
 import type { ReadonlyHeaders } from "next/dist/server/web/spec-extension/adapters/headers"
 import { z } from "zod"
 
+import { buildBrandedMagicLinkEmail } from "@/lib/auth-email"
 import { getHostOnlyCookieConfig, parseEnvOriginList } from "@/lib/auth-handoff"
 import {
   normalizeAuthEmail,
@@ -500,19 +501,7 @@ export const auth = betterAuth({
         const normalizedEmail = normalizeAuthEmail(email)
         const resendKey = process.env.RESEND_API_KEY?.trim()
         const from = resolveResendSenderAddress()
-        const subject = "Prijava v vaš račun geopodatki.si"
-        const html = `
-          <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1f2937;">
-            <h2 style="margin-bottom: 12px;">Enoklikna prijava v geopodatki.si</h2>
-            <p>Za neposreden dostop do vašega računa, naročil in predračunov kliknite spodnji gumb:</p>
-            <p style="margin: 24px 0;">
-              <a href="${safeUrl}" style="background-color: #b45309; color: #ffffff; padding: 12px 24px; border-radius: 9999px; text-decoration: none; font-weight: 600;">
-                Odprite moj račun
-              </a>
-            </p>
-            <p style="font-size: 12px; color: #6b7280;">Povezava je veljavna 15 minut. Če prijave niste zahtevali vi, to sporočilo prezrite.</p>
-          </div>
-        `
+        const { subject, html, text } = buildBrandedMagicLinkEmail(safeUrl)
         if (resendKey) {
           try {
             const res = await fetch("https://api.resend.com/emails", {
@@ -526,6 +515,7 @@ export const auth = betterAuth({
                 to: [normalizedEmail],
                 subject,
                 html,
+                text,
               }),
             })
             if (!res.ok) {
