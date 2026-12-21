@@ -21,10 +21,79 @@ async function enrichLookupWithDeepOpn(
   if (!eid) {
     return { ...result, deepOpnStatus: "ineligible" }
   }
-  const eligibility = await getDeepOpnEligibility(getGeoPool(), [eid])
+  const geoPool = getGeoPool()
+  const unionEids = Array.from(
+    new Set(
+      [
+        eid,
+        ...(result.linkedParcels ?? []).map((lp) => lp.eid?.trim() ?? ""),
+      ].filter(Boolean)
+    )
+  )
+
+  const [eligibility, cachedDrsvRegimes] = await Promise.all([
+    getDeepOpnEligibility(geoPool, [eid]),
+    (async () => {
+      if (!geoPool || unionEids.length === 0) return null
+      try {
+        // Fast DB-only cache read (zero blocking external WFS/HTTP calls)
+        const res = await geoPool.query<{
+          service_layer_key: string
+          hazard_domain: string
+          label_sl: string
+        }>(
+          `SELECT service_layer_key, hazard_domain, label_sl
+           FROM cadastre.drsv_hazards_cache
+           WHERE parcel_eid = ANY($1::text[])
+             AND expires_at > now()
+             AND service_layer_key <> '__none__'`,
+          [unionEids]
+        )
+
+        return res.rows
+      } catch {
+        return null
+      }
+    })(),
+  ])
+
+  let mergedRegimes = result.regimes
+  if (cachedDrsvRegimes && cachedDrsvRegimes.length > 0) {
+    const base = result.regimes ?? {
+      evrdHeritage: [],
+      roadCorridor: null,
+      waterProtectionVvo: null,
+      zgsForestZone: null,
+      mkgpAgriClass: null,
+      natura2000: false,
+      floodHazard: null,
+    }
+    const vvoHit = cachedDrsvRegimes.find(
+      (r) => r.hazard_domain === "water_protection"
+    )
+    const floodHit = cachedDrsvRegimes.find((r) => r.hazard_domain === "flood")
+    const naturaHit = cachedDrsvRegimes.find(
+      (r) => r.service_layer_key === "drsv_natura2000_5667"
+    )
+    const heritageLabels = cachedDrsvRegimes
+      .filter((r) => r.hazard_domain === "heritage" && r.label_sl?.trim())
+      .map((r) => r.label_sl.trim())
+
+    mergedRegimes = {
+      ...base,
+      waterProtectionVvo: base.waterProtectionVvo ?? vvoHit?.label_sl ?? null,
+      floodHazard: base.floodHazard ?? floodHit?.label_sl ?? null,
+      natura2000: Boolean(base.natura2000 || naturaHit),
+      evrdHeritage:
+        base.evrdHeritage.length > 0
+          ? base.evrdHeritage
+          : Array.from(new Set(heritageLabels)).slice(0, 6),
+    }
+  }
 
   return {
     ...result,
+    regimes: mergedRegimes,
     deepOpnStatus: eligibility.status,
   }
 }

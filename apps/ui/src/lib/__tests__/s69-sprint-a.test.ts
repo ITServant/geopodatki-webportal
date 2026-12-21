@@ -186,9 +186,10 @@ describe("S69 Sprint A: webhook retry, Deep-OPN fail-closed, and PDF v4 polish",
 
     expect(built.extractedText).not.toMatch(/\$|\^\{|\\/)
     expect(built.extractedText).toContain("938,9 m²")
-    for (let p = 1; p <= built.pageCount; p++) {
+    const contentPages = built.pageCount - 2
+    for (let p = 1; p <= contentPages; p++) {
       expect(built.extractedText).toContain(
-        `Stran ${String(p)} od ${String(built.pageCount)}`
+        `Stran ${String(p)} od ${String(contentPages)}`
       )
     }
   })

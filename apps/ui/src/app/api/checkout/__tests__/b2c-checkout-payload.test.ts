@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockGetSessionSSR = vi.fn()
 const mockAppQuery = vi.fn()
+const mockLookupParcelByKoSt = vi.fn()
 
 vi.mock("@/lib/auth", () => ({
   getSessionSSR: (...args: unknown[]) => mockGetSessionSSR(...args),
@@ -10,6 +11,10 @@ vi.mock("@/lib/auth", () => ({
 
 vi.mock("@/lib/geo-db", () => ({
   getGeoPool: () => null,
+}))
+
+vi.mock("@/lib/gurs-wfs", () => ({
+  lookupParcelByKoSt: (...args: unknown[]) => mockLookupParcelByKoSt(...args),
 }))
 
 vi.mock("@repo/db", () => ({
@@ -143,5 +148,152 @@ describe("B2C checkout payload from AnalizaUnlockClient", () => {
     expect(res.status).toBe(400)
     const body = (await res.json()) as { code?: string }
     expect(body.code).toBe("CONSENT_REQUIRED")
+  })
+})
+
+describe("Safeguard A: multi-parcel checkout cap", () => {
+  const STAVBISCE_11_NUMS = [
+    "200/7",
+    "210",
+    "200/9",
+    "201",
+    "206",
+    "200/8",
+    "202/4",
+    "208",
+    "212/3",
+    "212/2",
+    "213/1",
+  ]
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    process.env.DATABASE_URL_APP = "postgres://test:test@localhost:5432/app"
+    delete process.env.STRIPE_SECRET_KEY
+    delete process.env.CONSENT_HMAC_SECRET
+    process.env.ORDER_TOKEN_SECRET = "test-order-token-secret"
+    mockGetSessionSSR.mockResolvedValue(null)
+    mockAppQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM pricing.price_version")) {
+        return {
+          rows: [
+            {
+              id: "22222222-2222-4222-8222-222222222222",
+              amount_eur: 19.9,
+              tax_regime: "non_vat",
+            },
+          ],
+        }
+      }
+      if (sql.includes("ops.payment_reference_seq")) {
+        return { rows: [{ seq: "5" }] }
+      }
+
+      return { rows: [] }
+    })
+    mockLookupParcelByKoSt.mockResolvedValue({
+      parcel: {
+        eid: "10010000017272007",
+        koId: 1727,
+        koName: "Šiška",
+        parcelNumber: "200/7",
+        municipality: "Ljubljana",
+        areaOfficialM2: 1327,
+      },
+      linkedParcels: STAVBISCE_11_NUMS.map((pn, i) => ({
+        eid: `1001000001727${String(i).padStart(4, "0")}`,
+        koId: 1727,
+        koName: "Šiška",
+        parcelNumber: pn,
+        areaOfficialM2: 400,
+      })),
+    })
+  })
+
+  it("allows 11-parcel auto-linked stavbišče (card and SEPA) using normalized lookupParcelByKoSt", async () => {
+    for (const paymentMethod of ["card", "bank_transfer"] as const) {
+      const res = await checkoutPost(
+        new NextRequest("http://localhost/api/checkout", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "cf-connecting-ip": `198.51.100.${paymentMethod === "card" ? "20" : "21"}`,
+          },
+          body: JSON.stringify({
+            sku: "bundle_pdf_dxf",
+            paymentMethod,
+            billingMode: "personal",
+            parcelEid: "10010000017272007",
+            koId: 1727,
+            parcelNumber: "200-7",
+            parcelNumbers: STAVBISCE_11_NUMS,
+            buyerEmail: "kupec@example.com",
+            zvpot1WaiverAccepted: true,
+            returnPath: "/analiza/1727/200-7",
+          }),
+        })
+      )
+
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as { code?: string; orderId?: string }
+      expect(body.code).not.toBe("MANUAL_PARCEL_LIMIT_EXCEEDED")
+      expect(body.orderId).toBeTruthy()
+    }
+    expect(mockLookupParcelByKoSt).toHaveBeenCalledWith(1727, "200/7")
+  })
+
+  it("rejects 6-parcel manual unrelated list with HTTP 400 MANUAL_PARCEL_LIMIT_EXCEEDED", async () => {
+    const res = await checkoutPost(
+      new NextRequest("http://localhost/api/checkout", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "198.51.100.22",
+        },
+        body: JSON.stringify({
+          sku: "bundle_pdf_dxf",
+          paymentMethod: "card",
+          billingMode: "personal",
+          parcelEid: "10010000017272007",
+          koId: 1727,
+          parcelNumber: "200/7",
+          parcelNumbers: ["200/7", "999/1", "999/2", "999/3", "999/4", "999/5"],
+          buyerEmail: "kupec@example.com",
+          zvpot1WaiverAccepted: true,
+          returnPath: "/analiza/1727/200-7",
+        }),
+      })
+    )
+
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { code?: string }
+    expect(body.code).toBe("MANUAL_PARCEL_LIMIT_EXCEEDED")
+  })
+
+  it("allows <= 5 manual parcels without invoking stavbišče cap", async () => {
+    const res = await checkoutPost(
+      new NextRequest("http://localhost/api/checkout", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "198.51.100.23",
+        },
+        body: JSON.stringify({
+          sku: "bundle_pdf_dxf",
+          paymentMethod: "card",
+          billingMode: "personal",
+          parcelEid: "10010000017272007",
+          koId: 1727,
+          parcelNumber: "200/7",
+          parcelNumbers: ["200/7", "999/1", "999/2", "999/3", "999/4"],
+          buyerEmail: "kupec@example.com",
+          zvpot1WaiverAccepted: true,
+          returnPath: "/analiza/1727/200-7",
+        }),
+      })
+    )
+
+    expect(res.status).toBe(200)
+    expect(mockLookupParcelByKoSt).not.toHaveBeenCalled()
   })
 })

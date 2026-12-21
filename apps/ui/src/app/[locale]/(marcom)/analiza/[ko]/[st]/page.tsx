@@ -508,14 +508,45 @@ export default async function AnalizaPage({
           ) : null}
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
             Parcela{" "}
-            <span className="gp-num">{analysis.parcel.parcelNumber}</span> ·{" "}
-            {analysis.parcel.municipality}
+            <span className="gp-num">{analysis.parcel.parcelNumber}</span>
+            {linkedParcelsList.length > 1
+              ? (() => {
+                  const extra = linkedParcelsList.length - 1
+                  const noun =
+                    extra === 1
+                      ? "združena parcela"
+                      : extra === 2
+                        ? "združeni parceli"
+                        : extra <= 4
+                          ? "združene parcele"
+                          : "združenih parcel"
+
+                  return ` (+ ${String(extra)} ${noun})`
+                })()
+              : null}{" "}
+            · {analysis.parcel.municipality}
           </h1>
           <p className="text-sm text-[var(--gp-ink-muted)]">
-            Uradna površina:{" "}
-            <span className="gp-num font-semibold text-[var(--gp-ink)]">
-              {formatAreaM2(analysis.parcel.areaOfficialM2)}
-            </span>{" "}
+            {linkedParcelsList.length > 1 && totalLinkedArea > 0 ? (
+              <>
+                Skupna površina:{" "}
+                <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                  {formatAreaM2(totalLinkedArea)}
+                </span>{" "}
+                (osnovna parcela:{" "}
+                <span className="gp-num">
+                  {formatAreaM2(analysis.parcel.areaOfficialM2)}
+                </span>
+                )
+              </>
+            ) : (
+              <>
+                Uradna površina:{" "}
+                <span className="gp-num font-semibold text-[var(--gp-ink)]">
+                  {formatAreaM2(analysis.parcel.areaOfficialM2)}
+                </span>
+              </>
+            )}{" "}
             · GZ-1C razred dokazil:{" "}
             <span className="font-mono font-semibold text-[var(--gp-ink)]">
               {analysis.legalizationReadiness.evidenceClass}

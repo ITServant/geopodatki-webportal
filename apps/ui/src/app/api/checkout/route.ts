@@ -30,6 +30,7 @@ import { z } from "zod"
 import { getSessionSSR } from "@/lib/auth"
 import { normalizeCompanyName } from "@/lib/company-lookup"
 import { getGeoPool } from "@/lib/geo-db"
+import { lookupParcelByKoSt } from "@/lib/gurs-wfs"
 import { verifyOrderAccessToken } from "@/lib/order-access-token"
 import {
   assertStripeKeyMatchesPaymentMode,
@@ -280,14 +281,22 @@ export async function POST(req: NextRequest) {
   // Safeguard A: Server-side multi-parcel cap.
   // Keep .max(50) in schema: <= 5 deduplicated parcels allowed (manual join).
   // > 5 parcels allowed ONLY when every submitted parcel belongs to the
-  // authoritative default-linked building (stavbišče) set for (koId, parcelNumber).
+  // authoritative default-linked building (stavbišče) set for (koId, parcelNumber),
+  // resolved with the EXACT same lookupParcelByKoSt resolver and normalization
+  // used by /analiza and the Map drawer.
+  const normalizeParcelNum = (raw: string): string => {
+    const trimmed = raw.trim()
+    if (!trimmed) return ""
+
+    return trimmed.includes("/") ? trimmed : trimmed.replaceAll("-", "/")
+  }
   const dedupedSubmittedParcels = Array.from(
     new Set(
       [
         ...(bodyParcelNumbers ?? []),
         ...(bodyParcelNumber?.trim() ? [bodyParcelNumber.trim()] : []),
       ]
-        .map((p) => p.trim())
+        .map(normalizeParcelNum)
         .filter(Boolean)
     )
   )
@@ -312,47 +321,41 @@ export async function POST(req: NextRequest) {
         },
         { status: 400 }
       )
-    const geoPool = getGeoPool()
-    if (!geoPool || !bodyKoId || !bodyParcelNumber?.trim()) {
+    const normalizedPrimary = bodyParcelNumber?.trim()
+      ? normalizeParcelNum(bodyParcelNumber)
+      : ""
+    if (!bodyKoId || !normalizedPrimary) {
       return manualCapError()
     }
     try {
-      const linkedRes = await geoPool.query<{
-        eid: string
-        parcel_number: string
-      }>(
-        `WITH primary_p AS (
-           SELECT eid, ko_id, parcel_number, geom
-           FROM cadastre.parcels
-           WHERE ko_id = $1 AND parcel_number = $2
-           LIMIT 1
-         ),
-         matched_buildings AS (
-           SELECT DISTINCT b.stavba_eid, b.geom
-           FROM cadastre.buildings b
-           JOIN primary_p pp ON (
-             b.parcel_eid = pp.eid
-             OR (b.geom IS NOT NULL AND pp.geom IS NOT NULL AND ST_Intersects(pp.geom, b.geom))
-           )
-         )
-         SELECT DISTINCT p2.eid, p2.parcel_number
-         FROM cadastre.parcels p2
-         JOIN matched_buildings mb ON (
-           p2.eid = (SELECT parcel_eid FROM cadastre.buildings WHERE stavba_eid = mb.stavba_eid LIMIT 1)
-           OR (mb.geom IS NOT NULL AND p2.geom IS NOT NULL AND ST_Intersects(p2.geom, mb.geom))
-         )
-         WHERE p2.ko_id = $1`,
-        [bodyKoId, bodyParcelNumber.trim()]
+      const authoritativeLookup = await lookupParcelByKoSt(
+        bodyKoId,
+        normalizedPrimary
       )
-      const allowedEids = new Set(linkedRes.rows.map((r) => r.eid.trim()))
-      const allowedNums = new Set(
-        linkedRes.rows.map((r) => r.parcel_number.trim())
+      if (!authoritativeLookup) {
+        return manualCapError()
+      }
+      const allowedEids = new Set<string>(
+        [
+          authoritativeLookup.parcel.eid,
+          ...authoritativeLookup.linkedParcels.map((lp) => lp.eid),
+        ]
+          .map((e) => e.trim())
+          .filter(Boolean)
+      )
+      const allowedNums = new Set<string>(
+        [
+          authoritativeLookup.parcel.parcelNumber,
+          ...authoritativeLookup.linkedParcels.map((lp) => lp.parcelNumber),
+        ]
+          .map(normalizeParcelNum)
+          .filter(Boolean)
       )
       const numsValid = dedupedSubmittedParcels.every((pn) =>
         allowedNums.has(pn)
       )
       const eidsValid = dedupedSubmittedEids.every((e) => allowedEids.has(e))
-      if (linkedRes.rows.length === 0 || !numsValid || !eidsValid) {
+      if (allowedNums.size === 0 || !numsValid || !eidsValid) {
         return manualCapError()
       }
     } catch {

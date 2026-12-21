@@ -1233,7 +1233,7 @@ async function fetchUtilitiesFromZkgji(
   const url =
     `${ZKGJI_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
     `&typeNames=SI.GURS.KGI:LINIJE` +
-    `&bbox=${encodeURIComponent(bbox)}&srsName=EPSG:3794&count=60&outputFormat=application/json`
+    `&bbox=${encodeURIComponent(bbox)}&srsName=EPSG:3794&count=250&outputFormat=application/json`
 
   const rows = await fetchWfsJson<RawZkgjiFeature>(url, 4000)
   const bestByKind = new Map<string, UtilityProximityItem>()

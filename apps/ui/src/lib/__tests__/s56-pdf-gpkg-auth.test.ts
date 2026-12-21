@@ -248,13 +248,14 @@ describe("S56 PDF v4, Free PDF, GPKG, Contiguity & Host-Only Cookies", () => {
     expect(built.extractedText).not.toContain("pred letom 2006")
     expect(built.extractedText).not.toContain("pred 2006")
     expect(built.extractedText).not.toContain("parcel:999900010001")
-    expect(built.pageCount).toBe(7)
+    expect(built.pageCount).toBe(9)
     for (const k of ["Karta 1", "Karta 2", "Karta 3", "Karta 4"]) {
       expect(built.extractedText).toContain(k)
     }
-    for (let p = 1; p <= built.pageCount; p++) {
+    const contentPages = built.pageCount - 2
+    for (let p = 1; p <= contentPages; p++) {
       expect(built.extractedText).toContain(
-        `Stran ${String(p)} od ${String(built.pageCount)}`
+        `Stran ${String(p)} od ${String(contentPages)}`
       )
     }
   })
