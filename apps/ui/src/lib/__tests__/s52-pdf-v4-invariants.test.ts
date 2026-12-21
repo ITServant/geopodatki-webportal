@@ -296,17 +296,16 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
     expect(first.extractedText).toContain("Še 2 režimov — glejte Prilogo A")
     expect(first.extractedText).toContain("Priloga A")
     expect(first.extractedText).toContain("poteka po parceli")
+    expect(first.extractedText).toContain("Omejitve poročila in opombe")
+    const bodyPageCount = first.pageCount - 2
     expect(first.extractedText).toContain(
-      "Omejitve poročila in svežina podatkov"
-    )
-    expect(first.extractedText).toContain(
-      `Stran ${first.pageCount} od ${first.pageCount}`
+      `Stran ${bodyPageCount} od ${bodyPageCount}`
     )
     expect(first.pageCount).toBeGreaterThanOrEqual(7)
     expect(first.extractedText).not.toContain("legalizationReadiness")
     assertInvariants04To09(first, provenance)
 
-    // Also verify 8+ page footer ("Stran 8 od N") explicitly
+    // Also verify 8+ body page footer ("Stran 8 od N") explicitly
     const eightPageInput: ReportV4Input = {
       ...input,
       maps: [
@@ -322,10 +321,9 @@ describe("S52.2 Composable PDF v4 & INV-01..INV-09", () => {
       ],
     }
     const eightPageRes = await buildReportPdfV4(eightPageInput)
-    expect(eightPageRes.pageCount).toBeGreaterThanOrEqual(8)
-    expect(eightPageRes.extractedText).toContain(
-      `Stran 8 od ${eightPageRes.pageCount}`
-    )
+    const eightBodyCount = eightPageRes.pageCount - 2
+    expect(eightBodyCount).toBeGreaterThanOrEqual(8)
+    expect(eightPageRes.extractedText).toContain(`Stran 8 od ${eightBodyCount}`)
 
     const second = await buildReportPdfV4(input, { cacheDb: mockDb })
     expect(second.cacheHit).toBe(true)

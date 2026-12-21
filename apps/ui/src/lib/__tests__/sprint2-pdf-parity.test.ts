@@ -1,9 +1,15 @@
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+
 import { describe, expect, it } from "vitest"
 
 import { MAP_OVERLAY_STYLES } from "../pdf-v4/map-styles"
 import { REPORT_V4_RENDERER_VERSION } from "../pdf-v4/report-cache"
 import { buildReportV4Sections } from "../pdf-v4/templates"
 import type { ReportV4Input } from "../pdf-v4/types"
+import { buildReportPdfV4 } from "../unicode-analiza-pdf"
 
 function makeBaseInput(overrides?: Partial<ReportV4Input>): ReportV4Input {
   return {
@@ -118,8 +124,169 @@ function makeBaseInput(overrides?: Partial<ReportV4Input>): ReportV4Input {
 }
 
 describe("Sprint 2 PDF v4 parity, cache version, and MAP_OVERLAY_STYLES", () => {
-  it("bumps REPORT_V4_RENDERER_VERSION to 2.4.0", () => {
-    expect(REPORT_V4_RENDERER_VERSION).toBe("pdf-v4-3pass-2.4.0")
+  it("bumps REPORT_V4_RENDERER_VERSION to 2.5.0", () => {
+    expect(REPORT_V4_RENDERER_VERSION).toBe("pdf-v4-3pass-2.5.0")
+  })
+
+  it("formats class/cutoff date, utility cost thousands dot + en-dash, and radon translation", () => {
+    const { sections } = buildReportV4Sections(
+      makeBaseInput({
+        legalizationVerdict: {
+          classLabelSl: "B",
+          cutoffLabelSl: "rok 2030-12-31",
+          verdict150Sl: "negotov",
+          verdict146aSl: "negotov",
+          boundaryStatusSl: "Urejena meja",
+        },
+        utilityConnectionBand: {
+          totalMinEur: 5200,
+          totalMaxEur: 10500,
+          disclaimerSl: "Informativna ocena.",
+        },
+        compositeIndices: [
+          {
+            key: "okoljska_varnost",
+            titleSl: "Okoljska varnost",
+            score: 85,
+            coveragePct: 100,
+            formulaSl: "Osnova 100",
+            inputs: [
+              {
+                labelSl: "Radonsko tveganje",
+                rawValue: "moderate",
+                earnedPts: 5,
+                weightPts: 10,
+                available: true,
+              },
+            ],
+          },
+        ],
+      })
+    )
+    const flatText = JSON.stringify(sections)
+    expect(flatText).toContain("B · rok 31. 12. 2030")
+    expect(flatText).toContain("5.200 € – 10.500 €")
+    expect(flatText).toContain("zmerno (5,0/10)")
+  })
+
+  it("renders two-zone classic publishing layout (unnumbered Cover & TOC, Zone B Stran 1..N, exact TOC page numbers) verified via pdftotext", async () => {
+    const maps: ReportV4Input["maps"] = [
+      {
+        purpose: "buildability",
+        titleSl: "Karta 1: Zazidljivost",
+        subtitleSl: "NRP + KN",
+        contentHash: "t2-m1",
+        cornerPillText: "200/7",
+        datasetKey: "MNVP_OPN_NRP",
+      },
+      {
+        purpose: "situation",
+        titleSl: "Karta 2: Katastrska situacija",
+        subtitleSl: "DOF025",
+        contentHash: "t2-m2",
+        cornerPillText: "200/7",
+        datasetKey: "GURS_KN_PARCELE",
+      },
+      {
+        purpose: "utilities",
+        titleSl: "Karta 3: Gospodarska javna infrastruktura",
+        subtitleSl: "ZKGJI",
+        contentHash: "t2-m3",
+        cornerPillText: "ZKGJI",
+        datasetKey: "GURS_ZKGJI",
+      },
+      {
+        purpose: "heritage",
+        titleSl: "Karta 4: Varstveni režimi",
+        subtitleSl: "ZVKD / DRSV",
+        contentHash: "t2-m4",
+        cornerPillText: "Režimi",
+        datasetKey: "ZVKD_EVRD_RNPD",
+      },
+    ]
+
+    for (const includeOpn of [false, true]) {
+      const input = makeBaseInput({
+        maps,
+        deepOpn: includeOpn
+          ? {
+              eupCode: "BS-1",
+              articles: [
+                {
+                  articleNo: "13. člen",
+                  paragraphNo: "6",
+                  topic: "Oblikovanje",
+                  titleSl: "13. člen (6) Višina objektov",
+                  verbatimText: "Največja višina objektov je 12 m.",
+                  citationLocator: "13. člen, 6. odst.",
+                },
+              ],
+            }
+          : null,
+      })
+
+      const built = await buildReportPdfV4(input)
+      const bodyPages = built.pageCount - 2
+      expect(bodyPages).toBeGreaterThanOrEqual(7)
+
+      const tmpDir = mkdtempSync(path.join(tmpdir(), "pdfv4-zone-"))
+      try {
+        const pdfPath = path.join(tmpDir, "report.pdf")
+        writeFileSync(pdfPath, built.pdfBytes)
+        const text = execFileSync(
+          "/usr/bin/pdftotext",
+          ["-layout", pdfPath, "-"],
+          {
+            encoding: "utf8",
+          }
+        )
+        const pages = text.split("\f").filter((p) => p.trim().length > 0)
+        expect(pages.length).toBe(built.pageCount)
+
+        // Zone A: PDF pages 1 (Cover) and 2 (TOC/Notices) have NO "Stran X od N"
+        expect(pages[0]).not.toMatch(/Stran\s+\d+\s+od\s+\d+/)
+        expect(pages[1]).not.toMatch(/Stran\s+\d+\s+od\s+\d+/)
+        expect(pages[1]).toContain("Kazalo vsebine")
+        expect(pages[1]).toContain("Omejitve poročila in opombe")
+
+        // Zone B: PDF page 3 starts at "Stran 1 od N" up to "Stran N od N"
+        for (let b = 1; b <= bodyPages; b++) {
+          expect(pages[b + 1]).toContain(
+            `Stran ${String(b)} od ${String(bodyPages)}`
+          )
+        }
+
+        // Every numbered chapter entry in Kazalo vsebine matches the exact Zone B page
+        const expectedChapters = includeOpn
+          ? [
+              "1. Zazidljivost, stavbe in dovoljenja",
+              "2. Varstveni režimi, tveganja in okolje",
+              "3. Kompozitni indeksi in priporočeni koraki",
+              "4. Podrobni prostorski izvedbeni pogoji (OPN / EUP)",
+              "5. Kartografske priloge",
+              "6. Viri in svežina podatkov",
+            ]
+          : [
+              "1. Zazidljivost, stavbe in dovoljenja",
+              "2. Varstveni režimi, tveganja in okolje",
+              "3. Kompozitni indeksi in priporočeni koraki",
+              "4. Kartografske priloge",
+              "5. Viri in svežina podatkov",
+            ]
+
+        for (const chTitle of expectedChapters) {
+          const re = new RegExp(
+            String.raw`${chTitle.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}[.\s]+(\d+)`
+          )
+          const match = re.exec(pages[1]!)
+          expect(match, `Missing TOC entry for ${chTitle}`).not.toBeNull()
+          const targetBodyPage = Number(match![1])
+          expect(pages[targetBodyPage + 1]).toContain(chTitle)
+        }
+      } finally {
+        rmSync(tmpDir, { recursive: true, force: true })
+      }
+    }
   })
 
   it("renders all 8 /analiza cards without Deep OPN articles for 14,90 / 19,90 € reports", () => {

@@ -409,13 +409,16 @@ export function buildParcelReportFromData(
     if (!rule) return null
     const raw = rule.value
     const hasPct = raw.includes("%")
-    // Extract only the first numeric token so trailing references (e.g. "(29. člen)")
-    // never get concatenated into the value.
-    const match = /(\d+(?:[.,]\d+)?)/.exec(raw)
+    // Strip article/decree citations (e.g. "(29. člen)", "29. člen") before extracting
+    // the first numeric token so citation numbers never masquerade as FZ/FI values.
+    const sanitized = raw
+      .replaceAll(/\([^)]*člen[^)]*\)/gi, " ")
+      .replaceAll(/\b\d+\.\s*člen[a-z]?\b/gi, " ")
+    const match = /(\d+(?:[.,]\d+)?)/.exec(sanitized)
     if (!match) return null
     const n = Number(match[1]!.replace(",", "."))
     if (!Number.isFinite(n) || n <= 0) return null
-    // Normalize percentage-encoded FZ (e.g. "40 %" or "40" -> 0.40) and FI percentage strings
+    // Normalize percentage-encoded FZ (e.g. "40 %" or "40" -> 0.40) and enforce physical bounds
     if (paramKey === "FZ") {
       if (hasPct || (n > 1 && n <= 100)) return n / 100
       if (n > 1) return null
@@ -575,6 +578,49 @@ function isStaleCachedParcelReport(report: ParcelReportV1): boolean {
     )
   ) {
     return true
+  }
+
+  const headroom = report.waveB?.buildableHeadroom
+  if (headroom) {
+    if (
+      headroom.fzMax !== null &&
+      (headroom.fzMax <= 0 || headroom.fzMax > 1)
+    ) {
+      return true
+    }
+    if (
+      headroom.fiMax !== null &&
+      (headroom.fiMax <= 0 || headroom.fiMax > 10)
+    ) {
+      return true
+    }
+    if (
+      headroom.remainingFootprintM2 !== null &&
+      report.areaOfficialM2 > 0 &&
+      headroom.remainingFootprintM2 > report.areaOfficialM2
+    ) {
+      return true
+    }
+    if (
+      headroom.fzMax !== null &&
+      headroom.remainingFootprintM2 !== null &&
+      headroom.existingFootprintM2 >= report.areaOfficialM2 * headroom.fzMax &&
+      headroom.remainingFootprintM2 > 0
+    ) {
+      return true
+    }
+  }
+
+  const maxInscribedRect =
+    report.legacyReport?.geometry?.maxInscribedRectAreaM2 ?? 0
+  if (maxInscribedRect > 0) {
+    const gradbeni = report.waveB?.compositeIndices.find(
+      (c) => c.key === "gradbeni_potencial"
+    )
+    const envInp = gradbeni?.inputs.find((i) => i.key === "envelope_adequacy")
+    if (envInp?.available && envInp.earnedPts === 0) {
+      return true
+    }
   }
 
   return false

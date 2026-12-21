@@ -79,7 +79,47 @@ describe("Sprint 2 regressions (1727/200-7, OPN formatter, DRSV vs ARSO)", () =>
     )
     const envInp = gradbeni?.inputs.find((i) => i.key === "envelope_adequacy")
     expect(envInp?.rawValue).toBe("621,7 m²")
+    expect(envInp?.earnedPts).toBe(20)
     expect(waveB.buildableHeadroom?.remainingFootprintM2).toBe(0)
+  })
+
+  it("translates radonZone codes to Slovenian in okoljska_varnost", () => {
+    for (const [raw, expected] of [
+      ["low", "nizko"],
+      ["moderate", "zmerno"],
+      ["high", "visoko"],
+    ] as const) {
+      const waveB = buildWaveBSummary({
+        areaOfficialM2: 1000,
+        boundaryStatus: "UREJENA",
+        nrpBreakdown: [],
+        utilityDistances: [],
+        hazardClasses: [],
+        derivedMetrics: {
+          fzHeadroomM2: null,
+          maxBtpM2: null,
+          buildableEnvelopeWM: null,
+          buildableEnvelopeHM: null,
+          buildableEnvelopeAreaM2: null,
+          setbackAppliedM: 4,
+          setbackIsInformative: true,
+          roadFrontageM: null,
+          isCornerParcel: null,
+          landlockedRisk: false,
+          shapeCompactness: null,
+          radonZone: raw,
+          dataCompletenessPct: 50,
+          neighborhood150m: null,
+          multiParcelBuilding: false,
+          linkedParcelEids: [],
+        },
+      })
+      const env = waveB.compositeIndices.find(
+        (i) => i.key === "okoljska_varnost"
+      )
+      const radonInp = env?.inputs.find((i) => i.key === "radon_zone")
+      expect(radonInp?.rawValue).toBe(expected)
+    }
   })
 
   it("emits DRSV (not ARSO) when only waterProtectionVvo is active", () => {

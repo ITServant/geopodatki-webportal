@@ -80,6 +80,13 @@ export const MAP_OVERLAY_STYLES = {
       rgb: [0.35, 0.38, 0.42],
       swatch: "line",
     },
+    /** Matches the bright-green utility line style rendered by SI.GURS.KGI:LINIJE_* WMS on Karta 3. */
+    kgi_green: {
+      key: "kgi_green",
+      labelSl: "ZKGJI vodi (plinovod / ostalo)",
+      rgb: [0.13, 0.68, 0.29],
+      swatch: "line",
+    },
   },
   hazards: {
     flood: {

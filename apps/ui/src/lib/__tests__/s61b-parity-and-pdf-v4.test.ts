@@ -224,9 +224,9 @@ describe("S61b Cross-Surface Parity, Honest Guards & 7-Page PDF v4", () => {
     expect(perks.arsoNoise.summarySl).not.toContain("Izven kartiranega območja")
   })
 
-  it("renders real 7-page Paid PDF v4 with Stran 1..7 od 7 (including digits 3 and 5) via pdftotext", async () => {
+  it("renders real two-zone Paid PDF v4 with unnumbered Cover/TOC and Zone B Stran 1..7 od 7 (including digits 3 and 5) via pdftotext", async () => {
     const res = await buildReportPdfV4(make7PageInput())
-    expect(res.pageCount).toBe(7)
+    expect(res.pageCount).toBe(9)
 
     const tmpPdf = path.join(
       os.tmpdir(),
@@ -237,29 +237,35 @@ describe("S61b Cross-Surface Parity, Honest Guards & 7-Page PDF v4", () => {
       const txt = execFileSync("/usr/bin/pdftotext", [tmpPdf, "-"], {
         encoding: "utf8",
       })
-      const pages = txt.split("\f").slice(0, 7)
-      expect(pages).toHaveLength(7)
+      const pages = txt.split("\f").slice(0, 9)
+      expect(pages).toHaveLength(9)
 
+      // Zone A: PDF pages 1 (Cover) and 2 (TOC/Notices) have NO "Stran X od N"
+      expect(pages[0]).not.toMatch(/Stran\s+\d+\s+od\s+\d+/)
+      expect(pages[1]).not.toMatch(/Stran\s+\d+\s+od\s+\d+/)
+
+      // Zone B: PDF pages 3..9 carry Stran 1..7 od 7
       for (let i = 0; i < 7; i++) {
-        expect(pages[i]).toContain(`Stran ${String(i + 1)} od 7`)
+        expect(pages[i + 2]).toContain(`Stran ${String(i + 1)} od 7`)
       }
 
-      // Page 2 ZKGJI meter distances
-      expect(pages[1]).toContain("poteka po parceli")
-      expect(pages[1]).toContain("16,0 m od meje parcele")
+      // Chapter 1 (Zone B page 1 = PDF page 3) ZKGJI meter distances
+      expect(pages[2]).toContain("poteka po parceli")
+      expect(pages[2]).toContain("16,0 m od meje parcele")
 
-      // S55 honest notices + PVGIS appear cleanly before Viri in svežina podatkov
-      const s55Idx = txt.indexOf(S55_SYNCING_NOTICE_SL)
-      const pvgisIdx = txt.indexOf("1185 kWh/kWp")
-      const viriIdx = txt.indexOf("Viri in svežina podatkov")
+      // S55 honest notices + PVGIS appear cleanly before Viri in svežina podatkov in Zone B
+      const bodyTxt = pages.slice(2).join("\f")
+      const s55Idx = bodyTxt.indexOf(S55_SYNCING_NOTICE_SL)
+      const pvgisIdx = bodyTxt.indexOf("1185 kWh/kWp")
+      const viriIdx = bodyTxt.indexOf("Viri in svežina podatkov")
       expect(s55Idx).toBeGreaterThan(-1)
       expect(pvgisIdx).toBeGreaterThan(-1)
       expect(viriIdx).toBeGreaterThan(-1)
       expect(s55Idx).toBeLessThan(viriIdx)
       expect(pvgisIdx).toBeLessThan(viriIdx)
 
-      // Pages 4-7 single map chrome (N↑ at most once per page)
-      for (let i = 3; i < 7; i++) {
+      // Map pages (Zone B pages 3..6 = PDF pages 5..8) single map chrome (N↑ at most once per page)
+      for (let i = 4; i < 8; i++) {
         const northMatches = pages[i]!.match(/N↑/g) ?? []
         expect(northMatches.length).toBeLessThanOrEqual(1)
       }

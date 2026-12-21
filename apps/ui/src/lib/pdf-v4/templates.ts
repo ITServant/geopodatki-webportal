@@ -19,6 +19,35 @@ function fmtDateSlPravopis(raw: string): string {
   return `${Number(m[3])}. ${Number(m[2])}. ${m[1]}`
 }
 
+function fmtCutoffLabelSl(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+
+  return trimmed.replaceAll(/(\d{4})-(\d{2})-(\d{2})/g, (_, y, m, d) => {
+    return `${Number(d)}. ${Number(m)}. ${y}`
+  })
+}
+
+function fmtEurInt(val: number): string {
+  const rounded = Math.round(val)
+  const sign = rounded < 0 ? "−" : ""
+  const digits = Math.abs(rounded)
+    .toString()
+    .replaceAll(/\B(?=(\d{3})+(?!\d))/g, ".")
+
+  return `${sign}${digits} €`
+}
+
+function translateRadonSl(raw: string): string {
+  const norm = raw.trim().toLowerCase()
+  if (norm === "low") return "nizko"
+  if (norm === "moderate" || norm === "medium") return "zmerno"
+  if (norm === "high") return "visoko"
+
+  return raw
+}
+
 function fmtDecimal(val: number, decimals = 1): string {
   return val.toLocaleString("sl-SI", {
     minimumFractionDigits: decimals,
@@ -461,7 +490,7 @@ export function buildReportV4Sections(
           "Okvirni strošek komunalnih priključkov",
           ub.totalMaxEur === 0
             ? "0 € (parcela je pozidana / priključki v neposredni bližini)"
-            : `${fmtDecimal(ub.totalMinEur, 0)} € – ${fmtDecimal(ub.totalMaxEur, 0)} €`,
+            : `${fmtEurInt(ub.totalMinEur)} – ${fmtEurInt(ub.totalMaxEur)}`,
         ],
       })
     }
@@ -622,13 +651,16 @@ export function buildReportV4Sections(
       if (input.legalizationVerdict) {
         const lv = input.legalizationVerdict
         if (lv.classLabelSl) {
+          const cutoffFormatted = fmtCutoffLabelSl(lv.cutoffLabelSl)
           legBlocks.push({
             id: "leg-class",
             kind: "table_row",
             datasetKey: "GURS_KN_STAVBE",
             tableCells: [
               "Razred in presečni datum",
-              [lv.classLabelSl, lv.cutoffLabelSl].filter(Boolean).join(" · "),
+              [safeStr(lv.classLabelSl), cutoffFormatted]
+                .filter(Boolean)
+                .join(" · "),
             ],
           })
         }
@@ -973,7 +1005,7 @@ export function buildReportV4Sections(
           datasetKey: "GURS_KN_PARCELE",
           tableCells: [
             `  · ${inp.labelSl}`,
-            `${safeStr(inp.rawValue)} (${fmtDecimal(inp.earnedPts, 1)}/${String(inp.weightPts)})`,
+            `${safeStr(translateRadonSl(inp.rawValue))} (${fmtDecimal(inp.earnedPts, 1)}/${String(inp.weightPts)})`,
           ],
         })
       }

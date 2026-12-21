@@ -539,15 +539,26 @@ export function computeWaveBCompositeIndices(
     fzRaw = `Obstoječi FZ ${(canonicalFz * 100).toFixed(1).replace(".", ",")} % (ocena do 40 %)`
   }
 
-  const rawEnvArea =
+  const envAreaFromMetrics =
     dm?.buildableEnvelopeAreaM2 !== null &&
-    dm?.buildableEnvelopeAreaM2 !== undefined
-      ? dm.buildableEnvelopeAreaM2 > 0
-        ? dm.buildableEnvelopeAreaM2
-        : input.inscribedRectAreaM2 && input.inscribedRectAreaM2 > 0
-          ? input.inscribedRectAreaM2
-          : dm.buildableEnvelopeAreaM2
-      : (input.inscribedRectAreaM2 ?? null)
+    dm?.buildableEnvelopeAreaM2 !== undefined &&
+    Number.isFinite(dm.buildableEnvelopeAreaM2) &&
+    dm.buildableEnvelopeAreaM2 > 0
+      ? dm.buildableEnvelopeAreaM2
+      : null
+  const envAreaFromInscribed =
+    input.inscribedRectAreaM2 !== null &&
+    input.inscribedRectAreaM2 !== undefined &&
+    Number.isFinite(input.inscribedRectAreaM2) &&
+    input.inscribedRectAreaM2 > 0
+      ? input.inscribedRectAreaM2
+      : null
+  const rawEnvArea =
+    envAreaFromMetrics ??
+    envAreaFromInscribed ??
+    dm?.buildableEnvelopeAreaM2 ??
+    input.inscribedRectAreaM2 ??
+    null
   const hasEnv = rawEnvArea !== null && rawEnvArea !== undefined
   let envPts = 0
   let envRaw = "Ni izračunanega ovoja"
@@ -844,13 +855,24 @@ export function computeWaveBCompositeIndices(
   const hasHeritage = input.hazardClasses.some((h) => h.domain === "heritage")
   const natureDed = (hasNature ? 5 : 0) + (hasHeritage ? 5 : 0)
 
-  const radon = (dm?.radonZone ?? "").toLowerCase()
+  const radon = (dm?.radonZone ?? "").trim().toLowerCase()
   const radonDed =
     radon.includes("visok") || radon.includes("high")
       ? 10
-      : radon.includes("srednj") || radon.includes("medium")
+      : radon.includes("srednj") ||
+          radon.includes("zmern") ||
+          radon.includes("medium") ||
+          radon.includes("moderate")
         ? 5
         : 0
+  const radonDisplaySl =
+    radon === "low"
+      ? "nizko"
+      : radon === "moderate" || radon === "medium"
+        ? "zmerno"
+        : radon === "high"
+          ? "visoko"
+          : (dm?.radonZone ?? "Nizko / ni podatka")
 
   const okoljskaIndex = buildIndexResult(
     "okoljska_varnost",
@@ -913,7 +935,7 @@ export function computeWaveBCompositeIndices(
       {
         key: "radon_zone",
         labelSl: "Radonsko tveganje",
-        rawValue: dm?.radonZone ?? "Nizka / ni podatka",
+        rawValue: radonDisplaySl,
         weightPts: 10,
         earnedPts: 10 - radonDed,
         available: dm?.radonZone !== null && dm?.radonZone !== undefined,
@@ -1066,10 +1088,14 @@ export function computeRemainingBuildableHeadroom(opts: {
 
   const existingFootprintM2 = round2(Math.max(0, opts.existingFootprintM2 ?? 0))
   const existingGfaM2 = round2(Math.max(0, opts.existingGfaM2 ?? 0))
+  const maxAllowedFootprintM2 =
+    fzMax !== null
+      ? Math.min(opts.areaOfficialM2, opts.areaOfficialM2 * fzMax)
+      : null
 
   const remainingFootprintM2 =
-    fzMax !== null
-      ? round2(Math.max(0, opts.areaOfficialM2 * fzMax - existingFootprintM2))
+    maxAllowedFootprintM2 !== null
+      ? round2(Math.max(0, maxAllowedFootprintM2 - existingFootprintM2))
       : null
   const remainingGfaM2 =
     fiMax !== null

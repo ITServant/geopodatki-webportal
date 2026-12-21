@@ -155,9 +155,10 @@ describe("S59 PDF v4 Polish & White-Label Branding", () => {
     const res = await buildReportPdfV4(makeBaseInput())
     expect(res.pageCount).toBeGreaterThanOrEqual(6)
 
-    for (let p = 1; p <= res.pageCount; p++) {
+    const bodyPages = res.pageCount - 2
+    for (let p = 1; p <= bodyPages; p++) {
       expect(res.extractedText).toContain(
-        `Stran ${String(p)} od ${String(res.pageCount)}`
+        `Stran ${String(p)} od ${String(bodyPages)}`
       )
     }
 

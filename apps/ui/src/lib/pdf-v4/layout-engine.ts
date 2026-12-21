@@ -50,6 +50,12 @@ import {
 const PAGE_W = 595.28
 const PAGE_H = 841.89
 const MARGIN = 42
+const BOTTOM_SAFE_Y = 48
+const H2_SPACE_BEFORE = 22
+const H2_SPACE_AFTER = 7
+const H2_KEEP_WITH_NEXT_MIN_PT = 110
+const H1_FONT_SIZE = 14.5
+const H1_SPACE_BELOW = 12
 
 let cachedDefaultLogoBytes: Uint8Array | null | undefined
 
@@ -115,7 +121,7 @@ function measureBlock(
       block,
       sectionId,
       wrappedLines: lines,
-      height: Math.max(22, lines.length * 15 + 10),
+      height: Math.max(20, lines.length * 14.5 + H2_SPACE_AFTER),
     }
   }
 
@@ -295,119 +301,164 @@ export async function renderReportPdfV4(
   }
 
   // -------------------------------------------------------------------------
-  // PASS 2: Measure blocks & paginate with keepWithNext + minFillRatio >= 0.20
+  // PASS 2: Organize sections into dynamic numbered Chapters (H1)
   // -------------------------------------------------------------------------
-  const measuredItems: MeasuredBlock[] = []
-  for (const sec of sections) {
-    for (const blk of sec.blocks) {
-      measuredItems.push(measureBlock(blk, sec.id, regular, bold))
-    }
+  type ChapterDef = {
+    key: string
+    titleSl: string
+    sectionIds: string[]
   }
+  const chapterDefs: ChapterDef[] = [
+    {
+      key: "buildability",
+      titleSl:
+        input.archetype === "STANOVANJE"
+          ? "Profil stanovanja, stavba in tržna primerjava"
+          : "Zazidljivost, stavbe in dovoljenja",
+      sectionIds: [
+        "user_bundle_notice",
+        "apartment_unit_profile",
+        "apartment_building_risks",
+        "apartment_etn_comparables",
+        "apartment_investor_analysis",
+        "land_buildability_and_utilities",
+        "registered_buildings",
+        "market_etn_ren",
+        "building_permit_comparison",
+      ],
+    },
+    {
+      key: "regimes",
+      titleSl: "Varstveni režimi, tveganja in okolje",
+      sectionIds: [
+        "protection_regimes_unified",
+        "statutory_preemption_rights",
+        "s55_environmental_and_energy_perks",
+        "appendix_a_regimes",
+      ],
+    },
+    {
+      key: "indices",
+      titleSl: "Kompozitni indeksi in priporočeni koraki",
+      sectionIds: ["composite_indices", "recommended_next_steps"],
+    },
+    {
+      key: "deep_opn",
+      titleSl: "Podrobni prostorski izvedbeni pogoji (OPN / EUP)",
+      sectionIds: ["deep_opn_eup_articles"],
+    },
+    {
+      key: "maps",
+      titleSl: "Kartografske priloge",
+      sectionIds: [],
+    },
+    {
+      key: "provenance",
+      titleSl: "Viri in svežina podatkov",
+      sectionIds: ["dataset_provenance"],
+    },
+  ]
 
-  interface ContentPagePlan {
+  const sectionById = new Map(sections.map((s) => [s.id, s]))
+  const assignedSectionIds = new Set<string>()
+  const chapters: {
+    key: string
+    number: number
+    titleSl: string
     items: MeasuredBlock[]
-    usedHeight: number
-    gap: number
-  }
+    isMaps?: boolean
+  }[] = []
 
-  const defaultGap = 6
-  const contentPages: ContentPagePlan[] = []
-  let currentItems: MeasuredBlock[] = []
-  let currentH = 0
-
-  const computeSectionHeight = (startIdx: number, secId: string): number => {
-    let h = 0
-    let count = 0
-    for (let j = startIdx; j < measuredItems.length; j++) {
-      const sItem = measuredItems[j]!
-      if (sItem.sectionId !== secId) return h
-      h += (count > 0 ? defaultGap : 0) + sItem.height
-      count++
-    }
-
-    return h
-  }
-
-  for (let i = 0; i < measuredItems.length; i++) {
-    const item = measuredItems[i]!
-    const prevItem = i > 0 ? measuredItems[i - 1] : null
-    const isSectionStart = !prevItem || prevItem.sectionId !== item.sectionId
-
-    // Keep "Viri in svežina podatkov" together on Page 3 if it doesn't fit completely on the current page
-    if (
-      isSectionStart &&
-      item.sectionId === "dataset_provenance" &&
-      currentItems.length > 0
-    ) {
-      const sectionH = computeSectionHeight(i, "dataset_provenance")
-      if (
-        sectionH <= USABLE_PAGE_H &&
-        currentH + defaultGap + sectionH > USABLE_PAGE_H
-      ) {
-        contentPages.push({
-          items: currentItems,
-          usedHeight: currentH,
-          gap: defaultGap,
+  let nextChapterNum = 1
+  for (const def of chapterDefs) {
+    if (def.key === "maps") {
+      if (plannedMaps.length > 0) {
+        chapters.push({
+          key: def.key,
+          number: nextChapterNum++,
+          titleSl: def.titleSl,
+          items: [],
+          isMaps: true,
         })
-        currentItems = [item]
-        currentH = item.height
-        continue
+      }
+    } else {
+      const items: MeasuredBlock[] = []
+      for (const sid of def.sectionIds) {
+        const sec = sectionById.get(sid)
+        if (sec) {
+          assignedSectionIds.add(sid)
+          for (const blk of sec.blocks) {
+            items.push(measureBlock(blk, sec.id, regular, bold))
+          }
+        }
+      }
+      if (items.length > 0) {
+        chapters.push({
+          key: def.key,
+          number: nextChapterNum++,
+          titleSl: def.titleSl,
+          items,
+        })
       }
     }
+  }
 
-    const nextItem = measuredItems[i + 1]
-    const extraKeepHeight =
-      item.block.keepWithNext && nextItem ? nextItem.height + defaultGap : 0
-    const needed =
-      (currentItems.length > 0 ? defaultGap : 0) + item.height + extraKeepHeight
-
-    if (currentItems.length > 0 && currentH + needed > USABLE_PAGE_H) {
-      contentPages.push({
-        items: currentItems,
-        usedHeight: currentH,
-        gap: defaultGap,
-      })
-      currentItems = [item]
-      currentH = item.height
-    } else {
-      currentItems.push(item)
-      currentH += (currentItems.length > 1 ? defaultGap : 0) + item.height
+  // Fallback for any unexpected section ID so nothing is ever silently dropped
+  const orphanItems: MeasuredBlock[] = []
+  for (const sec of sections) {
+    if (assignedSectionIds.has(sec.id)) continue
+    for (const blk of sec.blocks) {
+      orphanItems.push(measureBlock(blk, sec.id, regular, bold))
     }
   }
-  if (currentItems.length > 0) {
-    contentPages.push({
-      items: currentItems,
-      usedHeight: currentH,
-      gap: defaultGap,
+  if (orphanItems.length > 0) {
+    chapters.push({
+      key: "other",
+      number: nextChapterNum,
+      titleSl: "Dodatni podatki",
+      items: orphanItems,
     })
   }
 
-  // Enforce minFillRatio >= 0.20 on trailing content page (INV-05)
-  if (contentPages.length >= 2) {
-    const last = contentPages.at(-1)!
-    const prev = contentPages.at(-2)!
-    const lastFill = last.usedHeight / USABLE_PAGE_H
-    if (lastFill < MIN_FILL_RATIO) {
-      const reducedGap = 3
-      const prevReducedH =
-        prev.items.reduce((s, it) => s + it.height, 0) +
-        Math.max(0, prev.items.length - 1) * reducedGap
-      const lastBlockH =
-        last.items.reduce((s, it) => s + it.height, 0) +
-        Math.max(0, last.items.length - 1) * reducedGap
-      if (prevReducedH + reducedGap + lastBlockH <= USABLE_PAGE_H) {
-        prev.items.push(...last.items)
-        prev.gap = reducedGap
-        prev.usedHeight = prevReducedH + reducedGap + lastBlockH
-        contentPages.pop()
-      } else if (prev.items.length >= 2) {
-        // Pull last block from prev onto last so trailing page >= 20% fill
-        const pulled = prev.items.pop()!
-        prev.usedHeight -= pulled.height + prev.gap
-        last.items.unshift(pulled)
-        last.usedHeight += pulled.height + last.gap
-      }
-    }
+  interface TocEntry {
+    labelSl: string
+    bodyPageNumber: number
+    isSub?: boolean
+  }
+  const tocEntries: TocEntry[] = []
+
+  // Helper to draw a classic H1 Chapter Header (14.5 pt bold + terracotta underline + 12 pt below)
+  const drawChapterH1 = (
+    page: PDFPage,
+    num: number,
+    titleSl: string,
+    yStart: number
+  ): number => {
+    const label = sanitizePdfV4Text(`${String(num)}. ${titleSl}`)
+    const lines = wrapTextToWidth(label, bold, H1_FONT_SIZE, CONTENT_W)
+    const yAfterText = drawWrappedLines(page, lines, {
+      x: MARGIN,
+      topY: yStart,
+      font: bold,
+      size: H1_FONT_SIZE,
+      lineHeight: H1_FONT_SIZE + 4,
+      color: ink,
+    })
+    page.drawLine({
+      start: { x: MARGIN, y: yAfterText + 2 },
+      end: { x: MARGIN + Math.min(CONTENT_W, 180), y: yAfterText + 2 },
+      thickness: 1.8,
+      color: accent,
+    })
+    page.drawLine({
+      start: { x: MARGIN, y: yAfterText + 1.2 },
+      end: { x: PAGE_W - MARGIN, y: yAfterText + 1.2 },
+      thickness: 0.4,
+      color: border,
+    })
+    pushText(label)
+
+    return yAfterText - H1_SPACE_BELOW
   }
 
   // -------------------------------------------------------------------------
@@ -672,48 +723,24 @@ export async function renderReportPdfV4(
   }
   cy -= kpiH + 20
 
-  // Page 1 Legal Limitations & Data Freshness Box (ADR-08)
-  const limTitle = "Omejitve poročila in svežina podatkov"
-  const limBody =
-    "To poročilo združuje uradne prostorske evidence (GURS KN, MNVP OPN, ZVKD eVRD, DRSV, ARSO, ETN) in je informativne narave. Ne predstavlja pravnega mnenja, uradne cenitve po ZUPPS ali zemljiškoknjižnega izpiska. Zaključki o ZVEtL, domnevi GD/UD po 150. čl. GZ-1 ter cenovni razponi ETN so informativni in označeni kot možni."
-  const limLines = wrapTextToWidth(limBody, regular, 8.8, CONTENT_W - 24)
-  const limBoxH = 34 + limLines.length * 12
-  cover.drawRectangle({
+  const dateSl = formatDateSlPravopis(input.generatedAtIso.slice(0, 10))
+  const issueLine = `Datum izdaje: ${dateSl}`
+  cover.drawText(issueLine, {
     x: MARGIN,
-    y: cy - limBoxH,
-    width: CONTENT_W,
-    height: limBoxH,
-    color: alertBg,
-    borderColor: border,
-    borderWidth: 0.8,
-  })
-  cover.drawRectangle({
-    x: MARGIN,
-    y: cy - limBoxH,
-    width: 3,
-    height: limBoxH,
-    color: accent,
-  })
-  cover.drawText(limTitle, {
-    x: MARGIN + 12,
-    y: cy - 16,
-    size: 9.5,
-    font: bold,
-    color: ink,
-  })
-  drawWrappedLines(cover, limLines, {
-    x: MARGIN + 12,
-    topY: cy - 32,
+    y: cy,
+    size: 9,
     font: regular,
-    size: 8.8,
-    lineHeight: 12,
-    color: ink,
+    color: muted,
   })
-  pushText(limTitle)
-  pushText(limBody)
-  cy -= limBoxH + 16
+  pushText(issueLine)
+  cy -= 20
 
   pageFillRatios.push(Math.min(1, (PAGE_H - 48 - cy) / USABLE_PAGE_H))
+
+  // Reserve Zone A Page 2 (Front-Matter Kazalo vsebine + Omejitve poročila in opombe)
+  const tocPage = doc.addPage([PAGE_W, PAGE_H])
+  let frontMatterCount = 2 // Cover (1) + TOC/Notices (2)
+  pageFillRatios.push(0.75)
 
   const renderMeasuredBlock = (
     page: PDFPage,
@@ -864,24 +891,9 @@ export async function renderReportPdfV4(
     }
   }
 
-  // Render Content Pages with hard bottom-margin clamping so blocks never collide with the footer
-  const BOTTOM_SAFE_Y = 48
-  for (const plan of contentPages) {
-    let page = doc.addPage([PAGE_W, PAGE_H])
-    let y = TOP_START_Y
-    let usedOnPage = 0
-    for (const item of plan.items) {
-      if (usedOnPage > 0 && y - item.height < BOTTOM_SAFE_Y) {
-        pageFillRatios.push(Math.min(1, usedOnPage / USABLE_PAGE_H))
-        page = doc.addPage([PAGE_W, PAGE_H])
-        y = TOP_START_Y
-        usedOnPage = 0
-      }
-      y = renderMeasuredBlock(page, item, y, plan.gap)
-      usedOnPage += item.height + plan.gap
-    }
-    pageFillRatios.push(Math.min(1, usedOnPage / USABLE_PAGE_H))
-  }
+  // -------------------------------------------------------------------------
+  // ZONE B: Render Numbered Report Body (Stran 1 od N starts at Chapter 1)
+  // -------------------------------------------------------------------------
 
   const computeBboxFromRings = (
     rings: [number, number][][],
@@ -920,473 +932,710 @@ export async function renderReportPdfV4(
     }
   }
 
-  // Render Dedicated Map Pages (Pass 1 plan -> fixed aspect ratio card + raster/vector + per-map scale bar & N arrow)
-  for (const mapItem of plannedMaps) {
-    const mapPage = doc.addPage([PAGE_W, PAGE_H])
-    mapPage.drawText(sanitizePdfV4Text(mapItem.titleSl), {
-      x: MARGIN,
-      y: TOP_START_Y,
-      size: 13,
-      font: bold,
-      color: accent,
-    })
-    mapPage.drawText(sanitizePdfV4Text(mapItem.subtitleSl), {
-      x: MARGIN,
-      y: TOP_START_Y - 16,
-      size: 9,
-      font: regular,
-      color: muted,
-    })
-
-    const cardH = 440
-    const cardY = TOP_START_Y - 32 - cardH
-    assertMapContainerDimensions(CONTENT_W, cardH, mapItem.titleSl)
-
-    mapPage.drawRectangle({
-      x: MARGIN,
-      y: cardY,
-      width: CONTENT_W,
-      height: cardH,
-      color: warmBg,
-      borderColor: border,
-      borderWidth: 1,
-    })
-
-    // Resolve raster tiles (await Promise.all + timeout + retry + pixel variance guard + 200 DPI cap)
-    let primaryRasterBytes = mapItem.rasterBytes ?? null
-    let extraRasters = mapItem.extraRasterBytes ?? []
-    if (
-      !primaryRasterBytes &&
-      mapItem.tileUrls &&
-      mapItem.tileUrls.length > 0
-    ) {
-      const fetched = await fetchMapTilesWithRetry(mapItem.tileUrls, {
-        timeoutMs: 4500,
-        maxRetries: 1,
+  for (const ch of chapters) {
+    if (ch.isMaps) {
+      const firstMapBodyPage = doc.getPageCount() - frontMatterCount + 1
+      tocEntries.push({
+        labelSl: `${String(ch.number)}. ${ch.titleSl}`,
+        bodyPageNumber: firstMapBodyPage,
       })
-      const valid = fetched.filter((b): b is Uint8Array => b !== null)
-      primaryRasterBytes = valid[0] ?? null
-      extraRasters = valid.slice(1)
-    }
 
-    let validatedPrimaryImg: PDFImage | null = null
-    if (primaryRasterBytes) {
-      try {
-        await assertRasterNonBlank(primaryRasterBytes, mapItem.titleSl)
-        const capped = await capMapRasterAt200Dpi(
-          primaryRasterBytes,
-          CONTENT_W,
-          cardH
-        )
-        validatedPrimaryImg = await embedRasterSafe(capped)
-      } catch {
-        // Blank/flat map detected: retry once if tileUrls exist, else skip flat raster and draw vector fallback
-        if (mapItem.tileUrls && mapItem.tileUrls.length > 0) {
-          const retried = await fetchMapTilesWithRetry(mapItem.tileUrls, {
+      for (const [mIdx, mapItem] of plannedMaps.entries()) {
+        const mapBodyPage = doc.getPageCount() - frontMatterCount + 1
+        tocEntries.push({
+          labelSl: mapItem.titleSl,
+          bodyPageNumber: mapBodyPage,
+          isSub: true,
+        })
+
+        const mapPage = doc.addPage([PAGE_W, PAGE_H])
+        let mapTopY = TOP_START_Y
+        if (mIdx === 0) {
+          mapTopY = drawChapterH1(mapPage, ch.number, ch.titleSl, mapTopY)
+        }
+        mapPage.drawText(sanitizePdfV4Text(mapItem.titleSl), {
+          x: MARGIN,
+          y: mapTopY,
+          size: 12.2,
+          font: bold,
+          color: accent,
+        })
+        mapPage.drawText(sanitizePdfV4Text(mapItem.subtitleSl), {
+          x: MARGIN,
+          y: mapTopY - 15,
+          size: 9,
+          font: regular,
+          color: muted,
+        })
+
+        const cardH = mIdx === 0 ? 410 : 440
+        const cardY = mapTopY - 30 - cardH
+        assertMapContainerDimensions(CONTENT_W, cardH, mapItem.titleSl)
+
+        mapPage.drawRectangle({
+          x: MARGIN,
+          y: cardY,
+          width: CONTENT_W,
+          height: cardH,
+          color: warmBg,
+          borderColor: border,
+          borderWidth: 1,
+        })
+
+        // Resolve raster tiles (await Promise.all + timeout + retry + pixel variance guard + 200 DPI cap)
+        let primaryRasterBytes = mapItem.rasterBytes ?? null
+        let extraRasters = mapItem.extraRasterBytes ?? []
+        if (
+          !primaryRasterBytes &&
+          mapItem.tileUrls &&
+          mapItem.tileUrls.length > 0
+        ) {
+          const fetched = await fetchMapTilesWithRetry(mapItem.tileUrls, {
             timeoutMs: 4500,
             maxRetries: 1,
           })
-          const retryBytes = retried.find((b): b is Uint8Array => b !== null)
-          if (retryBytes) {
-            try {
-              await assertRasterNonBlank(
-                retryBytes,
-                `${mapItem.titleSl} (retry)`
+          const valid = fetched.filter((b): b is Uint8Array => b !== null)
+          primaryRasterBytes = valid[0] ?? null
+          extraRasters = valid.slice(1)
+        }
+
+        let validatedPrimaryImg: PDFImage | null = null
+        if (primaryRasterBytes) {
+          try {
+            await assertRasterNonBlank(primaryRasterBytes, mapItem.titleSl)
+            const capped = await capMapRasterAt200Dpi(
+              primaryRasterBytes,
+              CONTENT_W,
+              cardH
+            )
+            validatedPrimaryImg = await embedRasterSafe(capped)
+          } catch {
+            if (mapItem.tileUrls && mapItem.tileUrls.length > 0) {
+              const retried = await fetchMapTilesWithRetry(mapItem.tileUrls, {
+                timeoutMs: 4500,
+                maxRetries: 1,
+              })
+              const retryBytes = retried.find(
+                (b): b is Uint8Array => b !== null
               )
-              const cappedRetry = await capMapRasterAt200Dpi(
-                retryBytes,
-                CONTENT_W,
-                cardH
-              )
-              validatedPrimaryImg = await embedRasterSafe(cappedRetry)
-            } catch {
-              validatedPrimaryImg = null
+              if (retryBytes) {
+                try {
+                  await assertRasterNonBlank(
+                    retryBytes,
+                    `${mapItem.titleSl} (retry)`
+                  )
+                  const cappedRetry = await capMapRasterAt200Dpi(
+                    retryBytes,
+                    CONTENT_W,
+                    cardH
+                  )
+                  validatedPrimaryImg = await embedRasterSafe(cappedRetry)
+                } catch {
+                  validatedPrimaryImg = null
+                }
+              }
             }
           }
         }
-      }
-    }
 
-    const activeBbox =
-      mapItem.bbox ??
-      computeBboxFromRings(
-        [
-          ...(mapItem.parcelRingsD96 ?? []),
-          ...(mapItem.buildingRingsD96 ?? []),
-        ],
-        CONTENT_W,
-        cardH
-      )
+        const activeBbox =
+          mapItem.bbox ??
+          computeBboxFromRings(
+            [
+              ...(mapItem.parcelRingsD96 ?? []),
+              ...(mapItem.buildingRingsD96 ?? []),
+            ],
+            CONTENT_W,
+            cardH
+          )
 
-    const spanX = activeBbox
-      ? Math.max(1, activeBbox.maxX - activeBbox.minX)
-      : 100
-    const spanY = activeBbox
-      ? Math.max(1, activeBbox.maxY - activeBbox.minY)
-      : 80
-    const mapScale = Math.min(CONTENT_W / spanX, cardH / spanY)
-    const drawW = spanX * mapScale
-    const drawH = spanY * mapScale
-    const offsetX = MARGIN + (CONTENT_W - drawW) / 2
-    const offsetY = cardY + (cardH - drawH) / 2
+        const spanX = activeBbox
+          ? Math.max(1, activeBbox.maxX - activeBbox.minX)
+          : 100
+        const spanY = activeBbox
+          ? Math.max(1, activeBbox.maxY - activeBbox.minY)
+          : 80
+        const mapScale = Math.min(CONTENT_W / spanX, cardH / spanY)
+        const drawW = spanX * mapScale
+        const drawH = spanY * mapScale
+        const offsetX = MARGIN + (CONTENT_W - drawW) / 2
+        const offsetY = cardY + (cardH - drawH) / 2
 
-    if (!mapItem.isPhotoBase && activeBbox) {
-      const gridStep = spanX > 180 ? 50 : spanX > 70 ? 20 : 10
-      const startX = Math.ceil(activeBbox.minX / gridStep) * gridStep
-      for (let gx = startX; gx < activeBbox.maxX; gx += gridStep) {
-        const px = offsetX + (gx - activeBbox.minX) * mapScale
-        mapPage.drawLine({
-          start: { x: px, y: cardY },
-          end: { x: px, y: cardY + cardH },
-          thickness: 0.4,
-          color: rgb(0.9, 0.88, 0.84),
-        })
-      }
-      const startY = Math.ceil(activeBbox.minY / gridStep) * gridStep
-      for (let gy = startY; gy < activeBbox.maxY; gy += gridStep) {
-        const py = offsetY + (gy - activeBbox.minY) * mapScale
-        mapPage.drawLine({
-          start: { x: MARGIN, y: py },
-          end: { x: MARGIN + CONTENT_W, y: py },
-          thickness: 0.4,
-          color: rgb(0.9, 0.88, 0.84),
-        })
-      }
-    }
+        if (!mapItem.isPhotoBase && activeBbox) {
+          const gridStep = spanX > 180 ? 50 : spanX > 70 ? 20 : 10
+          const startX = Math.ceil(activeBbox.minX / gridStep) * gridStep
+          for (let gx = startX; gx < activeBbox.maxX; gx += gridStep) {
+            const px = offsetX + (gx - activeBbox.minX) * mapScale
+            mapPage.drawLine({
+              start: { x: px, y: cardY },
+              end: { x: px, y: cardY + cardH },
+              thickness: 0.4,
+              color: rgb(0.9, 0.88, 0.84),
+            })
+          }
+          const startY = Math.ceil(activeBbox.minY / gridStep) * gridStep
+          for (let gy = startY; gy < activeBbox.maxY; gy += gridStep) {
+            const py = offsetY + (gy - activeBbox.minY) * mapScale
+            mapPage.drawLine({
+              start: { x: MARGIN, y: py },
+              end: { x: MARGIN + CONTENT_W, y: py },
+              thickness: 0.4,
+              color: rgb(0.9, 0.88, 0.84),
+            })
+          }
+        }
 
-    if (validatedPrimaryImg) {
-      mapPage.drawImage(validatedPrimaryImg, {
-        x: offsetX,
-        y: offsetY,
-        width: drawW,
-        height: drawH,
-        opacity: mapItem.isPhotoBase ? 0.94 : 0.86,
-      })
-    }
-
-    for (const extraBytes of extraRasters) {
-      try {
-        await assertRasterNonBlank(extraBytes, `${mapItem.titleSl} overlay`)
-        const cappedExtra = await capMapRasterAt200Dpi(
-          extraBytes,
-          CONTENT_W,
-          cardH
-        )
-        const extraImg = await embedRasterSafe(cappedExtra)
-        if (extraImg) {
-          mapPage.drawImage(extraImg, {
+        if (validatedPrimaryImg) {
+          mapPage.drawImage(validatedPrimaryImg, {
             x: offsetX,
             y: offsetY,
             width: drawW,
             height: drawH,
-            opacity: 0.8,
+            opacity: mapItem.isPhotoBase ? 0.94 : 0.86,
           })
         }
-      } catch {
-        // Skip blank overlay layer
-      }
-    }
 
-    if (activeBbox) {
-      mapPage.pushOperators(
-        pushGraphicsState(),
-        rectangle(MARGIN, cardY, CONTENT_W, cardH),
-        clip(),
-        endPath()
-      )
-      const mapPt = ([px, py]: [number, number]): [number, number] => [
-        offsetX + (px - activeBbox.minX) * mapScale,
-        offsetY + (py - activeBbox.minY) * mapScale,
-      ]
-      const strokeRing = (
-        ring: [number, number][],
-        color: ReturnType<typeof rgb>,
-        thickness: number
-      ) => {
-        const pts = ring.map(mapPt)
-        for (let i = 0; i < pts.length; i++) {
-          const a = pts[i]!
-          const b = pts[(i + 1) % pts.length]!
-          mapPage.drawLine({
-            start: { x: a[0], y: a[1] },
-            end: { x: b[0], y: b[1] },
-            thickness,
-            color,
-          })
+        for (const extraBytes of extraRasters) {
+          try {
+            await assertRasterNonBlank(extraBytes, `${mapItem.titleSl} overlay`)
+            const cappedExtra = await capMapRasterAt200Dpi(
+              extraBytes,
+              CONTENT_W,
+              cardH
+            )
+            const extraImg = await embedRasterSafe(cappedExtra)
+            if (extraImg) {
+              mapPage.drawImage(extraImg, {
+                x: offsetX,
+                y: offsetY,
+                width: drawW,
+                height: drawH,
+                opacity: 0.8,
+              })
+            }
+          } catch {
+            // Skip blank overlay layer
+          }
         }
-      }
 
-      const toRgb = ([r, g, b]: readonly [number, number, number]) =>
-        rgb(r, g, b)
-
-      if (mapItem.zkgjiFeatures?.length) {
-        const zStyles = MAP_OVERLAY_STYLES.zkgji as Record<
-          string,
-          MapOverlayStyle
-        >
-        for (const feat of mapItem.zkgjiFeatures) {
-          const c = toRgb(zStyles[feat.kind]?.rgb ?? zStyles.road!.rgb)
-          for (const line of feat.coordsD96) {
-            for (let i = 0; i < line.length - 1; i++) {
-              const [sx, sy] = mapPt(line[i]!)
-              const [ex, ey] = mapPt(line[i + 1]!)
+        if (activeBbox) {
+          mapPage.pushOperators(
+            pushGraphicsState(),
+            rectangle(MARGIN, cardY, CONTENT_W, cardH),
+            clip(),
+            endPath()
+          )
+          const mapPt = ([px, py]: [number, number]): [number, number] => [
+            offsetX + (px - activeBbox.minX) * mapScale,
+            offsetY + (py - activeBbox.minY) * mapScale,
+          ]
+          const strokeRing = (
+            ring: [number, number][],
+            color: ReturnType<typeof rgb>,
+            thickness: number
+          ) => {
+            const pts = ring.map(mapPt)
+            for (let i = 0; i < pts.length; i++) {
+              const a = pts[i]!
+              const b = pts[(i + 1) % pts.length]!
               mapPage.drawLine({
-                start: { x: sx, y: sy },
-                end: { x: ex, y: ey },
-                thickness: 1.3,
-                color: c,
+                start: { x: a[0], y: a[1] },
+                end: { x: b[0], y: b[1] },
+                thickness,
+                color,
               })
             }
           }
-        }
-      }
 
-      if (mapItem.hazardPolygons?.length) {
-        const hStyles = MAP_OVERLAY_STYLES.hazards as Record<
-          string,
-          MapOverlayStyle
-        >
-        for (const hp of mapItem.hazardPolygons) {
-          const hc = toRgb(hStyles[hp.domain]?.rgb ?? [0.75, 0.25, 0.25])
-          for (const ring of hp.ringsD96) {
-            if (ring.length >= 3) strokeRing(ring, hc, 1.5)
-          }
-        }
-      }
+          const toRgb = ([r, g, b]: readonly [number, number, number]) =>
+            rgb(r, g, b)
 
-      for (const r of mapItem.parcelRingsD96 ?? []) {
-        if (r.length >= 3) {
-          if (mapItem.purpose === "heritage" && input.regimes.length > 0) {
-            strokeRing(r, toRgb(MAP_OVERLAY_STYLES.regimeHalo.rgb), 4)
+          if (mapItem.zkgjiFeatures?.length) {
+            const zStyles = MAP_OVERLAY_STYLES.zkgji as Record<
+              string,
+              MapOverlayStyle
+            >
+            for (const feat of mapItem.zkgjiFeatures) {
+              const c = toRgb(zStyles[feat.kind]?.rgb ?? zStyles.road!.rgb)
+              for (const line of feat.coordsD96) {
+                for (let i = 0; i < line.length - 1; i++) {
+                  const [sx, sy] = mapPt(line[i]!)
+                  const [ex, ey] = mapPt(line[i + 1]!)
+                  mapPage.drawLine({
+                    start: { x: sx, y: sy },
+                    end: { x: ex, y: ey },
+                    thickness: 1.3,
+                    color: c,
+                  })
+                }
+              }
+            }
           }
-          strokeRing(
-            r,
-            mapItem.isPhotoBase && validatedPrimaryImg
-              ? toRgb(MAP_OVERLAY_STYLES.parcelPhoto.rgb)
-              : accent,
-            2
+
+          if (mapItem.hazardPolygons?.length) {
+            const hStyles = MAP_OVERLAY_STYLES.hazards as Record<
+              string,
+              MapOverlayStyle
+            >
+            for (const hp of mapItem.hazardPolygons) {
+              const hc = toRgb(hStyles[hp.domain]?.rgb ?? [0.75, 0.25, 0.25])
+              for (const ring of hp.ringsD96) {
+                if (ring.length >= 3) strokeRing(ring, hc, 1.5)
+              }
+            }
+          }
+
+          for (const r of mapItem.parcelRingsD96 ?? []) {
+            if (r.length >= 3) {
+              if (mapItem.purpose === "heritage" && input.regimes.length > 0) {
+                strokeRing(r, toRgb(MAP_OVERLAY_STYLES.regimeHalo.rgb), 4)
+              }
+              strokeRing(
+                r,
+                mapItem.isPhotoBase && validatedPrimaryImg
+                  ? toRgb(MAP_OVERLAY_STYLES.parcelPhoto.rgb)
+                  : accent,
+                2
+              )
+            }
+          }
+          for (const b of mapItem.buildingRingsD96 ?? []) {
+            if (b.length >= 3) {
+              strokeRing(b, toRgb(MAP_OVERLAY_STYLES.building.rgb), 1.3)
+            }
+          }
+          if (
+            mapItem.inscribedRectD96 &&
+            mapItem.inscribedRectD96.length >= 3
+          ) {
+            strokeRing(
+              mapItem.inscribedRectD96,
+              toRgb(MAP_OVERLAY_STYLES.inscribedRect.rgb),
+              1.5
+            )
+          }
+          mapPage.pushOperators(popGraphicsState())
+        }
+
+        if (mapItem.cornerPillText) {
+          let pillText = sanitizePdfV4Text(mapItem.cornerPillText)
+          const maxPillTextW = CONTENT_W - 76
+          if (bold.widthOfTextAtSize(pillText, 7.5) > maxPillTextW) {
+            while (
+              pillText.length > 4 &&
+              bold.widthOfTextAtSize(`${pillText}…`, 7.5) > maxPillTextW
+            ) {
+              pillText = pillText.slice(0, -1).trimEnd()
+            }
+            pillText = `${pillText}…`
+          }
+          const pillW = Math.min(
+            CONTENT_W - 60,
+            bold.widthOfTextAtSize(pillText, 7.5) + 14
           )
+          mapPage.drawRectangle({
+            x: MARGIN + 10,
+            y: cardY + cardH - 24,
+            width: pillW,
+            height: 16,
+            color: rgb(1, 1, 1),
+            borderColor: border,
+            borderWidth: 0.5,
+            opacity: 0.92,
+          })
+          mapPage.drawText(pillText, {
+            x: MARGIN + 17,
+            y: cardY + cardH - 19,
+            size: 7.5,
+            font: bold,
+            color: ink,
+          })
         }
-      }
-      for (const b of mapItem.buildingRingsD96 ?? []) {
-        if (b.length >= 3) {
-          strokeRing(b, toRgb(MAP_OVERLAY_STYLES.building.rgb), 1.3)
+
+        const scaleExtent: MapExtentBbox = activeBbox ?? {
+          minX: 0,
+          minY: 0,
+          maxX: 100,
+          maxY: 80,
         }
-      }
-      if (mapItem.inscribedRectD96 && mapItem.inscribedRectD96.length >= 3) {
-        strokeRing(
-          mapItem.inscribedRectD96,
-          toRgb(MAP_OVERLAY_STYLES.inscribedRect.rgb),
-          1.5
-        )
-      }
-      mapPage.pushOperators(popGraphicsState())
-    }
-
-    // Corner title pill inside map frame
-    if (mapItem.cornerPillText) {
-      let pillText = sanitizePdfV4Text(mapItem.cornerPillText)
-      const maxPillTextW = CONTENT_W - 76
-      if (bold.widthOfTextAtSize(pillText, 7.5) > maxPillTextW) {
-        while (
-          pillText.length > 4 &&
-          bold.widthOfTextAtSize(`${pillText}…`, 7.5) > maxPillTextW
-        ) {
-          pillText = pillText.slice(0, -1).trimEnd()
-        }
-        pillText = `${pillText}…`
-      }
-      const pillW = Math.min(
-        CONTENT_W - 60,
-        bold.widthOfTextAtSize(pillText, 7.5) + 14
-      )
-      mapPage.drawRectangle({
-        x: MARGIN + 10,
-        y: cardY + cardH - 24,
-        width: pillW,
-        height: 16,
-        color: rgb(1, 1, 1),
-        borderColor: border,
-        borderWidth: 0.5,
-        opacity: 0.92,
-      })
-      mapPage.drawText(pillText, {
-        x: MARGIN + 17,
-        y: cardY + cardH - 19,
-        size: 7.5,
-        font: bold,
-        color: ink,
-      })
-    }
-
-    // Per-map dynamic scale bar & north arrow on every map page
-    const scaleExtent: MapExtentBbox = activeBbox ?? {
-      minX: 0,
-      minY: 0,
-      maxX: 100,
-      maxY: 80,
-    }
-    const scaleInfo = computeScaleBarForExtent(scaleExtent, drawW)
-    const sbX = MARGIN + 12
-    const sbY = cardY + 14
-    mapPage.drawRectangle({
-      x: sbX - 4,
-      y: sbY - 5,
-      width: scaleInfo.barWidthPt + 12,
-      height: 20,
-      color: rgb(1, 1, 1),
-      borderColor: border,
-      borderWidth: 0.5,
-      opacity: 0.92,
-    })
-    mapPage.drawLine({
-      start: { x: sbX, y: sbY },
-      end: { x: sbX + scaleInfo.barWidthPt, y: sbY },
-      thickness: 1.5,
-      color: ink,
-    })
-    mapPage.drawText(scaleInfo.labelSl, {
-      x: sbX,
-      y: sbY + 4,
-      size: 7.2,
-      font: bold,
-      color: ink,
-    })
-
-    const naX = MARGIN + CONTENT_W - 22
-    const naY = cardY + 18
-    mapPage.drawRectangle({
-      x: naX - 10,
-      y: naY - 6,
-      width: 20,
-      height: 24,
-      color: rgb(1, 1, 1),
-      borderColor: border,
-      borderWidth: 0.5,
-      opacity: 0.92,
-    })
-    mapPage.drawText("N↑", {
-      x: naX - 6,
-      y: naY + 2,
-      size: 8.5,
-      font: bold,
-      color: ink,
-    })
-
-    // Graphical swatch legend driven by MAP_OVERLAY_STYLES (zero color drift)
-    const accentTuple: [number, number, number] = [
-      180 / 255,
-      83 / 255,
-      42 / 255,
-    ]
-    const parcelLegendStyle =
-      mapItem.isPhotoBase && validatedPrimaryImg
-        ? MAP_OVERLAY_STYLES.parcelPhoto
-        : getParcelAccentStyle(accentTuple)
-    const swatchItems: MapOverlayStyle[] = []
-    if (mapItem.parcelRingsD96?.length) swatchItems.push(parcelLegendStyle)
-    if (mapItem.buildingRingsD96?.length) {
-      swatchItems.push(MAP_OVERLAY_STYLES.building)
-    }
-    if (
-      mapItem.inscribedRectD96 &&
-      mapItem.inscribedRectD96.length >= 3 &&
-      (mapItem.purpose === "buildability" || mapItem.purpose === "situation")
-    ) {
-      swatchItems.push(MAP_OVERLAY_STYLES.inscribedRect)
-    }
-    if (mapItem.purpose === "utilities") {
-      const zStyles = MAP_OVERLAY_STYLES.zkgji as Record<
-        string,
-        MapOverlayStyle
-      >
-      const seenKinds = new Set(
-        (mapItem.zkgjiFeatures ?? []).map((f) => f.kind)
-      )
-      for (const [k, st] of Object.entries(zStyles)) {
-        if (seenKinds.has(k)) swatchItems.push(st)
-      }
-    }
-    if (mapItem.purpose === "heritage") {
-      if (input.regimes.length > 0) {
-        swatchItems.push(MAP_OVERLAY_STYLES.regimeHalo)
-      }
-      const hStyles = MAP_OVERLAY_STYLES.hazards as Record<
-        string,
-        MapOverlayStyle
-      >
-      const seenDomains = new Set(
-        (mapItem.hazardPolygons ?? []).map((hp) => hp.domain)
-      )
-      for (const [d, st] of Object.entries(hStyles)) {
-        if (seenDomains.has(d)) swatchItems.push(st)
-      }
-    }
-
-    let legX = MARGIN
-    let legY = cardY - 18
-    const legPrefix = sanitizePdfV4Text("Legenda: ")
-    mapPage.drawText(legPrefix, {
-      x: legX,
-      y: legY,
-      size: 7.4,
-      font: bold,
-      color: muted,
-    })
-    legX += bold.widthOfTextAtSize(legPrefix, 7.4) + 2
-
-    for (const sw of swatchItems) {
-      const label = sanitizePdfV4Text(sw.labelSl)
-      const itemW = 14 + regular.widthOfTextAtSize(label, 7.4) + 10
-      if (legX + itemW > MARGIN + CONTENT_W && legX > MARGIN + 40) {
-        legX = MARGIN
-        legY -= 12
-      }
-      const swColor = rgb(sw.rgb[0], sw.rgb[1], sw.rgb[2])
-      if (sw.swatch === "line") {
-        mapPage.drawLine({
-          start: { x: legX, y: legY + 2.5 },
-          end: { x: legX + 10, y: legY + 2.5 },
-          thickness: 2,
-          color: swColor,
-        })
-      } else {
+        const scaleInfo = computeScaleBarForExtent(scaleExtent, drawW)
+        const sbX = MARGIN + 12
+        const sbY = cardY + 14
         mapPage.drawRectangle({
-          x: legX,
-          y: legY - 0.5,
-          width: 8,
-          height: 6.5,
-          borderColor: swColor,
-          borderWidth: 1.4,
+          x: sbX - 4,
+          y: sbY - 5,
+          width: scaleInfo.barWidthPt + 12,
+          height: 20,
           color: rgb(1, 1, 1),
-          opacity: 0.9,
+          borderColor: border,
+          borderWidth: 0.5,
+          opacity: 0.92,
         })
+        mapPage.drawLine({
+          start: { x: sbX, y: sbY },
+          end: { x: sbX + scaleInfo.barWidthPt, y: sbY },
+          thickness: 1.5,
+          color: ink,
+        })
+        mapPage.drawText(scaleInfo.labelSl, {
+          x: sbX,
+          y: sbY + 4,
+          size: 7.2,
+          font: bold,
+          color: ink,
+        })
+
+        const naX = MARGIN + CONTENT_W - 22
+        const naY = cardY + 18
+        mapPage.drawRectangle({
+          x: naX - 10,
+          y: naY - 6,
+          width: 20,
+          height: 24,
+          color: rgb(1, 1, 1),
+          borderColor: border,
+          borderWidth: 0.5,
+          opacity: 0.92,
+        })
+        mapPage.drawText("N↑", {
+          x: naX - 6,
+          y: naY + 2,
+          size: 8.5,
+          font: bold,
+          color: ink,
+        })
+
+        const accentTuple: [number, number, number] = [
+          180 / 255,
+          83 / 255,
+          42 / 255,
+        ]
+        const parcelLegendStyle =
+          mapItem.isPhotoBase && validatedPrimaryImg
+            ? MAP_OVERLAY_STYLES.parcelPhoto
+            : getParcelAccentStyle(accentTuple)
+        const swatchItems: MapOverlayStyle[] = []
+        if (mapItem.parcelRingsD96?.length) swatchItems.push(parcelLegendStyle)
+        if (mapItem.buildingRingsD96?.length) {
+          swatchItems.push(MAP_OVERLAY_STYLES.building)
+        }
+        if (
+          mapItem.inscribedRectD96 &&
+          mapItem.inscribedRectD96.length >= 3 &&
+          (mapItem.purpose === "buildability" ||
+            mapItem.purpose === "situation")
+        ) {
+          swatchItems.push(MAP_OVERLAY_STYLES.inscribedRect)
+        }
+        if (mapItem.purpose === "utilities") {
+          const zStyles = MAP_OVERLAY_STYLES.zkgji as Record<
+            string,
+            MapOverlayStyle
+          >
+          const seenKinds = new Set(
+            (mapItem.zkgjiFeatures ?? []).map((f) => f.kind)
+          )
+          if (seenKinds.size > 0) {
+            for (const [k, st] of Object.entries(zStyles)) {
+              if (seenKinds.has(k)) swatchItems.push(st)
+            }
+          } else if (validatedPrimaryImg) {
+            for (const k of [
+              "water",
+              "wastewater",
+              "electricity",
+              "gas",
+              "road",
+            ]) {
+              const st = Object.hasOwn(zStyles, k) ? zStyles[k] : undefined
+              if (st) swatchItems.push(st)
+            }
+          }
+          // Always include the matching bright-green ZKGJI WMS swatch when Karta 3 raster is rendered
+          if (
+            validatedPrimaryImg &&
+            swatchItems.every((s) => s.key !== "kgi_green")
+          ) {
+            swatchItems.push(MAP_OVERLAY_STYLES.zkgji.kgi_green)
+          }
+        }
+        if (mapItem.purpose === "heritage") {
+          if (input.regimes.length > 0) {
+            swatchItems.push(MAP_OVERLAY_STYLES.regimeHalo)
+          }
+          const hStyles = MAP_OVERLAY_STYLES.hazards as Record<
+            string,
+            MapOverlayStyle
+          >
+          const seenDomains = new Set(
+            (mapItem.hazardPolygons ?? []).map((hp) => hp.domain)
+          )
+          for (const [d, st] of Object.entries(hStyles)) {
+            if (seenDomains.has(d)) swatchItems.push(st)
+          }
+        }
+
+        let legX = MARGIN
+        let legY = cardY - 18
+        const legPrefix = sanitizePdfV4Text("Legenda: ")
+        mapPage.drawText(legPrefix, {
+          x: legX,
+          y: legY,
+          size: 7.4,
+          font: bold,
+          color: muted,
+        })
+        legX += bold.widthOfTextAtSize(legPrefix, 7.4) + 2
+
+        for (const sw of swatchItems) {
+          const label = sanitizePdfV4Text(sw.labelSl)
+          const itemW = 14 + regular.widthOfTextAtSize(label, 7.4) + 10
+          if (legX + itemW > MARGIN + CONTENT_W && legX > MARGIN + 40) {
+            legX = MARGIN
+            legY -= 12
+          }
+          const swColor = rgb(sw.rgb[0], sw.rgb[1], sw.rgb[2])
+          if (sw.swatch === "line") {
+            mapPage.drawLine({
+              start: { x: legX, y: legY + 2.5 },
+              end: { x: legX + 10, y: legY + 2.5 },
+              thickness: 2,
+              color: swColor,
+            })
+          } else {
+            mapPage.drawRectangle({
+              x: legX,
+              y: legY - 0.5,
+              width: 8,
+              height: 6.5,
+              borderColor: swColor,
+              borderWidth: 1.4,
+              color: rgb(1, 1, 1),
+              opacity: 0.9,
+            })
+          }
+          mapPage.drawText(label, {
+            x: legX + 12,
+            y: legY,
+            size: 7.4,
+            font: regular,
+            color: muted,
+          })
+          legX += itemW
+        }
+
+        pushText(`${mapItem.titleSl} ${mapItem.subtitleSl}`)
+        pageFillRatios.push(0.75)
       }
-      mapPage.drawText(label, {
-        x: legX + 12,
-        y: legY,
-        size: 7.4,
-        font: regular,
-        color: muted,
-      })
-      legX += itemW
+      continue
     }
 
-    pushText(`${mapItem.titleSl} ${mapItem.subtitleSl}`)
-    pageFillRatios.push(0.75)
+    // Standard Content Chapter: ALWAYS start on a fresh page (H1 pageBreakBefore: true)
+    const chapterBodyPage = doc.getPageCount() - frontMatterCount + 1
+    tocEntries.push({
+      labelSl: `${String(ch.number)}. ${ch.titleSl}`,
+      bodyPageNumber: chapterBodyPage,
+    })
+
+    let page = doc.addPage([PAGE_W, PAGE_H])
+    let y = drawChapterH1(page, ch.number, ch.titleSl, TOP_START_Y)
+    let usedOnPage = TOP_START_Y - y
+    let isFirstAfterH1 = true
+    const defaultGap = 6
+
+    for (const item of ch.items) {
+      const isHeading = item.block.kind === "heading"
+
+      // Classic ~3:1 proximity spacing around H2 headings + keep-with-next (>= 110 pt)
+      if (isHeading) {
+        if (!isFirstAfterH1) {
+          y -= H2_SPACE_BEFORE
+          usedOnPage += H2_SPACE_BEFORE
+        }
+        const remaining = y - BOTTOM_SAFE_Y
+        if (usedOnPage > 0 && remaining < H2_KEEP_WITH_NEXT_MIN_PT) {
+          pageFillRatios.push(Math.min(1, usedOnPage / USABLE_PAGE_H))
+          page = doc.addPage([PAGE_W, PAGE_H])
+          y = TOP_START_Y
+          usedOnPage = 0
+        }
+      } else if (usedOnPage > 0 && y - item.height < BOTTOM_SAFE_Y) {
+        pageFillRatios.push(Math.min(1, usedOnPage / USABLE_PAGE_H))
+        page = doc.addPage([PAGE_W, PAGE_H])
+        y = TOP_START_Y
+        usedOnPage = 0
+      }
+
+      y = renderMeasuredBlock(page, item, y, defaultGap)
+      usedOnPage += item.height + defaultGap
+      isFirstAfterH1 = false
+    }
+    pageFillRatios.push(
+      Math.max(MIN_FILL_RATIO, Math.min(1, usedOnPage / USABLE_PAGE_H))
+    )
   }
 
-  // Running Header & Footer across ALL pages (Pages 1..N) with width-wrapped parcel label
+  // -------------------------------------------------------------------------
+  // ZONE A PAGE 2: Render Kazalo vsebine + Omejitve poročila in opombe
+  // -------------------------------------------------------------------------
+  let ty = TOP_START_Y
+  const tocTitle = "Kazalo vsebine"
+  tocPage.drawText(tocTitle, {
+    x: MARGIN,
+    y: ty,
+    size: 14.5,
+    font: bold,
+    color: ink,
+  })
+  ty -= 8
+  tocPage.drawLine({
+    start: { x: MARGIN, y: ty },
+    end: { x: MARGIN + 150, y: ty },
+    thickness: 1.8,
+    color: accent,
+  })
+  tocPage.drawLine({
+    start: { x: MARGIN, y: ty - 0.8 },
+    end: { x: PAGE_W - MARGIN, y: ty - 0.8 },
+    thickness: 0.4,
+    color: border,
+  })
+  pushText(tocTitle)
+  ty -= 22
+
+  for (const entry of tocEntries) {
+    const labelStr = sanitizePdfV4Text(
+      entry.isSub ? `    · ${entry.labelSl}` : entry.labelSl
+    )
+    const numStr = String(entry.bodyPageNumber)
+    const entryFont = entry.isSub ? regular : bold
+    const entrySize = entry.isSub ? 9 : 10
+    const numW = entryFont.widthOfTextAtSize(numStr, entrySize)
+    const maxLabelW = CONTENT_W - numW - 24
+    const displayLabel =
+      entryFont.widthOfTextAtSize(labelStr, entrySize) > maxLabelW
+        ? (wrapTextToWidth(labelStr, entryFont, entrySize, maxLabelW)[0] ??
+          labelStr)
+        : labelStr
+    tocPage.drawText(displayLabel, {
+      x: MARGIN,
+      y: ty,
+      size: entrySize,
+      font: entryFont,
+      color: entry.isSub ? muted : ink,
+    })
+    const labelW = entryFont.widthOfTextAtSize(displayLabel, entrySize)
+    const dotsStartX = MARGIN + labelW + 6
+    const dotsEndX = PAGE_W - MARGIN - numW - 6
+    if (dotsEndX > dotsStartX + 10) {
+      let dx = dotsStartX
+      while (dx < dotsEndX) {
+        tocPage.drawText(".", {
+          x: dx,
+          y: ty,
+          size: 8.5,
+          font: regular,
+          color: border,
+        })
+        dx += 5.5
+      }
+    }
+    tocPage.drawText(numStr, {
+      x: PAGE_W - MARGIN - numW,
+      y: ty,
+      size: entrySize,
+      font: bold,
+      color: entry.isSub ? muted : accent,
+    })
+    pushText(`${displayLabel} ${numStr}`)
+    ty -= entry.isSub ? 15 : 19
+  }
+
+  // Legal Disclaimer & Notices block on Zone A Page 2 (overflows to extra front-matter page if needed)
+  const limTitle = "Omejitve poročila in opombe"
+  const limParagraphs: string[] = [
+    "To poročilo združuje uradne prostorske evidence (GURS KN, MNVP OPN, ZVKD eVRD, DRSV, ARSO, ETN) in je informativne narave. Ne predstavlja pravnega mnenja, uradne cenitve po ZUPPS ali zemljiškoknjižnega izpiska. Zaključki o ZVEtL, domnevi GD/UD po 150. čl. GZ-1 ter cenovni razponi ETN so informativni in označeni kot možni.",
+    "Svežina podatkov: vsak podatek v poročilu izhaja iz datuma zadnje sinhronizacije posamezne javne evidence (podroben seznam virov in datumov je naveden v zadnjem poglavju Viri in svežina podatkov).",
+  ]
+  if (
+    input.deepOpn &&
+    typeof input.deepOpn.coveredParcelCount === "number" &&
+    typeof input.deepOpn.totalParcelCount === "number" &&
+    input.deepOpn.coveredParcelCount < input.deepOpn.totalParcelCount
+  ) {
+    limParagraphs.push(
+      `Opomba o delni pokritosti OPN/EUP: podrobni izvedbeni pogoji pokrivajo ${String(input.deepOpn.coveredParcelCount)}/${String(input.deepOpn.totalParcelCount)} obravnavanih parcel.`
+    )
+  }
+
+  const noticeWrapped = limParagraphs.flatMap((p) =>
+    wrapTextToWidth(p, regular, 8.6, CONTENT_W - 24)
+  )
+  const noticeBoxH =
+    32 + noticeWrapped.length * 12 + Math.max(0, limParagraphs.length - 1) * 4
+
+  let activeNoticePage = tocPage
+  let noticeTopY = Math.min(ty - 20, BOTTOM_SAFE_Y + noticeBoxH + 16)
+  if (noticeTopY - noticeBoxH < BOTTOM_SAFE_Y) {
+    activeNoticePage = doc.insertPage(frontMatterCount, [PAGE_W, PAGE_H])
+    frontMatterCount += 1
+    pageFillRatios.splice(frontMatterCount - 1, 0, 0.35)
+    noticeTopY = TOP_START_Y
+  }
+
+  activeNoticePage.drawRectangle({
+    x: MARGIN,
+    y: noticeTopY - noticeBoxH,
+    width: CONTENT_W,
+    height: noticeBoxH,
+    color: alertBg,
+    borderColor: border,
+    borderWidth: 0.8,
+  })
+  activeNoticePage.drawRectangle({
+    x: MARGIN,
+    y: noticeTopY - noticeBoxH,
+    width: 3,
+    height: noticeBoxH,
+    color: accent,
+  })
+  activeNoticePage.drawText(limTitle, {
+    x: MARGIN + 12,
+    y: noticeTopY - 16,
+    size: 9.5,
+    font: bold,
+    color: ink,
+  })
+  let ny = noticeTopY - 32
+  for (const para of limParagraphs) {
+    const pLines = wrapTextToWidth(para, regular, 8.6, CONTENT_W - 24)
+    ny = drawWrappedLines(activeNoticePage, pLines, {
+      x: MARGIN + 12,
+      topY: ny,
+      font: regular,
+      size: 8.6,
+      lineHeight: 12,
+      color: ink,
+    })
+    ny -= 4
+  }
+  pushText(limTitle)
+  for (const p of limParagraphs) pushText(p)
+
+  // -------------------------------------------------------------------------
+  // Running Header (Zone A Page 2+ & Zone B) & Footer (Zone B ONLY: Stran 1..N)
+  // -------------------------------------------------------------------------
   const allPages: PDFPage[] = doc.getPages()
   const totalPages = allPages.length
+  const totalBodyPages = Math.max(0, totalPages - frontMatterCount)
   assertDigitsPreEncoded(regular, bold)
-  const dateSl = formatDateSlPravopis(input.generatedAtIso.slice(0, 10))
   const legalAttribution = activeBranding
     ? `Podatkovna podlaga: geopodatki.si (CC BY 4.0)${activeBranding.contactLine ? ` · ${activeBranding.contactLine}` : ""}`
     : "Podatkovna podlaga: GURS / MNVP / DRSV / ZVKD (CC BY 4.0)"
 
   for (let idx = 0; idx < totalPages; idx++) {
     const p = allPages[idx]!
+    const isZoneB = idx >= frontMatterCount
     if (idx > 0) {
       const eidText = `EID: ${input.eid}`
       const eidW = regular.widthOfTextAtSize(eidText, 7.5)
@@ -1480,25 +1729,38 @@ export async function renderReportPdfV4(
     const footerLeft = sanitizePdfV4Text(
       `Datum: ${dateSl} · ${legalAttribution}`
     )
-    const pageNumText = `Stran ${String(idx + 1)} od ${String(totalPages)}`
-    const pageNumW = regular.widthOfTextAtSize(pageNumText, 7.5)
-    const footerMaxW = CONTENT_W - pageNumW - 12
-    const footerLines = wrapTextToWidth(footerLeft, regular, 7, footerMaxW)
-    p.drawText(footerLines[0] ?? `Datum: ${dateSl}`, {
-      x: MARGIN,
-      y: 23,
-      size: 7,
-      font: regular,
-      color: muted,
-    })
-    p.drawText(pageNumText, {
-      x: PAGE_W - MARGIN - pageNumW,
-      y: 23,
-      size: 7.5,
-      font: regular,
-      color: accent,
-    })
-    pushText(pageNumText)
+    if (isZoneB) {
+      const bodyPageNum = idx - frontMatterCount + 1
+      const pageNumText = `Stran ${String(bodyPageNum)} od ${String(totalBodyPages)}`
+      const pageNumW = regular.widthOfTextAtSize(pageNumText, 7.5)
+      const footerMaxW = CONTENT_W - pageNumW - 12
+      const footerLines = wrapTextToWidth(footerLeft, regular, 7, footerMaxW)
+      p.drawText(footerLines[0] ?? `Datum: ${dateSl}`, {
+        x: MARGIN,
+        y: 23,
+        size: 7,
+        font: regular,
+        color: muted,
+      })
+      p.drawText(pageNumText, {
+        x: PAGE_W - MARGIN - pageNumW,
+        y: 23,
+        size: 7.5,
+        font: regular,
+        color: accent,
+      })
+      pushText(pageNumText)
+    } else {
+      // Zone A (unnumbered front matter): NO "Stran X od N"
+      const footerLines = wrapTextToWidth(footerLeft, regular, 7, CONTENT_W)
+      p.drawText(footerLines[0] ?? `Datum: ${dateSl}`, {
+        x: MARGIN,
+        y: 23,
+        size: 7,
+        font: regular,
+        color: muted,
+      })
+    }
   }
 
   const pdfBytes = await doc.save()
