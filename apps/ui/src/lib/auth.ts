@@ -13,6 +13,11 @@ import type { ReadonlyHeaders } from "next/dist/server/web/spec-extension/adapte
 import { z } from "zod"
 
 import { getHostOnlyCookieConfig, parseEnvOriginList } from "@/lib/auth-handoff"
+import {
+  normalizeAuthEmail,
+  resolvePublicAuthOrigin,
+  rewriteMagicLinkOrigin,
+} from "@/lib/auth-origin"
 import { getEnvVar } from "@/lib/env-vars"
 import { safeJSONParse } from "@/lib/general-helpers"
 import { PrivateStrapiClient } from "@/lib/strapi-api"
@@ -413,7 +418,16 @@ const appPgClient = appDbUrl
     ).$client
   : undefined
 
-const authBaseUrl = getEnvVar("APP_PUBLIC_URL") ?? "http://localhost:3000"
+const authBaseUrl = (() => {
+  try {
+    return resolvePublicAuthOrigin(undefined, process.env)
+  } catch (err) {
+    if (process.env.NEXT_PHASE === "phase-production-build") {
+      return "https://geopodatki.si"
+    }
+    throw err
+  }
+})()
 const authRpId = (() => {
   try {
     const parsedUrl = new URL(authBaseUrl)
@@ -449,6 +463,19 @@ export const auth = betterAuth({
     storeAccountCookie: true,
   },
 
+  databaseHooks: {
+    user: {
+      create: {
+        before: async (user) => ({
+          data: {
+            ...user,
+            email: normalizeAuthEmail(user.email),
+          },
+        }),
+      },
+    },
+  },
+
   // Native Better Auth email+password (backed by core.account) — pillar 2 of
   // the Sprint B auth architecture (D8). Replaces the broken Strapi proxy.
   emailAndPassword: {
@@ -468,6 +495,9 @@ export const auth = betterAuth({
     }) as unknown as BetterAuthPlugin,
     magicLink({
       sendMagicLink: async ({ email, url }) => {
+        const publicOrigin = resolvePublicAuthOrigin(undefined, process.env)
+        const safeUrl = rewriteMagicLinkOrigin(url, publicOrigin)
+        const normalizedEmail = normalizeAuthEmail(email)
         const resendKey = process.env.RESEND_API_KEY?.trim()
         const from = resolveResendSenderAddress()
         const subject = "Prijava v vaš račun geopodatki.si"
@@ -476,8 +506,8 @@ export const auth = betterAuth({
             <h2 style="margin-bottom: 12px;">Enoklikna prijava v geopodatki.si</h2>
             <p>Za neposreden dostop do vašega računa, naročil in predračunov kliknite spodnji gumb:</p>
             <p style="margin: 24px 0;">
-              <a href="${url}" style="background-color: #b45309; color: #ffffff; padding: 12px 24px; border-radius: 9999px; text-decoration: none; font-weight: 600;">
-                Odprite moj račun (/racun)
+              <a href="${safeUrl}" style="background-color: #b45309; color: #ffffff; padding: 12px 24px; border-radius: 9999px; text-decoration: none; font-weight: 600;">
+                Odprite moj račun
               </a>
             </p>
             <p style="font-size: 12px; color: #6b7280;">Povezava je veljavna 15 minut. Če prijave niste zahtevali vi, to sporočilo prezrite.</p>
@@ -493,7 +523,7 @@ export const auth = betterAuth({
               },
               body: JSON.stringify({
                 from,
-                to: [email],
+                to: [normalizedEmail],
                 subject,
                 html,
               }),
@@ -517,8 +547,8 @@ export const auth = betterAuth({
           return
         }
         console.info("[auth] Magic link generated (no RESEND_API_KEY):", {
-          email,
-          url,
+          email: normalizedEmail,
+          url: safeUrl,
         })
       },
     }) as unknown as BetterAuthPlugin,

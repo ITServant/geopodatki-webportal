@@ -326,7 +326,14 @@ export function buildElaborateV1(input: ElaborateV1Input): ElaborateV1 {
   const recommendedNextSteps: ElaborateV1["legalizationReadiness"]["recommendedNextSteps"] =
     []
 
-  if (
+  if (existenceBefore1968 === "PASS_LIKELY") {
+    recommendedNextSteps.push({
+      step: "Zberite dokazila o obstoju stavbe pred 31. 12. 1967 in nespremenjeni namembnosti za uveljavljanje domneve po 150. čl. GZ-1 (npr. arhivski letalski posnetki, podatki KN/REN, računi komunalnih priključkov)",
+      providerType: "projektant",
+      leadHook: "gz1_150_evidence",
+      legalBasis: "GZ-1, 150. čl.",
+    })
+  } else if (
     hasBuildings &&
     evaluatedBuildings.some(
       (b) => b.registrationStatus !== "REGISTERED" || b.extensionSuspected

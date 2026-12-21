@@ -80,6 +80,8 @@ export type EmailTemplatePayload =
       orderId: string
       amountEurCents: number
       parcelLabel?: string | null
+      packageType?: string | null
+      sku?: string | null
       pdfUrl?: string | null
       dxfUrl?: string | null
       gpkgUrl?: string | null
@@ -497,13 +499,21 @@ export function renderEmailTemplate(
       const orderRef = formatShortOrderId(payload.orderId)
       const subject = `Potrdilo naročila ${orderRef} — geopodatki.si`
       const accountUrl = payload.accountUrl ?? "https://geopodatki.si/racun"
+      const isDxfOnly =
+        payload.packageType === "dxf_only" || payload.sku === "dxf_only"
+      const cadDownloadUrl =
+        payload.dxfUrl ?? payload.gpkgUrl ?? payload.pdfUrl ?? accountUrl
       const text = [
         "Spoštovani,",
         `Vaše naročilo ${orderRef} v znesku ${amount} je uspešno potrjeno.`,
         payload.parcelLabel
           ? `Obravnavana nepremičnina: ${payload.parcelLabel}.`
           : "Vaš dostop do naročenih vsebin je aktiven.",
-        payload.pdfUrl ? `Prenos poročila PDF: ${payload.pdfUrl}` : "",
+        isDxfOnly
+          ? `Prenos CAD datotek (DXF/GPKG): ${cadDownloadUrl}`
+          : payload.pdfUrl
+            ? `Prenos poročila PDF: ${payload.pdfUrl}`
+            : "",
         payload.dxfUrl ? `Prenos vektorske skice DXF: ${payload.dxfUrl}` : "",
         payload.gpkgUrl
           ? `Prenos paketa GeoPackage GPKG: ${payload.gpkgUrl}`
@@ -521,7 +531,11 @@ export function renderEmailTemplate(
           ? `Obravnavana nepremičnina: ${escapeHtml(payload.parcelLabel)}.`
           : "Vaš dostop do naročenih vsebin je aktiven.",
       ]
-      if (payload.pdfUrl) {
+      if (isDxfOnly) {
+        htmlParagraphs.push(
+          ctaButtonHtml(cadDownloadUrl, "Prenesite CAD datoteke (DXF/GPKG)")
+        )
+      } else if (payload.pdfUrl) {
         htmlParagraphs.push(
           ctaButtonHtml(payload.pdfUrl, "Prenesite poročilo PDF")
         )
@@ -540,7 +554,7 @@ export function renderEmailTemplate(
           `Paket GeoPackage GPKG: <a href="${escapeHtml(payload.gpkgUrl)}">${escapeHtml(payload.gpkgUrl)}</a>`
         )
       }
-      if (payload.pdfUrl) {
+      if (isDxfOnly || payload.pdfUrl) {
         htmlParagraphs.push(
           `Moj račun: <a href="${escapeHtml(accountUrl)}">${escapeHtml(accountUrl)}</a>`
         )

@@ -2,6 +2,7 @@ import { toNextJsHandler } from "better-auth/next-js"
 import { NextResponse, type NextRequest } from "next/server"
 
 import { auth } from "@/lib/auth"
+import { normalizeAuthEmail, resolvePublicAuthOrigin } from "@/lib/auth-origin"
 
 const { POST: basePOST, GET: baseGET } = toNextJsHandler(auth)
 
@@ -34,7 +35,8 @@ export async function GET(req: NextRequest) {
   if (url.pathname.endsWith("/magic-link/verify")) {
     const token = url.searchParams.get("token")
     if (token) {
-      const target = new URL("/sl/prijava/potrditev", url.origin)
+      const publicOrigin = resolvePublicAuthOrigin(req.headers, process.env)
+      const target = new URL("/sl/prijava/potrditev", publicOrigin)
       target.searchParams.set("token", token)
       const callbackURL = url.searchParams.get("callbackURL")
       if (callbackURL) target.searchParams.set("callbackURL", callbackURL)
@@ -50,18 +52,30 @@ export async function POST(req: NextRequest) {
   const url = req.nextUrl
   if (url.pathname.endsWith("/sign-in/magic-link")) {
     try {
-      const body = (await req.clone().json()) as { email?: string }
-      if (
-        typeof body?.email === "string" &&
-        !checkMagicLinkRateLimit(body.email)
-      ) {
-        return NextResponse.json(
-          {
-            error:
-              "Preveč zahtevkov za prijavno povezavo. Počakajte 15 minut in poskusite znova.",
-          },
-          { status: 429 }
-        )
+      const body = (await req.clone().json()) as {
+        email?: string
+        [key: string]: unknown
+      }
+      if (typeof body?.email === "string") {
+        const normalized = normalizeAuthEmail(body.email)
+        if (!checkMagicLinkRateLimit(normalized)) {
+          return NextResponse.json(
+            {
+              error:
+                "Preveč zahtevkov za prijavno povezavo. Počakajte 15 minut in poskusite znova.",
+            },
+            { status: 429 }
+          )
+        }
+        if (normalized !== body.email) {
+          const normalizedReq = new Request(req.url, {
+            method: req.method,
+            headers: req.headers,
+            body: JSON.stringify({ ...body, email: normalized }),
+          })
+
+          return basePOST(normalizedReq)
+        }
       }
     } catch {
       // Let Better Auth handle malformed JSON
@@ -84,7 +98,8 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         )
       }
-      const verifyUrl = new URL("/api/auth/magic-link/verify", url.origin)
+      const publicOrigin = resolvePublicAuthOrigin(req.headers, process.env)
+      const verifyUrl = new URL("/api/auth/magic-link/verify", publicOrigin)
       verifyUrl.searchParams.set("token", token)
       if (
         typeof formOrJson.callbackURL === "string" &&

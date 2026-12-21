@@ -304,6 +304,8 @@ export default async function AnalizaPage({
   const pdfUnlocked = pdfEntitlement.allowed
   const cadUnlocked = cadEntitlement.allowed
   const deepOpnUnlocked = deepOpnEntitlement.allowed
+  const anyOrderUnlocked =
+    unlocked || pdfUnlocked || cadUnlocked || deepOpnUnlocked
 
   const priceBySku = new Map(
     consumerSegment.map((item) => [item.sku, item.amountEur])
@@ -430,12 +432,14 @@ export default async function AnalizaPage({
           </Link>
         </div>
 
-        {checkoutSuccess && unlocked ? (
+        {(checkoutSuccess && anyOrderUnlocked) ||
+        (Boolean(reconciledOrderId) && !unlocked && cadUnlocked) ? (
           <div className="gp-chip-positive-soft flex flex-col gap-3 rounded-xl px-4 py-3.5 text-sm sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="font-semibold">
-                Hvala za naročilo! Vaše poročilo in datoteke so odklenjeni
-                spodaj.
+                {!unlocked && cadUnlocked
+                  ? "Hvala za naročilo! Vaše CAD datoteke (DXF in GPKG) so odklenjene spodaj."
+                  : "Hvala za naročilo! Vaše poročilo in datoteke so odklenjeni spodaj."}
               </p>
               <p className="mt-0.5 text-xs opacity-90">
                 Kopijo povezave za dostop smo poslali tudi na vaš e-poštni
@@ -475,7 +479,7 @@ export default async function AnalizaPage({
         ) : (checkoutSuccess ||
             Boolean(reconciledOrderId) ||
             Boolean(stripeSessionId)) &&
-          !unlocked ? (
+          !anyOrderUnlocked ? (
           <CheckoutPendingBanner
             orderId={reconciledOrderId}
             sessionId={stripeSessionId}

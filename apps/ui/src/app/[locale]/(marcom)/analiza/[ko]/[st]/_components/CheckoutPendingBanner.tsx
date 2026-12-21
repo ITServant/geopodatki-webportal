@@ -14,6 +14,36 @@ export function CheckoutPendingBanner({
 }) {
   const router = useRouter()
   const [polling, setPolling] = useState(Boolean(orderId || sessionId))
+  const [refreshing, setRefreshing] = useState(false)
+
+  const handleRefresh = async () => {
+    setRefreshing(true)
+    try {
+      if (orderId || sessionId) {
+        const params = new URLSearchParams()
+        if (orderId) params.set("order", orderId)
+        if (sessionId) params.set("session_id", sessionId)
+        const res = await fetch(`/api/checkout/status?${params.toString()}`, {
+          cache: "no-store",
+        })
+        if (res.ok) {
+          const data = (await res.json()) as { paid?: boolean }
+          if (data.paid) {
+            trackEvent({
+              name: "payment_completed",
+              props: { source: "checkout_manual_refresh" },
+            })
+            setPolling(false)
+          }
+        }
+      }
+    } catch {
+      // Fall through to router.refresh() so the server component re-checks
+    } finally {
+      router.refresh()
+      setRefreshing(false)
+    }
+  }
 
   useEffect(() => {
     if (!orderId && !sessionId) {
@@ -85,10 +115,11 @@ export function CheckoutPendingBanner({
       </div>
       <button
         type="button"
-        onClick={() => router.refresh()}
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 transition hover:bg-amber-100"
+        disabled={refreshing}
+        onClick={() => void handleRefresh()}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 transition hover:bg-amber-100 disabled:opacity-60"
       >
-        Osveži stran
+        {refreshing ? "Osvežujem …" : "Osveži stran"}
       </button>
     </div>
   )

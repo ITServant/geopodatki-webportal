@@ -667,7 +667,11 @@ export function createWorkerRunner(
             orderId,
             amountEurCents,
             parcelLabel,
-            pdfUrl: analizaUrl,
+            packageType: order.sku,
+            sku: order.sku,
+            ...(order.sku === "dxf_only"
+              ? { dxfUrl: analizaUrl }
+              : { pdfUrl: analizaUrl }),
           }
       const result = await sendTransactionalEmail(
         {

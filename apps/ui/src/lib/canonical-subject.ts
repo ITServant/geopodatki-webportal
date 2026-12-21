@@ -1031,6 +1031,37 @@ export interface ParcelV4RenderExtras {
   compositeIndices?: ReportV4Input["compositeIndices"]
 }
 
+export function resolveArchetypeLabelOverrideSl(
+  archetype: string,
+  buildings: readonly {
+    typeLabel?: string | null
+    floors?: number | null
+    partsCount?: number | null
+  }[]
+): string | null {
+  if (archetype !== "HISA") return null
+
+  const isMultiUnitBlock = buildings.some((b) => {
+    const parts = typeof b.partsCount === "number" ? b.partsCount : null
+    if (parts !== null && parts <= 1) {
+      return false
+    }
+    const label = (b.typeLabel ?? "").toLowerCase()
+    const matchesKeyword =
+      label.includes("večstanovanjsk") ||
+      label.includes("blok") ||
+      label.includes("stolpnic")
+
+    if (parts !== null && parts > 1) {
+      return matchesKeyword || (typeof b.floors === "number" && b.floors >= 4)
+    }
+
+    return matchesKeyword
+  })
+
+  return isMultiUnitBlock ? "VEČSTANOVANJSKA STAVBA" : null
+}
+
 export function buildReportV4InputFromParcelSummary(
   summary: GeoParcelFound,
   elaborate: ElaborateV1,
@@ -1107,21 +1138,11 @@ export function buildReportV4InputFromParcelSummary(
       : linkedNums.length > 1
         ? linkedNums.join(" + ")
         : summary.parcelNumber
-  const isMultiUnitBlock =
-    archetype === "HISA" &&
-    (summary.buildings ?? []).some((b) => {
-      const label = (b.typeLabel ?? "").toLowerCase()
-
-      return (
-        label.includes("večstanovanjsk") ||
-        label.includes("blok") ||
-        label.includes("stolpnic") ||
-        (typeof b.floors === "number" && b.floors >= 4)
-      )
-    })
-  const archetypeLabelOverrideSl = isMultiUnitBlock
-    ? "VEČSTANOVANJSKA STAVBA"
-    : null
+  const archetypeLabelOverrideSl = resolveArchetypeLabelOverrideSl(
+    archetype,
+    summary.buildings ?? []
+  )
+  const isMultiUnitBlock = archetypeLabelOverrideSl !== null
   const linkedAreaSum =
     summary.linkedParcels && summary.linkedParcels.length > 1
       ? summary.linkedParcels.reduce(
