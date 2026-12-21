@@ -106,25 +106,39 @@ export async function fetchDofParcelSnapshot(
   const attempts: {
     marginRatio: number
     minGsdM: number
+    minSpanXM: number
     format: "image/jpeg" | "image/png"
   }[] = [
-    { marginRatio: 0.25, minGsdM: 0.14, format: "image/jpeg" },
-    { marginRatio: 0.25, minGsdM: 0.2, format: "image/jpeg" },
-    { marginRatio: 0.35, minGsdM: 0.25, format: "image/png" },
+    { marginRatio: 0.25, minGsdM: 0.14, minSpanXM: 64, format: "image/jpeg" },
+    { marginRatio: 0.35, minGsdM: 0.2, minSpanXM: 80, format: "image/jpeg" },
+    { marginRatio: 0.45, minGsdM: 0.25, minSpanXM: 100, format: "image/png" },
   ]
 
   for (const cfg of attempts) {
-    const bbox = computeParcelSnapshotBbox(
+    const rawBbox = computeParcelSnapshotBbox(
       summary,
       cfg.marginRatio,
       PDF_MAP_ASPECT_RATIO
     )
-    if (!bbox) {
+    if (!rawBbox) {
       return null
     }
 
-    const spanX = Math.max(1, bbox.maxX - bbox.minX)
-    // GURS SI.GURS.ZPDZ:DOF025 returns blank white tiles when GSD < ~0.10 m/px (MinScaleDenominator).
+    // Small parcels (e.g. 56–82 m²) otherwise clamp to width=400 with GSD < 0.10 m/px,
+    // causing GURS SI.GURS.ZPDZ:DOF025 to return blank white tiles (MinScaleDenominator).
+    const rawSpanX = Math.max(1, rawBbox.maxX - rawBbox.minX)
+    const cx = (rawBbox.minX + rawBbox.maxX) / 2
+    const cy = (rawBbox.minY + rawBbox.maxY) / 2
+    const effectiveSpanX = Math.max(rawSpanX, cfg.minSpanXM)
+    const effectiveSpanY = effectiveSpanX / PDF_MAP_ASPECT_RATIO
+    const bbox: ParcelBboxD96 = {
+      minX: cx - effectiveSpanX / 2,
+      minY: cy - effectiveSpanY / 2,
+      maxX: cx + effectiveSpanX / 2,
+      maxY: cy + effectiveSpanY / 2,
+    }
+
+    const spanX = effectiveSpanX
     const width = Math.max(
       400,
       Math.min(TARGET_WIDTH_PX, Math.floor(spanX / cfg.minGsdM))

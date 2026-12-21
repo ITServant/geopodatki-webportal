@@ -138,7 +138,7 @@ export async function upsertCityEupZones(
          uradni_list_ref = EXCLUDED.uradni_list_ref,
          source_url = EXCLUDED.source_url,
          effective_from = COALESCE(EXCLUDED.effective_from, ${tableName}.effective_from),
-         geom = EXCLUDED.geom,
+         geom = ST_Multi(ST_MakeValid(ST_Union(${tableName}.geom, EXCLUDED.geom))),
          updated_at = now()`,
       [
         city.code,

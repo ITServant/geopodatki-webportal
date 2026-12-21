@@ -710,6 +710,8 @@ export async function buildParcelReportFromSummary(
       l.includes("vročevod") ||
       l.includes("vrocevod") ||
       l.includes("toplovod") ||
+      l.includes("toplot") ||
+      l.includes("daljinsk") ||
       l === "district_heating"
     ) {
       return "district_heating"

@@ -184,7 +184,6 @@ export default async function CanonicalBuildingPage({
           >
             ← Nazaj na zemljevid
           </Link>
-          <span className="font-mono">{subject.subjectKey}</span>
         </div>
 
         <section className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-paper-elevated)] p-6 shadow-sm">
@@ -199,9 +198,11 @@ export default async function CanonicalBuildingPage({
               </h1>
               <p className="mt-1 text-sm text-[var(--gp-ink-muted)]">
                 Občina {subject.municipality}
-                {subject.parcelNumber
-                  ? ` · Katastrska parcela stavbe: ${subject.parcelNumber}`
-                  : ""}
+                {subject.stavbisceParcels.length > 1
+                  ? ` · Parcele stavbišča: ${subject.stavbisceParcels.map((p) => p.parcelNumber).join(", ")}`
+                  : subject.parcelNumber
+                    ? ` · Katastrska parcela stavbe: ${subject.parcelNumber}`
+                    : ""}
                 {subject.yearBuilt
                   ? ` · Leto izgradnje: ${String(subject.yearBuilt)}`
                   : ""}
@@ -289,14 +290,28 @@ export default async function CanonicalBuildingPage({
                     : "—"}
                 </dd>
               </div>
-              <div className="flex justify-between border-b border-[var(--gp-border)] pb-1.5">
+              <div className="flex justify-between gap-4 border-b border-[var(--gp-border)] pb-1.5">
                 <dt className="text-[var(--gp-ink-muted)]">
-                  Površina parcele stavbe
+                  {subject.stavbisceParcels.length > 1
+                    ? `Skupna površina stavbišča (${String(subject.stavbisceParcels.length)} parcele)`
+                    : "Površina parcele stavbe"}
                 </dt>
-                <dd className="font-medium">
-                  {subject.parcelAreaM2 !== null
-                    ? formatAreaM2(subject.parcelAreaM2)
-                    : "—"}
+                <dd className="text-right font-medium">
+                  {subject.stavbisceTotalAreaM2 !== null
+                    ? formatAreaM2(subject.stavbisceTotalAreaM2)
+                    : subject.parcelAreaM2 !== null
+                      ? formatAreaM2(subject.parcelAreaM2)
+                      : "—"}
+                  {subject.stavbisceParcels.length > 1 && (
+                    <span className="block text-xs font-normal text-[var(--gp-ink-muted)]">
+                      {subject.stavbisceParcels
+                        .map(
+                          (p) =>
+                            `${p.parcelNumber} (${formatAreaM2(p.areaOfficialM2)})`
+                        )
+                        .join(" · ")}
+                    </span>
+                  )}
                 </dd>
               </div>
               <div className="flex justify-between border-b border-[var(--gp-border)] pb-1.5">

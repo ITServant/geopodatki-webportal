@@ -321,7 +321,14 @@ export function extractZkgjiUtilityDistances(
   summary: GeoParcelFound,
   features: ZkgjiVectorFeature[]
 ): {
-  kind: "road" | "water" | "wastewater" | "electricity" | "gas" | "telecom"
+  kind:
+    | "road"
+    | "water"
+    | "wastewater"
+    | "electricity"
+    | "gas"
+    | "district_heating"
+    | "telecom"
   nearestDistanceM: number
   operator: string | null
 }[] {
@@ -339,6 +346,7 @@ export function extractZkgjiUtilityDistances(
     "wastewater",
     "electricity",
     "gas",
+    "district_heating",
     "telecom",
   ] as const
 

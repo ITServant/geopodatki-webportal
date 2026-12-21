@@ -1352,6 +1352,8 @@ export async function renderReportPdfV4(
               "wastewater",
               "electricity",
               "gas",
+              "district_heating",
+              "telecom",
               "road",
             ]) {
               const st = Object.hasOwn(zStyles, k) ? zStyles[k] : undefined

@@ -574,8 +574,14 @@ export async function POST(req: NextRequest) {
       ? "company"
       : "personal")
 
+  const normalizedPrimaryParcel = bodyParcelNumber?.trim()
+    ? normalizeParcelNum(bodyParcelNumber.split("+", 1)[0] ?? "")
+    : ""
   const enrichedAcquisition = {
     ...acquisition,
+    koId: bodyKoId ?? null,
+    parcelNumber: normalizedPrimaryParcel || null,
+    parcelEid: parcelEid?.trim() || null,
     buyerEmail: buyerEmail ?? null,
     billingMode: effectiveBillingMode,
     companyName: companyName ?? null,
@@ -1080,8 +1086,8 @@ export async function POST(req: NextRequest) {
           )
         ) {
           targetPath = returnPath.trim()
-        } else if (bodyKoId && bodyParcelNumber?.trim()) {
-          targetPath = `/analiza/${String(bodyKoId)}/${encodeURIComponent(bodyParcelNumber.trim().replaceAll("/", "-"))}`
+        } else if (bodyKoId && normalizedPrimaryParcel) {
+          targetPath = `/analiza/${String(bodyKoId)}/${encodeURIComponent(normalizedPrimaryParcel.replaceAll("/", "-"))}`
         } else if (parcelEid?.trim()) {
           const geo = getGeoPool()
           if (geo) {

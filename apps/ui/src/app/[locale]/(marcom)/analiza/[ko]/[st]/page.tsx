@@ -2,7 +2,6 @@ import {
   buildSubjectKey,
   cleanOpnArticleBody,
   evaluatePreemptionRights,
-  findMunicipalityBySlugOrName,
   formatBoundaryStatusLabelSl,
   formatDeepOpnPartialDisclosureSl,
   formatOpnArticleHeading,
@@ -24,6 +23,7 @@ import {
   buildParcelReportFromSummary,
 } from "@/lib/analiza-export-gate"
 import { getSessionSSR } from "@/lib/auth"
+import { findMunicipalityDecreeCanonical } from "@/lib/canonical-subject"
 import { formatAreaM2, formatDateSI, formatDecimalSI } from "@/lib/format-si"
 import { getGeoPool } from "@/lib/geo-db"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
@@ -1732,7 +1732,7 @@ export default async function AnalizaPage({
               (summary.buildings?.length ?? 0) > 0 ? "HISA" : "PARCELA",
             nrpCodes: summary.nrpSplit.map((n) => n.code),
             regimes: [],
-            municipalityDecree: findMunicipalityBySlugOrName(
+            municipalityDecree: findMunicipalityDecreeCanonical(
               summary.municipality
             ),
           })}

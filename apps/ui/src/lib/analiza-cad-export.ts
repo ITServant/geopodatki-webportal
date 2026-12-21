@@ -529,7 +529,7 @@ export async function buildAnalizaGpkg(
         )
       }
 
-      const utilitiesToExport =
+      const baseUtilities =
         parcelReport?.utilityDistances ??
         buildCanonicalUtilityProfile(
           elaborate.utilities.map((u) => ({
@@ -541,6 +541,22 @@ export async function buildAnalizaGpkg(
             opuscenost: false,
           }))
         )
+      // Preserve district_heating rows so GPKG utilities layer matches Map / PDF / /analiza 1:1
+      const districtHeatingRows = elaborate.utilities
+        .filter((u) => u.kind === "district_heating")
+        .map((u) => ({
+          kind: "district_heating" as const,
+          nearestDistanceM: u.nearestDistanceM,
+          sharedBoundaryM: u.nearestDistanceM === 0 ? 1 : 0,
+          intersects: u.nearestDistanceM === 0,
+          isUnderground: true as boolean | null,
+          operator: u.operator ?? "GURS ZKGJI",
+        }))
+      const utilitiesToExport =
+        districtHeatingRows.length > 0 &&
+        baseUtilities.every((u) => (u.kind as string) !== "district_heating")
+          ? [...baseUtilities, ...districtHeatingRows]
+          : baseUtilities
 
       const insertUtil = db.prepare(
         `INSERT INTO utilities (kind, nearest_distance_m, shared_boundary_m, intersects, is_underground, operator) VALUES (?, ?, ?, ?, ?, ?)`

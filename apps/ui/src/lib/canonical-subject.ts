@@ -77,6 +77,8 @@ export interface CanonicalBuildingSubject {
   parcelEid: string | null
   parcelNumber: string | null
   parcelAreaM2: number | null
+  stavbisceParcels: { parcelNumber: string; areaOfficialM2: number }[]
+  stavbisceTotalAreaM2: number | null
   unitsCount: number
   isUserScopedBundle: boolean
   bundleParcelNumbers: string[]
@@ -252,6 +254,18 @@ function classifySeismicEraLabel(yearBuilt: number | null): string {
   return "Po letu 2008 (projektiranje po Evrokodu 8)"
 }
 
+export function findMunicipalityDecreeCanonical(
+  municipalityName: string | null | undefined
+): MunicipalityPreemptionDecree | null {
+  if (!municipalityName) return null
+  const cleanName = municipalityName
+    .replace(/^(mestna\s+)?ob[čc]ina\s+/i, "")
+    .trim()
+  if (!cleanName) return null
+
+  return findMunicipalityBySlugOrName(cleanName)
+}
+
 async function resolveMunicipalityPreemptionDecree(
   municipalityName: string
 ): Promise<MunicipalityPreemptionDecree | null> {
@@ -260,7 +274,7 @@ async function resolveMunicipalityPreemptionDecree(
     .replace(/^(mestna\s+)?ob[čc]ina\s+/i, "")
     .trim()
 
-  if (pool) {
+  if (pool && cleanName) {
     try {
       const res = await pool.query<{
         obcina_sifra: string
@@ -300,7 +314,7 @@ async function resolveMunicipalityPreemptionDecree(
     }
   }
 
-  return findMunicipalityBySlugOrName(cleanName)
+  return findMunicipalityDecreeCanonical(cleanName)
 }
 
 async function queryRegimesBySubjectKey(
@@ -373,7 +387,11 @@ export async function resolveBuildingSubject(
     footprint_area_m2: number | null
   }>(
     pool,
-    `SELECT stavba_eid, parcel_eid, ko_id, building_number, year_built, footprint_area_m2
+    `SELECT stavba_eid, parcel_eid, ko_id, building_number, year_built,
+            COALESCE(
+              footprint_area_m2,
+              CASE WHEN geom IS NOT NULL THEN ROUND(ST_Area(geom))::double precision ELSE NULL END
+            ) AS footprint_area_m2
      FROM cadastre.buildings
      WHERE stavba_eid = $1 OR (ko_id = $2 AND building_number = $3)
      LIMIT 1`,
@@ -406,23 +424,60 @@ export async function resolveBuildingSubject(
 
   const stavbisceRes = await safeGeoQuery<{
     eid: string
+    parcel_number: string
     area_official_m2: number
   }>(
     pool,
-    `SELECT DISTINCT p2.eid, p2.area_official_m2
+    `SELECT DISTINCT p2.eid, p2.parcel_number,
+            COALESCE(
+              p2.area_official_m2,
+              CASE WHEN p2.geom IS NOT NULL THEN ROUND(ST_Area(p2.geom))::double precision ELSE 0 END
+            ) AS area_official_m2
      FROM cadastre.parcels p2
      JOIN cadastre.buildings b ON b.stavba_eid = $1
      WHERE p2.eid = b.parcel_eid
         OR (b.geom IS NOT NULL AND p2.geom IS NOT NULL AND ST_Intersects(p2.geom, b.geom))
-        OR (p2.ko_id = b.ko_id AND p2.parcel_number = ANY($2::text[]))`,
+        OR (p2.ko_id = b.ko_id AND p2.parcel_number = ANY($2::text[]))
+     ORDER BY p2.parcel_number`,
     [building.stavba_eid, bundleParcelNumbers]
   )
-  const stavbisceAreas =
+  const stavbisceParcels =
     stavbisceRes.rows.length > 0
-      ? stavbisceRes.rows.map((r) => r.area_official_m2)
-      : parcel?.area_official_m2
-        ? [parcel.area_official_m2]
+      ? stavbisceRes.rows.map((r) => ({
+          parcelNumber: r.parcel_number,
+          areaOfficialM2: Number(r.area_official_m2) || 0,
+        }))
+      : parcel?.parcel_number && parcel.area_official_m2
+        ? [
+            {
+              parcelNumber: parcel.parcel_number,
+              areaOfficialM2: Number(parcel.area_official_m2) || 0,
+            },
+          ]
         : []
+  const stavbisceAreas = stavbisceParcels.map((r) => r.areaOfficialM2)
+  const stavbisceTotalAreaM2 =
+    stavbisceAreas.length > 0
+      ? stavbisceAreas.reduce((sum, a) => sum + a, 0)
+      : (parcel?.area_official_m2 ?? null)
+
+  const stavbisceEids =
+    stavbisceRes.rows.length > 0
+      ? stavbisceRes.rows.map((r) => r.eid)
+      : building.parcel_eid
+        ? [building.parcel_eid]
+        : []
+  const nrpRes =
+    stavbisceEids.length > 0
+      ? await safeGeoQuery<{ nrp_code: string }>(
+          pool,
+          `SELECT DISTINCT nrp_code FROM cadastre.parcel_nrp WHERE parcel_eid = ANY($1::text[])`,
+          [stavbisceEids]
+        )
+      : { rows: [] }
+  const buildingNrpCodes = nrpRes.rows
+    .map((r) => r.nrp_code?.trim())
+    .filter((c): c is string => Boolean(c))
 
   const unitsCountRes = await safeGeoQuery<{ cnt: number }>(
     pool,
@@ -464,7 +519,7 @@ export async function resolveBuildingSubject(
   const classification = classifyPropertyArchetype({
     entityType: "building",
     hasRegisteredBuilding: true,
-    nrpCodes: ["10110"],
+    nrpCodes: buildingNrpCodes.length > 0 ? buildingNrpCodes : ["10110"],
     buildingUse: "residential",
   })
   const archetype =
@@ -496,7 +551,7 @@ export async function resolveBuildingSubject(
   )
   const preemption = evaluatePreemptionRights({
     archetype,
-    nrpCodes: ["10110"],
+    nrpCodes: buildingNrpCodes,
     regimes: unified.regimes,
     municipalityDecree: muniDecree,
   })
@@ -514,7 +569,9 @@ export async function resolveBuildingSubject(
     footprintM2: building.footprint_area_m2,
     parcelEid: building.parcel_eid,
     parcelNumber: parcel?.parcel_number ?? null,
-    parcelAreaM2: parcel?.area_official_m2 ?? null,
+    parcelAreaM2: stavbisceTotalAreaM2,
+    stavbisceParcels,
+    stavbisceTotalAreaM2,
     unitsCount,
     isUserScopedBundle: cleanBundle.length > 0,
     bundleParcelNumbers: cleanBundle,
@@ -1378,7 +1435,7 @@ export function buildReportV4InputFromParcelSummary(
       archetype,
       nrpCodes,
       regimes: unified.regimes,
-      municipalityDecree: findMunicipalityBySlugOrName(summary.municipality),
+      municipalityDecree: findMunicipalityDecreeCanonical(summary.municipality),
     }),
     buildings: (summary.buildings ?? []).map((b) => {
       const elabBldg = elaborate.buildings.find(
