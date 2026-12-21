@@ -5,7 +5,7 @@ import {
   formatShortOrderId,
   lookupSkuLabelSl,
   proformaNumberFromReference,
-} from "@itservant/mod-ops"
+} from "@itservant/mod-ops/email"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 

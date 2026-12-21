@@ -121,9 +121,3 @@ export {
   type EmailTemplatePayload,
   type RenderedEmailTemplate,
 } from "./email/templates.js"
-export { buildEpcQrPng, type EpcQrResult } from "./email/epc-qr.js"
-export {
-  buildProformaPdf,
-  lookupSkuLabelSl,
-  proformaNumberFromReference,
-} from "./email/proforma-pdf.js"
