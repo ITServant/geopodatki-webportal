@@ -90,7 +90,7 @@
   /* Unified Semantic Positive / Green Tokens (WCAG AA >= 4.5:1) */
   --gp-positive-solid-bg: #059669;
   --gp-positive-solid-fg: #FFFFFF;
-  --gp-positive-soft-bg: rgba(6, 78, 59, 0.45);
+  --gp-positive-soft-bg: rgba(6, 78, 59, 0.55);
   --gp-positive-soft-fg: #A7F3D0;
   --gp-positive-soft-border: #065F46;
   --gp-positive-accent-border: #34D399;
@@ -122,15 +122,6 @@
   --gp-map-boundary: #475569;
   --gp-map-label-ink: #CBD5E1;
   --gp-map-label-halo: #0B111A;
-}
-
-.dark {
-  --gp-positive-solid-bg: #059669;
-  --gp-positive-solid-fg: #FFFFFF;
-  --gp-positive-soft-bg: rgba(6, 78, 59, 0.45);
-  --gp-positive-soft-fg: #A7F3D0;
-  --gp-positive-soft-border: #065F46;
-  --gp-positive-accent-border: #34D399;
 }
 
 .gp-num {

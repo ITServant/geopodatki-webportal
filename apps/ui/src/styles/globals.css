@@ -105,52 +105,42 @@
   body {
     @apply text-black dark:text-white;
   }
+}
 
-  /* Unified Terracotta Checkboxes (Light & Dark) */
-  input[type="checkbox"]:not(.sr-only) {
-    appearance: none;
-    -webkit-appearance: none;
-    background-color: var(--gp-surface, #FFFFFF);
-    border: 1.5px solid #C8431A;
-    border-radius: 4px;
-    display: inline-grid;
-    place-content: center;
-    cursor: pointer;
-    flex-shrink: 0;
-    transition:
-      background-color 120ms ease,
-      border-color 120ms ease,
-      box-shadow 120ms ease;
-  }
+/* Unified Terracotta Checkboxes (Light & Dark) — unlayered so Tailwind v4
+   @layer base borders (* { border-color: ... }) cannot override the ring. */
+input[type="checkbox"]:not(.sr-only) {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-block;
+  flex-shrink: 0;
+  background-color: var(--gp-surface, #ffffff);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 70% 70%;
+  border: 1.5px solid #c8431a;
+  border-radius: 4px;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
 
-  input[type="checkbox"]:not(.sr-only)::before {
-    content: "";
-    width: 0.62em;
-    height: 0.62em;
-    transform: scale(0);
-    transition: transform 120ms ease;
-    background-color: #FFFFFF;
-    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
-  }
+input[type="checkbox"]:not(.sr-only):checked {
+  background-color: #c8431a;
+  border-color: #c8431a;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23FFFFFF' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.25 8.5 6.5 11.75 12.75 4.25'/%3E%3C/svg%3E");
+}
 
-  input[type="checkbox"]:not(.sr-only):checked {
-    background-color: #C8431A;
-    border-color: #C8431A;
-  }
+input[type="checkbox"]:not(.sr-only):focus-visible {
+  outline: 2px solid #c8431a;
+  outline-offset: 2px;
+}
 
-  input[type="checkbox"]:not(.sr-only):checked::before {
-    transform: scale(1);
-  }
-
-  input[type="checkbox"]:not(.sr-only):focus-visible {
-    outline: 2px solid #C8431A;
-    outline-offset: 2px;
-  }
-
-  input[type="checkbox"]:not(.sr-only):disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
+input[type="checkbox"]:not(.sr-only):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 @keyframes marquee {

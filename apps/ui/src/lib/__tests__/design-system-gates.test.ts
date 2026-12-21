@@ -172,4 +172,68 @@ describe("design system CI gates", () => {
       ).toBe(false)
     }
   })
+
+  it('keeps .gp-chip-positive-soft tokens isolated to :root and [data-theme="dark"] without .dark cascade leak', () => {
+    const css = fs.readFileSync(
+      path.join(UI_ROOT, "src/styles/tokens.css"),
+      "utf8"
+    )
+    const rootMatch = css.match(/:root\s*\{([\s\S]*?)\n\}/)
+    const darkMatch = css.match(/\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/)
+    expect(rootMatch).not.toBeNull()
+    expect(darkMatch).not.toBeNull()
+
+    // Ensure next-themes OS-derived `.dark` class cannot override Light Mode tokens
+    expect(css).not.toMatch(/^\.dark\s*\{/m)
+
+    const light = rootMatch![1]!
+    expect(light).toMatch(/--gp-positive-soft-bg:\s*#ECFDF5;/i)
+    expect(light).toMatch(/--gp-positive-soft-fg:\s*#065F46;/i)
+    expect(light).toMatch(/--gp-positive-soft-border:\s*#A7F3D0;/i)
+    expect(contrastRatio("#065F46", "#ECFDF5")).toBeGreaterThanOrEqual(4.5)
+
+    const dark = darkMatch![1]!
+    expect(dark).toMatch(
+      /--gp-positive-soft-bg:\s*rgba\(6,\s*78,\s*59,\s*0\.55\);/i
+    )
+    expect(dark).toMatch(/--gp-positive-soft-fg:\s*#A7F3D0;/i)
+    expect(dark).toMatch(/--gp-positive-soft-border:\s*#065F46;/i)
+
+    expect(css).toMatch(
+      /\.gp-chip-positive-soft\s*\{[^}]*background-color:\s*var\(--gp-positive-soft-bg\);[^}]*color:\s*var\(--gp-positive-soft-fg\);[^}]*border:\s*1px solid var\(--gp-positive-soft-border\);/
+    )
+  })
+
+  it("defines unlayered terracotta checkbox rules with appearance: none, #C8431A border, and :checked SVG", () => {
+    const css = fs.readFileSync(
+      path.join(UI_ROOT, "src/styles/globals.css"),
+      "utf8"
+    )
+    const baseRuleMatch = css.match(
+      /input\[type="checkbox"\]:not\(\.sr-only\)\s*\{([^}]*)\}/
+    )
+    expect(baseRuleMatch).not.toBeNull()
+    const baseBody = baseRuleMatch![1]!
+    expect(baseBody).toMatch(/appearance:\s*none;/)
+    expect(baseBody).toMatch(/-webkit-appearance:\s*none;/)
+    expect(baseBody).toMatch(/border:\s*1\.5px solid #c8431a;/i)
+    expect(baseBody).toMatch(
+      /background-color:\s*var\(--gp-surface,\s*#ffffff\);/i
+    )
+
+    const checkedMatch = css.match(
+      /input\[type="checkbox"\]:not\(\.sr-only\):checked\s*\{([^}]*)\}/
+    )
+    expect(checkedMatch).not.toBeNull()
+    const checkedBody = checkedMatch![1]!
+    expect(checkedBody).toMatch(/background-color:\s*#c8431a;/i)
+    expect(checkedBody).toMatch(/border-color:\s*#c8431a;/i)
+    expect(checkedBody).toMatch(
+      /background-image:\s*url\("data:image\/svg\+xml,/
+    )
+
+    expect(css).toMatch(
+      /input\[type="checkbox"\]:not\(\.sr-only\):focus-visible\s*\{[^}]*outline:\s*2px solid #c8431a;/i
+    )
+  })
 })
