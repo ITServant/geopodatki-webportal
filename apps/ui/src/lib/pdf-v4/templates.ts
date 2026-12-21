@@ -786,80 +786,146 @@ export function buildReportV4Sections(
   // 3d. S70 Deep OPN / EUP decree articles (39,90 € bundle_deep_opn)
   if (input.deepOpn && input.deepOpn.articles.length > 0) {
     const opn = input.deepOpn
-    const opnBlocks: PdfBlock[] = [
-      {
-        id: "deep-opn-heading",
-        kind: "heading",
-        datasetKey: "MNVP_OPN_NRP",
-        keepWithNext: true,
-        textLines: ["Podrobni prostorski izvedbeni pogoji (OPN / EUP)"],
-      },
+    const nonSubstantiveTerms = [
+      "družbeni plan",
+      "prehodne in končne",
+      "končne določbe",
+      "prenehanje veljavnosti",
+      "vpogled v odlok",
+      "vpogled v ta odlok",
+      "hramba odloka",
+      "kraj vpogleda",
+      "začne veljati",
+      "oglaševanj",
+      "reklamn",
+      "plakatn",
+      "nagrobn",
+      "pokopališč",
+      "jeprca-stanežiče-brod",
+      "jeprca - stanežiče - brod",
+      "s tem odlokom prenehajo veljati",
     ]
 
-    if (opn.eupCode || opn.opnActRef) {
-      opnBlocks.push({
-        id: "deep-opn-meta",
-        kind: "table_row",
-        datasetKey: "MNVP_OPN_NRP",
-        tableCells: [
-          "Enota urejanja prostora (EUP)",
-          [
-            opn.eupCode
-              ? `${opn.eupCode}${opn.eupName ? ` (${opn.eupName})` : ""}`
-              : null,
-            opn.opnActRef ?? opn.uradniListRef ?? null,
-          ]
-            .filter(Boolean)
-            .join(" · "),
-        ],
-      })
-    }
-
-    if (
-      typeof opn.coveredParcelCount === "number" &&
-      typeof opn.totalParcelCount === "number" &&
-      opn.totalParcelCount > 0 &&
-      opn.coveredParcelCount < opn.totalParcelCount
-    ) {
-      const uncov = opn.uncoveredParcelNumbers?.length
-        ? ` Nepokrite parcele: ${opn.uncoveredParcelNumbers.join(", ")}.`
-        : ""
-      opnBlocks.push({
-        id: "deep-opn-partial-coverage",
-        kind: "callout",
-        datasetKey: "MNVP_OPN_NRP",
-        calloutTitle: `Delna pokritost OPN/EUP: ${String(opn.coveredParcelCount)}/${String(opn.totalParcelCount)} parcel`,
-        calloutBody: `Preverjeni členi odloka se nanašajo na ${String(opn.coveredParcelCount)} od ${String(opn.totalParcelCount)} parcel v obravnavanem sklopu.${uncov}`,
-      })
-    }
-
-    for (let i = 0; i < opn.articles.length; i++) {
-      const art = opn.articles[i]!
-      const label = [
-        art.articleNo ? `${art.articleNo}. člen` : art.topic,
-        art.paragraphNo ? `(${art.paragraphNo})` : null,
-        art.titleSl ? `— ${art.titleSl}` : null,
-      ]
-        .filter(Boolean)
-        .join(" ")
-      const cleanedBody = art.verbatimText
-        .replace(/\s+(?:\d{1,3}\.\s*člen\.?(?:\s*\([^)]{1,80}\))?)\s*$/i, "")
+    const formatOpnArticleHeading = (art: {
+      articleNo?: string | null
+      paragraphNo?: string | null
+      topic?: string | null
+      titleSl?: string | null
+    }): string => {
+      const rawNo = (art.articleNo ?? "").trim()
+      const numMatch = /(\d{1,3}[a-z]?)/i.exec(rawNo)
+      const articlePart = numMatch ? `${numMatch[1]}. člen` : (art.topic ?? "")
+      const rawPar = (art.paragraphNo ?? "")
+        .replaceAll(/[()]/g, "")
+        .replace(/odst\.?/i, "")
         .trim()
-      opnBlocks.push({
-        id: `deep-opn-art-${String(i)}`,
-        kind: "callout",
-        datasetKey: "MNVP_OPN_NRP",
-        calloutTitle: safeStr(label, `Člen OPN ${String(i + 1)}`),
-        calloutBody: `${safeStr(cleanedBody)}${art.citationLocator ? ` [Vir: ${art.citationLocator}]` : ""}`,
-      })
+      const parPart = rawPar ? `${rawPar}. odst.` : ""
+      let cleanTitle = (art.titleSl ?? "").trim()
+      // Strip duplicated leading "13. člen", ". člen", "(6)", or "13. člen (6)" prefixes
+      cleanTitle = cleanTitle
+        .replace(/^(?:\d{1,3}[a-z]?\.?\s*(?:člen\.?\s*)+)+/i, "")
+        .replace(/^\(\s*\d{1,2}\s*\)\s*/i, "")
+        .replace(/^(?:\d{1,3}[a-z]?\.?\s*člen\.?\s*)+/i, "")
+        .replace(/^[-–—:\s]+/, "")
+        .trim()
+      const prefix = [articlePart, parPart].filter(Boolean).join(", ")
+      if (prefix && cleanTitle) return `${prefix} — ${cleanTitle}`
+
+      return prefix || cleanTitle || "Člen OPN"
     }
 
-    sections.push({
-      id: "deep_opn_eup_articles",
-      titleSl: "Podrobni OPN / EUP pogoji",
-      datasetKey: "MNVP_OPN_NRP",
-      blocks: opnBlocks,
-    })
+    const filteredArticles = opn.articles
+      .filter((art) => {
+        const numMatch = /(\d{1,3})/.exec(art.articleNo ?? "")
+        const articleNum = numMatch ? Number(numMatch[1]) : null
+        if (articleNum !== null && articleNum >= 100 && articleNum <= 115) {
+          return false
+        }
+
+        const combined = `${art.titleSl}\n${art.verbatimText}`.toLowerCase()
+
+        return nonSubstantiveTerms.every((term) => !combined.includes(term))
+      })
+      .slice(0, 8)
+
+    if (filteredArticles.length > 0) {
+      const opnBlocks: PdfBlock[] = [
+        {
+          id: "deep-opn-heading",
+          kind: "heading",
+          datasetKey: "MNVP_OPN_NRP",
+          keepWithNext: true,
+          textLines: ["Podrobni prostorski izvedbeni pogoji (OPN / EUP)"],
+        },
+      ]
+
+      if (opn.eupCode || opn.opnActRef) {
+        opnBlocks.push({
+          id: "deep-opn-meta",
+          kind: "table_row",
+          datasetKey: "MNVP_OPN_NRP",
+          tableCells: [
+            "Enota urejanja prostora (EUP)",
+            [
+              opn.eupCode
+                ? `${opn.eupCode}${opn.eupName ? ` (${opn.eupName})` : ""}`
+                : null,
+              opn.opnActRef ?? opn.uradniListRef ?? null,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          ],
+        })
+      }
+
+      if (
+        typeof opn.coveredParcelCount === "number" &&
+        typeof opn.totalParcelCount === "number" &&
+        opn.totalParcelCount > 0 &&
+        opn.coveredParcelCount < opn.totalParcelCount
+      ) {
+        const uncov = opn.uncoveredParcelNumbers?.length
+          ? ` Nepokrite parcele: ${opn.uncoveredParcelNumbers.join(", ")}.`
+          : ""
+        opnBlocks.push({
+          id: "deep-opn-partial-coverage",
+          kind: "callout",
+          datasetKey: "MNVP_OPN_NRP",
+          calloutTitle: `Delna pokritost OPN/EUP: ${String(opn.coveredParcelCount)}/${String(opn.totalParcelCount)} parcel`,
+          calloutBody: `Preverjeni členi odloka se nanašajo na ${String(opn.coveredParcelCount)} od ${String(opn.totalParcelCount)} parcel v obravnavanem sklopu.${uncov}`,
+        })
+      }
+
+      for (const [i, filteredArticle] of filteredArticles.entries()) {
+        const art = filteredArticle!
+        const label = formatOpnArticleHeading(art)
+        const cleanedBody = art.verbatimText
+          .replace(
+            /\s+[a-zčšž]{1,3}\s+in\s+Prilogi\s+\d+\s+tega\s+odloka\.?\s*$/i,
+            ""
+          )
+          .replace(/\s+(?:\d{1,3}\.\s*člen\.?(?:\s*\([^)]{1,80}\))?)\s*$/i, "")
+          .trim()
+        const bodyTrunc =
+          cleanedBody.length > 900
+            ? `${cleanedBody.slice(0, 897).trimEnd()}…`
+            : cleanedBody
+        opnBlocks.push({
+          id: `deep-opn-art-${String(i)}`,
+          kind: "callout",
+          datasetKey: "MNVP_OPN_NRP",
+          calloutTitle: safeStr(label, `Člen OPN ${String(i + 1)}`),
+          calloutBody: `${safeStr(bodyTrunc)}${art.citationLocator ? ` [Vir: ${art.citationLocator}]` : ""}`,
+        })
+      }
+
+      sections.push({
+        id: "deep_opn_eup_articles",
+        titleSl: "Podrobni OPN / EUP pogoji",
+        datasetKey: "MNVP_OPN_NRP",
+        blocks: opnBlocks,
+      })
+    }
   }
 
   // 4. Dataset Provenance & Freshness Guard table (ADR-08)

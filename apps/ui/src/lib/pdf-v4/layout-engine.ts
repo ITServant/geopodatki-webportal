@@ -584,13 +584,25 @@ export async function renderReportPdfV4(
   cy -= 22
 
   const heroTitle = `k.o. ${input.koName} (${input.koId}) — ${input.parcelLabel}`
-  const heroTitleLines = wrapTextToWidth(heroTitle, bold, 17, CONTENT_W)
+  let heroFontSize = 17
+  while (
+    heroFontSize > 11.5 &&
+    bold.widthOfTextAtSize(heroTitle, heroFontSize) > CONTENT_W
+  ) {
+    heroFontSize -= 0.5
+  }
+  const heroTitleLines = wrapTextToWidth(
+    heroTitle,
+    bold,
+    heroFontSize,
+    CONTENT_W
+  )
   cy = drawWrappedLines(cover, heroTitleLines, {
     x: MARGIN,
     topY: cy,
     font: bold,
-    size: 17,
-    lineHeight: 22,
+    size: heroFontSize,
+    lineHeight: heroFontSize + 5,
     color: ink,
   })
   for (const l of heroTitleLines) pushText(l)
@@ -847,14 +859,23 @@ export async function renderReportPdfV4(
     }
   }
 
-  // Render Content Pages
+  // Render Content Pages with hard bottom-margin clamping so blocks never collide with the footer
+  const BOTTOM_SAFE_Y = 48
   for (const plan of contentPages) {
-    const page = doc.addPage([PAGE_W, PAGE_H])
+    let page = doc.addPage([PAGE_W, PAGE_H])
     let y = TOP_START_Y
+    let usedOnPage = 0
     for (const item of plan.items) {
+      if (usedOnPage > 0 && y - item.height < BOTTOM_SAFE_Y) {
+        pageFillRatios.push(Math.min(1, usedOnPage / USABLE_PAGE_H))
+        page = doc.addPage([PAGE_W, PAGE_H])
+        y = TOP_START_Y
+        usedOnPage = 0
+      }
       y = renderMeasuredBlock(page, item, y, plan.gap)
+      usedOnPage += item.height + plan.gap
     }
-    pageFillRatios.push(Math.min(1, plan.usedHeight / USABLE_PAGE_H))
+    pageFillRatios.push(Math.min(1, usedOnPage / USABLE_PAGE_H))
   }
 
   const computeBboxFromRings = (
@@ -1379,7 +1400,7 @@ export async function renderReportPdfV4(
       `Datum: ${dateSl} · ${legalAttribution}`
     )
     const pageNumText = `Stran ${String(idx + 1)} od ${String(totalPages)}`
-    const pageNumW = bold.widthOfTextAtSize(pageNumText, 7.5)
+    const pageNumW = regular.widthOfTextAtSize(pageNumText, 7.5)
     const footerMaxW = CONTENT_W - pageNumW - 12
     const footerLines = wrapTextToWidth(footerLeft, regular, 7, footerMaxW)
     p.drawText(footerLines[0] ?? `Datum: ${dateSl}`, {
@@ -1393,7 +1414,7 @@ export async function renderReportPdfV4(
       x: PAGE_W - MARGIN - pageNumW,
       y: 23,
       size: 7.5,
-      font: bold,
+      font: regular,
       color: accent,
     })
     pushText(pageNumText)

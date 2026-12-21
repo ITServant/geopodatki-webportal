@@ -19,7 +19,8 @@ const TARGET_WIDTH_PX = 1024
 const TARGET_HEIGHT_PX = 800
 
 export const PDF_MAP_ASPECT_RATIO = TARGET_WIDTH_PX / TARGET_HEIGHT_PX
-const DOF_TIMEOUT_MS = 7500
+const DOF_TIMEOUT_MS = 10_000
+const MIN_VALID_ORTHOPHOTO_BYTES = 2000
 
 export function computeParcelSnapshotBbox(
   summary: GeoParcelFound,
@@ -102,35 +103,48 @@ function isPngBuffer(buf: Uint8Array): boolean {
 export async function fetchDofParcelSnapshot(
   summary: GeoParcelFound
 ): Promise<DofSnapshotResult | null> {
-  const bbox = computeParcelSnapshotBbox(summary, 0.25, PDF_MAP_ASPECT_RATIO)
-  if (!bbox) {
-    return null
-  }
+  const attempts: {
+    marginRatio: number
+    minGsdM: number
+    format: "image/jpeg" | "image/png"
+  }[] = [
+    { marginRatio: 0.25, minGsdM: 0.14, format: "image/jpeg" },
+    { marginRatio: 0.25, minGsdM: 0.2, format: "image/jpeg" },
+    { marginRatio: 0.35, minGsdM: 0.25, format: "image/png" },
+  ]
 
-  const spanX = Math.max(1, bbox.maxX - bbox.minX)
-  // GURS SI.GURS.ZPDZ:DOF025 returns blank white tiles when GSD < ~0.10 m/px (MinScaleDenominator).
-  // Clamp pixel width so GSD stays >= 0.12 m/px while preserving the 1.28 landscape aspect ratio.
-  const width = Math.max(
-    400,
-    Math.min(TARGET_WIDTH_PX, Math.floor(spanX / 0.12))
-  )
-  const height = Math.max(312, Math.round(width / PDF_MAP_ASPECT_RATIO))
+  for (const cfg of attempts) {
+    const bbox = computeParcelSnapshotBbox(
+      summary,
+      cfg.marginRatio,
+      PDF_MAP_ASPECT_RATIO
+    )
+    if (!bbox) {
+      return null
+    }
 
-  const bboxParam = [
-    bbox.minX.toFixed(2),
-    bbox.minY.toFixed(2),
-    bbox.maxX.toFixed(2),
-    bbox.maxY.toFixed(2),
-  ].join(",")
+    const spanX = Math.max(1, bbox.maxX - bbox.minX)
+    // GURS SI.GURS.ZPDZ:DOF025 returns blank white tiles when GSD < ~0.10 m/px (MinScaleDenominator).
+    const width = Math.max(
+      400,
+      Math.min(TARGET_WIDTH_PX, Math.floor(spanX / cfg.minGsdM))
+    )
+    const height = Math.max(312, Math.round(width / PDF_MAP_ASPECT_RATIO))
 
-  const url =
-    GURS_DOF_WMS_URL +
-    `?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap` +
-    `&LAYERS=SI.GURS.ZPDZ:DOF025&STYLES=&FORMAT=image/jpeg` +
-    `&SRS=EPSG:3794&WIDTH=${String(width)}&HEIGHT=${String(height)}` +
-    `&BBOX=${encodeURIComponent(bboxParam)}`
+    const bboxParam = [
+      bbox.minX.toFixed(2),
+      bbox.minY.toFixed(2),
+      bbox.maxX.toFixed(2),
+      bbox.maxY.toFixed(2),
+    ].join(",")
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const url =
+      GURS_DOF_WMS_URL +
+      `?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap` +
+      `&LAYERS=SI.GURS.ZPDZ:DOF025&STYLES=&FORMAT=${encodeURIComponent(cfg.format)}` +
+      `&SRS=EPSG:3794&WIDTH=${String(width)}&HEIGHT=${String(height)}` +
+      `&BBOX=${encodeURIComponent(bboxParam)}`
+
     try {
       const res = await fetch(url, {
         headers: {
@@ -150,13 +164,16 @@ export async function fetchDofParcelSnapshot(
       }
 
       const bytes = new Uint8Array(await res.arrayBuffer())
-      if (!isJpegBuffer(bytes) && !isPngBuffer(bytes)) {
+      if (
+        bytes.byteLength < MIN_VALID_ORTHOPHOTO_BYTES ||
+        (!isJpegBuffer(bytes) && !isPngBuffer(bytes))
+      ) {
         continue
       }
 
       return { pngBytes: bytes, bbox, width, height }
     } catch {
-      // Retry once on transient timeout/network error
+      // Fall through to wider GSD / PNG fallback
     }
   }
 

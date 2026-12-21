@@ -135,16 +135,60 @@ export interface DeepOpnResolution {
 }
 
 /**
- * Strips trailing next-section header bleed sometimes captured by OPN decree
- * scrapers (e.g. a lone trailing heading like `\n\n12. člen\n(naslednji...)` or
- * `\n\n3.4.2. Naslov naslednjega poglavja` at the end of an article excerpt).
+ * Strips trailing next-section header bleed and broken fragments sometimes
+ * captured by OPN decree scrapers.
  */
 export function stripTrailingOpnHeaderBleed(text: string): string {
   return text
+    .replace(
+      /\s+[a-zčšž]{1,3}\s+in\s+Prilogi\s+\d+\s+tega\s+odloka\.?\s*$/i,
+      ""
+    )
     .replace(/\s+(?:\d{1,3}\.\s*člen\.?(?:\s*\([^)]{1,80}\))?)\s*$/i, "")
     .replace(/\s+(?:[A-ZČŠŽ0-9][^\n]{0,70}\s*:\s*)$/, "")
     .replace(/\n{2,}(?:\d+(?:\.\d+)*\.?\s+[A-ZČŠŽ][^\n]{0,90})\s*$/, "")
     .trim()
+}
+
+const NON_SUBSTANTIVE_OPN_TERMS = [
+  "družbeni plan",
+  "prehodne in končne",
+  "končne določbe",
+  "prenehanje veljavnosti",
+  "vpogled v odlok",
+  "vpogled v ta odlok",
+  "hramba odloka",
+  "kraj vpogleda",
+  "začne veljati",
+  "oglaševanj",
+  "reklamn",
+  "plakatn",
+  "nagrobn",
+  "pokopališč",
+  "jeprca-stanežiče-brod",
+  "jeprca - stanežiče - brod",
+  "s tem odlokom prenehajo veljati",
+] as const
+
+/**
+ * Returns false for transitional, repeal, administrative, advertising,
+ * cemetery, or stray cross-decree OPN articles so only substantive PIP/usage
+ * provisions reach paid reports.
+ */
+export function isSubstantiveOpnArticle(article: {
+  articleNo?: string | null
+  titleSl?: string | null
+  verbatimText?: string | null
+}): boolean {
+  const numMatch = /(\d{1,3})/.exec(article.articleNo ?? "")
+  const articleNum = numMatch ? Number(numMatch[1]) : null
+  if (articleNum !== null && articleNum >= 100 && articleNum <= 115) {
+    return false
+  }
+  const combined =
+    `${article.titleSl ?? ""}\n${article.verbatimText ?? ""}`.toLowerCase()
+
+  return NON_SUBSTANTIVE_OPN_TERMS.every((term) => !combined.includes(term))
 }
 
 export async function resolveDeepOpnForParcel(input: {
@@ -331,22 +375,25 @@ export async function resolveDeepOpnForParcel(input: {
       articleRows = generalRes.rows
     }
 
-    const decreeArticles: OpnDecreeArticleItem[] = articleRows.map((a) => ({
-      id: a.id,
-      municipalityCode: a.municipality_code,
-      eupCode: a.eup_code,
-      nrpCode: a.nrp_code,
-      articleNo: a.article_no,
-      paragraphNo: a.paragraph_no,
-      topic: a.topic,
-      titleSl: stripTrailingOpnHeaderBleed(a.title_sl),
-      verbatimText: stripTrailingOpnHeaderBleed(a.verbatim_text),
-      parameters: a.parameters_json ?? {},
-      citationLocator: a.citation_locator,
-      uradniListRef: a.uradni_list_ref,
-      sourceUrl: a.source_url,
-      confidence: a.confidence,
-    }))
+    const decreeArticles: OpnDecreeArticleItem[] = articleRows
+      .map((a) => ({
+        id: a.id,
+        municipalityCode: a.municipality_code,
+        eupCode: a.eup_code,
+        nrpCode: a.nrp_code,
+        articleNo: a.article_no,
+        paragraphNo: a.paragraph_no,
+        topic: a.topic,
+        titleSl: stripTrailingOpnHeaderBleed(a.title_sl),
+        verbatimText: stripTrailingOpnHeaderBleed(a.verbatim_text),
+        parameters: a.parameters_json ?? {},
+        citationLocator: a.citation_locator,
+        uradniListRef: a.uradni_list_ref,
+        sourceUrl: a.source_url,
+        confidence: a.confidence,
+      }))
+      .filter((a) => isSubstantiveOpnArticle(a))
+      .slice(0, 10)
 
     const opnRulesFromArticles: ElaborateOpnRuleInput[] = decreeArticles.map(
       (a) => ({

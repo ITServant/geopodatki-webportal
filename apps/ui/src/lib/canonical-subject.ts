@@ -1195,7 +1195,7 @@ export function buildReportV4InputFromParcelSummary(
     koId: summary.koId,
     parcelLabel,
     eid: summary.eid,
-    generatedAtIso: elaborate.generatedAt.slice(0, 10),
+    generatedAtIso: isoToday,
     heroKpis,
     provenance: buildDefaultProvenance(),
     regimes: unified.regimes,
