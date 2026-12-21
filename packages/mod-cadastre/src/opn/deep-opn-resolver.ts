@@ -191,6 +191,61 @@ export function isSubstantiveOpnArticle(article: {
   return NON_SUBSTANTIVE_OPN_TERMS.every((term) => !combined.includes(term))
 }
 
+/**
+ * Shared OPN article heading formatter used identically by /analiza and PDF v4.
+ * Deduplicates repeated leading prefixes like "13. člen, 6. odst. — 13. člen (6) ...".
+ */
+export function formatOpnArticleHeading(art: {
+  articleNo?: string | null
+  paragraphNo?: string | null
+  topic?: string | null
+  titleSl?: string | null
+}): string {
+  const rawNo = (art.articleNo ?? "").trim()
+  const numMatch = /(\d{1,3}[a-z]?)/i.exec(rawNo)
+  const articlePart = numMatch ? `${numMatch[1]}. člen` : (art.topic ?? "")
+  const rawPar = (art.paragraphNo ?? "")
+    .replaceAll(/[()]/g, "")
+    .replace(/odst\.?/i, "")
+    .trim()
+  const parPart = rawPar ? `${rawPar}. odst.` : ""
+  let cleanTitle = (art.titleSl ?? "").trim()
+  cleanTitle = cleanTitle
+    .replace(/^(?:\d{1,3}[a-z]?\.?\s*(?:člen\.?\s*)+)+/i, "")
+    .replace(/^\(\s*\d{1,2}\s*\)\s*/i, "")
+    .replace(/^(?:\d{1,3}[a-z]?\.?\s*člen\.?\s*)+/i, "")
+    .replace(/^[-–—:\s]+/, "")
+    .trim()
+  const prefix = [articlePart, parPart].filter(Boolean).join(", ")
+  if (prefix && cleanTitle) return `${prefix} — ${cleanTitle}`
+
+  return prefix || cleanTitle || "Člen OPN"
+}
+
+/**
+ * Cleans verbatim OPN article body text and truncates safely at a word boundary.
+ * Strips trailing stray page numbers (e.g. " 16") and duplicate trailing article headers.
+ */
+export function cleanOpnArticleBody(rawText: string, maxLen = 900): string {
+  const cleaned = rawText
+    .replace(
+      /\s+[a-zčšž]{1,3}\s+in\s+Prilogi\s+\d+\s+tega\s+odloka\.?\s*$/i,
+      ""
+    )
+    .replace(/\s+(?:\d{1,3}\.\s*člen\.?(?:\s*\([^)]{1,80}\))?)\s*$/i, "")
+    .replace(/\s+\d{1,3}\s*$/, "")
+    .trim()
+
+  if (cleaned.length <= maxLen) return cleaned
+
+  const slice = cleaned.slice(0, maxLen)
+  const lastSpace = slice.lastIndexOf(" ")
+  const cut =
+    lastSpace > Math.floor(maxLen * 0.5) ? slice.slice(0, lastSpace) : slice
+
+  return `${cut.replace(/[,;:\-–—\s]+$/, "")}…`
+}
+
 export async function resolveDeepOpnForParcel(input: {
   geoSql?: GeoSqlClient | null
   municipality: string

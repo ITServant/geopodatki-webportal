@@ -1,6 +1,9 @@
 import {
   STALE_DATASET_NOTICE_SL,
   USER_BUNDLE_SCOPE_BANNER_SL,
+  cleanOpnArticleBody,
+  formatDeepOpnPartialDisclosureSl,
+  formatOpnArticleHeading,
   parseSubjectKey,
   type DatasetKey,
   type ProtectionRegimeRecord,
@@ -412,10 +415,56 @@ export function buildReportV4Sections(
         datasetKey: "MNVP_OPN_NRP",
         tableCells: [
           "Včrtani pravokotnik (celoten / prost)",
-          `${input.buildableRectAreaM2 != null ? fmtAreaM2(input.buildableRectAreaM2) : "—"} / ${input.freeRectAreaM2 != null ? fmtAreaM2(input.freeRectAreaM2) : "—"}`,
+          input.buildableRectWidthM != null &&
+          input.buildableRectHeightM != null &&
+          input.buildableRectAreaM2 != null
+            ? `${fmtDecimal(input.buildableRectWidthM, 1)} m × ${fmtDecimal(input.buildableRectHeightM, 1)} m (${fmtAreaM2(input.buildableRectAreaM2)}) / prost ${input.freeRectAreaM2 != null ? fmtAreaM2(input.freeRectAreaM2) : "—"}`
+            : `${input.buildableRectAreaM2 != null ? fmtAreaM2(input.buildableRectAreaM2) : "—"} / ${input.freeRectAreaM2 != null ? fmtAreaM2(input.freeRectAreaM2) : "—"}`,
         ],
       },
     ]
+
+    if (input.joinedParcels && input.joinedParcels.length > 1) {
+      landBlocks.push({
+        id: "land-joined-parcels",
+        kind: "table_row",
+        datasetKey: "GURS_KN_PARCELE",
+        tableCells: [
+          `Združene parcele (${String(input.joinedParcels.length)})`,
+          input.joinedParcels
+            .map((lp) => `${lp.parcelNumber} (${fmtAreaM2(lp.areaM2)})`)
+            .join(" · "),
+        ],
+      })
+    }
+
+    if (input.buildableHeadroom) {
+      const bh = input.buildableHeadroom
+      landBlocks.push({
+        id: "land-headroom-row",
+        kind: "table_row",
+        datasetKey: "MNVP_OPN_NRP",
+        tableCells: [
+          "Preostali dovoljeni tloris in BTP",
+          `Tloris: ${bh.remainingFootprintM2 !== null ? fmtAreaM2(bh.remainingFootprintM2) : "—"} · BTP: ${bh.remainingGfaM2 !== null ? fmtAreaM2(bh.remainingGfaM2) : "—"} (obstoječi tloris ${fmtAreaM2(bh.existingFootprintM2)}, BTP ${fmtAreaM2(bh.existingGfaM2)})`,
+        ],
+      })
+    }
+
+    if (input.utilityConnectionBand) {
+      const ub = input.utilityConnectionBand
+      landBlocks.push({
+        id: "land-utility-cost-band",
+        kind: "table_row",
+        datasetKey: "GURS_ZKGJI",
+        tableCells: [
+          "Okvirni strošek komunalnih priključkov",
+          ub.totalMaxEur === 0
+            ? "0 € (parcela je pozidana / priključki v neposredni bližini)"
+            : `${fmtDecimal(ub.totalMinEur, 0)} € – ${fmtDecimal(ub.totalMaxEur, 0)} €`,
+        ],
+      })
+    }
 
     if (input.fzPct != null) {
       landBlocks.push({
@@ -478,6 +527,8 @@ export function buildReportV4Sections(
             b.yearBuilt ? `zgrajena ${String(b.yearBuilt)}` : null,
             b.floors != null && b.floors > 0 ? formatFloorsSl(b.floors) : null,
             b.footprintM2 != null ? `tloris ${fmtAreaM2(b.footprintM2)}` : null,
+            b.partsCount != null ? `deli stavb: ${String(b.partsCount)}` : null,
+            b.registrationStatusSl ?? null,
           ]
             .filter(Boolean)
             .join(" · ")
@@ -556,7 +607,7 @@ export function buildReportV4Sections(
     }
 
     // ADR-01 two-row legalization (150. čl. GZ-1 vs 146.a čl. GZ-1C, zero 2006 copy)
-    if (input.twoRowLegalization?.applicable) {
+    if (input.legalizationVerdict || input.twoRowLegalization?.applicable) {
       const legBlocks: PdfBlock[] = [
         {
           id: "leg-heading",
@@ -567,14 +618,65 @@ export function buildReportV4Sections(
             "Preverba gradbenega in uporabnega dovoljenja (150. čl. GZ-1 / 146.a čl. GZ-1C)",
           ],
         },
-        ...input.twoRowLegalization.rows.map((row) => ({
-          id: `leg-${row.regimeCode}`,
-          kind: "table_row" as const,
-          datasetKey: "GURS_KN_STAVBE" as DatasetKey,
-          tableCells: [row.titleSl, row.conditionSl] as [string, string],
-          claim: input.twoRowLegalization!.claim,
-        })),
       ]
+      if (input.legalizationVerdict) {
+        const lv = input.legalizationVerdict
+        if (lv.classLabelSl) {
+          legBlocks.push({
+            id: "leg-class",
+            kind: "table_row",
+            datasetKey: "GURS_KN_STAVBE",
+            tableCells: [
+              "Razred in presečni datum",
+              [lv.classLabelSl, lv.cutoffLabelSl].filter(Boolean).join(" · "),
+            ],
+          })
+        }
+        legBlocks.push(
+          {
+            id: "leg-150-verdict",
+            kind: "table_row",
+            datasetKey: "GURS_KN_STAVBE",
+            tableCells: ["Domneva po 150. čl. GZ-1", safeStr(lv.verdict150Sl)],
+          },
+          {
+            id: "leg-146a-verdict",
+            kind: "table_row",
+            datasetKey: "GURS_KN_STAVBE",
+            tableCells: [
+              "Legalizacija po 146.a čl. GZ-1C",
+              safeStr(lv.verdict146aSl),
+            ],
+          },
+          {
+            id: "leg-boundary-status",
+            kind: "table_row",
+            datasetKey: "GURS_KN_PARCELE",
+            tableCells: [
+              "Status meje v katastru nepremičnin",
+              safeStr(lv.boundaryStatusSl),
+            ],
+          }
+        )
+        if (lv.multiUnitNoteSl) {
+          legBlocks.push({
+            id: "leg-multi-unit-note",
+            kind: "paragraph",
+            datasetKey: "GURS_KN_STAVBE",
+            textLines: [lv.multiUnitNoteSl],
+          })
+        }
+      } else if (input.twoRowLegalization?.applicable) {
+        for (const row of input.twoRowLegalization.rows) {
+          legBlocks.push({
+            id: `leg-${row.regimeCode}`,
+            kind: "table_row" as const,
+            datasetKey: "GURS_KN_STAVBE" as DatasetKey,
+            tableCells: [row.titleSl, row.conditionSl] as [string, string],
+            claim: input.twoRowLegalization.claim,
+          })
+        }
+      }
 
       sections.push({
         id: "building_permit_comparison",
@@ -635,6 +737,42 @@ export function buildReportV4Sections(
         textLines: [`Še ${appendixRegimes.length} režimov — glejte Prilogo A.`],
       })
     }
+  }
+
+  if (input.seismicZone) {
+    regimeBlocks.push({
+      id: "regime-seismic-ec8",
+      kind: "table_row",
+      datasetKey: "ARSO_POTRES_NARAVA",
+      tableCells: [
+        "Potresna nevarnost (Eurocode 8 · ARSO/ESHM20)",
+        `ag = ${fmtDecimal(input.seismicZone.pgaG, 3)} g · ${safeStr(input.seismicZone.labelSl)}`,
+      ],
+    })
+  }
+
+  for (const [i, chk] of (input.hazardCrossChecks ?? []).entries()) {
+    regimeBlocks.push({
+      id: `regime-crosscheck-${String(i)}`,
+      kind: "table_row",
+      datasetKey: "DRSV_POPLAVE_VODE",
+      tableCells: [
+        `STAVBE × DRSV / eVRD (${chk.buildingLabelSl})`,
+        safeStr(chk.summarySl),
+      ],
+    })
+  }
+
+  for (const [i, flag] of (input.knockoutFlags ?? []).entries()) {
+    regimeBlocks.push({
+      id: `regime-knockout-${String(i)}`,
+      kind: "table_row",
+      datasetKey: "DRSV_POPLAVE_VODE",
+      tableCells: [
+        flag.severity === "blocking" ? "Ovira (visoka)" : "Opozorilo",
+        `${safeStr(flag.labelSl)} (${flag.source})`,
+      ],
+    })
   }
 
   for (const m of input.mnenjedajalci) {
@@ -717,17 +855,24 @@ export function buildReportV4Sections(
         textLines: ["Dodatne prostorske, energetske in okoljske evidence"],
       },
     ]
+    const syncFootnoteLabels: string[] = []
+    const isSyncPlaceholder = (txt: string | null | undefined): boolean =>
+      Boolean(txt && txt.toLowerCase().includes("v sinhronizaciji"))
 
     if (input.s55Perks.eiz) {
-      perksBlocks.push({
-        id: "s55-perk-eiz",
-        kind: "table_row",
-        datasetKey: "GURS_KN_STAVBE",
-        tableCells: [
-          "Energetska izkaznica (MOPE EIz)",
-          safeStr(input.s55Perks.eiz.summarySl),
-        ],
-      })
+      if (isSyncPlaceholder(input.s55Perks.eiz.summarySl)) {
+        syncFootnoteLabels.push("MOPE EIz")
+      } else {
+        perksBlocks.push({
+          id: "s55-perk-eiz",
+          kind: "table_row",
+          datasetKey: "GURS_KN_STAVBE",
+          tableCells: [
+            "Energetska izkaznica (MOPE EIz)",
+            safeStr(input.s55Perks.eiz.summarySl),
+          ],
+        })
+      }
     }
 
     if (input.s55Perks.zces2) {
@@ -757,18 +902,34 @@ export function buildReportV4Sections(
     }
 
     if (input.s55Perks.arsoNoise) {
+      if (isSyncPlaceholder(input.s55Perks.arsoNoise.summarySl)) {
+        syncFootnoteLabels.push("ARSO hrup")
+      } else {
+        perksBlocks.push({
+          id: "s55-perk-arso-noise",
+          kind: "table_row",
+          datasetKey: "ARSO_POTRES_NARAVA",
+          tableCells: [
+            "Strateška karta hrupa (ARSO L_den / L_night)",
+            input.s55Perks.arsoNoise.inCoverage
+              ? safeStr(input.s55Perks.arsoNoise.summarySl)
+              : safeStr(
+                  input.s55Perks.arsoNoise.summarySl,
+                  "Izven kartiranega območja strateških kart hrupa ARSO"
+                ),
+          ],
+        })
+      }
+    }
+
+    if (syncFootnoteLabels.length > 0) {
       perksBlocks.push({
-        id: "s55-perk-arso-noise",
-        kind: "table_row",
-        datasetKey: "ARSO_POTRES_NARAVA",
-        tableCells: [
-          "Strateška karta hrupa (ARSO L_den / L_night)",
-          input.s55Perks.arsoNoise.inCoverage
-            ? safeStr(input.s55Perks.arsoNoise.summarySl)
-            : safeStr(
-                input.s55Perks.arsoNoise.summarySl,
-                "Izven kartiranega območja strateških kart hrupa ARSO"
-              ),
+        id: "s55-sync-footnote",
+        kind: "paragraph",
+        datasetKey: "GURS_KN_PARCELE",
+        fontSize: 8.5,
+        textLines: [
+          `Opomba: podatkovne zbirke v sinhronizaciji (${syncFootnoteLabels.join(", ")}).`,
         ],
       })
     }
@@ -781,6 +942,75 @@ export function buildReportV4Sections(
         blocks: perksBlocks,
       })
     }
+  }
+
+  // 3c-bis. Composite Indices (0-100) matching /analiza
+  if (input.compositeIndices && input.compositeIndices.length > 0) {
+    const idxBlocks: PdfBlock[] = [
+      {
+        id: "composite-indices-heading",
+        kind: "heading",
+        datasetKey: "GURS_KN_PARCELE",
+        keepWithNext: true,
+        textLines: ["Kompozitni indeksi (0–100)"],
+      },
+    ]
+    for (const idx of input.compositeIndices) {
+      idxBlocks.push({
+        id: `idx-summary-${idx.key}`,
+        kind: "table_row",
+        datasetKey: "GURS_KN_PARCELE",
+        isBold: true,
+        tableCells: [
+          idx.titleSl,
+          `${String(Math.round(idx.score))} / 100 (pokritost ${String(Math.round(idx.coveragePct))} %)`,
+        ],
+      })
+      for (const [j, inp] of idx.inputs.filter((i) => i.available).entries()) {
+        idxBlocks.push({
+          id: `idx-${idx.key}-inp-${String(j)}`,
+          kind: "table_row",
+          datasetKey: "GURS_KN_PARCELE",
+          tableCells: [
+            `  · ${inp.labelSl}`,
+            `${safeStr(inp.rawValue)} (${fmtDecimal(inp.earnedPts, 1)}/${String(inp.weightPts)})`,
+          ],
+        })
+      }
+    }
+    sections.push({
+      id: "composite_indices",
+      titleSl: "Kompozitni indeksi (0–100)",
+      datasetKey: "GURS_KN_PARCELE",
+      blocks: idxBlocks,
+    })
+  }
+
+  // 3c-ter. Recommended next steps matching /analiza
+  if (input.recommendedNextSteps && input.recommendedNextSteps.length > 0) {
+    const stepBlocks: PdfBlock[] = [
+      {
+        id: "next-steps-heading",
+        kind: "heading",
+        datasetKey: "GURS_KN_PARCELE",
+        keepWithNext: true,
+        textLines: ["Priporočeni naslednji koraki"],
+      },
+      ...input.recommendedNextSteps.map((ns, i) => ({
+        id: `next-step-${String(i)}`,
+        kind: "paragraph" as const,
+        datasetKey: "GURS_KN_PARCELE" as DatasetKey,
+        textLines: [
+          `${String(i + 1)}. ${safeStr(ns.step)}${ns.legalBasis ? ` (${safeStr(ns.legalBasis)})` : ""}`,
+        ],
+      })),
+    ]
+    sections.push({
+      id: "recommended_next_steps",
+      titleSl: "Priporočeni naslednji koraki",
+      datasetKey: "GURS_KN_PARCELE",
+      blocks: stepBlocks,
+    })
   }
 
   // 3d. S70 Deep OPN / EUP decree articles (39,90 € bundle_deep_opn)
@@ -805,34 +1035,6 @@ export function buildReportV4Sections(
       "jeprca - stanežiče - brod",
       "s tem odlokom prenehajo veljati",
     ]
-
-    const formatOpnArticleHeading = (art: {
-      articleNo?: string | null
-      paragraphNo?: string | null
-      topic?: string | null
-      titleSl?: string | null
-    }): string => {
-      const rawNo = (art.articleNo ?? "").trim()
-      const numMatch = /(\d{1,3}[a-z]?)/i.exec(rawNo)
-      const articlePart = numMatch ? `${numMatch[1]}. člen` : (art.topic ?? "")
-      const rawPar = (art.paragraphNo ?? "")
-        .replaceAll(/[()]/g, "")
-        .replace(/odst\.?/i, "")
-        .trim()
-      const parPart = rawPar ? `${rawPar}. odst.` : ""
-      let cleanTitle = (art.titleSl ?? "").trim()
-      // Strip duplicated leading "13. člen", ". člen", "(6)", or "13. člen (6)" prefixes
-      cleanTitle = cleanTitle
-        .replace(/^(?:\d{1,3}[a-z]?\.?\s*(?:člen\.?\s*)+)+/i, "")
-        .replace(/^\(\s*\d{1,2}\s*\)\s*/i, "")
-        .replace(/^(?:\d{1,3}[a-z]?\.?\s*člen\.?\s*)+/i, "")
-        .replace(/^[-–—:\s]+/, "")
-        .trim()
-      const prefix = [articlePart, parPart].filter(Boolean).join(", ")
-      if (prefix && cleanTitle) return `${prefix} — ${cleanTitle}`
-
-      return prefix || cleanTitle || "Člen OPN"
-    }
 
     const filteredArticles = opn.articles
       .filter((art) => {
@@ -884,32 +1086,25 @@ export function buildReportV4Sections(
         opn.totalParcelCount > 0 &&
         opn.coveredParcelCount < opn.totalParcelCount
       ) {
-        const uncov = opn.uncoveredParcelNumbers?.length
-          ? ` Nepokrite parcele: ${opn.uncoveredParcelNumbers.join(", ")}.`
-          : ""
+        const disclosure = formatDeepOpnPartialDisclosureSl({
+          coveredCount: opn.coveredParcelCount,
+          totalCount: opn.totalParcelCount,
+          coveredAreaShare: opn.coveredAreaShare,
+          uncoveredParcelNumbers: opn.uncoveredParcelNumbers,
+        })
         opnBlocks.push({
           id: "deep-opn-partial-coverage",
           kind: "callout",
           datasetKey: "MNVP_OPN_NRP",
           calloutTitle: `Delna pokritost OPN/EUP: ${String(opn.coveredParcelCount)}/${String(opn.totalParcelCount)} parcel`,
-          calloutBody: `Preverjeni členi odloka se nanašajo na ${String(opn.coveredParcelCount)} od ${String(opn.totalParcelCount)} parcel v obravnavanem sklopu.${uncov}`,
+          calloutBody: disclosure,
         })
       }
 
       for (const [i, filteredArticle] of filteredArticles.entries()) {
         const art = filteredArticle!
         const label = formatOpnArticleHeading(art)
-        const cleanedBody = art.verbatimText
-          .replace(
-            /\s+[a-zčšž]{1,3}\s+in\s+Prilogi\s+\d+\s+tega\s+odloka\.?\s*$/i,
-            ""
-          )
-          .replace(/\s+(?:\d{1,3}\.\s*člen\.?(?:\s*\([^)]{1,80}\))?)\s*$/i, "")
-          .trim()
-        const bodyTrunc =
-          cleanedBody.length > 900
-            ? `${cleanedBody.slice(0, 897).trimEnd()}…`
-            : cleanedBody
+        const bodyTrunc = cleanOpnArticleBody(art.verbatimText, 900)
         opnBlocks.push({
           id: `deep-opn-art-${String(i)}`,
           kind: "callout",

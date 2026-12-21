@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import type { ReportV4CacheKeyParts, ReportV4Input } from "./types"
 
 export const REPORT_V4_SCHEMA_VERSION = "v4.0.0"
-export const REPORT_V4_RENDERER_VERSION = "pdf-v4-3pass-2.3.0"
+export const REPORT_V4_RENDERER_VERSION = "pdf-v4-3pass-2.4.0"
 
 export interface ReportCacheSqlClient {
   query: (

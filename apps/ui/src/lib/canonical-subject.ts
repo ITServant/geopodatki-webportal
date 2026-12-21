@@ -15,6 +15,7 @@ import {
   evaluateTwoRowLegalization,
   evaluateZvetlRisk,
   findMunicipalityBySlugOrName,
+  formatBoundaryStatusLabelSl,
   resolveRegimesAndMnenjedajalci,
   solveRotatedMaxInscribedRect,
   type DatasetKey,
@@ -1022,6 +1023,12 @@ export interface ParcelV4RenderExtras {
   etnRentals?: ReportV4Input["etnRentals"]
   branding?: ReportV4Input["branding"]
   deepOpn?: ReportV4Input["deepOpn"]
+  seismicZone?: ReportV4Input["seismicZone"]
+  buildableHeadroom?: ReportV4Input["buildableHeadroom"]
+  hazardCrossChecks?: ReportV4Input["hazardCrossChecks"]
+  knockoutFlags?: ReportV4Input["knockoutFlags"]
+  utilityConnectionBand?: ReportV4Input["utilityConnectionBand"]
+  compositeIndices?: ReportV4Input["compositeIndices"]
 }
 
 export function buildReportV4InputFromParcelSummary(
@@ -1254,7 +1261,6 @@ export function buildReportV4InputFromParcelSummary(
         rasterBytes:
           extras?.regimesPngBytes ??
           extras?.drsvPngBytes ??
-          extras?.nrpPngBytes ??
           extras?.dofPngBytes ??
           null,
         extraRasterBytes: [
@@ -1271,6 +1277,60 @@ export function buildReportV4InputFromParcelSummary(
       },
     ],
     buildableRectAreaM2: summary.inscribedRect?.areaM2 ?? null,
+    buildableRectWidthM: summary.inscribedRect?.widthM ?? null,
+    buildableRectHeightM: summary.inscribedRect?.heightM ?? null,
+    joinedParcels:
+      summary.linkedParcels && summary.linkedParcels.length > 1
+        ? summary.linkedParcels.map((lp) => ({
+            parcelNumber: lp.parcelNumber,
+            areaM2: lp.areaOfficialM2,
+          }))
+        : undefined,
+    buildableHeadroom: extras?.buildableHeadroom ?? null,
+    legalizationVerdict: {
+      classLabelSl: elaborate.legalizationReadiness.evidenceClass ?? null,
+      cutoffLabelSl: elaborate.legalizationReadiness.filingHorizon
+        ? `rok ${elaborate.legalizationReadiness.filingHorizon}`
+        : null,
+      verdict150Sl:
+        elaborate.legalizationReadiness.existenceBefore1968 === "PASS_LIKELY"
+          ? "verjetno izpolnjen (pred 1968)"
+          : elaborate.legalizationReadiness.existenceBefore1968 ===
+              "FAIL_LIKELY"
+            ? "verjetno ni izpolnjen"
+            : elaborate.legalizationReadiness.existenceBefore1968 ===
+                "NOT_APPLICABLE"
+              ? "ni relevantno (brez stavb)"
+              : "negotov — zahteva preveritev",
+      verdict146aSl:
+        elaborate.legalizationReadiness.existenceBefore1968 === "PASS_LIKELY"
+          ? "ni potrebno (izpolnjuje pogoje po 150. čl. GZ-1)"
+          : elaborate.legalizationReadiness.existenceTest2005 === "PASS_LIKELY"
+            ? "verjetno izpolnjen (pred 1. 1. 2005)"
+            : elaborate.legalizationReadiness.existenceTest2005 ===
+                "FAIL_LIKELY"
+              ? "verjetno ni izpolnjen"
+              : elaborate.legalizationReadiness.existenceTest2005 ===
+                  "NOT_APPLICABLE"
+                ? "ni relevantno (brez stavb)"
+                : "negotov — zahteva preveritev",
+      boundaryStatusSl: formatBoundaryStatusLabelSl(
+        elaborate.parcel.boundaryStatus
+      ),
+      multiUnitNoteSl: isMultiUnitBlock
+        ? "Pri večstanovanjski stavbi se status dovoljenj preverja za celotno stavbo (UP/GD) in posamezne dele v KN."
+        : null,
+    },
+    seismicZone: extras?.seismicZone ?? null,
+    hazardCrossChecks: extras?.hazardCrossChecks ?? undefined,
+    knockoutFlags: extras?.knockoutFlags ?? undefined,
+    utilityConnectionBand: extras?.utilityConnectionBand ?? null,
+    compositeIndices: extras?.compositeIndices ?? undefined,
+    recommendedNextSteps:
+      elaborate.legalizationReadiness.recommendedNextSteps.map((ns) => ({
+        step: ns.step,
+        legalBasis: ns.legalBasis,
+      })),
     freeRectAreaM2:
       freeInscribedRect && freeInscribedRect.areaM2 > 0
         ? freeInscribedRect.areaM2
@@ -1299,13 +1359,29 @@ export function buildReportV4InputFromParcelSummary(
       regimes: unified.regimes,
       municipalityDecree: findMunicipalityBySlugOrName(summary.municipality),
     }),
-    buildings: (summary.buildings ?? []).map((b) => ({
-      stStavbe: b.stStavbe,
-      typeLabelSl: b.typeLabel,
-      yearBuilt: b.yearBuilt,
-      floors: b.floors,
-      footprintM2: b.areaM2,
-    })),
+    buildings: (summary.buildings ?? []).map((b) => {
+      const elabBldg = elaborate.buildings.find(
+        (eb) => eb.stStavbe === b.stStavbe
+      )
+      const regSl =
+        elabBldg?.registrationStatus === "REGISTERED"
+          ? "Vpisana z deli stavbe"
+          : elabBldg?.registrationStatus === "REGISTERED_NO_PARTS"
+            ? "Vpisana brez evidentiranih delov"
+            : elabBldg?.registrationStatus === "UNREGISTERED_LIKELY"
+              ? "Ni vpisana v KN"
+              : null
+
+      return {
+        stStavbe: b.stStavbe,
+        typeLabelSl: b.typeLabel,
+        yearBuilt: b.yearBuilt,
+        floors: b.floors,
+        footprintM2: b.areaM2,
+        partsCount: elabBldg?.partsCount ?? b.partsCount ?? null,
+        registrationStatusSl: regSl,
+      }
+    }),
     renValuation: extras?.renValuation ?? null,
     etnSales: extras?.etnSales ?? null,
     etnRentals: extras?.etnRentals ?? null,

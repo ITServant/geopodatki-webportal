@@ -56,6 +56,26 @@ async function loadPartnerBrand(
     const client = db.$client
     if (!client) return fallback
 
+    // Match write gate in /API/account/brand: only active Pro+ or Studio plans
+    // may render co_brand / white_label branding into generated PDFs.
+    const tierRes = await client.query(
+      `SELECT pv.sku
+       FROM ops.order_ext o
+       JOIN pricing.price_version pv ON pv.id = o.price_version_id
+       WHERE o.user_id = $1
+         AND o.payment_state = 'paid'
+         AND COALESCE(o.subscription_status, 'active') IN ('active', 'trialing')
+         AND pv.sku IN (
+           'b2b_pro_plus_monthly', 'b2b_pro_plus_annual',
+           'b2b_studio_monthly', 'b2b_studio_annual'
+         )
+         AND o.created_at >= now() - interval '366 days'
+       ORDER BY o.created_at DESC
+       LIMIT 1`,
+      [userId]
+    )
+    if (tierRes.rows.length === 0) return fallback
+
     const res = await client.query(
       `SELECT mode, display_name, subtitle, footer_contact, accent_hex, logo_s3_key, updated_at
        FROM ops.partner_brand
@@ -169,13 +189,31 @@ export async function GET(
     )
   }
 
-  const [partnerInfo, dofSnapshot, atlasSnapshots, spatialExtras] =
-    await Promise.all([
-      loadPartnerBrand(sessionUserId),
-      fetchDofParcelSnapshot(summary),
-      fetchAtlasLayerSnapshots(summary),
-      loadParcelSpatialExtras(summary),
-    ])
+  const [
+    partnerInfo,
+    deepOpnEntitlement,
+    dofSnapshot,
+    atlasSnapshots,
+    spatialExtras,
+  ] = await Promise.all([
+    loadPartnerBrand(sessionUserId),
+    assertEntitlement(
+      {
+        orderId,
+        orderToken,
+        parcelKey: `${String(summary.koId)}:${summary.parcelNumber}`,
+        entitlementCookie: req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value,
+        sessionUserId,
+        consumeQuota: false,
+      },
+      "deep_opn",
+      summary.eid
+    ),
+    fetchDofParcelSnapshot(summary),
+    fetchAtlasLayerSnapshots(summary),
+    loadParcelSpatialExtras(summary),
+  ])
+  const deepOpnUnlocked = deepOpnEntitlement.allowed
   const parcelReport = await buildParcelReportFromSummary(summary, {
     zkgjiFeatures: atlasSnapshots.zkgjiFeatures,
   })
@@ -189,6 +227,8 @@ export async function GET(
         area: summary.areaOfficialM2,
         drsvCount: spatialExtras.drsvHazards.length,
         opnCount: spatialExtras.opnArticles.length,
+        deepOpnUnlocked,
+        brandMode: partnerInfo.brand.mode,
         hasDof: Boolean(dofSnapshot),
         zkgjiCount: atlasSnapshots.zkgjiFeatures?.length ?? 0,
       })
@@ -352,8 +392,26 @@ export async function GET(
 
     const totalLinkedParcels = Math.max(1, summary.linkedParcels?.length ?? 1)
     const coveredCount = spatialExtras.deepOpnCoveredParcels.length
+    const linkedParcelsList = summary.linkedParcels ?? []
+    const coveredSet = new Set(spatialExtras.deepOpnCoveredParcels)
+    const totalLinkedArea = linkedParcelsList.reduce(
+      (s, lp) =>
+        s + (Number.isFinite(lp.areaOfficialM2) ? lp.areaOfficialM2 : 0),
+      0
+    )
+    const coveredLinkedArea = linkedParcelsList.reduce(
+      (s, lp) =>
+        coveredSet.has(lp.parcelNumber) && Number.isFinite(lp.areaOfficialM2)
+          ? s + lp.areaOfficialM2
+          : s,
+      0
+    )
+    const coveredAreaShare =
+      totalLinkedArea > 0
+        ? Number((coveredLinkedArea / totalLinkedArea).toFixed(4))
+        : null
     const deepOpnForPdf =
-      spatialExtras.opnArticles.length > 0
+      deepOpnUnlocked && spatialExtras.opnArticles.length > 0
         ? {
             eupCode: spatialExtras.opnEupCode,
             eupName: spatialExtras.opnEupName,
@@ -361,6 +419,7 @@ export async function GET(
             uradniListRef: spatialExtras.uradniListRef,
             coveredParcelCount: coveredCount > 0 ? coveredCount : undefined,
             totalParcelCount: coveredCount > 0 ? totalLinkedParcels : undefined,
+            coveredAreaShare,
             uncoveredParcelNumbers:
               spatialExtras.deepOpnUncoveredParcels.length > 0
                 ? spatialExtras.deepOpnUncoveredParcels
@@ -375,6 +434,13 @@ export async function GET(
             })),
           }
         : null
+
+    const hazardCrossChecks = parcelReport.buildingMatrix
+      .filter((bm) => bm.hazardCrossCheck?.summarySl)
+      .map((bm) => ({
+        buildingLabelSl: bm.stStavbe ? `Stavba ${bm.stStavbe}` : bm.stavbaEid,
+        summarySl: bm.hazardCrossCheck!.summarySl,
+      }))
 
     const v4Input = buildReportV4InputFromParcelSummary(summary, elaborate, {
       dofPngBytes: dofSnapshot?.pngBytes ?? null,
@@ -394,6 +460,40 @@ export async function GET(
       etnSales,
       branding: whiteLabelBranding,
       deepOpn: deepOpnForPdf,
+      seismicZone: spatialExtras.seismicZone
+        ? {
+            pgaG: spatialExtras.seismicZone.pgaG,
+            labelSl: spatialExtras.seismicZone.labelSl,
+          }
+        : null,
+      buildableHeadroom: parcelReport.waveB?.buildableHeadroom ?? null,
+      hazardCrossChecks,
+      knockoutFlags: parcelReport.waveB?.knockoutFlags?.map((f) => ({
+        labelSl: f.labelSl,
+        severity: f.severity,
+        source: f.source,
+      })),
+      utilityConnectionBand: parcelReport.waveB?.utilityConnectionBand
+        ? {
+            totalMinEur: parcelReport.waveB.utilityConnectionBand.totalMinEur,
+            totalMaxEur: parcelReport.waveB.utilityConnectionBand.totalMaxEur,
+            disclaimerSl: parcelReport.waveB.utilityConnectionBand.disclaimerSl,
+          }
+        : null,
+      compositeIndices: parcelReport.waveB?.compositeIndices?.map((idx) => ({
+        key: idx.key,
+        titleSl: idx.titleSl,
+        score: idx.score,
+        coveragePct: idx.coveragePct,
+        formulaSl: idx.formulaSl,
+        inputs: idx.inputs.map((inp) => ({
+          labelSl: inp.labelSl,
+          rawValue: inp.rawValue,
+          earnedPts: inp.earnedPts,
+          weightPts: inp.weightPts,
+          available: inp.available,
+        })),
+      })),
     })
     const built = await buildReportPdfV4(v4Input, { cacheDb: geoPool })
     pdfBytes = built.pdfBytes

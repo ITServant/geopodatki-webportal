@@ -40,29 +40,54 @@ export interface CoverageMatrixInputParcel {
 export interface DeepOpnCoverageMatrixResult {
   sellable: boolean
   requiresUncoveredAck: boolean
+  lowCoverageNudge: boolean
   directAreaM2: number
   totalAreaM2: number
   directAreaShare: number
   coveredParcelEids: string[]
   uncoveredParcelEids: string[]
   recommendedFallbackSku: "full_report" | null
-  reason: "ok" | "below_50pct_area" | "ack_required" | "empty"
+  reason: "ok" | "no_covered_parcel" | "empty"
 }
 
 /**
- * Evaluates flat 39,90 € multi-parcel Deep-OPN sellability (Sprint C D3):
- * - Sellable iff >= 50% of project area is `direct`-covered AND buyer explicitly
- *   acknowledges any uncovered parcels when partial.
- * - Below 50% is blocked and recommends Full report (19,90 €).
+ * Formats the single canonical partial-coverage disclosure used across
+ * pre-checkout /analiza, unlocked /analiza, and PDF v4.
+ */
+export function formatDeepOpnPartialDisclosureSl(opts: {
+  coveredCount: number
+  totalCount: number
+  coveredAreaShare?: number | null
+  uncoveredParcelNumbers?: readonly string[]
+}): string {
+  const pctText =
+    typeof opts.coveredAreaShare === "number" &&
+    Number.isFinite(opts.coveredAreaShare)
+      ? ` (${Math.round(Math.max(0, Math.min(1, opts.coveredAreaShare)) * 100)} % površine)`
+      : ""
+  const uncovText =
+    opts.uncoveredParcelNumbers && opts.uncoveredParcelNumbers.length > 0
+      ? ` Nepokrite parcele: ${opts.uncoveredParcelNumbers.join(", ")}.`
+      : ""
+
+  return `Delna pokritost OPN/EUP: ${String(opts.coveredCount)}/${String(opts.totalCount)} parcel${pctText}.${uncovText}`
+}
+
+/**
+ * Evaluates flat 39,90 € multi-parcel Deep-OPN sellability (unified rule):
+ * - Sellable iff >= 1 parcel is `direct`-covered.
+ * - Does NOT hard-block on area < 50%; instead sets `lowCoverageNudge: true`
+ *   when `directAreaShare < 0.20` so UI can suggest Full report (19,90 €).
  */
 export function evaluateDeepOpnCoverageMatrix(
   parcels: readonly CoverageMatrixInputParcel[],
-  options?: { uncoveredAcknowledged?: boolean }
+  _options?: { uncoveredAcknowledged?: boolean }
 ): DeepOpnCoverageMatrixResult {
   if (parcels.length === 0) {
     return {
       sellable: false,
       requiresUncoveredAck: false,
+      lowCoverageNudge: false,
       directAreaM2: 0,
       totalAreaM2: 0,
       directAreaShare: 0,
@@ -90,44 +115,34 @@ export function evaluateDeepOpnCoverageMatrix(
   }
 
   const directAreaShare = totalAreaM2 > 0 ? directAreaM2 / totalAreaM2 : 0
-  if (directAreaShare < 0.5) {
+  if (coveredParcelEids.length === 0) {
     return {
       sellable: false,
       requiresUncoveredAck: false,
+      lowCoverageNudge: false,
       directAreaM2,
       totalAreaM2,
       directAreaShare: Number(directAreaShare.toFixed(4)),
       coveredParcelEids,
       uncoveredParcelEids,
       recommendedFallbackSku: "full_report",
-      reason: "below_50pct_area",
+      reason: "no_covered_parcel",
     }
   }
 
-  const requiresUncoveredAck = uncoveredParcelEids.length > 0
-  if (requiresUncoveredAck && !options?.uncoveredAcknowledged) {
-    return {
-      sellable: false,
-      requiresUncoveredAck: true,
-      directAreaM2,
-      totalAreaM2,
-      directAreaShare: Number(directAreaShare.toFixed(4)),
-      coveredParcelEids,
-      uncoveredParcelEids,
-      recommendedFallbackSku: null,
-      reason: "ack_required",
-    }
-  }
+  const lowCoverageNudge =
+    uncoveredParcelEids.length > 0 && directAreaShare < 0.2
 
   return {
     sellable: true,
-    requiresUncoveredAck,
+    requiresUncoveredAck: uncoveredParcelEids.length > 0,
+    lowCoverageNudge,
     directAreaM2,
     totalAreaM2,
     directAreaShare: Number(directAreaShare.toFixed(4)),
     coveredParcelEids,
     uncoveredParcelEids,
-    recommendedFallbackSku: null,
+    recommendedFallbackSku: lowCoverageNudge ? "full_report" : null,
     reason: "ok",
   }
 }
@@ -138,6 +153,7 @@ export interface DeepOpnEligibilityResult {
   perParcel: ParcelDeepOpnEligibility[]
   coveredParcelEids: string[]
   uncoveredParcelEids: string[]
+  coveredAreaShare: number | null
 }
 
 interface CachedEligibilityRow {
@@ -200,6 +216,7 @@ function makeUnknownResult(
     })),
     coveredParcelEids: [],
     uncoveredParcelEids: [...eids],
+    coveredAreaShare: null,
   }
 }
 
@@ -236,6 +253,7 @@ export async function getDeepOpnEligibility(
       perParcel: [],
       coveredParcelEids: [],
       uncoveredParcelEids: [],
+      coveredAreaShare: 0,
     }
   }
 
@@ -501,12 +519,30 @@ export async function getDeepOpnEligibility(
       status = "partial"
     }
 
+    const totalWeighted = perParcel.reduce(
+      (acc, p) =>
+        acc + (p.parcelAreaM2 && p.parcelAreaM2 > 0 ? p.parcelAreaM2 : 1),
+      0
+    )
+    const coveredWeighted = perParcel.reduce(
+      (acc, p) =>
+        p.status === "eligible"
+          ? acc + (p.parcelAreaM2 && p.parcelAreaM2 > 0 ? p.parcelAreaM2 : 1)
+          : acc,
+      0
+    )
+    const coveredAreaShare =
+      totalWeighted > 0
+        ? Number((coveredWeighted / totalWeighted).toFixed(4))
+        : 0
+
     return {
       status,
       datasetVersion,
       perParcel,
       coveredParcelEids,
       uncoveredParcelEids,
+      coveredAreaShare,
     }
   } catch {
     return makeUnknownResult(eids, datasetVersion)

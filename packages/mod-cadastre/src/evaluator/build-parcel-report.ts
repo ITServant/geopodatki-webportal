@@ -409,14 +409,20 @@ export function buildParcelReportFromData(
     if (!rule) return null
     const raw = rule.value
     const hasPct = raw.includes("%")
-    const n = Number(raw.replace(",", ".").replaceAll(/[^\d.]/g, ""))
+    // Extract only the first numeric token so trailing references (e.g. "(29. člen)")
+    // never get concatenated into the value.
+    const match = /(\d+(?:[.,]\d+)?)/.exec(raw)
+    if (!match) return null
+    const n = Number(match[1]!.replace(",", "."))
     if (!Number.isFinite(n) || n <= 0) return null
     // Normalize percentage-encoded FZ (e.g. "40 %" or "40" -> 0.40) and FI percentage strings
-    if (paramKey === "FZ" && (hasPct || (n > 1 && n <= 100))) {
-      return n / 100
+    if (paramKey === "FZ") {
+      if (hasPct || (n > 1 && n <= 100)) return n / 100
+      if (n > 1) return null
     }
-    if (paramKey === "FI" && hasPct) {
-      return n / 100
+    if (paramKey === "FI") {
+      if (hasPct) return n / 100
+      if (n > 10) return null
     }
 
     return n
@@ -476,6 +482,7 @@ export function buildParcelReportFromData(
       fiMax,
       existingFootprintM2,
       existingGfaM2,
+      inscribedRectAreaM2: elaborate.geometry.maxInscribedRectAreaM2 ?? null,
       hasExistingBuilding: input.buildings.length > 0,
     })
 

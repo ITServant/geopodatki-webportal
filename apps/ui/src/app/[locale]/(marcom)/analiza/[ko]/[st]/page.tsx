@@ -1,8 +1,11 @@
 import {
   buildSubjectKey,
+  cleanOpnArticleBody,
   evaluatePreemptionRights,
   findMunicipalityBySlugOrName,
   formatBoundaryStatusLabelSl,
+  formatDeepOpnPartialDisclosureSl,
+  formatOpnArticleHeading,
   getDeepOpnEligibility,
 } from "@itservant/mod-cadastre"
 import { CheckCircle2, Download, FileDown, Lock } from "lucide-react"
@@ -320,10 +323,26 @@ export default async function AnalizaPage({
       : [summary.parcelNumber]
   const coveredParcels = spatialExtras.deepOpnCoveredParcels
   const uncoveredParcels = spatialExtras.deepOpnUncoveredParcels
+  const coveredAreaShare =
+    "coveredAreaShare" in deepOpnEligibility
+      ? (deepOpnEligibility.coveredAreaShare ?? null)
+      : null
   const isPartialDeepOpn =
     hasDeepOpnCoverage &&
     coveredParcels.length > 0 &&
     uncoveredParcels.length > 0
+  const partialDisclosureText = isPartialDeepOpn
+    ? formatDeepOpnPartialDisclosureSl({
+        coveredCount: coveredParcels.length,
+        totalCount: coveredParcels.length + uncoveredParcels.length,
+        coveredAreaShare,
+        uncoveredParcelNumbers: uncoveredParcels,
+      })
+    : undefined
+  const lowCoverageNudgeText =
+    isPartialDeepOpn && coveredAreaShare !== null && coveredAreaShare < 0.2
+      ? " Ker je pokritost manjša od 20 % površine, je za večino uporabnikov ugodnejši Celoten paket (19,90 €)."
+      : ""
 
   const unlockOptions = [
     {
@@ -355,8 +374,8 @@ export default async function AnalizaPage({
       unavailableReason: !hasDeepOpnCoverage
         ? deepOpnUnavailableReason
         : undefined,
-      coverageNote: isPartialDeepOpn
-        ? `Verificirana EUP pokritost za: ${coveredParcels.join(", ")}. Izven EUP / brez OPN določil: ${uncoveredParcels.join(", ")}.`
+      coverageNote: partialDisclosureText
+        ? `${partialDisclosureText}${lowCoverageNudgeText}`
         : undefined,
     },
   ]
@@ -1089,23 +1108,25 @@ export default async function AnalizaPage({
                       </p>
                     ) : (
                       <ul className="space-y-2 text-xs">
+                        {isPartialDeepOpn && partialDisclosureText ? (
+                          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-900 dark:text-amber-200">
+                            {partialDisclosureText}
+                            {lowCoverageNudgeText}
+                          </div>
+                        ) : null}
                         {spatialExtras.opnArticles.slice(0, 6).map((art) => (
                           <li
                             key={art.id}
                             className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5"
                           >
                             <p className="font-semibold text-[var(--gp-ink)]">
-                              {art.articleNo}
-                              {art.paragraphNo
-                                ? `, ${art.paragraphNo}. odst.`
-                                : ""}{" "}
-                              — {art.titleSl}
+                              {formatOpnArticleHeading(art)}
                             </p>
                             <p className="mt-0.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
                               {art.citationLocator} · {art.uradniListRef}
                             </p>
                             <p className="mt-1 text-[var(--gp-ink-muted)]">
-                              {art.verbatimText}
+                              {cleanOpnArticleBody(art.verbatimText)}
                             </p>
                           </li>
                         ))}

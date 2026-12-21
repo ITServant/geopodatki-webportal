@@ -95,6 +95,8 @@ export interface PdfBuildingItem {
   yearBuilt?: number | null
   floors?: number | null
   footprintM2?: number | null
+  partsCount?: number | null
+  registrationStatusSl?: string | null
 }
 
 export interface S55PerksInput {
@@ -138,6 +140,7 @@ export interface ReportV4DeepOpn {
   uradniListRef?: string | null
   coveredParcelCount?: number
   totalParcelCount?: number
+  coveredAreaShare?: number | null
   uncoveredParcelNumbers?: string[]
   articles: ReportV4DeepOpnArticle[]
 }
@@ -207,6 +210,51 @@ export interface ReportV4Input {
   branding?: PdfWhiteLabelBranding | null
   /** S70: Deep OPN / EUP decree articles for 39,90 € bundle_deep_opn PDFs */
   deepOpn?: ReportV4DeepOpn | null
+  /** Sprint 2: 1:1 /analiza -> PDF v4 parity fields */
+  joinedParcels?: { parcelNumber: string; areaM2: number }[]
+  buildableRectWidthM?: number | null
+  buildableRectHeightM?: number | null
+  buildableHeadroom?: null | {
+    remainingFootprintM2: number | null
+    remainingGfaM2: number | null
+    existingFootprintM2: number
+    existingGfaM2: number
+  }
+  legalizationVerdict?: null | {
+    classLabelSl?: string | null
+    cutoffLabelSl?: string | null
+    verdict150Sl: string
+    verdict146aSl: string
+    boundaryStatusSl: string
+    multiUnitNoteSl?: string | null
+  }
+  seismicZone?: null | { pgaG: number; labelSl: string }
+  hazardCrossChecks?: { buildingLabelSl: string; summarySl: string }[]
+  knockoutFlags?: {
+    labelSl: string
+    severity: "blocking" | "warning"
+    source: string
+  }[]
+  utilityConnectionBand?: null | {
+    totalMinEur: number
+    totalMaxEur: number
+    disclaimerSl: string
+  }
+  compositeIndices?: {
+    key: string
+    titleSl: string
+    score: number
+    coveragePct: number
+    formulaSl: string
+    inputs: {
+      labelSl: string
+      rawValue: string
+      earnedPts: number
+      weightPts: number
+      available: boolean
+    }[]
+  }[]
+  recommendedNextSteps?: { step: string; legalBasis: string }[]
 }
 
 export interface PdfV4BuildResult {

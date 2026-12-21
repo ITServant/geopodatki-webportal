@@ -114,8 +114,8 @@ describe("getDeepOpnEligibility (Sprint A Track A3)", () => {
   })
 })
 
-describe("evaluateDeepOpnCoverageMatrix (Sprint C D3)", () => {
-  it("blocks 1/5 parcels at 30% direct area and recommends Full report", () => {
+describe("evaluateDeepOpnCoverageMatrix (unified >= 1 parcel rule)", () => {
+  it("allows 1/5 parcels at 30% direct area with partial disclosure and no hard block", () => {
     const res = evaluateDeepOpnCoverageMatrix([
       { parcelEid: "p1", areaM2: 300, basis: "direct" },
       { parcelEid: "p2", areaM2: 200, basis: "no_eup" },
@@ -123,37 +123,24 @@ describe("evaluateDeepOpnCoverageMatrix (Sprint C D3)", () => {
       { parcelEid: "p4", areaM2: 150, basis: "superseding_act" },
       { parcelEid: "p5", areaM2: 150, basis: "ambiguous" },
     ])
-    expect(res.sellable).toBe(false)
-    expect(res.reason).toBe("below_50pct_area")
+    expect(res.sellable).toBe(true)
+    expect(res.reason).toBe("ok")
+    expect(res.requiresUncoveredAck).toBe(true)
+    expect(res.lowCoverageNudge).toBe(false)
     expect(res.directAreaShare).toBe(0.3)
-    expect(res.recommendedFallbackSku).toBe("full_report")
+    expect(res.recommendedFallbackSku).toBeNull()
     expect(res.coveredParcelEids).toEqual(["p1"])
     expect(res.uncoveredParcelEids).toEqual(["p2", "p3", "p4", "p5"])
   })
 
-  it("allows 3/5 parcels at 70% direct area only with explicit uncovered-parcel tick", () => {
-    const parcels = [
-      { parcelEid: "p1", areaM2: 250, basis: "direct" as const },
-      { parcelEid: "p2", areaM2: 250, basis: "direct" as const },
-      { parcelEid: "p3", areaM2: 200, basis: "direct" as const },
-      { parcelEid: "p4", areaM2: 150, basis: "no_eup" as const },
-      { parcelEid: "p5", areaM2: 150, basis: "superseding_act" as const },
-    ]
-
-    const withoutAck = evaluateDeepOpnCoverageMatrix(parcels, {
-      uncoveredAcknowledged: false,
-    })
-    expect(withoutAck.sellable).toBe(false)
-    expect(withoutAck.requiresUncoveredAck).toBe(true)
-    expect(withoutAck.reason).toBe("ack_required")
-    expect(withoutAck.directAreaShare).toBe(0.7)
-
-    const withAck = evaluateDeepOpnCoverageMatrix(parcels, {
-      uncoveredAcknowledged: true,
-    })
-    expect(withAck.sellable).toBe(true)
-    expect(withAck.reason).toBe("ok")
-    expect(withAck.coveredParcelEids).toEqual(["p1", "p2", "p3"])
-    expect(withAck.uncoveredParcelEids).toEqual(["p4", "p5"])
+  it("sets non-blocking lowCoverageNudge when partial coverage is below 20% area", () => {
+    const res = evaluateDeepOpnCoverageMatrix([
+      { parcelEid: "p1", areaM2: 100, basis: "direct" },
+      { parcelEid: "p2", areaM2: 900, basis: "no_eup" },
+    ])
+    expect(res.sellable).toBe(true)
+    expect(res.lowCoverageNudge).toBe(true)
+    expect(res.directAreaShare).toBe(0.1)
+    expect(res.recommendedFallbackSku).toBe("full_report")
   })
 })

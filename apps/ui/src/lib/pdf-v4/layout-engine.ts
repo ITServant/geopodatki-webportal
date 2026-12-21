@@ -26,6 +26,11 @@ import {
   fetchMapTilesWithRetry,
   type MapExtentBbox,
 } from "./map-renderer"
+import {
+  getParcelAccentStyle,
+  MAP_OVERLAY_STYLES,
+  type MapOverlayStyle,
+} from "./map-styles"
 import { buildReportV4CacheKey } from "./report-cache"
 import { buildReportV4Sections } from "./templates"
 import type {
@@ -1111,18 +1116,16 @@ export async function renderReportPdfV4(
         }
       }
 
+      const toRgb = ([r, g, b]: readonly [number, number, number]) =>
+        rgb(r, g, b)
+
       if (mapItem.zkgjiFeatures?.length) {
-        const zColors: Record<string, ReturnType<typeof rgb>> = {
-          water: rgb(0.1, 0.45, 0.82),
-          wastewater: rgb(0.48, 0.3, 0.16),
-          electricity: rgb(0.8, 0.16, 0.16),
-          road: rgb(0.35, 0.38, 0.42),
-          gas: rgb(0.82, 0.62, 0.08),
-          district_heating: rgb(0.76, 0.18, 0.32),
-          telecom: rgb(0.5, 0.25, 0.72),
-        }
+        const zStyles = MAP_OVERLAY_STYLES.zkgji as Record<
+          string,
+          MapOverlayStyle
+        >
         for (const feat of mapItem.zkgjiFeatures) {
-          const c = zColors[feat.kind] ?? rgb(0.35, 0.38, 0.42)
+          const c = toRgb(zStyles[feat.kind]?.rgb ?? zStyles.road!.rgb)
           for (const line of feat.coordsD96) {
             for (let i = 0; i < line.length - 1; i++) {
               const [sx, sy] = mapPt(line[i]!)
@@ -1139,14 +1142,12 @@ export async function renderReportPdfV4(
       }
 
       if (mapItem.hazardPolygons?.length) {
-        const hColors: Record<string, ReturnType<typeof rgb>> = {
-          flood: rgb(0.15, 0.39, 0.92),
-          vvo: rgb(0.05, 0.58, 0.53),
-          landslide: rgb(0.55, 0.36, 0.96),
-          zces2: rgb(0.85, 0.46, 0.08),
-        }
+        const hStyles = MAP_OVERLAY_STYLES.hazards as Record<
+          string,
+          MapOverlayStyle
+        >
         for (const hp of mapItem.hazardPolygons) {
-          const hc = hColors[hp.domain] ?? rgb(0.75, 0.25, 0.25)
+          const hc = toRgb(hStyles[hp.domain]?.rgb ?? [0.75, 0.25, 0.25])
           for (const ring of hp.ringsD96) {
             if (ring.length >= 3) strokeRing(ring, hc, 1.5)
           }
@@ -1156,23 +1157,28 @@ export async function renderReportPdfV4(
       for (const r of mapItem.parcelRingsD96 ?? []) {
         if (r.length >= 3) {
           if (mapItem.purpose === "heritage" && input.regimes.length > 0) {
-            // Visual regime halo on Karta 4 when protection regimes apply
-            strokeRing(r, rgb(0.85, 0.38, 0.08), 4.5)
+            strokeRing(r, toRgb(MAP_OVERLAY_STYLES.regimeHalo.rgb), 4)
           }
           strokeRing(
             r,
             mapItem.isPhotoBase && validatedPrimaryImg
-              ? rgb(0.98, 0.82, 0.2)
+              ? toRgb(MAP_OVERLAY_STYLES.parcelPhoto.rgb)
               : accent,
             2
           )
         }
       }
       for (const b of mapItem.buildingRingsD96 ?? []) {
-        if (b.length >= 3) strokeRing(b, rgb(0.18, 0.22, 0.28), 1.3)
+        if (b.length >= 3) {
+          strokeRing(b, toRgb(MAP_OVERLAY_STYLES.building.rgb), 1.3)
+        }
       }
       if (mapItem.inscribedRectD96 && mapItem.inscribedRectD96.length >= 3) {
-        strokeRing(mapItem.inscribedRectD96, rgb(0.09, 0.52, 0.3), 1.5)
+        strokeRing(
+          mapItem.inscribedRectD96,
+          toRgb(MAP_OVERLAY_STYLES.inscribedRect.rgb),
+          1.5
+        )
       }
       mapPage.pushOperators(popGraphicsState())
     }
@@ -1267,29 +1273,104 @@ export async function renderReportPdfV4(
       color: ink,
     })
 
-    // Compact color legend below every map card
-    const legendByPurpose: Record<string, string> = {
-      buildability:
-        "Legenda: meja parcele (temno zelena) · obstoječe stavbe (temno siva) · včrtani okvir (zelena) · NRP podlaga (MNVP)",
-      situation:
-        "Legenda: ortofoto DOF025 (GURS) · meja parcele (rumena) · stavbe (temno siva) · včrtani okvir (zelena)",
-      utilities:
-        "Legenda ZKGJI: vodovod (modra) · kanalizacija (rjava) · elektrika (rdeča) · plinovod (rumena) · daljinsko ogrevanje (škrlatna) · TK (vijolična) · ceste (siva)",
-      heritage:
-        "Legenda režimov: meja parcele · varstveni režimi eVRD / ZVKD, poplavna in VVO območja (DRSV), potresna/okoljska območja (ARSO)",
+    // Graphical swatch legend driven by MAP_OVERLAY_STYLES (zero color drift)
+    const accentTuple: [number, number, number] = [
+      180 / 255,
+      83 / 255,
+      42 / 255,
+    ]
+    const parcelLegendStyle =
+      mapItem.isPhotoBase && validatedPrimaryImg
+        ? MAP_OVERLAY_STYLES.parcelPhoto
+        : getParcelAccentStyle(accentTuple)
+    const swatchItems: MapOverlayStyle[] = []
+    if (mapItem.parcelRingsD96?.length) swatchItems.push(parcelLegendStyle)
+    if (mapItem.buildingRingsD96?.length) {
+      swatchItems.push(MAP_OVERLAY_STYLES.building)
     }
-    const legendText =
-      legendByPurpose[mapItem.purpose] ??
-      "Legenda: meja parcele · evidentirane stavbe · prostorski sloji (D96/TM)"
-    const legendLines = wrapTextToWidth(legendText, regular, 7.6, CONTENT_W)
-    drawWrappedLines(mapPage, legendLines, {
-      x: MARGIN,
-      topY: cardY - 14,
-      font: regular,
-      size: 7.6,
-      lineHeight: 10.5,
+    if (
+      mapItem.inscribedRectD96 &&
+      mapItem.inscribedRectD96.length >= 3 &&
+      (mapItem.purpose === "buildability" || mapItem.purpose === "situation")
+    ) {
+      swatchItems.push(MAP_OVERLAY_STYLES.inscribedRect)
+    }
+    if (mapItem.purpose === "utilities") {
+      const zStyles = MAP_OVERLAY_STYLES.zkgji as Record<
+        string,
+        MapOverlayStyle
+      >
+      const seenKinds = new Set(
+        (mapItem.zkgjiFeatures ?? []).map((f) => f.kind)
+      )
+      for (const [k, st] of Object.entries(zStyles)) {
+        if (seenKinds.has(k)) swatchItems.push(st)
+      }
+    }
+    if (mapItem.purpose === "heritage") {
+      if (input.regimes.length > 0) {
+        swatchItems.push(MAP_OVERLAY_STYLES.regimeHalo)
+      }
+      const hStyles = MAP_OVERLAY_STYLES.hazards as Record<
+        string,
+        MapOverlayStyle
+      >
+      const seenDomains = new Set(
+        (mapItem.hazardPolygons ?? []).map((hp) => hp.domain)
+      )
+      for (const [d, st] of Object.entries(hStyles)) {
+        if (seenDomains.has(d)) swatchItems.push(st)
+      }
+    }
+
+    let legX = MARGIN
+    let legY = cardY - 18
+    const legPrefix = sanitizePdfV4Text("Legenda: ")
+    mapPage.drawText(legPrefix, {
+      x: legX,
+      y: legY,
+      size: 7.4,
+      font: bold,
       color: muted,
     })
+    legX += bold.widthOfTextAtSize(legPrefix, 7.4) + 2
+
+    for (const sw of swatchItems) {
+      const label = sanitizePdfV4Text(sw.labelSl)
+      const itemW = 14 + regular.widthOfTextAtSize(label, 7.4) + 10
+      if (legX + itemW > MARGIN + CONTENT_W && legX > MARGIN + 40) {
+        legX = MARGIN
+        legY -= 12
+      }
+      const swColor = rgb(sw.rgb[0], sw.rgb[1], sw.rgb[2])
+      if (sw.swatch === "line") {
+        mapPage.drawLine({
+          start: { x: legX, y: legY + 2.5 },
+          end: { x: legX + 10, y: legY + 2.5 },
+          thickness: 2,
+          color: swColor,
+        })
+      } else {
+        mapPage.drawRectangle({
+          x: legX,
+          y: legY - 0.5,
+          width: 8,
+          height: 6.5,
+          borderColor: swColor,
+          borderWidth: 1.4,
+          color: rgb(1, 1, 1),
+          opacity: 0.9,
+        })
+      }
+      mapPage.drawText(label, {
+        x: legX + 12,
+        y: legY,
+        size: 7.4,
+        font: regular,
+        color: muted,
+      })
+      legX += itemW
+    }
 
     pushText(`${mapItem.titleSl} ${mapItem.subtitleSl}`)
     pageFillRatios.push(0.75)

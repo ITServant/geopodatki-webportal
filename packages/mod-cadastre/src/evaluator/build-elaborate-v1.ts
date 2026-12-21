@@ -125,14 +125,26 @@ function buildMnenjedajalci(input: ElaborateV1Input) {
     },
   ]
 
-  if (
-    input.arsoHazards.floodHazard ||
-    input.arsoHazards.waterProtectionVvo ||
-    input.arsoHazards.natura2000
-  ) {
+  if (input.arsoHazards.waterProtectionVvo) {
+    list.push({
+      agency: "DRSV",
+      basis: `Vodovarstveno območje (${input.arsoHazards.waterProtectionVvo})`,
+      severity: "caution",
+    })
+  }
+
+  if (input.arsoHazards.floodHazard) {
+    list.push({
+      agency: "DRSV",
+      basis: `Poplavna nevarnost (${input.arsoHazards.floodHazard})`,
+      severity: "caution",
+    })
+  }
+
+  if (input.arsoHazards.natura2000) {
     list.push({
       agency: "ARSO",
-      basis: "Vodni režim, poplavna nevarnost ali območje Natura 2000",
+      basis: "Območje Natura 2000 (presoja sprejemljivosti)",
       severity: "caution",
     })
   }

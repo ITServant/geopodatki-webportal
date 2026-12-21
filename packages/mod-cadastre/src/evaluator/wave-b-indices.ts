@@ -312,6 +312,7 @@ export interface WaveBIndicesInput {
   fiMax?: number | null
   existingFootprintM2?: number
   existingGfaM2?: number
+  inscribedRectAreaM2?: number | null
 }
 
 function classifyNrpCode(
@@ -538,18 +539,21 @@ export function computeWaveBCompositeIndices(
     fzRaw = `Obstoječi FZ ${(canonicalFz * 100).toFixed(1).replace(".", ",")} % (ocena do 40 %)`
   }
 
-  const hasEnv =
+  const rawEnvArea =
     dm?.buildableEnvelopeAreaM2 !== null &&
     dm?.buildableEnvelopeAreaM2 !== undefined
+      ? dm.buildableEnvelopeAreaM2 > 0
+        ? dm.buildableEnvelopeAreaM2
+        : input.inscribedRectAreaM2 && input.inscribedRectAreaM2 > 0
+          ? input.inscribedRectAreaM2
+          : dm.buildableEnvelopeAreaM2
+      : (input.inscribedRectAreaM2 ?? null)
+  const hasEnv = rawEnvArea !== null && rawEnvArea !== undefined
   let envPts = 0
   let envRaw = "Ni izračunanega ovoja"
-  if (
-    hasEnv &&
-    dm?.buildableEnvelopeAreaM2 !== undefined &&
-    dm.buildableEnvelopeAreaM2 !== null
-  ) {
-    envPts = round1(clamp(dm.buildableEnvelopeAreaM2 / 120, 0, 1) * 20)
-    envRaw = `${dm.buildableEnvelopeAreaM2.toFixed(1).replace(".", ",")} m²`
+  if (hasEnv && rawEnvArea !== undefined && rawEnvArea !== null) {
+    envPts = round1(clamp(rawEnvArea / 120, 0, 1) * 20)
+    envRaw = `${rawEnvArea.toFixed(1).replace(".", ",")} m²`
   }
 
   const hasLidar =
@@ -1033,20 +1037,31 @@ export function computeRemainingBuildableHeadroom(opts: {
   fiMax?: number | null
   existingFootprintM2?: number
   existingGfaM2?: number
+  inscribedRectAreaM2?: number | null
   sourceLabel?: string
 }): ParcelReportBuildableHeadroom | null {
   const rawFz = opts.fzMax ?? null
   const rawFi = opts.fiMax ?? null
   if (rawFz === null && rawFi === null) return null
 
-  const fzMax =
+  const normalizedFz =
     rawFz !== null && Number.isFinite(rawFz) && rawFz > 0
       ? rawFz > 1 && rawFz <= 100
         ? rawFz / 100
         : rawFz
       : null
-  const fiMax =
+  // Physically FZ cannot exceed 1.0 (100 % of parcel footprint)
+  const fzMax =
+    normalizedFz !== null && normalizedFz > 0 && normalizedFz <= 1
+      ? normalizedFz
+      : null
+  const normalizedFi =
     rawFi !== null && Number.isFinite(rawFi) && rawFi > 0 ? rawFi : null
+  // Guard against misparsed decree numbers (e.g. article numbers / heights)
+  const fiMax =
+    normalizedFi !== null && normalizedFi > 0 && normalizedFi <= 10
+      ? normalizedFi
+      : null
   if (fzMax === null && fiMax === null) return null
 
   const existingFootprintM2 = round2(Math.max(0, opts.existingFootprintM2 ?? 0))

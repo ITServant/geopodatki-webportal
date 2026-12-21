@@ -257,6 +257,8 @@ export {
 } from "./adapters/geohub-drsv-client.js"
 export {
   CITY_MUNICIPALITIES_SL,
+  cleanOpnArticleBody,
+  formatOpnArticleHeading,
   isCityMunicipalityName,
   resolveDeepOpnForParcel,
   type DeepOpnResolution,
@@ -398,7 +400,10 @@ export {
   type UtilityAccessibilityClass,
 } from "./evaluator/s55-derived-metrics.js"
 export {
+  evaluateDeepOpnCoverageMatrix,
+  formatDeepOpnPartialDisclosureSl,
   getDeepOpnEligibility,
+  type DeepOpnCoverageMatrixResult,
   type DeepOpnEligibilityResult,
   type DeepOpnOverallStatus,
   type DeepOpnParcelStatus,
