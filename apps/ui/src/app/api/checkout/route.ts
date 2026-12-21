@@ -86,10 +86,10 @@ const CheckoutRequestSchema = z.object({
   buyerCountry: z.string().max(4).optional().nullable(),
   eNaslov: z.string().max(254).optional().nullable(),
   parcelEid: z.string().max(64).optional().nullable(),
-  parcelEids: z.array(z.string().max(64)).max(10).optional(),
+  parcelEids: z.array(z.string().max(64)).max(50).optional(),
   koId: z.number().int().positive().optional().nullable(),
   parcelNumber: z.string().max(64).optional().nullable(),
-  parcelNumbers: z.array(z.string().max(64)).max(10).optional(),
+  parcelNumbers: z.array(z.string().max(64)).max(50).optional(),
   archetype: z
     .enum(["PARCELA", "HISA", "STANOVANJE", "KMETIJSKO", "POSLOVNO"])
     .optional()
@@ -159,6 +159,8 @@ export async function POST(req: NextRequest) {
 
   const parsed = CheckoutRequestSchema.safeParse(rawBody)
   if (!parsed.success) {
+    console.warn("[checkout] validation failed", parsed.error.flatten())
+
     return NextResponse.json(
       { error: "Neveljavni podatki za naročilo.", code: "VALIDATION_ERROR" },
       { status: 400 }
