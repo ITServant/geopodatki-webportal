@@ -3,15 +3,61 @@ import {
   assertMinimaxLiveConfig,
   MINIMAX_ADVISORY_LOCK_KEY,
   MinimaxTokenManager,
+  normalizeMinimaxApiBaseUrl,
   type MinimaxLiveConfig,
 } from "./minimax-auth.js"
 import type { AccountingSqlExecutor } from "../db/schema.js"
 import type { NonVatInvoicePayload } from "../invoice/non-vat-renderer.js"
 
-export { acquireMinimaxTokenSingleFlight, MINIMAX_ADVISORY_LOCK_KEY }
+export {
+  acquireMinimaxTokenSingleFlight,
+  MINIMAX_ADVISORY_LOCK_KEY,
+  normalizeMinimaxApiBaseUrl,
+}
 export const MINIMAX_TIER_A_CALL_LIMIT_24H = 900
 export const MINIMAX_MONTHLY_CALL_CAP = 20_000
 export const GENERIC_B2C_CUSTOMER_CODE = "B2C-GENERIC-SI"
+
+/**
+ * Minimax rejects negative `Price` / `PriceWithVAT` with HTTP 409 on regular
+ * issued invoices (`InvoiceType: "R"`), while allowing negative `Quantity`
+ * with positive `Price`. Normalizes negative proration / credit lines so the
+ * line total stays negative without triggering a 409.
+ */
+export function normalizeMinimaxInvoiceLine(line: {
+  quantity: number
+  unitPriceEur: number
+}): { quantity: number; price: number } {
+  if (line.unitPriceEur < 0 || line.quantity < 0) {
+    return {
+      quantity: -Math.abs(line.quantity),
+      price: Math.abs(line.unitPriceEur),
+    }
+  }
+
+  return {
+    quantity: line.quantity,
+    price: line.unitPriceEur,
+  }
+}
+
+/**
+ * Formats a VAT identification number with its 2-letter country prefix (default `SI`),
+ * as required by Minimax when `SubjectToVAT === "D"`.
+ */
+export function normalizeVatIdentificationNumber(
+  taxNumber: string | null | undefined,
+  countryCode = "SI"
+): string {
+  const raw = (taxNumber ?? "").replaceAll(/\s+/g, "").toUpperCase()
+  if (!raw) return ""
+  if (/^[A-Z]{2}\d+$/.test(raw)) {
+    return raw
+  }
+  const prefix = (countryCode.trim() || "SI").toUpperCase()
+
+  return `${prefix}${raw}`
+}
 
 export type MinimaxSyncTier = "tier_a_direct" | "tier_b_aggregate_posting"
 export type MinimaxRoutingDecision =
@@ -232,10 +278,7 @@ export class MinimaxClient {
       throw new Error("Minimax client is not configured with OAuth2/OrgId")
     }
     const token = await this.tokenManager.getAccessToken(this.sql)
-    let base = this.config.baseUrl
-    while (base.endsWith("/")) {
-      base = base.slice(0, -1)
-    }
+    const base = normalizeMinimaxApiBaseUrl(this.config.baseUrl)
     const url = `${base}/orgs/${encodeURIComponent(this.config.orgId)}${orgRelativePath}`
 
     const res = await this.fetchFn(url, {
@@ -266,51 +309,145 @@ export class MinimaxClient {
 
   async resolveCustomer(input: {
     taxNumber?: string | null
+    vatIdentificationNumber?: string | null
+    subjectToVat?: "D" | "N"
     customerName: string
     address?: string | null
     postalCode?: string | null
     city?: string | null
     countryCode?: string | null
   }): Promise<{ customerId: number | null; customerCode: string }> {
+    const countryCode = input.countryCode?.trim().toUpperCase() || "SI"
     const cleanTax = input.taxNumber?.replace(/^SI/i, "").trim()
-    if (!cleanTax) {
+    const subjectToVat: "D" | "N" = input.subjectToVat ?? (cleanTax ? "D" : "N")
+    if (!cleanTax && subjectToVat === "N") {
       return { customerId: null, customerCode: GENERIC_B2C_CUSTOMER_CODE }
     }
+    const vatId = normalizeVatIdentificationNumber(
+      input.vatIdentificationNumber || input.taxNumber,
+      countryCode
+    )
+    if (subjectToVat === "D" && !vatId) {
+      throw new Error(
+        "Minimax B2B customer (SubjectToVAT='D') requires VATIdentificationNumber"
+      )
+    }
+    const customerCode = cleanTax || vatId.replace(/^[A-Z]{2}/, "")
     if (!this.enabled) {
-      return { customerId: null, customerCode: cleanTax }
+      return { customerId: null, customerCode }
     }
 
     try {
       const existing = await this.requestJson<{ CustomerId?: number }>(
         "GET",
-        `/customers/code(${encodeURIComponent(cleanTax)})`
+        `/customers/code(${encodeURIComponent(customerCode)})`
       )
       if (typeof existing.CustomerId === "number") {
-        return { customerId: existing.CustomerId, customerCode: cleanTax }
+        return { customerId: existing.CustomerId, customerCode }
       }
     } catch {
-      // Create B2B customer if not found
+      // Create customer if not found
+    }
+
+    const payload: Record<string, unknown> = {
+      Code: customerCode,
+      Name: input.customerName,
+      TaxNumber: cleanTax || customerCode,
+      SubjectToVAT: subjectToVat,
+      Address: input.address ?? "",
+      PostalCode: input.postalCode ?? "",
+      City: input.city ?? "",
+      Country: { Code: countryCode },
+    }
+    if (subjectToVat === "D") {
+      payload.VATIdentificationNumber = vatId
     }
 
     const created = await this.requestJson<{ CustomerId?: number }>(
       "POST",
       "/customers",
-      {
-        Code: cleanTax,
-        Name: input.customerName,
-        TaxNumber: cleanTax,
-        Address: input.address ?? "",
-        PostalCode: input.postalCode ?? "",
-        City: input.city ?? "",
-        Country: { Code: input.countryCode ?? "SI" },
-      }
+      payload
     )
 
     return {
       customerId:
         typeof created.CustomerId === "number" ? created.CustomerId : null,
-      customerCode: cleanTax,
+      customerCode,
     }
+  }
+
+  async resolveItem(input: {
+    code: string
+    name: string
+    unitOfMeasurement?: string
+    priceEur: number
+    vatRateId?: number
+  }): Promise<{ itemId: number; code: string }> {
+    const code = input.code.trim()
+    try {
+      const existing = await this.requestJson<{ ItemId?: number }>(
+        "GET",
+        `/items/code(${encodeURIComponent(code)})`
+      )
+      if (typeof existing.ItemId === "number") {
+        return { itemId: existing.ItemId, code }
+      }
+    } catch {
+      // Create service item if not found
+    }
+
+    const payload: Record<string, unknown> = {
+      Code: code,
+      Name: input.name,
+      Description: input.name,
+      ItemType: "S",
+      UnitOfMeasurement: input.unitOfMeasurement ?? "kos",
+      Price: Math.abs(input.priceEur),
+    }
+    if (typeof input.vatRateId === "number") {
+      payload.VatRate = { ID: input.vatRateId }
+    }
+
+    const created = await this.requestJson<{ ItemId?: number }>(
+      "POST",
+      "/items",
+      payload
+    )
+    if (typeof created.ItemId !== "number") {
+      throw new TypeError(
+        `Minimax POST /items did not return ItemId for ${code}`
+      )
+    }
+
+    return { itemId: created.ItemId, code }
+  }
+
+  async resolveIssuedInvoiceReportTemplateId(): Promise<number> {
+    if (this.config.reportTemplateIdIr) {
+      const parsed = Number(this.config.reportTemplateIdIr)
+      if (Number.isSafeInteger(parsed) && parsed > 0) {
+        return parsed
+      }
+    }
+
+    const res = await this.requestJson<{
+      Rows?: {
+        ReportTemplateId?: number
+        DisplayType?: string
+        Default?: string
+      }[]
+    }>("GET", "/report-templates?pageSize=100")
+    const rows = res.Rows ?? []
+    const match =
+      rows.find((r) => r.DisplayType === "IR" && r.Default === "D") ??
+      rows.find((r) => r.DisplayType === "IR")
+    if (typeof match?.ReportTemplateId !== "number") {
+      throw new TypeError(
+        "Minimax report template with DisplayType='IR' not found for issued invoice"
+      )
+    }
+
+    return match.ReportTemplateId
   }
 
   async addIssuedInvoiceAndFiscalize(input: {
@@ -337,6 +474,31 @@ export class MinimaxClient {
         ? this.config.numberingIdFiscal
         : this.config.numberingIdSepa
 
+    const reportTemplateId = await this.resolveIssuedInvoiceReportTemplateId()
+    const resolvedRows: {
+      Item: { ID: number }
+      ItemName: string
+      Quantity: number
+      Price: number
+      VatRate: { Code: string }
+    }[] = []
+    for (const line of input.payload.lines) {
+      const normalized = normalizeMinimaxInvoiceLine(line)
+      const item = await this.resolveItem({
+        code: line.sku,
+        name: line.description,
+        priceEur: normalized.price,
+      })
+
+      resolvedRows.push({
+        Item: { ID: item.itemId },
+        ItemName: line.description,
+        Quantity: normalized.quantity,
+        Price: normalized.price,
+        VatRate: { Code: "N" },
+      })
+    }
+
     const created = await this.requestJson<{ IssuedInvoiceId?: number }>(
       "POST",
       "/issuedinvoices",
@@ -349,6 +511,8 @@ export class MinimaxClient {
             },
         DateIssued: input.payload.issuedAt.slice(0, 10),
         DateDue: input.payload.issuedAt.slice(0, 10),
+        InvoiceType: "R",
+        IssuedInvoiceReportTemplate: { ID: reportTemplateId },
         DocumentNumbering: numberingId
           ? { ID: Number(numberingId) }
           : undefined,
@@ -361,12 +525,7 @@ export class MinimaxClient {
             ? { ID: Number(this.config.cashRegisterId) }
             : undefined,
         Notes: input.payload.taxClause,
-        IssuedInvoiceRows: input.payload.lines.map((line) => ({
-          ItemName: line.description,
-          Quantity: line.quantity,
-          Price: line.unitPriceEur,
-          VatRate: { Code: "N" },
-        })),
+        IssuedInvoiceRows: resolvedRows,
       }
     )
 

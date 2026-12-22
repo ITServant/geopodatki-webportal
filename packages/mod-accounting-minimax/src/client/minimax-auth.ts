@@ -1,8 +1,24 @@
 import type { AccountingSqlExecutor } from "../db/schema.js"
 
 export const MINIMAX_ADVISORY_LOCK_KEY = 884_201
-const DEFAULT_MINIMAX_AUTH_URL =
-  "https://moj.minimax.si/SI/API/AUT/oauth20/token"
+const DEFAULT_MINIMAX_AUTH_URL = "https://moj.minimax.si/SI/AUT/oauth20/token"
+const DEFAULT_MINIMAX_API_BASE_URL = "https://moj.minimax.si/SI/API/api"
+
+/**
+ * Normalizes `MINIMAX_API_BASE_URL` so REST paths always target `/api/orgs/{orgId}/...`
+ * whether or not the configured URL ends with `/api` (avoiding missing `/api` or `/api/api`).
+ */
+export function normalizeMinimaxApiBaseUrl(rawUrl?: string): string {
+  let base = rawUrl?.trim() || DEFAULT_MINIMAX_API_BASE_URL
+  while (base.endsWith("/")) {
+    base = base.slice(0, -1)
+  }
+  if (/\/api$/.test(base)) {
+    return base
+  }
+
+  return `${base}/api`
+}
 
 export interface MinimaxLiveConfig {
   enabled: boolean
@@ -14,6 +30,7 @@ export interface MinimaxLiveConfig {
   username: string
   password: string
   orgId: string
+  reportTemplateIdIr: string
   numberingIdFiscal: string
   numberingIdSepa: string
   numberingIdCreditFiscal: string
@@ -34,14 +51,17 @@ export function assertMinimaxLiveConfig(
   const cfg: MinimaxLiveConfig = {
     enabled,
     paymentMode,
-    baseUrl:
-      env.MINIMAX_API_BASE_URL?.trim() || "https://moj.minimax.si/SI/API/api",
-    authUrl: env.MINIMAX_AUTH_URL?.trim() || DEFAULT_MINIMAX_AUTH_URL,
+    baseUrl: normalizeMinimaxApiBaseUrl(env.MINIMAX_API_BASE_URL),
+    authUrl:
+      env.MINIMAX_TOKEN_URL?.trim() ||
+      env.MINIMAX_AUTH_URL?.trim() ||
+      DEFAULT_MINIMAX_AUTH_URL,
     clientId: env.MINIMAX_CLIENT_ID?.trim() || "",
     clientSecret: env.MINIMAX_CLIENT_SECRET?.trim() || "",
     username: env.MINIMAX_USERNAME?.trim() || "",
     password: env.MINIMAX_PASSWORD?.trim() || "",
     orgId: env.MINIMAX_ORG_ID?.trim() || "",
+    reportTemplateIdIr: env.MINIMAX_REPORT_TEMPLATE_ID_IR?.trim() || "",
     numberingIdFiscal: env.MINIMAX_NUMBERING_ID_FISCAL?.trim() || "",
     numberingIdSepa: env.MINIMAX_NUMBERING_ID_SEPA?.trim() || "",
     numberingIdCreditFiscal:

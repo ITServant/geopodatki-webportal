@@ -39,6 +39,7 @@ import {
   lookupSkuLabelSl,
   proformaNumberFromReference,
   sendTransactionalEmail,
+  signInvoiceLinkToken,
   type EmailAttachment,
   type EmailSendJobPayload,
   type EmailTemplatePayload,
@@ -591,9 +592,29 @@ export function createWorkerRunner(
         koId !== undefined &&
         String(koId).trim().length > 0 &&
         Boolean(parcelNumber?.trim())
+      const encodedKo = hasParcelRoute
+        ? encodeURIComponent(String(koId).trim())
+        : ""
+      const encodedParcel = hasParcelRoute
+        ? encodeURIComponent(parcelNumber!.trim().replaceAll("/", "-"))
+        : ""
+      const orderQuery = `?order=${encodeURIComponent(orderId)}`
       const analizaUrl = hasParcelRoute
-        ? `${appUrl}/analiza/${encodeURIComponent(String(koId).trim())}/${encodeURIComponent(parcelNumber!.trim().replaceAll("/", "-"))}?order=${encodeURIComponent(orderId)}`
+        ? `${appUrl}/analiza/${encodedKo}/${encodedParcel}${orderQuery}`
         : `${appUrl}/racun`
+      const entitlesCadArtifacts = [
+        "dxf_only",
+        "bundle_pdf_dxf",
+        "bundle_deep_opn",
+      ].includes(order.sku)
+      const dxfDownloadUrl =
+        hasParcelRoute && entitlesCadArtifacts
+          ? `${appUrl}/analiza/${encodedKo}/${encodedParcel}/skica.dxf${orderQuery}`
+          : null
+      const gpkgDownloadUrl =
+        hasParcelRoute && entitlesCadArtifacts
+          ? `${appUrl}/analiza/${encodedKo}/${encodedParcel}/skica.gpkg${orderQuery}`
+          : null
       const parcelLabel = hasParcelRoute
         ? `k.o. ${String(koId).trim()} · parcela ${parcelNumber!.trim()}`
         : null
@@ -605,10 +626,13 @@ export function createWorkerRunner(
           0
       )
 
-      // B3: attach the non-fiscalized Invoice PDF (Račun) to SEPA settlement
-      // emails (blueprint §2.1). Card invoices are issued by the ERP pipeline.
+      const isB2bOrder = Boolean(order.company_id && order.company_name)
+
+      // B3 / Batch 5: attach the non-fiscalized Invoice PDF (Račun) to SEPA
+      // settlement emails and B2B confirmation emails so buyers always receive
+      // their downloadable invoice directly.
       let attachments: EmailAttachment[] | undefined
-      if (order.payment_method === "bank_transfer") {
+      if (order.payment_method === "bank_transfer" || isB2bOrder) {
         try {
           const invoiceNumber = proformaNumberFromReference(
             order.payment_reference_rf ?? "",
@@ -645,13 +669,28 @@ export function createWorkerRunner(
         }
       }
 
+      const invoiceLinkSecret =
+        process.env.INVOICE_LINK_SECRET?.trim() ||
+        process.env.BETTER_AUTH_SECRET?.trim() ||
+        ""
+      const invoiceDownloadUrl =
+        isB2bOrder && invoiceLinkSecret
+          ? `${appUrl}/api/account/orders/${encodeURIComponent(orderId)}/proforma?token=${encodeURIComponent(
+              signInvoiceLinkToken(orderId, invoiceLinkSecret)
+            )}`
+          : null
+
       await takeEmailRateToken()
       const pgClient = {
         query: async (text: string, params?: unknown[]) => ({
           rows: [...(await sql(text, params))],
         }),
       }
-      const isB2bOrder = Boolean(order.company_id && order.company_name)
+      const isB2bSubOrPack =
+        isB2bOrder &&
+        (!hasParcelRoute ||
+          order.sku?.startsWith("b2b_") ||
+          order.sku?.startsWith("pack_"))
       const templatePayload: EmailTemplatePayload = isB2bOrder
         ? {
             template: "order_confirmed_b2b",
@@ -660,7 +699,12 @@ export function createWorkerRunner(
             companyName: order.company_name!,
             taxNumber: order.company_tax_number ?? "",
             parcelLabel,
-            pdfUrl: analizaUrl,
+            pdfUrl: isB2bSubOrPack ? null : analizaUrl,
+            ...(dxfDownloadUrl && { dxfUrl: dxfDownloadUrl }),
+            ...(gpkgDownloadUrl && { gpkgUrl: gpkgDownloadUrl }),
+            ...(invoiceDownloadUrl && { invoiceUrl: invoiceDownloadUrl }),
+            isSubscriptionOrPack: Boolean(isB2bSubOrPack),
+            accountUrl: `${appUrl}/racun`,
           }
         : {
             template: "order_confirmed_b2c",
@@ -670,8 +714,15 @@ export function createWorkerRunner(
             packageType: order.sku,
             sku: order.sku,
             ...(order.sku === "dxf_only"
-              ? { dxfUrl: analizaUrl }
-              : { pdfUrl: analizaUrl }),
+              ? {
+                  dxfUrl: dxfDownloadUrl ?? analizaUrl,
+                  ...(gpkgDownloadUrl && { gpkgUrl: gpkgDownloadUrl }),
+                }
+              : {
+                  pdfUrl: analizaUrl,
+                  ...(dxfDownloadUrl && { dxfUrl: dxfDownloadUrl }),
+                  ...(gpkgDownloadUrl && { gpkgUrl: gpkgDownloadUrl }),
+                }),
           }
       const result = await sendTransactionalEmail(
         {

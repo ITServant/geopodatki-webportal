@@ -15,6 +15,7 @@ export {
 export {
   assertMinimaxLiveConfig,
   MinimaxTokenManager,
+  normalizeMinimaxApiBaseUrl,
   type MinimaxLiveConfig,
 } from "./client/minimax-auth.js"
 export {
@@ -28,6 +29,8 @@ export {
   MINIMAX_MONTHLY_CALL_CAP,
   MINIMAX_TIER_A_CALL_LIMIT_24H,
   MinimaxClient,
+  normalizeMinimaxInvoiceLine,
+  normalizeVatIdentificationNumber,
   runNightlySequenceReconciliation,
   type MinimaxCreditNoteResult,
   type MinimaxIssuePdfResult,

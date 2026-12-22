@@ -24,6 +24,10 @@ export function sanitizePdfV4Text(raw: string | null | undefined): string {
 
   return stripLatexMathTokens(raw)
     .replaceAll(/\r?\n/g, " ")
+    .replaceAll(/(\d)\s*Ø\s*(\d)/g, "$1 – $2")
+    .replaceAll(/\bØ\b/g, "–")
+    .replaceAll(/(\d[\d.]*\s*€)\s*[-–—]\s*(\d)/g, "$1 – $2")
+    .replaceAll(/\b([A-E])\s*·\s*rok\b/g, "$1 · rok")
     .split("")
     .filter((ch) => {
       const code = ch.codePointAt(0) ?? 0

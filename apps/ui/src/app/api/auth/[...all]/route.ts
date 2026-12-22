@@ -84,40 +84,125 @@ export async function POST(req: NextRequest) {
 
   // Confirmation POST from /prijava/potrditev consumes the Better Auth GET verify endpoint
   if (url.pathname.endsWith("/magic-link/verify")) {
+    const isJsonRequest = Boolean(
+      req.headers.get("content-type")?.includes("application/json")
+    )
+    const publicOrigin = resolvePublicAuthOrigin(req.headers, process.env)
+    const sanitizeCallbackPath = (raw: unknown): string => {
+      if (typeof raw !== "string") return "/racun"
+      const trimmed = raw.trim()
+      if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return "/racun"
+
+      return trimmed
+    }
+
     try {
-      const formOrJson = req.headers
-        .get("content-type")
-        ?.includes("application/json")
+      const formOrJson = isJsonRequest
         ? ((await req.json()) as { token?: string; callbackURL?: string })
         : Object.fromEntries((await req.formData()).entries())
       const token =
         typeof formOrJson.token === "string" ? formOrJson.token.trim() : ""
       if (!token) {
+        if (isJsonRequest) {
+          return NextResponse.json(
+            { error: "Manjka žeton za prijavo." },
+            { status: 400 }
+          )
+        }
+        const errorUrl = new URL("/sl/prijava/potrditev", publicOrigin)
+        errorUrl.searchParams.set("error", "missing")
+
+        return NextResponse.redirect(errorUrl, { status: 303 })
+      }
+
+      const safeCallback = sanitizeCallbackPath(formOrJson.callbackURL)
+      const verifyUrl = new URL("/api/auth/magic-link/verify", publicOrigin)
+      verifyUrl.searchParams.set("token", token)
+      verifyUrl.searchParams.set("callbackURL", safeCallback)
+
+      // Strip POST body headers before forwarding to Better Auth's GET handler
+      const verifyHeaders = new Headers(req.headers)
+      verifyHeaders.delete("content-type")
+      verifyHeaders.delete("content-length")
+      verifyHeaders.delete("transfer-encoding")
+
+      const verifyReq = new Request(verifyUrl.href, {
+        method: "GET",
+        headers: verifyHeaders,
+      })
+
+      const authRes = await baseGET(verifyReq)
+      const setCookies =
+        typeof authRes.headers.getSetCookie === "function"
+          ? authRes.headers.getSetCookie()
+          : []
+
+      // Always return a clean 303 redirect for browser form submissions so the
+      // client never downloads a 0-byte octet-stream response.
+      const rawLocation = authRes.headers.get("location")
+      const isRedirect = authRes.status >= 300 && authRes.status < 400
+
+      if (!isRedirect && !authRes.ok) {
+        if (isJsonRequest) {
+          return NextResponse.json(
+            { error: "Prijavna povezava ni veljavna ali je potekla." },
+            { status: authRes.status || 400 }
+          )
+        }
+        const errorUrl = new URL("/sl/prijava/potrditev", publicOrigin)
+        errorUrl.searchParams.set("error", "invalid")
+
+        return NextResponse.redirect(errorUrl, { status: 303 })
+      }
+
+      if (isRedirect && rawLocation?.includes("error=")) {
+        if (isJsonRequest) {
+          return NextResponse.json(
+            { error: "Prijavna povezava ni veljavna ali je potekla." },
+            { status: 400 }
+          )
+        }
+        const errorUrl = new URL("/sl/prijava/potrditev", publicOrigin)
+        errorUrl.searchParams.set("error", "invalid")
+
+        return NextResponse.redirect(errorUrl, { status: 303 })
+      }
+
+      let targetUrl: URL
+      if (rawLocation) {
+        try {
+          const parsed = new URL(rawLocation, publicOrigin)
+          targetUrl =
+            parsed.origin === publicOrigin
+              ? parsed
+              : new URL(safeCallback, publicOrigin)
+        } catch {
+          targetUrl = new URL(safeCallback, publicOrigin)
+        }
+      } else {
+        targetUrl = new URL(safeCallback, publicOrigin)
+      }
+
+      const redirectRes = NextResponse.redirect(targetUrl, { status: 303 })
+      redirectRes.headers.delete("content-disposition")
+      redirectRes.headers.set("Cache-Control", "no-store")
+      redirectRes.headers.set("Content-Type", "text/plain; charset=utf-8")
+      for (const cookie of setCookies) {
+        redirectRes.headers.append("set-cookie", cookie)
+      }
+
+      return redirectRes
+    } catch {
+      if (isJsonRequest) {
         return NextResponse.json(
-          { error: "Manjka žeton za prijavo." },
+          { error: "Potrditev prijave ni uspela." },
           { status: 400 }
         )
       }
-      const publicOrigin = resolvePublicAuthOrigin(req.headers, process.env)
-      const verifyUrl = new URL("/api/auth/magic-link/verify", publicOrigin)
-      verifyUrl.searchParams.set("token", token)
-      if (
-        typeof formOrJson.callbackURL === "string" &&
-        formOrJson.callbackURL.trim()
-      ) {
-        verifyUrl.searchParams.set("callbackURL", formOrJson.callbackURL.trim())
-      }
-      const verifyReq = new Request(verifyUrl.href, {
-        method: "GET",
-        headers: req.headers,
-      })
+      const errorUrl = new URL("/sl/prijava/potrditev", publicOrigin)
+      errorUrl.searchParams.set("error", "invalid")
 
-      return baseGET(verifyReq)
-    } catch {
-      return NextResponse.json(
-        { error: "Potrditev prijave ni uspela." },
-        { status: 400 }
-      )
+      return NextResponse.redirect(errorUrl, { status: 303 })
     }
   }
 

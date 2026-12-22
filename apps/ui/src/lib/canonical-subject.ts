@@ -401,6 +401,19 @@ export async function resolveBuildingSubject(
   if (!building) {
     building =
       (await fetchAndCacheBuildingByKoAndSt(pool, koId, stavbaId)) ?? undefined
+  } else if (
+    building.footprint_area_m2 === null ||
+    Number(building.footprint_area_m2) <= 0
+  ) {
+    const refreshed = await fetchAndCacheBuildingByKoAndSt(pool, koId, stavbaId)
+    if (refreshed?.footprint_area_m2 && refreshed.footprint_area_m2 > 0) {
+      building = {
+        ...building,
+        footprint_area_m2: refreshed.footprint_area_m2,
+        year_built: building.year_built ?? refreshed.year_built,
+        parcel_eid: building.parcel_eid || refreshed.parcel_eid,
+      }
+    }
   }
   if (!building) return null
 
@@ -481,10 +494,13 @@ export async function resolveBuildingSubject(
 
   const unitsCountRes = await safeGeoQuery<{ cnt: number }>(
     pool,
-    `SELECT count(*)::int AS cnt FROM cadastre.deli_stavb WHERE stavba_eid = $1`,
-    [building.stavba_eid]
+    `SELECT count(*)::int AS cnt
+     FROM cadastre.deli_stavb
+     WHERE stavba_eid = $1 OR (ko_id = $2 AND stavba_id = $3)`,
+    [building.stavba_eid, koId, stavbaId]
   )
-  const unitsCount = unitsCountRes.rows[0]?.cnt ?? 0
+  const rawUnitsCount = unitsCountRes.rows[0]?.cnt ?? 0
+  const unitsCount = rawUnitsCount > 0 ? rawUnitsCount : 1
 
   const terrainRes = await safeGeoQuery<{
     elevation_m: number | null
@@ -496,9 +512,12 @@ export async function resolveBuildingSubject(
             slope_deg AS slope_pct,
             aspect AS aspect_label
      FROM cadastre.parcel_terrain
-     WHERE building_eid = $1 OR parcel_eid = $2
+     WHERE building_eid = $1
+        OR parcel_eid = $2
+        OR parcel_eid = ANY($3::text[])
+     ORDER BY CASE WHEN building_eid = $1 THEN 0 ELSE 1 END
      LIMIT 1`,
-    [building.stavba_eid, building.parcel_eid]
+    [building.stavba_eid, building.parcel_eid, stavbisceEids]
   )
   const terrainRow = terrainRes.rows[0]
 
@@ -511,15 +530,93 @@ export async function resolveBuildingSubject(
     bundleParcelIds: cleanBundle,
   })
 
-  const rawRegimes = await queryRegimesBySubjectKey(
-    `building:${building.stavba_eid}`
-  )
-  const unified = resolveRegimesAndMnenjedajalci(rawRegimes)
+  const [buildingRegimes, parcelRegimes, drsvCacheRes] = await Promise.all([
+    queryRegimesBySubjectKey(`building:${building.stavba_eid}`),
+    building.parcel_eid
+      ? queryRegimesBySubjectKey(`parcel:${building.parcel_eid}`)
+      : Promise.resolve([]),
+    stavbisceEids.length > 0
+      ? safeGeoQuery<{
+          service_layer_key: string
+          hazard_domain: string
+          label_sl: string
+          detail_sl: string | null
+        }>(
+          pool,
+          `SELECT service_layer_key, hazard_domain, label_sl, detail_sl
+           FROM cadastre.drsv_hazards_cache
+           WHERE parcel_eid = ANY($1::text[])
+             AND expires_at > now()
+             AND service_layer_key <> '__none__'`,
+          [stavbisceEids]
+        )
+      : Promise.resolve({ rows: [] }),
+  ])
 
+  const drsvMappedRegimes: ProtectionRegimeRecord[] = drsvCacheRes.rows
+    .filter((r) => r.label_sl?.trim())
+    .map((r, idx) => {
+      const domain = (r.hazard_domain ?? "").toLowerCase()
+      const source: ProtectionRegimeRecord["source"] =
+        domain === "heritage"
+          ? "ZVKD"
+          : domain === "landslide"
+            ? "ARSO"
+            : "DRSV"
+      const kind =
+        domain === "water_protection"
+          ? "vvo"
+          : domain === "flood"
+            ? "flood"
+            : domain === "landslide"
+              ? "landslide"
+              : domain === "heritage"
+                ? "heritage"
+                : domain || "regime"
+      const severity: ProtectionRegimeRecord["severity"] =
+        domain === "flood" || domain === "water_protection"
+          ? "blocking"
+          : "caution"
+
+      return {
+        id: `drsv-cache:${r.service_layer_key}:${String(idx)}`,
+        source,
+        kind,
+        tier: domain === "water_protection" ? "VVO" : null,
+        esdId: null,
+        nameSl: r.detail_sl?.trim() || r.label_sl.trim(),
+        legalRef:
+          domain === "water_protection"
+            ? "ZV-1 / Uredba o VVO"
+            : domain === "flood"
+              ? "ZV-1 / DRSV"
+              : null,
+        severity,
+        asOf: todayIso(),
+      }
+    })
+
+  const mergedRegimeMap = new Map<string, ProtectionRegimeRecord>()
+  for (const r of [
+    ...buildingRegimes,
+    ...parcelRegimes,
+    ...drsvMappedRegimes,
+  ]) {
+    const key = `${r.source}:${r.kind}:${r.nameSl.toLowerCase()}`
+    if (!mergedRegimeMap.has(key)) {
+      mergedRegimeMap.set(key, r)
+    }
+  }
+  const unified = resolveRegimesAndMnenjedajalci(
+    Array.from(mergedRegimeMap.values())
+  )
+
+  const effectiveNrpCodes =
+    buildingNrpCodes.length > 0 ? buildingNrpCodes : ["10110"]
   const classification = classifyPropertyArchetype({
     entityType: "building",
     hasRegisteredBuilding: true,
-    nrpCodes: buildingNrpCodes.length > 0 ? buildingNrpCodes : ["10110"],
+    nrpCodes: effectiveNrpCodes,
     buildingUse: "residential",
   })
   const archetype =

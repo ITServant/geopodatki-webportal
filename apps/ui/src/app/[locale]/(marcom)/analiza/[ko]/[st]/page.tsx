@@ -79,8 +79,8 @@ const UTILITY_LABEL_SL: Record<string, string> = {
   wastewater: "Kanalizacija",
   road: "Javni cestni dostop",
   gas: "Plinovod",
-  district_heating: "Vročevod ali toplovod",
-  telecom: "Elektronske komunikacije",
+  district_heating: "Daljinsko ogrevanje",
+  telecom: "Telekomunikacije",
 }
 
 const SEVERITY_LABEL_SL: Record<string, string> = {
@@ -833,7 +833,15 @@ export default async function AnalizaPage({
                 </p>
                 <ul className="space-y-1 text-xs text-[var(--gp-ink-muted)]">
                   {(
-                    ["water", "electricity", "wastewater", "road"] as const
+                    [
+                      "water",
+                      "electricity",
+                      "wastewater",
+                      "road",
+                      "telecom",
+                      "district_heating",
+                      "gas",
+                    ] as const
                   ).map((pillar) => {
                     const match = analysis.utilities.find(
                       (u) => u.kind === pillar

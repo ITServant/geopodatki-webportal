@@ -32,6 +32,8 @@ export {
   formatParcelCountSI,
   formatShortOrderId,
   formatVpogledCountSI,
+  signInvoiceLinkToken,
+  verifyInvoiceLinkToken,
   vpogledPluralSl,
 } from "./templates.js"
 

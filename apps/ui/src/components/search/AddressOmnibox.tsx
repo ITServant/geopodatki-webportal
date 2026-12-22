@@ -318,7 +318,7 @@ export function AddressOmnibox({
           }}
           onKeyDown={handleKeyDown}
           placeholder="Vnesite naslov, kraj ali št. parcele..."
-          className="min-h-[44px] w-full bg-transparent text-[16px] leading-snug text-[var(--gp-ink)] placeholder:text-[var(--gp-ink-muted)] focus:outline-none"
+          className="min-h-[44px] w-full min-w-0 bg-transparent pr-1 text-[14px] leading-snug text-[var(--gp-ink)] placeholder:text-[var(--gp-ink-muted)] focus:outline-none sm:text-[15px]"
         />
         {query ? (
           <button

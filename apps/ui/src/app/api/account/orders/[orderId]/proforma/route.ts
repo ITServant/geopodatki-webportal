@@ -1,10 +1,12 @@
 import {
   buildEpcQrPng,
+  buildInvoicePdf,
   buildProformaPdf,
   formatLjubljanaDateSl,
   formatShortOrderId,
   lookupSkuLabelSl,
   proformaNumberFromReference,
+  verifyInvoiceLinkToken,
 } from "@itservant/mod-ops/email"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
@@ -23,17 +25,26 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ orderId: string }> }
 ) {
+  const { orderId } = await context.params
+  const token = req.nextUrl.searchParams.get("token")?.trim() || ""
+  const linkSecret =
+    process.env.INVOICE_LINK_SECRET?.trim() ||
+    process.env.BETTER_AUTH_SECRET?.trim() ||
+    ""
+  const hasValidSignedToken =
+    Boolean(token && linkSecret) &&
+    verifyInvoiceLinkToken(orderId, token, linkSecret)
+
   let session: Awaited<ReturnType<typeof getSessionSSR>>
   try {
     session = await getSessionSSR(req.headers)
   } catch {
     session = null
   }
-  if (!session?.user?.id) {
+  if (!session?.user?.id && !hasValidSignedToken) {
     return NextResponse.json({ error: "Prijava je obvezna." }, { status: 401 })
   }
 
-  const { orderId } = await context.params
   const conn = process.env.DATABASE_URL_APP?.trim()
   if (!conn) {
     return NextResponse.json(
@@ -54,28 +65,50 @@ export async function GET(
     )
   }
 
-  const res = await client.query(
-    `SELECT o.order_id,
-            o.user_id,
-            o.claimed_user_id,
-            o.payment_method,
-            o.payment_state,
-            o.payment_reference_rf,
-            o.amount_charged_cents,
-            o.billing_snapshot_json,
-            o.acquisition->>'buyerEmail' AS buyer_email,
-            o.created_at,
-            pv.sku,
-            COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
-            p.name_sl
-     FROM ops.order_ext o
-     LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
-     LEFT JOIN pricing.product p ON p.sku = pv.sku
-     WHERE o.order_id = $1
-       AND (o.user_id = $2 OR o.claimed_user_id = $2)
-     LIMIT 1`,
-    [orderId, session.user.id]
-  )
+  const res = hasValidSignedToken
+    ? await client.query(
+        `SELECT o.order_id,
+                o.user_id,
+                o.claimed_user_id,
+                o.payment_method,
+                o.payment_state,
+                o.payment_reference_rf,
+                o.amount_charged_cents,
+                o.billing_snapshot_json,
+                o.acquisition->>'buyerEmail' AS buyer_email,
+                o.created_at,
+                pv.sku,
+                COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
+                p.name_sl
+         FROM ops.order_ext o
+         LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+         LEFT JOIN pricing.product p ON p.sku = pv.sku
+         WHERE o.order_id = $1
+         LIMIT 1`,
+        [orderId]
+      )
+    : await client.query(
+        `SELECT o.order_id,
+                o.user_id,
+                o.claimed_user_id,
+                o.payment_method,
+                o.payment_state,
+                o.payment_reference_rf,
+                o.amount_charged_cents,
+                o.billing_snapshot_json,
+                o.acquisition->>'buyerEmail' AS buyer_email,
+                o.created_at,
+                pv.sku,
+                COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
+                p.name_sl
+         FROM ops.order_ext o
+         LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+         LEFT JOIN pricing.product p ON p.sku = pv.sku
+         WHERE o.order_id = $1
+           AND (o.user_id = $2 OR o.claimed_user_id = $2)
+         LIMIT 1`,
+        [orderId, session?.user?.id ?? ""]
+      )
 
   const order = res.rows[0] as
     | undefined
@@ -109,12 +142,6 @@ export async function GET(
   const isSepa =
     order.payment_method === "bank_transfer" ||
     order.payment_state === "awaiting_bank_transfer"
-  if (!isSepa || order.payment_state === "paid") {
-    return NextResponse.json(
-      { error: "Predračun je na voljo samo za neplačana SEPA naročila." },
-      { status: 400 }
-    )
-  }
 
   const amountEurCents = Number(
     order.amount_charged_cents ?? order.unit_amount_cents ?? 0
@@ -133,6 +160,56 @@ export async function GET(
   const recipientName =
     process.env.SEPA_RECIPIENT_NAME?.trim() || DEFAULT_RECIPIENT_NAME
 
+  const skuLabel =
+    order.name_sl?.trim() ||
+    (order.sku ? lookupSkuLabelSl(order.sku) : "Geopodatki storitev")
+
+  if (order.payment_state === "paid") {
+    const invoiceNumber = proformaNumber.replace(/^PR-/, "R-")
+    const { pdfBytes } = await buildInvoicePdf({
+      documentNumber: invoiceNumber,
+      orderId: order.order_id,
+      orderShortId,
+      issuedAtSl: formatLjubljanaDateSl(createdDate),
+      buyerName: order.billing_snapshot_json?.legalName ?? undefined,
+      buyerEmail: order.buyer_email ?? session?.user?.email ?? undefined,
+      buyerAddress: order.billing_snapshot_json?.address ?? undefined,
+      buyerPostalCode: order.billing_snapshot_json?.postalCode ?? undefined,
+      buyerCity: order.billing_snapshot_json?.city ?? undefined,
+      buyerTaxNumber: order.billing_snapshot_json?.taxNumber ?? undefined,
+      reference,
+      iban,
+      bic,
+      items: [
+        {
+          labelSl: `${skuLabel} (${orderShortId})`,
+          unitLabelSl: "kos",
+          qty: 1,
+          unitAmountEur: amountEurCents / 100,
+        },
+      ],
+      amountEurCents,
+    })
+
+    return new NextResponse(Buffer.from(pdfBytes), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="racun-${invoiceNumber}.pdf"`,
+        "Cache-Control": "private, no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+      },
+    })
+  }
+
+  if (!isSepa) {
+    return NextResponse.json(
+      { error: "Predračun je na voljo samo za neplačana SEPA naročila." },
+      { status: 400 }
+    )
+  }
+
   let epcQrPng: Uint8Array | undefined
   try {
     const qr = await buildEpcQrPng({
@@ -148,10 +225,6 @@ export async function GET(
     // Non-fatal: proforma PDF still renders without QR
   }
 
-  const skuLabel =
-    order.name_sl?.trim() ||
-    (order.sku ? lookupSkuLabelSl(order.sku) : "Geopodatki storitev")
-
   const { pdfBytes } = await buildProformaPdf({
     documentNumber: proformaNumber,
     orderId: order.order_id,
@@ -159,7 +232,7 @@ export async function GET(
     issuedAtSl: formatLjubljanaDateSl(createdDate),
     dueAtSl: formatLjubljanaDateSl(dueDate),
     buyerName: order.billing_snapshot_json?.legalName ?? undefined,
-    buyerEmail: order.buyer_email ?? session.user.email ?? undefined,
+    buyerEmail: order.buyer_email ?? session?.user?.email ?? undefined,
     buyerAddress: order.billing_snapshot_json?.address ?? undefined,
     buyerPostalCode: order.billing_snapshot_json?.postalCode ?? undefined,
     buyerCity: order.billing_snapshot_json?.city ?? undefined,

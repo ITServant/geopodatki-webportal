@@ -16,9 +16,20 @@ import {
 } from "@/lib/izracun-math"
 
 function parseDecimalSI(raw: string): number {
-  const cleaned = raw.trim().replaceAll(/\s+/g, "").replace(",", ".")
-  if (!cleaned) return 0
-  const parsed = Number(cleaned)
+  const compact = raw.trim().replaceAll(/\s+/g, "")
+  if (!compact) return 0
+  const lastComma = compact.lastIndexOf(",")
+  const lastDot = compact.lastIndexOf(".")
+  let normalized = compact
+  if (lastComma !== -1 && lastDot !== -1) {
+    normalized =
+      lastComma > lastDot
+        ? compact.replaceAll(".", "").replace(",", ".")
+        : compact.replaceAll(",", "")
+  } else if (lastComma !== -1) {
+    normalized = compact.replace(",", ".")
+  }
+  const parsed = Number(normalized)
 
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0
 }

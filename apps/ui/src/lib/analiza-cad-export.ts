@@ -199,20 +199,49 @@ export function buildAnalizaDxf(
   // Context buffer frame on OKVIR
   entities.push(dxfLwPolyline("OKVIR", frameRing, true))
 
-  // Utility annotations on GJI
+  // Utility annotations on GJI (include all 7 GJI kinds, including district_heating)
+  const gjiOrder = [
+    "water",
+    "electricity",
+    "wastewater",
+    "road",
+    "telecom",
+    "district_heating",
+    "gas",
+  ]
+  const sortedUtilities = [...elaborate.utilities].sort((a, b) => {
+    const ia = gjiOrder.indexOf(a.kind)
+    const ib = gjiOrder.indexOf(b.kind)
+
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
+  })
+  const hasDistrictHeating = sortedUtilities.some(
+    (u) => u.kind === "district_heating"
+  )
+  const gjiSummaryList = hasDistrictHeating
+    ? sortedUtilities
+    : [
+        ...sortedUtilities,
+        {
+          kind: "district_heating" as const,
+          nearestDistanceM: null,
+          operator: null,
+        },
+      ]
   let utilOffsetY = bounds.maxY + 8
-  for (const u of elaborate.utilities.slice(0, 6)) {
+  for (const u of gjiSummaryList.slice(0, 7)) {
     const dist =
       u.nearestDistanceM !== null
         ? `${u.nearestDistanceM.toFixed(1)} m`
         : "ni podatka"
+    const label = u.kind === "district_heating" ? "daljinsko ogrevanje" : u.kind
     entities.push(
       dxfText(
         "GJI",
         bounds.minX,
         utilOffsetY,
         1.4,
-        `GJI ${u.kind}: ${dist}${u.operator ? ` (${u.operator})` : ""}`
+        `GJI ${label}: ${dist}${u.operator ? ` (${u.operator})` : ""}`
       )
     )
     utilOffsetY += 2.2

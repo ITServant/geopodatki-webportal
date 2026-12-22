@@ -1351,7 +1351,6 @@ export async function renderReportPdfV4(
               "water",
               "wastewater",
               "electricity",
-              "gas",
               "district_heating",
               "telecom",
               "road",
@@ -1518,7 +1517,7 @@ export async function renderReportPdfV4(
 
   for (const entry of tocEntries) {
     const labelStr = sanitizePdfV4Text(
-      entry.isSub ? `    · ${entry.labelSl}` : entry.labelSl
+      entry.isSub ? `    ${entry.labelSl}` : entry.labelSl
     )
     const numStr = String(entry.bodyPageNumber)
     const entryFont = entry.isSub ? regular : bold

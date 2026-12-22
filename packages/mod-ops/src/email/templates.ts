@@ -98,6 +98,8 @@ export type EmailTemplatePayload =
       dxfUrl?: string | null
       gpkgUrl?: string | null
       accountUrl?: string | null
+      invoiceUrl?: string | null
+      magicLoginUrl?: string | null
       /** True when the B2B order is a subscription or prepaid pack (shows `Odpri Moj račun` CTA). */
       isSubscriptionOrPack?: boolean
     }
@@ -373,6 +375,10 @@ function ctaButtonHtml(href: string, label: string): string {
   return `<a href="${escapeHtml(href)}" style="display:inline-block;background-color:#C8431A;color:#ffffff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;line-height:1;">${escapeHtml(label)}</a>`
 }
 
+function secondaryButtonHtml(href: string, label: string): string {
+  return `<a href="${escapeHtml(href)}" style="display:inline-block;background-color:#FAFAF9;color:#0F172A;border:1px solid #C8431A;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:600;font-size:13px;line-height:1;margin-right:8px;margin-top:4px;">${escapeHtml(label)}</a>`
+}
+
 function wrapHtmlEmail(
   title: string,
   bodyParagraphs: string[],
@@ -544,15 +550,18 @@ export function renderEmailTemplate(
           ctaButtonHtml(accountUrl, "Dostop do računa in naročil")
         )
       }
-      if (payload.dxfUrl) {
-        htmlParagraphs.push(
-          `Vektorska skica DXF: <a href="${escapeHtml(payload.dxfUrl)}">${escapeHtml(payload.dxfUrl)}</a>`
-        )
-      }
-      if (payload.gpkgUrl) {
-        htmlParagraphs.push(
-          `Paket GeoPackage GPKG: <a href="${escapeHtml(payload.gpkgUrl)}">${escapeHtml(payload.gpkgUrl)}</a>`
-        )
+      if (payload.dxfUrl || payload.gpkgUrl) {
+        const cadButtons = [
+          payload.dxfUrl
+            ? secondaryButtonHtml(payload.dxfUrl, "Prenesite DXF")
+            : "",
+          payload.gpkgUrl
+            ? secondaryButtonHtml(payload.gpkgUrl, "Prenesite GPKG")
+            : "",
+        ]
+          .filter(Boolean)
+          .join("")
+        htmlParagraphs.push(cadButtons)
       }
       if (isDxfOnly || payload.pdfUrl) {
         htmlParagraphs.push(
@@ -588,6 +597,12 @@ export function renderEmailTemplate(
         payload.gpkgUrl
           ? `Prenos paketa GeoPackage GPKG: ${payload.gpkgUrl}`
           : "",
+        payload.invoiceUrl
+          ? `Prenos računa / predračuna PDF: ${payload.invoiceUrl}`
+          : "",
+        payload.magicLoginUrl
+          ? `Prijava v račun z enim klikom: ${payload.magicLoginUrl}`
+          : "",
         `Dostop do računa in naročil: ${accountUrl}`,
       ]
         .filter(Boolean)
@@ -599,16 +614,43 @@ export function renderEmailTemplate(
           ? `Obravnavana nepremičnina: ${escapeHtml(payload.parcelLabel)}.`
           : "Vaš dostop do paketov je aktiven.",
         ...(showAccountCta
-          ? [ctaButtonHtml(accountUrl, "Odpri Moj račun")]
-          : [ctaButtonHtml(payload.pdfUrl!, "Prenesite poročilo PDF")]),
-        ...(payload.dxfUrl
           ? [
-              `Vektorska skica DXF: <a href="${escapeHtml(payload.dxfUrl)}">${escapeHtml(payload.dxfUrl)}</a>`,
+              ctaButtonHtml(
+                payload.magicLoginUrl ?? accountUrl,
+                payload.magicLoginUrl
+                  ? "Prijava v račun z enim klikom"
+                  : "Odpri Moj račun"
+              ),
+            ]
+          : [ctaButtonHtml(payload.pdfUrl!, "Prenesite poročilo PDF")]),
+        ...(payload.dxfUrl || payload.gpkgUrl
+          ? [
+              [
+                payload.dxfUrl
+                  ? secondaryButtonHtml(payload.dxfUrl, "Prenesite DXF")
+                  : "",
+                payload.gpkgUrl
+                  ? secondaryButtonHtml(payload.gpkgUrl, "Prenesite GPKG")
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(""),
             ]
           : []),
-        ...(payload.gpkgUrl
+        ...(payload.invoiceUrl
           ? [
-              `Paket GeoPackage GPKG: <a href="${escapeHtml(payload.gpkgUrl)}">${escapeHtml(payload.gpkgUrl)}</a>`,
+              secondaryButtonHtml(
+                payload.invoiceUrl,
+                "Prenesite račun / predračun PDF"
+              ),
+            ]
+          : []),
+        ...(payload.magicLoginUrl && !showAccountCta
+          ? [
+              secondaryButtonHtml(
+                payload.magicLoginUrl,
+                "Prijava v račun z enim klikom"
+              ),
             ]
           : []),
         ...(!showAccountCta && payload.pdfUrl

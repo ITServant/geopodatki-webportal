@@ -3908,7 +3908,7 @@ export function MapPortalClient({
         </div>
 
         {/* Honest Free-Tier Trust Strip */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--gp-line)] pt-3 text-xs text-[var(--gp-ink-muted)]">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--gp-line)] pt-3 text-xs text-[var(--gp-ink)]/90">
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck
               className="h-3.5 w-3.5 text-[var(--gp-status-ok)]"

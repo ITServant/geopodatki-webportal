@@ -123,6 +123,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
       .mockResolvedValueOnce(
         jsonResponse({ access_token: "tok", expires_in: 3600 })
       )
+      .mockResolvedValueOnce(jsonResponse({ ItemId: 11 }))
       .mockResolvedValueOnce(jsonResponse({ IssuedInvoiceId: 42 }))
       .mockResolvedValueOnce(
         jsonResponse({
@@ -152,6 +153,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         MINIMAX_USERNAME: "u",
         MINIMAX_PASSWORD: "p",
         MINIMAX_ORG_ID: "org1",
+        MINIMAX_REPORT_TEMPLATE_ID_IR: "2203597",
         MINIMAX_NUMBERING_ID_FISCAL: "10",
         MINIMAX_NUMBERING_ID_SEPA: "20",
         MINIMAX_NUMBERING_ID_CREDIT_FISCAL: "30",
@@ -180,7 +182,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
     expect(doc.zoi).toBe("ZOI-X")
     expect(doc.eor).toBe("EOR-Y")
     expect(doc.pdfBase64).toBe(pdfB64)
-    expect(fetchFn).toHaveBeenCalledTimes(3)
+    expect(fetchFn).toHaveBeenCalledTimes(4)
 
     const pdf = await adapter.getInvoicePdf("42")
     expect(pdf).not.toBeNull()

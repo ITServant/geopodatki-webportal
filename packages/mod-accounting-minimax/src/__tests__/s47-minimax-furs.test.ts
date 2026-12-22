@@ -5,6 +5,9 @@ import {
   evaluateMinimaxRouting,
   MinimaxClient,
   NonVatInvoiceRenderer,
+  normalizeMinimaxApiBaseUrl,
+  normalizeMinimaxInvoiceLine,
+  normalizeVatIdentificationNumber,
 } from "../index.js"
 
 const FULL_LIVE_ENV = {
@@ -99,12 +102,26 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
         ok: true,
         json: async () => ({ CustomerId: 777 }),
       } as Response)
-      // 3. POST /issuedinvoices
+      // 3. GET /report-templates?pageSize=100
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          Rows: [
+            { ReportTemplateId: 2203597, DisplayType: "IR", Default: "D" },
+          ],
+        }),
+      } as Response)
+      // 4. GET /items/code(paket)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ ItemId: 12113314 }),
+      } as Response)
+      // 5. POST /issuedinvoices
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({ IssuedInvoiceId: 5001 }),
       } as Response)
-      // 4. POST /issuedinvoices/5001/actions/issueAndGeneratepdf
+      // 6. POST /issuedinvoices/5001/actions/issueAndGeneratepdf
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -115,7 +132,7 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
           PdfBytesBase64: "JVBERi0xLjQK",
         }),
       } as Response)
-      // 5. POST /issuedinvoices/5001/actions/copytocreditnote
+      // 7. POST /issuedinvoices/5001/actions/copytocreditnote
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -192,5 +209,224 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
         paymentMethod: "card",
       })
     ).toBe("fiscal_retry_queue")
+  })
+
+  it("supports MINIMAX_TOKEN_URL fallback and normalizes MINIMAX_API_BASE_URL without double /api", () => {
+    expect(normalizeMinimaxApiBaseUrl("https://moj.minimax.si/SI/API")).toBe(
+      "https://moj.minimax.si/SI/API/api"
+    )
+    expect(
+      normalizeMinimaxApiBaseUrl("https://moj.minimax.si/SI/API/api/")
+    ).toBe("https://moj.minimax.si/SI/API/api")
+    expect(normalizeMinimaxApiBaseUrl("https://moj.minimax.si/SI/API///")).toBe(
+      "https://moj.minimax.si/SI/API/api"
+    )
+
+    const withTokenUrl = assertMinimaxLiveConfig({
+      MINIMAX_TOKEN_URL: "https://token.example/oauth",
+      MINIMAX_AUTH_URL: "https://auth.example/oauth",
+      MINIMAX_API_BASE_URL: "https://moj.minimax.si/SI/API",
+    })
+    expect(withTokenUrl.authUrl).toBe("https://token.example/oauth")
+    expect(withTokenUrl.baseUrl).toBe("https://moj.minimax.si/SI/API/api")
+
+    const withAuthFallback = assertMinimaxLiveConfig({
+      MINIMAX_AUTH_URL: "https://auth.example/oauth",
+    })
+    expect(withAuthFallback.authUrl).toBe("https://auth.example/oauth")
+  })
+
+  it("sends SI-prefixed VATIdentificationNumber for B2B customers and rejects SubjectToVAT='D' without it", async () => {
+    expect(normalizeVatIdentificationNumber("12345679")).toBe("SI12345679")
+    expect(normalizeVatIdentificationNumber("si12345679")).toBe("SI12345679")
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ access_token: "tok", expires_in: 3600 }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        text: async () => "not found",
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ CustomerId: 901 }),
+      } as Response)
+
+    const client = new MinimaxClient({
+      enabled: true,
+      config: assertMinimaxLiveConfig(FULL_LIVE_ENV),
+      fetchFn: fetchMock as unknown as typeof fetch,
+    })
+
+    await expect(
+      client.resolveCustomer({
+        subjectToVat: "D",
+        customerName: "Missing VAT d.o.o.",
+      })
+    ).rejects.toThrow(/VATIdentificationNumber/)
+
+    const res = await client.resolveCustomer({
+      taxNumber: "12345679",
+      subjectToVat: "D",
+      customerName: "Test d.o.o.",
+      countryCode: "SI",
+    })
+    expect(res).toEqual({ customerId: 901, customerCode: "12345679" })
+
+    const postCall = fetchMock.mock.calls[2] as [string, RequestInit]
+    const postBody = JSON.parse(String(postCall[1].body)) as Record<
+      string,
+      unknown
+    >
+    expect(postBody.SubjectToVAT).toBe("D")
+    expect(postBody.TaxNumber).toBe("12345679")
+    expect(postBody.VATIdentificationNumber).toBe("SI12345679")
+  })
+
+  it("creates missing service items using Name (not Title)", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ access_token: "tok", expires_in: 3600 }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        text: async () => "not found",
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ ItemId: 555 }),
+      } as Response)
+
+    const client = new MinimaxClient({
+      enabled: true,
+      config: assertMinimaxLiveConfig(FULL_LIVE_ENV),
+      fetchFn: fetchMock as unknown as typeof fetch,
+    })
+
+    const item = await client.resolveItem({
+      code: "GEO-PDF",
+      name: "Geopodatki – PDF analiza",
+      priceEur: 29,
+      vatRateId: 36,
+    })
+    expect(item).toEqual({ itemId: 555, code: "GEO-PDF" })
+
+    const postCall = fetchMock.mock.calls[2] as [string, RequestInit]
+    const postBody = JSON.parse(String(postCall[1].body)) as Record<
+      string,
+      unknown
+    >
+    expect(postBody.Name).toBe("Geopodatki – PDF analiza")
+    expect(postBody.Title).toBeUndefined()
+    expect(postBody.ItemType).toBe("S")
+  })
+
+  it("normalizes negative proration lines to negative Quantity + positive Price and includes InvoiceType/ReportTemplate/Item", async () => {
+    expect(
+      normalizeMinimaxInvoiceLine({ quantity: 1, unitPriceEur: -20 })
+    ).toEqual({ quantity: -1, price: 20 })
+    expect(
+      normalizeMinimaxInvoiceLine({ quantity: -2, unitPriceEur: 15 })
+    ).toEqual({ quantity: -2, price: 15 })
+    expect(
+      normalizeMinimaxInvoiceLine({ quantity: 1, unitPriceEur: 50 })
+    ).toEqual({ quantity: 1, price: 50 })
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ access_token: "tok", expires_in: 3600 }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ ItemId: 101 }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ ItemId: 102 }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ IssuedInvoiceId: 7001 }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          IssuedInvoiceId: 7001,
+          InvoiceNumber: "SEPA-2026-0001",
+        }),
+      } as Response)
+
+    const client = new MinimaxClient({
+      enabled: true,
+      config: assertMinimaxLiveConfig({
+        ...FULL_LIVE_ENV,
+        MINIMAX_REPORT_TEMPLATE_ID_IR: "2203597",
+      }),
+      fetchFn: fetchMock as unknown as typeof fetch,
+    })
+
+    await client.addIssuedInvoiceAndFiscalize({
+      paymentMethod: "bank_transfer",
+      customerId: 777,
+      payload: {
+        invoiceNumber: "SEPA-2026-0001",
+        issuedAt: "2026-12-22T10:00:00Z",
+        customerName: "Test d.o.o.",
+        customerTaxNumber: "12345679",
+        taxRegime: "non_vat",
+        vatRate: null,
+        taxClause: "DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1.",
+        totalEur: 30,
+        eorCode: null,
+        lines: [
+          {
+            sku: "GEO-UPG-PROPLUS",
+            description: "Nadgradnja: Pro+ (sorazmerni del)",
+            quantity: 1,
+            unitPriceEur: 50,
+            lineTotalEur: 50,
+          },
+          {
+            sku: "GEO-CR-PRO",
+            description: "Dobropis: neizkoriščeni del Pro",
+            quantity: 1,
+            unitPriceEur: -20,
+            lineTotalEur: -20,
+          },
+        ],
+      },
+    })
+
+    const postInvoiceCall = fetchMock.mock.calls[3] as [string, RequestInit]
+    const invoiceBody = JSON.parse(String(postInvoiceCall[1].body)) as {
+      InvoiceType: string
+      IssuedInvoiceReportTemplate: { ID: number }
+      IssuedInvoiceRows: {
+        Item: { ID: number }
+        Quantity: number
+        Price: number
+      }[]
+    }
+    expect(invoiceBody.InvoiceType).toBe("R")
+    expect(invoiceBody.IssuedInvoiceReportTemplate).toEqual({ ID: 2203597 })
+    expect(invoiceBody.IssuedInvoiceRows[0]).toMatchObject({
+      Item: { ID: 101 },
+      Quantity: 1,
+      Price: 50,
+    })
+    expect(invoiceBody.IssuedInvoiceRows[1]).toMatchObject({
+      Item: { ID: 102 },
+      Quantity: -1,
+      Price: 20,
+    })
   })
 })
