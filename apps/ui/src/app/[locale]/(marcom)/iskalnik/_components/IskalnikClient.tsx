@@ -142,7 +142,7 @@ export function IskalnikClient({
           </p>
           <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-4 py-2.5 text-xs text-[var(--gp-ink-muted)]">
             <span className="font-semibold text-[var(--gp-ink)]">
-              Javna beta:
+              Obseg indeksa:
             </span>{" "}
             kriterijsko iskanje trenutno pokriva indeksirane občine in k.o.:{" "}
             <span className="font-medium text-[var(--gp-ink)]">

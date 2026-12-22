@@ -606,7 +606,7 @@ export function createWorkerRunner(
         "dxf_only",
         "bundle_pdf_dxf",
         "bundle_deep_opn",
-      ].includes(order.sku)
+      ].includes(order.sku ?? "")
       const dxfDownloadUrl =
         hasParcelRoute && entitlesCadArtifacts
           ? `${appUrl}/analiza/${encodedKo}/${encodedParcel}/skica.dxf${orderQuery}`

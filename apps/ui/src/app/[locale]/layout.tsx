@@ -7,6 +7,7 @@ import { setRequestLocale } from "next-intl/server"
 import { CookieConsent } from "@/components/elementary/CookieConsent"
 import { ErrorBoundary } from "@/components/elementary/ErrorBoundary"
 import { MarketingChromeSwitch } from "@/components/elementary/MarketingChromeSwitch"
+import { NewYear2027Notice } from "@/components/elementary/NewYear2027Notice"
 import { PwaRegister } from "@/components/elementary/PwaRegister"
 import StrapiPreviewListener from "@/components/elementary/StrapiPreviewListener"
 import { TailwindIndicator } from "@/components/elementary/TailwindIndicator"
@@ -143,6 +144,7 @@ export default async function RootLayout({
           }}
         />
         <CookieConsent />
+        <NewYear2027Notice />
         <PwaRegister />
         <TrackingScripts />
         <ServerProviders>

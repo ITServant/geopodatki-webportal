@@ -60,13 +60,10 @@ export function MarcomFooter() {
         <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
           {/* Column 1: Operater */}
           <div className="space-y-3">
-            <div className="flex items-center gap-2">
+            <div>
               <Link href="/" className="inline-flex items-center">
                 <Logo wordmarkPx={22} />
               </Link>
-              <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--gp-ink-muted)]">
-                Javna beta
-              </span>
             </div>
             <p className="text-xs leading-relaxed">
               Operater platforme:{" "}

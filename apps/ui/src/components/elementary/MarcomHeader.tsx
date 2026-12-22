@@ -68,8 +68,8 @@ export function MarcomHeader() {
   return (
     <header className="sticky top-0 z-40 h-14 w-full border-b border-[var(--gp-line)] bg-[var(--gp-nav-bg)] backdrop-blur-md">
       <div className="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
-        {/* Left: Logo + Javna beta */}
-        <div className="flex min-w-0 shrink-0 items-center gap-2">
+        {/* Left: Logo */}
+        <div className="flex min-w-0 shrink-0 items-center">
           <Link
             href="/"
             onClick={handleMapResetClick}
@@ -77,9 +77,6 @@ export function MarcomHeader() {
           >
             <Logo wordmarkPx={22} />
           </Link>
-          <span className="hidden rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--gp-ink-muted)] sm:inline-block">
-            Javna beta
-          </span>
         </div>
 
         {/* Center: Primary links (visible on sm+; included in mobile menu below) */}
