@@ -24,6 +24,7 @@ const ignoredPaths = [
   "/moje",
   "/racun",
   "/narocilo",
+  "/prijava",
 ]
 
 /**
@@ -87,7 +88,7 @@ export const dynamicRewrite = (
   }
 
   const rewriteUrl = new URL(
-    [locale, dynamicPrefix, rest].filter(Boolean).join("/"),
+    `/${[locale, dynamicPrefix, rest].filter(Boolean).join("/")}`,
     req.url
   )
 

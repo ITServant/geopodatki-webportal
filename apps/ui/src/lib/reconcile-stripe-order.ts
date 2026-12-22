@@ -34,6 +34,7 @@ export async function reconcileOrderOnReturn(
   sku: string | null
   orderId?: string
   accessToken?: string
+  buyerEmail?: string | null
 }> {
   const cleanOrderId = orderId?.trim() || null
   const cleanCallerSessionId = opts?.sessionId?.trim() || null
@@ -116,7 +117,13 @@ export async function reconcileOrderOnReturn(
 
   const resolvedOrderId = row.order_id
   let isPaid = row.payment_state === "paid"
-  const stripeSessionId = row.stripe_session_id?.trim() || null
+  let resolvedBuyerEmail: string | null =
+    row.buyer_email_normalized?.trim().toLowerCase() ||
+    row.buyer_email?.trim().toLowerCase() ||
+    null
+  const stripeSessionId =
+    row.stripe_session_id?.trim() ||
+    (hasStripeSessionHint ? cleanCallerSessionId : null)
   const stripeSecret = process.env.STRIPE_SECRET_KEY?.trim()
 
   if (!isPaid && row.payment_state === "pending") {
@@ -150,6 +157,8 @@ export async function reconcileOrderOnReturn(
           const session = (await stripeRes.json()) as {
             payment_status?: string
             customer?: string | null
+            customer_email?: string | null
+            customer_details?: null | { email?: string | null }
             subscription?: string | null
             payment_intent?: string | null
             client_reference_id?: string | null
@@ -157,6 +166,16 @@ export async function reconcileOrderOnReturn(
             currency?: string | null
             amount_total?: number | null
             metadata?: null | { order_id?: string }
+          }
+
+          if (!resolvedBuyerEmail) {
+            const stripeEmail =
+              session.customer_details?.email?.trim().toLowerCase() ||
+              session.customer_email?.trim().toLowerCase() ||
+              null
+            if (stripeEmail) {
+              resolvedBuyerEmail = stripeEmail
+            }
           }
 
           if (
@@ -236,18 +255,20 @@ export async function reconcileOrderOnReturn(
 
   const returnSessionMatches =
     isPaid &&
-    Boolean(stripeSessionId) &&
+    Boolean(row.stripe_session_id?.trim()) &&
     Boolean(cleanCallerSessionId) &&
-    cleanCallerSessionId === stripeSessionId
+    cleanCallerSessionId === row.stripe_session_id?.trim()
 
   const result: {
     paid: boolean
     sku: string | null
     orderId?: string
     accessToken?: string
+    buyerEmail?: string | null
   } = {
     paid: isPaid,
     sku: row.sku ?? null,
+    buyerEmail: isPaid ? resolvedBuyerEmail : null,
   }
   if (isPaid || !hasValidOrderId) {
     result.orderId = resolvedOrderId

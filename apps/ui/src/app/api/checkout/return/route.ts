@@ -1,5 +1,10 @@
+import { randomBytes, randomUUID } from "node:crypto"
+
+import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 
+import { auth } from "@/lib/auth"
+import { normalizeAuthEmail } from "@/lib/auth-origin"
 import { ORDER_ACCESS_COOKIE } from "@/lib/order-access-token"
 import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
 import { reconcileOrderOnReturn } from "@/lib/reconcile-stripe-order"
@@ -8,6 +13,10 @@ const returnLimiter = new BoundedRateLimiter(30, 60_000)
 const ORDER_ACCESS_COOKIE_TTL_SECONDS = 7 * 24 * 60 * 60
 
 const SAFE_RETURN_PATH_RE = /^\/(?!\/)[^\\\r\n?#]{0,500}$/
+
+interface VerificationInsertClient {
+  query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
+}
 
 function resolvePublicOrigin(req: NextRequest): string {
   const configured =
@@ -45,15 +54,81 @@ function resolvePublicOrigin(req: NextRequest): string {
   return req.nextUrl.origin
 }
 
+function normalizeSlRedirectPath(rawPath: string): string {
+  if (rawPath.startsWith("/sl/") || rawPath === "/sl") {
+    return rawPath
+  }
+  if (rawPath.startsWith("/en/") || rawPath === "/en") {
+    return rawPath
+  }
+
+  return `/sl${rawPath.startsWith("/") ? rawPath : `/${rawPath}`}`
+}
+
+async function mintBetterAuthSessionCookies(params: {
+  buyerEmail: string
+  publicOrigin: string
+  callbackPath: string
+  requestHeaders: Headers
+}): Promise<string[]> {
+  const conn = process.env.DATABASE_URL_APP?.trim()
+  if (!conn) return []
+
+  const db = getAppDb(conn) as unknown as {
+    $client?: VerificationInsertClient
+    session?: { client?: VerificationInsertClient }
+  }
+  const client = db.$client ?? db.session?.client
+  if (!client) return []
+
+  const token = randomBytes(24).toString("hex")
+  const expiresAtDate = new Date(Date.now() + 5 * 60 * 1000)
+  const expiresAt = expiresAtDate.toISOString()
+  const normalizedEmail = normalizeAuthEmail(params.buyerEmail)
+
+  await client.query(
+    `INSERT INTO public."verification" (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+     VALUES ($1, $2, $3, $4, now(), now())`,
+    [
+      randomUUID(),
+      token,
+      JSON.stringify({ email: normalizedEmail, name: "" }),
+      expiresAt,
+    ]
+  )
+
+  const verifyUrl = new URL("/api/auth/magic-link/verify", params.publicOrigin)
+  verifyUrl.searchParams.set("token", token)
+  verifyUrl.searchParams.set("callbackURL", params.callbackPath)
+
+  const verifyHeaders = new Headers(params.requestHeaders)
+  verifyHeaders.delete("content-type")
+  verifyHeaders.delete("content-length")
+  verifyHeaders.delete("transfer-encoding")
+
+  const authRes = await auth.handler(
+    new Request(verifyUrl.href, {
+      method: "GET",
+      headers: verifyHeaders,
+    })
+  )
+
+  return typeof authRes.headers.getSetCookie === "function"
+    ? authRes.headers.getSetCookie()
+    : []
+}
+
 /**
- * Verified Stripe card return (blueprint §2.3, flow A).
+ * Verified Stripe card return.
  *
- * Read-only server-side checkout-token exchange: reconciles the order against
- * the STORED `stripe_session_id` (never the client-supplied one), then sets a
- * short-lived single-use HttpOnly order-access cookie (never an auto-login
- * Better Auth session) and redirects:
- * - parcel unlocks -> `/analiza/<ko>/<st>`
- * - packs / subscriptions -> `/racun`
+ * Retrieves the Stripe Checkout Session directly on the server so it never
+ * depends on webhook timing:
+ * - If `payment_status === "paid"`: establishes the Better Auth session cookie
+ *   for the buyer's email (upserting user if needed) + HttpOnly order-access
+ *   cookie and returns a 303 redirect to `/sl/analiza/<ko>/<st>` (parcel
+ *   report / bundle) or `/sl/racun` (B2B subscription / account order).
+ * - If unpaid / pending (SEPA): does NOT grant paid `/analiza` access and
+ *   redirects to `/sl/racun?checkout=pending&order=<id>`.
  */
 export async function GET(req: NextRequest) {
   const publicOrigin = resolvePublicOrigin(req)
@@ -86,18 +161,41 @@ export async function GET(req: NextRequest) {
     })
 
     if (!res.paid) {
-      const pendingUrl = new URL(fallbackPath, publicOrigin)
+      const pendingUrl = new URL("/sl/racun", publicOrigin)
       pendingUrl.searchParams.set("checkout", "pending")
-      if (res.orderId) pendingUrl.searchParams.set("order", res.orderId)
+      const pendingOrderId = res.orderId ?? orderId
+      if (pendingOrderId) pendingUrl.searchParams.set("order", pendingOrderId)
 
-      return NextResponse.redirect(pendingUrl, 302)
+      return NextResponse.redirect(pendingUrl, 303)
     }
 
-    const targetUrl = new URL(fallbackPath, publicOrigin)
+    const localizedTarget = normalizeSlRedirectPath(fallbackPath)
+    const targetUrl = new URL(localizedTarget, publicOrigin)
     targetUrl.searchParams.set("checkout", checkoutState)
     if (res.orderId) targetUrl.searchParams.set("order", res.orderId)
 
-    const response = NextResponse.redirect(targetUrl, 302)
+    const response = NextResponse.redirect(targetUrl, 303)
+    response.headers.set("Cache-Control", "no-store")
+
+    if (res.buyerEmail) {
+      try {
+        const sessionCookies = await mintBetterAuthSessionCookies({
+          buyerEmail: res.buyerEmail,
+          publicOrigin,
+          callbackPath: targetUrl.pathname + targetUrl.search,
+          requestHeaders: req.headers,
+        })
+        for (const cookie of sessionCookies) {
+          response.headers.append("set-cookie", cookie)
+        }
+      } catch (err) {
+        console.error(
+          "[checkout/return] Better Auth session minting failed",
+          err
+        )
+      }
+    }
+
     if (res.accessToken) {
       response.cookies.set(ORDER_ACCESS_COOKIE, res.accessToken, {
         httpOnly: true,
@@ -113,9 +211,10 @@ export async function GET(req: NextRequest) {
     return response
   } catch (err) {
     console.error("[checkout/return] reconciliation failed", err)
-    const errorUrl = new URL(fallbackPath, publicOrigin)
+    const errorUrl = new URL("/sl/racun", publicOrigin)
     errorUrl.searchParams.set("checkout", "pending")
+    if (orderId) errorUrl.searchParams.set("order", orderId)
 
-    return NextResponse.redirect(errorUrl, 302)
+    return NextResponse.redirect(errorUrl, 303)
   }
 }

@@ -402,4 +402,39 @@ describe("mod-ops transactional email templates (S56 19-template suite)", () => 
       false
     )
   })
+
+  it("renders magicLoginUrl in both B2C and B2B confirmation templates without falling back to plain /racun", () => {
+    const b2cMagic =
+      "https://geopodatki.si/api/auth/magic-link/verify?token=tok_b2c&callbackURL=%2Fsl%2Fanaliza%2F1735%2F117-1"
+    const b2c = renderEmailTemplate({
+      template: "order_confirmed_b2c",
+      orderId: "00000000-0000-4000-8000-000000000011",
+      amountEurCents: 1990,
+      parcelLabel: "k.o. 1735 · parcela 117/1",
+      pdfUrl: "https://geopodatki.si/analiza/1735/117-1?order=00000000",
+      magicLoginUrl: b2cMagic,
+    })
+    expect(b2c.html).toContain(
+      "https://geopodatki.si/api/auth/magic-link/verify?token=tok_b2c&amp;callbackURL=%2Fsl%2Fanaliza%2F1735%2F117-1"
+    )
+    expect(b2c.text).toContain(b2cMagic)
+    expect(b2c.html).not.toContain('href="https://geopodatki.si/racun"')
+
+    const b2bMagic =
+      "https://geopodatki.si/api/auth/magic-link/verify?token=tok_b2b&callbackURL=%2Fsl%2Fracun"
+    const b2b = renderEmailTemplate({
+      template: "order_confirmed_b2b",
+      orderId: "00000000-0000-4000-8000-000000000012",
+      amountEurCents: 4900,
+      companyName: "Geodezija d.o.o.",
+      taxNumber: "SI12345678",
+      isSubscriptionOrPack: true,
+      magicLoginUrl: b2bMagic,
+    })
+    expect(b2b.html).toContain(
+      "https://geopodatki.si/api/auth/magic-link/verify?token=tok_b2b&amp;callbackURL=%2Fsl%2Fracun"
+    )
+    expect(b2b.text).toContain(b2bMagic)
+    expect(b2b.html).not.toContain('href="https://geopodatki.si/racun"')
+  })
 })

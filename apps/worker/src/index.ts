@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { randomBytes, randomUUID } from "node:crypto"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
@@ -691,6 +692,37 @@ export function createWorkerRunner(
         (!hasParcelRoute ||
           order.sku?.startsWith("b2b_") ||
           order.sku?.startsWith("pack_"))
+
+      let magicLoginUrl: string | null = null
+      try {
+        const token = randomBytes(24).toString("hex")
+        const expiresAtDate = new Date(Date.now() + 24 * 60 * 60 * 1000)
+        const expiresAt = expiresAtDate.toISOString()
+        const callbackPath =
+          isB2bOrder || !hasParcelRoute
+            ? "/sl/racun"
+            : `/sl/analiza/${encodedKo}/${encodedParcel}`
+        await sql(
+          `INSERT INTO public."verification" (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+           VALUES ($1, $2, $3, $4, now(), now())`,
+          [
+            randomUUID(),
+            token,
+            JSON.stringify({
+              email: buyerEmail.toLowerCase(),
+              name: order.company_name ?? "",
+            }),
+            expiresAt,
+          ]
+        )
+        magicLoginUrl = `${appUrl}/api/auth/magic-link/verify?token=${encodeURIComponent(token)}&callbackURL=${encodeURIComponent(callbackPath)}`
+      } catch (err) {
+        logger.warn("email.order_paid failed to mint magic-link token", {
+          orderId,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+
       const templatePayload: EmailTemplatePayload = isB2bOrder
         ? {
             template: "order_confirmed_b2b",
@@ -703,8 +735,9 @@ export function createWorkerRunner(
             ...(dxfDownloadUrl && { dxfUrl: dxfDownloadUrl }),
             ...(gpkgDownloadUrl && { gpkgUrl: gpkgDownloadUrl }),
             ...(invoiceDownloadUrl && { invoiceUrl: invoiceDownloadUrl }),
+            ...(magicLoginUrl && { magicLoginUrl }),
             isSubscriptionOrPack: Boolean(isB2bSubOrPack),
-            accountUrl: `${appUrl}/racun`,
+            accountUrl: magicLoginUrl ?? `${appUrl}/racun`,
           }
         : {
             template: "order_confirmed_b2c",
@@ -713,6 +746,8 @@ export function createWorkerRunner(
             parcelLabel,
             packageType: order.sku,
             sku: order.sku,
+            ...(magicLoginUrl && { magicLoginUrl }),
+            accountUrl: magicLoginUrl ?? `${appUrl}/racun`,
             ...(order.sku === "dxf_only"
               ? {
                   dxfUrl: dxfDownloadUrl ?? analizaUrl,

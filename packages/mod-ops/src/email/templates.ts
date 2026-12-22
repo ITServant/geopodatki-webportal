@@ -86,6 +86,7 @@ export type EmailTemplatePayload =
       dxfUrl?: string | null
       gpkgUrl?: string | null
       accountUrl?: string | null
+      magicLoginUrl?: string | null
     }
   | {
       template: "order_confirmed_b2b"
@@ -504,11 +505,15 @@ export function renderEmailTemplate(
       const amount = formatEurCentsSl(payload.amountEurCents)
       const orderRef = formatShortOrderId(payload.orderId)
       const subject = `Potrdilo naročila ${orderRef} — geopodatki.si`
-      const accountUrl = payload.accountUrl ?? "https://geopodatki.si/racun"
+      const accountUrl =
+        payload.magicLoginUrl ??
+        payload.accountUrl ??
+        "https://geopodatki.si/racun"
+      const primaryPdfUrl = payload.magicLoginUrl ?? payload.pdfUrl ?? null
       const isDxfOnly =
         payload.packageType === "dxf_only" || payload.sku === "dxf_only"
       const cadDownloadUrl =
-        payload.dxfUrl ?? payload.gpkgUrl ?? payload.pdfUrl ?? accountUrl
+        payload.dxfUrl ?? payload.gpkgUrl ?? primaryPdfUrl ?? accountUrl
       const text = [
         "Spoštovani,",
         `Vaše naročilo ${orderRef} v znesku ${amount} je uspešno potrjeno.`,
@@ -517,14 +522,16 @@ export function renderEmailTemplate(
           : "Vaš dostop do naročenih vsebin je aktiven.",
         isDxfOnly
           ? `Prenos CAD datotek (DXF/GPKG): ${cadDownloadUrl}`
-          : payload.pdfUrl
-            ? `Prenos poročila PDF: ${payload.pdfUrl}`
+          : primaryPdfUrl
+            ? `Prenos poročila PDF: ${primaryPdfUrl}`
             : "",
         payload.dxfUrl ? `Prenos vektorske skice DXF: ${payload.dxfUrl}` : "",
         payload.gpkgUrl
           ? `Prenos paketa GeoPackage GPKG: ${payload.gpkgUrl}`
           : "",
-        `Dostop do računa in naročil: ${accountUrl}`,
+        payload.magicLoginUrl
+          ? `Prijava in dostop do naročila z enim klikom: ${payload.magicLoginUrl}`
+          : `Dostop do računa in naročil: ${accountUrl}`,
         "Potrditev soglasja (135. člen ZVPot-1): Strinjali ste se, da se digitalna vsebina dobavi takoj, in potrdili, da s tem izgubite pravico do odstopa od pogodbe.",
       ]
         .filter(Boolean)
@@ -541,9 +548,22 @@ export function renderEmailTemplate(
         htmlParagraphs.push(
           ctaButtonHtml(cadDownloadUrl, "Prenesite CAD datoteke (DXF/GPKG)")
         )
-      } else if (payload.pdfUrl) {
+        if (payload.magicLoginUrl) {
+          htmlParagraphs.push(
+            secondaryButtonHtml(
+              payload.magicLoginUrl,
+              "Prijava v račun z enim klikom"
+            )
+          )
+        }
+      } else if (primaryPdfUrl) {
         htmlParagraphs.push(
-          ctaButtonHtml(payload.pdfUrl, "Prenesite poročilo PDF")
+          ctaButtonHtml(
+            primaryPdfUrl,
+            payload.magicLoginUrl
+              ? "Odprite analizo in prenesite PDF"
+              : "Prenesite poročilo PDF"
+          )
         )
       } else {
         htmlParagraphs.push(
@@ -563,7 +583,7 @@ export function renderEmailTemplate(
           .join("")
         htmlParagraphs.push(cadButtons)
       }
-      if (isDxfOnly || payload.pdfUrl) {
+      if (isDxfOnly || primaryPdfUrl) {
         htmlParagraphs.push(
           `Moj račun: <a href="${escapeHtml(accountUrl)}">${escapeHtml(accountUrl)}</a>`
         )
@@ -579,7 +599,10 @@ export function renderEmailTemplate(
       const amount = formatEurCentsSl(payload.amountEurCents)
       const orderRef = formatShortOrderId(payload.orderId)
       const subject = `Potrdilo poslovnega naročila ${orderRef} — geopodatki.si`
-      const accountUrl = payload.accountUrl ?? "https://geopodatki.si/racun"
+      const accountUrl =
+        payload.magicLoginUrl ??
+        payload.accountUrl ??
+        "https://geopodatki.si/racun"
       const showAccountCta =
         Boolean(payload.isSubscriptionOrPack) ||
         !payload.pdfUrl ||
