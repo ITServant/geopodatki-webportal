@@ -1290,7 +1290,7 @@ export function RacunClient({
 
             <div className="grid items-start gap-6 lg:grid-cols-2">
               {/* 1. Naročnina in obračun */}
-              <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm lg:sticky lg:top-24 lg:self-start">
+              <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
                 <div className="flex items-center gap-2">
                   <Users
                     className="h-5 w-5 text-[var(--gp-accent)]"
