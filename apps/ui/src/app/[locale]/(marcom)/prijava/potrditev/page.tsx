@@ -23,7 +23,10 @@ export default async function MagicLinkConfirmPage({
 }) {
   const { token, callbackURL, error } = await searchParams
   const safeCallback =
-    callbackURL && callbackURL.startsWith("/") && !callbackURL.startsWith("//")
+    callbackURL &&
+    callbackURL.startsWith("/") &&
+    !callbackURL.startsWith("//") &&
+    !callbackURL.startsWith("/\\")
       ? callbackURL
       : "/racun"
   const isInvalidOrExpired = Boolean(error) || !token

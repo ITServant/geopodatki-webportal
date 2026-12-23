@@ -68,6 +68,54 @@ export function MojeParceleClient() {
       } finally {
         setHydrated(true)
       }
+      void (async () => {
+        try {
+          const res = await fetch("/api/account/saved-parcels")
+          if (!res.ok) return
+          const payload = (await res.json()) as {
+            items?: {
+              parcelEid: string
+              koId: number
+              koName: string | null
+              parcelNumber: string
+              municipality: string | null
+              areaM2: number | null
+            }[]
+          }
+          if (!Array.isArray(payload.items) || payload.items.length === 0) {
+            return
+          }
+          setItems((prev) => {
+            const map = new Map<string, WorkspaceParcel>()
+            for (const p of prev) {
+              map.set(`${String(p.koId)}:${p.parcelNumber}`, p)
+            }
+            for (const it of payload.items ?? []) {
+              const key = `${String(it.koId)}:${it.parcelNumber}`
+              if (!map.has(key)) {
+                map.set(key, {
+                  eid: it.parcelEid,
+                  koId: it.koId,
+                  koName: it.koName ?? "",
+                  parcelNumber: it.parcelNumber,
+                  municipality: it.municipality ?? "",
+                  areaOfficialM2: it.areaM2 ?? 0,
+                  favourite: true,
+                  rejected: false,
+                  askingPriceEur: "",
+                  listingUrl: "",
+                  selectedForCompare: false,
+                  selectedForMerge: false,
+                })
+              }
+            }
+
+            return Array.from(map.values())
+          })
+        } catch {
+          // ignore network errors for guest/offline users
+        }
+      })()
     })
 
     return () => {
@@ -190,15 +238,16 @@ export function MojeParceleClient() {
                 Nimate še shranjenih parcel
               </p>
               <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                Poiščite parcelo na zemljevidu in jo dodajte v svoj izbor za
-                primerjavo ali združitev v gradbeno parcelo.
+                Odprite zemljevid, izberite parcelo in v levem panelu kliknite
+                gumb „☆ Shrani parcelo“, da jo dodate v svoj izbor za primerjavo
+                ali združitev v gradbeno parcelo.
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-3">
                 <Link
-                  href="/"
+                  href="/zemljevid"
                   className="inline-flex min-h-[38px] items-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
                 >
-                  Dodaj parcelo iz zemljevida
+                  Odpri zemljevid
                 </Link>
                 <button
                   type="button"
@@ -310,7 +359,25 @@ export function MojeParceleClient() {
                   <button
                     type="button"
                     onClick={() => {
+                      const nextRejected = !item.rejected
                       toggleField(item.eid, "rejected")
+                      if (nextRejected) {
+                        const deleteRemote = async () => {
+                          try {
+                            await fetch("/api/account/saved-parcels", {
+                              method: "DELETE",
+                              headers: { "content-type": "application/json" },
+                              body: JSON.stringify({
+                                koId: item.koId,
+                                parcelNumber: item.parcelNumber,
+                              }),
+                            })
+                          } catch {
+                            // ignore network errors for guest/offline users
+                          }
+                        }
+                        deleteRemote()
+                      }
                     }}
                     className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[var(--gp-surface-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-ink-muted)] transition hover:text-[var(--gp-ink)]"
                   >

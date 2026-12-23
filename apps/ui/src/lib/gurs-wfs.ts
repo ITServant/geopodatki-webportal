@@ -1129,7 +1129,7 @@ function formatAspectLabel(
   return `${String(deg)}° (${dir})`
 }
 
-async function fetchTerrainFromGerk(
+export async function fetchTerrainFromGerk(
   centroidD96: [number, number]
 ): Promise<TerrainInfo> {
   const [cx, cy] = centroidD96
@@ -3469,15 +3469,23 @@ export async function fetchAndCacheBuildingByKoAndSt(
   const feat = rows[0]
   if (!feat?.properties) return null
 
-  const p = feat.properties
+  const p = feat.properties as RawWfsBuildingFeature["properties"] & {
+    TEREN_GEOM?: Parameters<typeof extractOuterRingD96>[0]
+    TLORIS_GEOM?: Parameters<typeof extractOuterRingD96>[0]
+    OBRIS_GEOM?: Parameters<typeof extractOuterRingD96>[0]
+  }
   const stavbaEid = p.EID
     ? String(p.EID)
     : `${String(koId)}-${String(stavbaId)}`
   const ringD96 =
+    extractOuterRingD96(p.TEREN_GEOM) ??
+    extractOuterRingD96(p.TLORIS_GEOM) ??
+    extractOuterRingD96(p.OBRIS_GEOM) ??
     extractOuterRingD96(
       (feat as { geometry?: Parameters<typeof extractOuterRingD96>[0] })
         .geometry
-    ) ?? []
+    ) ??
+    []
   const geomArea = ringD96.length >= 3 ? ringAreaM2(ringD96) : 0
   const footprintAreaM2 =
     geomArea > 0
@@ -3495,20 +3503,23 @@ export async function fetchAndCacheBuildingByKoAndSt(
   const spUrl =
     `${GURS_WFS_URL}?service=WFS&version=2.0.0&request=GetFeature` +
     `&typeNames=SI.GURS.KN:STAVBE_PARCELE&CQL_FILTER=${encodeURIComponent(`EID_STAVBA='${stavbaEid.replaceAll("'", "''")}'`)}` +
-    `&count=1&outputFormat=application/json`
+    `&count=20&outputFormat=application/json`
   const spRows = await fetchWfsJson<RawStavbeParcelFeature>(spUrl, 4000)
   if (spRows[0]?.properties?.EID_PARCELA) {
     parcelEid = String(spRows[0].properties.EID_PARCELA)
   }
 
   const wkt = ringToMultiPolygonWkt(ringD96)
-  if (pool && wkt) {
+  if (pool && (wkt || footprintAreaM2 !== null)) {
     try {
       await pool.query(
         `INSERT INTO cadastre.buildings (
            stavba_eid, parcel_eid, ko_id, building_number, year_built, footprint_area_m2, geom
-         ) VALUES ($1, $2, $3, $4, $5, $6, ST_GeomFromText($7, 3794))
-         ON CONFLICT (stavba_eid) DO NOTHING`,
+         ) VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7::text IS NULL THEN NULL ELSE ST_GeomFromText($7, 3794) END)
+         ON CONFLICT (stavba_eid) DO UPDATE SET
+           footprint_area_m2 = COALESCE(cadastre.buildings.footprint_area_m2, EXCLUDED.footprint_area_m2),
+           geom = COALESCE(cadastre.buildings.geom, EXCLUDED.geom),
+           year_built = COALESCE(cadastre.buildings.year_built, EXCLUDED.year_built)`,
         [stavbaEid, parcelEid, koId, stavbaId, yearBuilt, footprintAreaM2, wkt]
       )
     } catch {

@@ -39,6 +39,7 @@ import { getGeoPool } from "./geo-db"
 import {
   fetchAndCacheBuildingByKoAndSt,
   fetchAndCacheUnitByKoStDel,
+  fetchTerrainFromGerk,
 } from "./gurs-wfs"
 import type { ReportV4Input } from "./unicode-analiza-pdf"
 
@@ -86,6 +87,12 @@ export interface CanonicalBuildingSubject {
   bundleSectionTitleSl: string | null
   heroKpis: HeroKpiItem[]
   regimes: ProtectionRegimeRecord[]
+  naturalHazards?: {
+    kind: string
+    labelSl: string
+    source: string
+    detailSl?: string | null
+  }[]
   mnenjedajalci: MnenjedajalecProjection[]
   twoRowLegalization: TwoRowLegalizationResult
   preemption: PreemptionEvaluationResult
@@ -126,6 +133,12 @@ export interface CanonicalUnitSubject {
   etnRentals: EtnBandResult
   heroKpis: HeroKpiItem[]
   regimes: ProtectionRegimeRecord[]
+  naturalHazards?: {
+    kind: string
+    labelSl: string
+    source: string
+    detailSl?: string | null
+  }[]
   mnenjedajalci: MnenjedajalecProjection[]
   preemption: PreemptionEvaluationResult
   provenance: DatasetProvenanceMap
@@ -520,6 +533,38 @@ export async function resolveBuildingSubject(
     [building.stavba_eid, building.parcel_eid, stavbisceEids]
   )
   const terrainRow = terrainRes.rows[0]
+  let terrainElevM: number | null = terrainRow?.elevation_m ?? null
+  let terrainSlopeDeg: number | null = terrainRow?.slope_pct ?? null
+  let terrainAspect: string | null = terrainRow?.aspect_label ?? null
+
+  if (terrainElevM === null || terrainSlopeDeg === null) {
+    const centroidRes = await safeGeoQuery<{ cx: number; cy: number }>(
+      pool,
+      `SELECT ST_X(ST_Centroid(geom))::float8 AS cx,
+              ST_Y(ST_Centroid(geom))::float8 AS cy
+       FROM cadastre.buildings
+       WHERE stavba_eid = $1 AND geom IS NOT NULL
+       LIMIT 1`,
+      [building.stavba_eid]
+    )
+    const c = centroidRes.rows[0]
+    if (c && Number.isFinite(c.cx) && Number.isFinite(c.cy)) {
+      try {
+        const gerk = await fetchTerrainFromGerk([c.cx, c.cy])
+        if (terrainElevM === null && gerk.elevM !== null) {
+          terrainElevM = gerk.elevM
+        }
+        if (terrainSlopeDeg === null && gerk.slopeDeg !== null) {
+          terrainSlopeDeg = gerk.slopeDeg
+        }
+        if (terrainAspect === null && gerk.aspect !== null) {
+          terrainAspect = gerk.aspect
+        }
+      } catch {
+        // Best-effort terrain fallback
+      }
+    }
+  }
 
   const cleanBundle = Array.from(
     new Set(bundleParcelNumbers.map((p) => p.trim()).filter(Boolean))
@@ -530,28 +575,54 @@ export async function resolveBuildingSubject(
     bundleParcelIds: cleanBundle,
   })
 
-  const [buildingRegimes, parcelRegimes, drsvCacheRes] = await Promise.all([
-    queryRegimesBySubjectKey(`building:${building.stavba_eid}`),
-    building.parcel_eid
-      ? queryRegimesBySubjectKey(`parcel:${building.parcel_eid}`)
-      : Promise.resolve([]),
-    stavbisceEids.length > 0
-      ? safeGeoQuery<{
-          service_layer_key: string
-          hazard_domain: string
-          label_sl: string
-          detail_sl: string | null
-        }>(
-          pool,
-          `SELECT service_layer_key, hazard_domain, label_sl, detail_sl
-           FROM cadastre.drsv_hazards_cache
-           WHERE parcel_eid = ANY($1::text[])
-             AND expires_at > now()
-             AND service_layer_key <> '__none__'`,
-          [stavbisceEids]
-        )
-      : Promise.resolve({ rows: [] }),
-  ])
+  const [buildingRegimes, parcelRegimes, drsvCacheRes, landslideRes] =
+    await Promise.all([
+      queryRegimesBySubjectKey(`building:${building.stavba_eid}`),
+      building.parcel_eid
+        ? queryRegimesBySubjectKey(`parcel:${building.parcel_eid}`)
+        : Promise.resolve([]),
+      stavbisceEids.length > 0
+        ? safeGeoQuery<{
+            service_layer_key: string
+            hazard_domain: string
+            label_sl: string
+            detail_sl: string | null
+          }>(
+            pool,
+            `SELECT service_layer_key, hazard_domain, label_sl, detail_sl
+             FROM cadastre.drsv_hazards_cache
+             WHERE parcel_eid = ANY($1::text[])
+               AND expires_at > now()
+               AND service_layer_key <> '__none__'`,
+            [stavbisceEids]
+          )
+        : Promise.resolve({ rows: [] }),
+      safeGeoQuery<{ verjetnost: string | null }>(
+        pool,
+        `SELECT DISTINCT l.verjetnost
+         FROM cadastre.geozs_landslide l
+         JOIN cadastre.buildings b ON b.stavba_eid = $1
+         WHERE b.geom IS NOT NULL AND ST_Intersects(l.geom, b.geom)
+         LIMIT 5`,
+        [building.stavba_eid]
+      ),
+    ])
+
+  const naturalHazards: {
+    kind: string
+    labelSl: string
+    source: string
+    detailSl?: string | null
+  }[] = []
+  for (const lr of landslideRes.rows) {
+    const level = lr.verjetnost?.trim() || "zaznana"
+    naturalHazards.push({
+      kind: "landslide",
+      labelSl: `Plazovitost — ${level} verjetnost`,
+      source: "GeoZS/DRSV",
+      detailSl: `Območje verjetnosti zemeljskih plazov (${level}).`,
+    })
+  }
 
   const drsvMappedRegimes: ProtectionRegimeRecord[] = drsvCacheRes.rows
     .filter((r) => r.label_sl?.trim())
@@ -677,14 +748,15 @@ export async function resolveBuildingSubject(
       cleanBundle.length > 0 ? USER_BUNDLE_ADJACENT_TITLE_SL : null,
     heroKpis,
     regimes: unified.regimes,
+    naturalHazards,
     mnenjedajalci: unified.mnenjedajalci,
     twoRowLegalization,
     preemption,
     provenance: buildDefaultProvenance(),
     terrain: {
-      elevationM: terrainRow?.elevation_m ?? null,
-      slopePct: terrainRow?.slope_pct ?? null,
-      aspectLabel: terrainRow?.aspect_label ?? null,
+      elevationM: terrainElevM,
+      slopePct: terrainSlopeDeg,
+      aspectLabel: terrainAspect,
     },
   }
 }

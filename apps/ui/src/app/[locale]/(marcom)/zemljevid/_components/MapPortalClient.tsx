@@ -984,6 +984,21 @@ export function MapPortalClient({
   )
 
   useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(WORKSPACE_PARCELS_KEY)
+      if (!raw) return
+      const parsed = JSON.parse(raw) as DrawerParcelItem[]
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        queueMicrotask(() => {
+          setFavoriteParcels(parsed)
+        })
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [])
+
+  useEffect(() => {
     if (!authSession?.user) return
     let active = true
     async function syncSavedParcels() {
@@ -1031,7 +1046,26 @@ export function MapPortalClient({
           })
         }
         if (active) {
-          setFavoriteParcels([...serverItems, ...toUpload])
+          const merged = [...serverItems, ...toUpload]
+          setFavoriteParcels(merged)
+          try {
+            window.localStorage.setItem(
+              WORKSPACE_PARCELS_KEY,
+              JSON.stringify(
+                merged.map((it) => ({
+                  ...it,
+                  favourite: true,
+                  rejected: false,
+                  askingPriceEur: "",
+                  listingUrl: "",
+                  selectedForCompare: false,
+                  selectedForMerge: false,
+                }))
+              )
+            )
+          } catch {
+            // Ignore storage errors
+          }
         }
       } catch {
         // Ignore network errors for guest/offline users
@@ -1141,28 +1175,35 @@ export function MapPortalClient({
 
       const syncRemote = async () => {
         try {
-          if (exists) {
-            await fetch("/api/account/saved-parcels", {
-              method: "DELETE",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                koId: parcel.koId,
-                parcelNumber: parcel.parcelNumber,
-              }),
-            })
-          } else {
-            await fetch("/api/account/saved-parcels", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                parcelEid: parcel.eid,
-                koId: parcel.koId,
-                koName: parcel.koName,
-                parcelNumber: parcel.parcelNumber,
-                municipality: parcel.municipality,
-                areaM2: parcel.areaOfficialM2,
-              }),
-            })
+          const res = exists
+            ? await fetch("/api/account/saved-parcels", {
+                method: "DELETE",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  koId: parcel.koId,
+                  parcelNumber: parcel.parcelNumber,
+                }),
+              })
+            : await fetch("/api/account/saved-parcels", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  parcelEid: parcel.eid,
+                  koId: parcel.koId,
+                  koName: parcel.koName,
+                  parcelNumber: parcel.parcelNumber,
+                  municipality: parcel.municipality,
+                  areaM2: parcel.areaOfficialM2,
+                }),
+              })
+          if (!res.ok && res.status !== 401) {
+            let errorText = ""
+            try {
+              errorText = await res.text()
+            } catch {
+              // Ignore body read error
+            }
+            console.warn("[saved-parcels] sync failed:", res.status, errorText)
           }
         } catch {
           // Ignore for guest/offline users
@@ -3090,8 +3131,8 @@ export function MapPortalClient({
                   onClick={() => toggleFavoriteParcel(matchedParcel)}
                   className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
                     isSaved
-                      ? "border-[var(--gp-accent)] bg-[var(--gp-accent)]/10 text-[var(--gp-accent)]"
-                      : "border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)] hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
+                      ? "border-[var(--gp-accent)] bg-[var(--gp-accent)]/15 text-[var(--gp-accent)]"
+                      : "border-[var(--gp-line-control)] bg-[var(--gp-surface)] text-[var(--gp-ink)] hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
                   }`}
                 >
                   <Star
@@ -3506,7 +3547,7 @@ export function MapPortalClient({
                     className="h-3.5 w-3.5 shrink-0"
                     aria-hidden="true"
                   />
-                  <span className="truncate">Profil stavbe (REN)</span>
+                  <span className="truncate">Profil stavbe</span>
                 </Link>
               ) : null}
             </div>

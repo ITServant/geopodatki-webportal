@@ -228,6 +228,13 @@ export function formatOpnArticleHeading(art: {
  */
 export function cleanOpnArticleBody(rawText: string, maxLen = 900): string {
   const cleaned = rawText
+    .replaceAll(/\$\s*([^$]*?)\s*\$/g, (_m, inner: string) =>
+      inner
+        .replaceAll(/;+\s*$/g, "")
+        .replaceAll(/\s*=\s*/g, " = ")
+        .trim()
+    )
+    .replaceAll("$", "")
     .replace(
       /\s+[a-zčšž]{1,3}\s+in\s+Prilogi\s+\d+\s+tega\s+odloka\.?\s*$/i,
       ""

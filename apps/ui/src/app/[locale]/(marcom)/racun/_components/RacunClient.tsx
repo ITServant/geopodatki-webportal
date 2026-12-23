@@ -9,12 +9,12 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileCheck,
   Image as ImageIcon,
   Key,
   KeyRound,
   Landmark,
   Layers,
-  Lock,
   LogOut,
   Mail,
   Pencil,
@@ -24,7 +24,8 @@ import {
   UserCheck,
   Users,
 } from "lucide-react"
-import { useEffect, useState } from "react"
+import Image from "next/image"
+import { useEffect, useMemo, useState } from "react"
 
 import {
   CompanyAutocomplete,
@@ -256,7 +257,7 @@ export function RacunClient({
     paymentMethod: string
     createdAt: string
   }>(null)
-  const [savedParcels] = useState<SavedParcel[]>(() => {
+  const [savedParcels, setSavedParcels] = useState<SavedParcel[]>(() => {
     if (typeof window === "undefined") return []
     try {
       const raw = localStorage.getItem(STORAGE_PARCELS_KEY)
@@ -307,6 +308,8 @@ export function RacunClient({
     hasStripeCustomer: false,
   })
   const [subActionBusy, setSubActionBusy] = useState(false)
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false)
+  const [billingCompanyId, setBillingCompanyId] = useState<string | null>(null)
 
   const [brandState, setBrandState] = useState<PartnerBrandState | null>(null)
   const [brandDisplayName, setBrandDisplayName] = useState("")
@@ -317,6 +320,10 @@ export function RacunClient({
     "co_brand"
   )
   const [brandLogoFile, setBrandLogoFile] = useState<File | null>(null)
+  const brandLogoPreviewLocal = useMemo(
+    () => (brandLogoFile ? URL.createObjectURL(brandLogoFile) : null),
+    [brandLogoFile]
+  )
   const [brandBusy, setBrandBusy] = useState(false)
   const [brandMessage, setBrandMessage] = useState<string | null>(null)
 
@@ -379,6 +386,7 @@ export function RacunClient({
           }
           brand?: PartnerBrandState | null
           company?: WorkspaceCompany | null
+          billingCompanyId?: string | null
           orders?: WorkspaceOrder[]
         }
         setSignedIn(Boolean(wsData.signedIn || sessionEmail))
@@ -389,6 +397,7 @@ export function RacunClient({
         setOrders(wsData.orders ?? [])
         setPendingPlan(wsData.pendingPlan ?? null)
         setCompany(wsData.company ?? null)
+        setBillingCompanyId(wsData.billingCompanyId ?? null)
         if (wsData.plan) {
           setActivePlan(wsData.plan)
         }
@@ -436,9 +445,66 @@ export function RacunClient({
   useEffect(() => {
     async function init() {
       await loadWorkspace()
+      try {
+        const spRes = await fetch("/api/account/saved-parcels")
+        if (spRes.ok) {
+          const spData = (await spRes.json()) as {
+            items?: {
+              parcelEid?: string
+              koId: number
+              parcelNumber: string
+              koName?: string | null
+              municipality?: string | null
+              areaM2?: number | null
+            }[]
+          }
+          if (Array.isArray(spData.items) && spData.items.length > 0) {
+            setSavedParcels((prev) => {
+              const map = new Map<string, SavedParcel>()
+              for (const p of prev) {
+                map.set(`${String(p.koId)}:${p.parcelNumber}`, p)
+              }
+              for (const p of spData.items ?? []) {
+                const key = `${String(p.koId)}:${p.parcelNumber}`
+                if (!map.has(key)) {
+                  map.set(key, {
+                    eid: p.parcelEid ?? `${String(p.koId)}-${p.parcelNumber}`,
+                    koId: p.koId,
+                    koName: p.koName ?? "",
+                    parcelNumber: p.parcelNumber,
+                    municipality: p.municipality ?? "",
+                    areaOfficialM2: p.areaM2 ?? 0,
+                  })
+                }
+              }
+              const merged = Array.from(map.values())
+              try {
+                localStorage.setItem(
+                  STORAGE_PARCELS_KEY,
+                  JSON.stringify(merged)
+                )
+              } catch {
+                // ignore storage errors
+              }
+
+              return merged
+            })
+          }
+        }
+      } catch {
+        // ignore network errors
+      }
     }
     init()
   }, [])
+
+  useEffect(() => {
+    if (!brandLogoPreviewLocal) return
+
+    return () => {
+      URL.revokeObjectURL(brandLogoPreviewLocal)
+    }
+  }, [brandLogoPreviewLocal])
 
   // Poll the verified return endpoint while a card checkout is still pending,
   // then refresh the plan card without a manual reload (blueprint §2.3).
@@ -566,6 +632,7 @@ export function RacunClient({
       setPlanResult(
         "Naročnina bo preklicana ob koncu trenutnega obračunskega obdobja."
       )
+      setCancelConfirmOpen(false)
       await loadWorkspace()
     } catch {
       setPlanError("Omrežna napaka pri preklicu naročnine.")
@@ -1221,9 +1288,9 @@ export function RacunClient({
               </div>
             </div>
 
-            <div className="grid gap-6 lg:grid-cols-2">
+            <div className="grid items-start gap-6 lg:grid-cols-2">
               {/* 1. Naročnina in obračun */}
-              <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+              <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm lg:sticky lg:top-24 lg:self-start">
                 <div className="flex items-center gap-2">
                   <Users
                     className="h-5 w-5 text-[var(--gp-accent)]"
@@ -1271,10 +1338,21 @@ export function RacunClient({
                     />
                   </div>
                   {activePlan.currentPeriodEnd ? (
-                    <p className="mt-2 text-xs text-[var(--gp-ink-muted)]">
-                      {activePlan.cancelAtPeriodEnd
-                        ? `Naročnina se zaključi ${formatDateSI(activePlan.currentPeriodEnd)}.`
-                        : `Naslednje podaljšanje: ${formatDateSI(activePlan.currentPeriodEnd)}.`}
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--gp-ink-muted)]">
+                      <span>
+                        {activePlan.cancelAtPeriodEnd
+                          ? `Naročnina se zaključi ${formatDateSI(activePlan.currentPeriodEnd)}.`
+                          : `Naslednje podaljšanje: ${formatDateSI(activePlan.currentPeriodEnd)}.`}
+                      </span>
+                      {activePlan.cancelAtPeriodEnd ? (
+                        <span className="rounded-full bg-[var(--gp-status-warn)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--gp-status-warn)]">
+                          Preklic zakazan ob koncu obdobja
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : activePlan.cancelAtPeriodEnd ? (
+                    <p className="mt-2 text-xs font-semibold text-[var(--gp-status-warn)]">
+                      Preklic zakazan ob koncu obdobja
                     </p>
                   ) : null}
                   {activePlan.tier !== "free" ? (
@@ -1288,7 +1366,9 @@ export function RacunClient({
                           }}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] disabled:opacity-50"
                         >
-                          Upravljaj naročnino (Stripe)
+                          {activePlan.cancelAtPeriodEnd
+                            ? "Obnovi ali upravljaj naročnino (Stripe)"
+                            : "Upravljaj naročnino (Stripe)"}
                         </button>
                       ) : null}
                       {!activePlan.cancelAtPeriodEnd &&
@@ -1297,7 +1377,7 @@ export function RacunClient({
                           type="button"
                           disabled={subActionBusy}
                           onClick={() => {
-                            void handleCancelSubscription()
+                            setCancelConfirmOpen(true)
                           }}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-status-warn)]/40 px-3 py-1.5 text-xs font-semibold text-[var(--gp-status-warn)] transition hover:bg-[var(--gp-status-warn)]/10 disabled:opacity-50"
                         >
@@ -1306,7 +1386,68 @@ export function RacunClient({
                       ) : null}
                     </div>
                   ) : null}
+                  {cancelConfirmOpen ? (
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-labelledby="cancel-sub-title"
+                      className="mt-3 rounded-xl border border-[var(--gp-status-warn)]/50 bg-[var(--gp-surface)] p-3 text-xs"
+                    >
+                      <p
+                        id="cancel-sub-title"
+                        className="font-semibold text-[var(--gp-ink)]"
+                      >
+                        Potrditev preklica naročnine
+                      </p>
+                      <p className="mt-1 text-[var(--gp-ink-muted)]">
+                        {activePlan.currentPeriodEnd
+                          ? `Vaša naročnina ostane aktivna do konca trenutnega obdobja (${formatDateSI(activePlan.currentPeriodEnd)}), nato pa se ne bo več samodejno podaljšala.`
+                          : "Vaša naročnina ostane aktivna do konca trenutnega obračunskega obdobja, nato pa se ne bo več samodejno podaljšala."}
+                      </p>
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={subActionBusy}
+                          onClick={() => {
+                            void handleCancelSubscription()
+                          }}
+                          className="rounded-lg bg-[var(--gp-status-warn)] px-3 py-1.5 font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                        >
+                          {subActionBusy
+                            ? "Preklicujem..."
+                            : "Potrdi preklic ob koncu obdobja"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={subActionBusy}
+                          onClick={() => {
+                            setCancelConfirmOpen(false)
+                          }}
+                          className="rounded-lg border border-[var(--gp-line)] px-3 py-1.5 font-medium text-[var(--gp-ink)] hover:border-[var(--gp-accent)] disabled:opacity-50"
+                        >
+                          Prekliči
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
+
+                {planError ? (
+                  <div
+                    role="alert"
+                    className="mt-3 rounded-xl border border-[var(--gp-status-warn)] bg-[var(--gp-bg)] p-3 text-xs font-medium text-[var(--gp-status-warn)]"
+                  >
+                    {planError}
+                  </div>
+                ) : null}
+                {planResult ? (
+                  <p
+                    role="status"
+                    className="mt-3 rounded-xl border border-[var(--gp-status-ok)]/40 bg-[var(--gp-bg)] p-3 text-xs text-[var(--gp-ink)]"
+                  >
+                    {planResult}
+                  </p>
+                ) : null}
 
                 <div className="mt-4">
                   <button
@@ -1464,19 +1605,6 @@ export function RacunClient({
                         Predračun (SEPA nakazilo na račun podjetja)
                       </button>
                     </div>
-                    {planError ? (
-                      <div
-                        role="alert"
-                        className="rounded-xl border border-[var(--gp-status-warn)] bg-[var(--gp-bg)] p-3 text-xs font-medium text-[var(--gp-status-warn)]"
-                      >
-                        {planError}
-                      </div>
-                    ) : null}
-                    {planResult ? (
-                      <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-xs text-[var(--gp-ink)]">
-                        {planResult}
-                      </p>
-                    ) : null}
                   </div>
                 ) : null}
               </section>
@@ -1514,7 +1642,7 @@ export function RacunClient({
                     .
                   </div>
                 ) : (
-                  <ul className="mt-4 list-none space-y-3 pl-0">
+                  <ul className="mt-4 max-h-[520px] list-none space-y-3 overflow-y-auto pr-1 pl-0">
                     {orders.map((order) => {
                       const isAbandoned = isAbandonedPendingCardOrder(order)
                       const isUnpaid =
@@ -1537,7 +1665,7 @@ export function RacunClient({
                           className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 text-sm"
                         >
                           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
-                            <div>
+                            <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
                                 <p className="font-semibold">
                                   {order.invoiceNumber
@@ -1553,12 +1681,15 @@ export function RacunClient({
                                   </span>
                                 ) : null}
                                 {order.paymentState === "paid" ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--gp-status-ok)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--gp-status-ok)]">
-                                    <Lock
+                                  <span
+                                    title="Podatki na izdanem računu so nespremenljivi zaradi davčne skladnosti."
+                                    className="inline-flex items-center gap-1 rounded-full bg-[var(--gp-status-ok)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--gp-status-ok)]"
+                                  >
+                                    <FileCheck
                                       className="h-3 w-3"
                                       aria-hidden="true"
                                     />
-                                    Račun zaklenjen
+                                    Račun izdan
                                   </span>
                                 ) : null}
                                 {isUnpaidSepa ? (
@@ -1626,17 +1757,28 @@ export function RacunClient({
                                 </p>
                               ) : null}
                             </div>
-                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs">
                               {isUnpaidSepa ? (
                                 <a
                                   href={`/api/account/orders/${encodeURIComponent(order.orderId)}/proforma`}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-accent)]/50 px-2.5 py-1 font-semibold text-[var(--gp-accent)] hover:bg-[var(--gp-accent)]/10"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-accent)]/50 px-2.5 py-1 font-semibold whitespace-nowrap text-[var(--gp-accent)] hover:bg-[var(--gp-accent)]/10"
                                 >
                                   <Download
                                     className="h-3 w-3"
                                     aria-hidden="true"
                                   />
                                   Prenesi predračun (PDF)
+                                </a>
+                              ) : order.paymentState === "paid" ? (
+                                <a
+                                  href={`/api/account/orders/${encodeURIComponent(order.orderId)}/proforma`}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium whitespace-nowrap hover:border-[var(--gp-accent)]"
+                                >
+                                  <Download
+                                    className="h-3 w-3"
+                                    aria-hidden="true"
+                                  />
+                                  Račun (PDF)
                                 </a>
                               ) : null}
                               {isUnpaid && !isAbandoned ? (
@@ -1662,7 +1804,7 @@ export function RacunClient({
                                       setEditBillingMsg(null)
                                     }
                                   }}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium whitespace-nowrap hover:border-[var(--gp-accent)]"
                                 >
                                   <Pencil
                                     className="h-3 w-3"
@@ -1671,6 +1813,14 @@ export function RacunClient({
                                   Popravi plačnika
                                 </button>
                               ) : null}
+                              {order.koId && order.parcelNumber ? (
+                                <Link
+                                  href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber.replaceAll("/", "-"))}`}
+                                  className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium whitespace-nowrap hover:border-[var(--gp-accent)]"
+                                >
+                                  Analiza
+                                </Link>
+                              ) : null}
                               {order.paymentState === "paid" &&
                               order.koId &&
                               order.parcelNumber ? (
@@ -1678,7 +1828,7 @@ export function RacunClient({
                                   {order.sku !== "dxf_only" ? (
                                     <a
                                       href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber.replaceAll("/", "-"))}/dokument.pdf?orderId=${order.orderId}`}
-                                      className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
+                                      className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium whitespace-nowrap hover:border-[var(--gp-accent)]"
                                     >
                                       PDF
                                     </a>
@@ -1688,13 +1838,13 @@ export function RacunClient({
                                     <>
                                       <a
                                         href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber.replaceAll("/", "-"))}/skica.dxf?orderId=${order.orderId}`}
-                                        className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
+                                        className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium whitespace-nowrap hover:border-[var(--gp-accent)]"
                                       >
                                         DXF
                                       </a>
                                       <a
                                         href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber.replaceAll("/", "-"))}/skica.gpkg?orderId=${order.orderId}`}
-                                        className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
+                                        className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium whitespace-nowrap hover:border-[var(--gp-accent)]"
                                       >
                                         GPKG
                                       </a>
@@ -1866,8 +2016,13 @@ export function RacunClient({
                             </p>
                           ) : null}
                         </div>
-                        <div className="flex items-center gap-2">
-                          {activePlan.tier !== "free" ? (
+                        <div className="flex shrink-0 items-center gap-2">
+                          {billingCompanyId === comp.companyId ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--gp-status-ok)]/15 px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--gp-status-ok)]">
+                              <Check className="h-3 w-3" aria-hidden="true" />
+                              Aktivno za naročnino
+                            </span>
+                          ) : activePlan.tier !== "free" ? (
                             <button
                               type="button"
                               onClick={() => {
@@ -1885,13 +2040,19 @@ export function RacunClient({
                                     }
                                   )
                                   if (res.ok) {
+                                    setBillingCompanyId(comp.companyId)
                                     setCompanyMsg(
                                       `Podjetje ${comp.legalName} nastavljeno za prihodnja naročniška podaljšanja.`
+                                    )
+                                    await loadWorkspace()
+                                  } else {
+                                    setCompanyMsg(
+                                      "Nastavitev podjetja za naročnino ni uspela."
                                     )
                                   }
                                 })()
                               }}
-                              className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium hover:border-[var(--gp-accent)]"
+                              className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium whitespace-nowrap hover:border-[var(--gp-accent)]"
                             >
                               Uporabi za naročnino
                             </button>
@@ -2000,9 +2161,12 @@ export function RacunClient({
                       {companyBusy ? "Shranjujem..." : "Shrani podjetje"}
                     </button>
                     {companyMsg ? (
-                      <span className="text-xs text-[var(--gp-ink-muted)]">
+                      <div
+                        role="status"
+                        className="rounded-lg border border-[var(--gp-status-ok)]/40 bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--gp-ink)]"
+                      >
                         {companyMsg}
-                      </span>
+                      </div>
                     ) : null}
                   </div>
                 </div>
@@ -2556,13 +2720,29 @@ export function RacunClient({
                         >
                           Poudarna barva (HEX)
                         </label>
-                        <input
-                          id="brand-accent"
-                          type="color"
-                          value={brandAccentHex}
-                          onChange={(e) => setBrandAccentHex(e.target.value)}
-                          className="mt-1 h-10 w-full cursor-pointer rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] p-1"
-                        />
+                        <div className="mt-1 flex items-center gap-2">
+                          <input
+                            id="brand-accent"
+                            type="color"
+                            value={
+                              /^#[0-9A-Fa-f]{6}$/.test(brandAccentHex)
+                                ? brandAccentHex
+                                : "#B4532A"
+                            }
+                            onChange={(e) => setBrandAccentHex(e.target.value)}
+                            className="h-10 w-12 shrink-0 cursor-pointer rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] p-1"
+                          />
+                          <input
+                            type="text"
+                            aria-label="Koda poudarne barve (HEX)"
+                            maxLength={7}
+                            pattern="^#[0-9A-Fa-f]{6}$"
+                            value={brandAccentHex}
+                            onChange={(e) => setBrandAccentHex(e.target.value)}
+                            placeholder="#B4532A"
+                            className="h-10 w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 font-mono text-sm uppercase outline-none focus:border-[var(--gp-accent)]"
+                          />
+                        </div>
                       </div>
                     </div>
 
@@ -2613,17 +2793,31 @@ export function RacunClient({
                       </div>
                     </div>
 
-                    {brandState?.logoPreviewUrl ? (
+                    {brandLogoPreviewLocal || brandState?.logoPreviewUrl ? (
                       <div className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
                         <div className="flex items-center gap-3">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={brandState.logoPreviewUrl}
-                            alt={brandState.displayName}
-                            className="h-10 max-w-[140px] object-contain"
-                          />
+                          <div className="flex h-12 max-w-[180px] items-center justify-center rounded border border-[var(--gp-line)] bg-white p-2">
+                            <Image
+                              src={
+                                brandLogoPreviewLocal ??
+                                brandState?.logoPreviewUrl ??
+                                ""
+                              }
+                              alt={
+                                brandDisplayName ||
+                                brandState?.displayName ||
+                                "Logotip"
+                              }
+                              width={160}
+                              height={40}
+                              unoptimized
+                              className="h-8 w-auto max-w-[160px] object-contain"
+                            />
+                          </div>
                           <span className="text-xs text-[var(--gp-ink-muted)]">
-                            Naložen logotip ({brandState.mode})
+                            {brandLogoPreviewLocal
+                              ? "Predogled (še ni shranjeno)"
+                              : `Naložen logotip (${brandState?.mode === "white_label" ? "bela etiketa" : "soznamčenje"})`}
                           </span>
                         </div>
                         <button

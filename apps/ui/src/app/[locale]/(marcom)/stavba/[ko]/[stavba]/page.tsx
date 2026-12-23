@@ -329,7 +329,7 @@ export default async function CanonicalBuildingPage({
                     ? `${formatDecimalSI(subject.terrain.elevationM, 1)} m`
                     : "—"}
                   {subject.terrain.slopePct !== null
-                    ? ` · ${formatDecimalSI(subject.terrain.slopePct, 1)} %`
+                    ? ` · ${formatDecimalSI(subject.terrain.slopePct, 1)}°`
                     : ""}
                 </dd>
               </div>
@@ -343,7 +343,7 @@ export default async function CanonicalBuildingPage({
             </h2>
             {subject.regimes.length === 0 ? (
               <p className="mt-3 text-sm text-[var(--gp-ink-muted)]">
-                Na obravnavani stavbi ni zaznanih varstvenih režimov.
+                Na obravnavani stavbi ni zaznanih pravnih varstvenih režimov.
               </p>
             ) : (
               <ul className="mt-3 space-y-2 text-sm">
@@ -369,6 +369,36 @@ export default async function CanonicalBuildingPage({
                 ))}
               </ul>
             )}
+
+            <div className="mt-4 border-t border-[var(--gp-border)] pt-3">
+              <h3 className="text-sm font-semibold">
+                Naravne nevarnosti (
+                {String(subject.naturalHazards?.length ?? 0)})
+              </h3>
+              {(subject.naturalHazards?.length ?? 0) === 0 ? (
+                <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+                  Zemeljski plazovi (GeoZS/DRSV) na tlorisu stavbe niso zaznani.
+                </p>
+              ) : (
+                <ul className="mt-2 space-y-1.5 text-xs">
+                  {(subject.naturalHazards ?? []).map((h, i) => (
+                    <li
+                      key={`${h.kind}-${String(i)}`}
+                      className="rounded-lg border border-[var(--gp-status-warn)]/40 bg-[var(--gp-paper)] px-3 py-2"
+                    >
+                      <span className="font-semibold text-[var(--gp-status-warn)]">
+                        {h.labelSl} ({h.source})
+                      </span>
+                      {h.detailSl ? (
+                        <p className="mt-0.5 text-[var(--gp-ink-muted)]">
+                          {h.detailSl}
+                        </p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         </section>
 

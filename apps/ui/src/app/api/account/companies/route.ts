@@ -151,10 +151,13 @@ export async function POST(req: NextRequest) {
 
   const normalizedName = normalizeCompanyName(parsed.data.legalName)
   const existingRes = await client.query(
-    `SELECT id FROM ops.company WHERE tax_number = $1 LIMIT 1`,
+    `SELECT id, legal_name FROM ops.company WHERE tax_number = $1 LIMIT 1`,
     [normalizedTax]
   )
-  let companyId = (existingRes.rows[0] as undefined | { id: string })?.id
+  const existingRow = existingRes.rows[0] as
+    | undefined
+    | { id: string; legal_name: string }
+  let companyId = existingRow?.id
 
   if (!companyId) {
     const insRes = await client.query(
@@ -176,23 +179,20 @@ export async function POST(req: NextRequest) {
     )
     companyId = (insRes.rows[0] as { id: string }).id
   } else {
-    await client.query(
-      `UPDATE ops.company
-       SET legal_name = COALESCE($2, legal_name),
-           normalized_name = COALESCE($3, normalized_name),
-           address = COALESCE($4, address),
-           postal_code = COALESCE($5, postal_code),
-           city = COALESCE($6, city)
-       WHERE id = $1`,
-      [
-        companyId,
-        parsed.data.legalName,
-        normalizedName,
-        parsed.data.address ?? null,
-        parsed.data.postalCode ?? null,
-        parsed.data.city ?? null,
-      ]
+    const alreadyLinked = await client.query(
+      `SELECT 1 FROM ops.user_company WHERE user_id = $1 AND company_id = $2 LIMIT 1`,
+      [session.user.id, companyId]
     )
+    if (alreadyLinked.rows.length > 0) {
+      return NextResponse.json(
+        {
+          error: `Podjetje z davčno številko ${normalizedTax} (${existingRow?.legal_name ?? ""}) je že shranjeno v vašem računu.`,
+        },
+        { status: 409 }
+      )
+    }
+    // Existing company in ops.company: never overwrite its legal_name or metadata
+    // on tax_number collision; link it to the current user as-is.
   }
 
   if (parsed.data.isDefault) {

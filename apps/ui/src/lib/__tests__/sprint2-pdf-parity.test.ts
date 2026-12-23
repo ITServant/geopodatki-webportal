@@ -318,8 +318,8 @@ describe("Sprint 2 PDF v4 parity, cache version, and MAP_OVERLAY_STYLES", () => 
 
     const flatText = JSON.stringify(sections)
     expect(flatText).toContain("19,0 m × 32,7 m")
-    expect(flatText).toContain("deli stavb: 42")
-    expect(flatText).toContain("Vpisana z deli stavbe")
+    expect(flatText).toContain("42 delov stavbe")
+    expect(flatText).toContain("status: vpisana z deli stavbe")
     expect(flatText).toContain("ag = 0,250 g")
     expect(flatText).toContain("STAVBE × DRSV / eVRD")
     expect(flatText).toContain("Varovalni pas ceste")

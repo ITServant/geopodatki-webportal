@@ -6,7 +6,14 @@ import type { PDFFont, PDFPage, RGB } from "pdf-lib"
  */
 export function stripLatexMathTokens(raw: string): string {
   return raw
-    .replaceAll(/\$\s*([^$]*?)\s*\$/g, "$1")
+    .replaceAll(/\$\s*([^$]*?)\s*\$/g, (_m, inner: string) => {
+      const cleaned = inner
+        .replaceAll(/;+\s*$/g, "")
+        .replaceAll(/\s*=\s*/g, " = ")
+        .trim()
+
+      return cleaned
+    })
     .replaceAll("$", "")
     .replaceAll(/\^\{2\}|\^2/g, "²")
     .replaceAll(/\^\{3\}|\^3/g, "³")

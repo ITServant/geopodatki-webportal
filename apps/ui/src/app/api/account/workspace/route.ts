@@ -59,6 +59,7 @@ export async function GET(req: NextRequest) {
   }[] = []
 
   let hasPassword = false
+  let billingCompanyId: string | null = null
 
   let activePlan: {
     code: string
@@ -166,6 +167,7 @@ export async function GET(req: NextRequest) {
           memberRes,
           companySubRes,
           passwordRes,
+          billingSubRes,
         ] = await Promise.all([
           safeQuery(
             "orders",
@@ -265,9 +267,25 @@ export async function GET(req: NextRequest) {
                LIMIT 1`,
             [userId]
           ),
+          safeQuery(
+            "billing_company",
+            `SELECT billing_company_id
+               FROM ops.subscription
+               WHERE user_id = $1
+                 AND status IN ('active', 'trialing', 'past_due')
+               ORDER BY updated_at DESC
+               LIMIT 1`,
+            [userId]
+          ),
         ])
 
         hasPassword = passwordRes.rows.length > 0
+        billingCompanyId =
+          (
+            billingSubRes.rows[0] as
+              | undefined
+              | { billing_company_id?: string | null }
+          )?.billing_company_id ?? null
 
         const orderRows = ordersRes.rows as {
           order_id: string
@@ -564,6 +582,7 @@ export async function GET(req: NextRequest) {
     pendingPlan,
     brand: brandSummary,
     company: companySummary,
+    billingCompanyId,
     orders,
     ...(sectionErrors.length > 0 && {
       sectionErrors,

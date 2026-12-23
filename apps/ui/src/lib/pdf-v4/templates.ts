@@ -584,13 +584,25 @@ export function buildReportV4Sections(
           ],
         },
         ...input.buildings.map((b, idx) => {
+          const formatPartsCountSl = (n: number): string => {
+            const mod100 = n % 100
+            if (mod100 === 1) return "1 del stavbe"
+            if (mod100 === 2) return "2 dela stavbe"
+            if (mod100 === 3 || mod100 === 4) {
+              return `${String(n)} deli stavbe`
+            }
+
+            return `${String(n)} delov stavbe`
+          }
           const details = [
             safeStr(b.typeLabelSl, "Stavba"),
             b.yearBuilt ? `zgrajena ${String(b.yearBuilt)}` : null,
             b.floors != null && b.floors > 0 ? formatFloorsSl(b.floors) : null,
             b.footprintM2 != null ? `tloris ${fmtAreaM2(b.footprintM2)}` : null,
-            b.partsCount != null ? `deli stavb: ${String(b.partsCount)}` : null,
-            b.registrationStatusSl ?? null,
+            b.partsCount != null ? formatPartsCountSl(b.partsCount) : null,
+            b.registrationStatusSl
+              ? `status: ${b.registrationStatusSl.toLowerCase()}`
+              : null,
           ]
             .filter(Boolean)
             .join(" · ")
@@ -684,10 +696,9 @@ export function buildReportV4Sections(
       if (input.legalizationVerdict) {
         const lv = input.legalizationVerdict
         if (lv.classLabelSl) {
-          const classClean = safeStr(lv.classLabelSl).replace(
-            /^([A-D])rok\b/i,
-            "$1 · rok"
-          )
+          const classClean = safeStr(lv.classLabelSl)
+            .replace(/^([A-D])\s*rok\b/i, "Razred $1 — rok")
+            .replace(/^([A-D])\s*·\s*rok\b/i, "Razred $1 — rok")
           const cutoffFormatted = fmtCutoffLabelSl(lv.cutoffLabelSl)
           legBlocks.push({
             id: "leg-class",
@@ -769,12 +780,19 @@ export function buildReportV4Sections(
     },
   ]
 
+  const hasNaturalHazards =
+    (input.drsvHazards?.length ?? 0) > 0 ||
+    (input.hazardCrossChecks?.length ?? 0) > 0
   if (inlineRegimes.length === 0) {
     regimeBlocks.push({
       id: "regimes-none",
       kind: "paragraph",
       datasetKey: "ZVKD_EVRD_RNPD",
-      textLines: ["Na obravnavani lokaciji ni zaznanih varstvenih režimov."],
+      textLines: [
+        hasNaturalHazards
+          ? "Na obravnavani lokaciji ni zaznanih pravnih varstvenih režimov. Zaznane naravne nevarnosti so prikazane spodaj ločeno."
+          : "Na obravnavani lokaciji ni zaznanih varstvenih režimov.",
+      ],
     })
   } else {
     for (const r of inlineRegimes) {
