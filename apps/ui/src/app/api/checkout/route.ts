@@ -865,10 +865,20 @@ export async function POST(req: NextRequest) {
         sepaReferenceRf = createdOrder.paymentReferenceRf
       }
     } catch (err) {
-      console.error(
-        "[checkout] DB error:",
-        err instanceof Error ? err.message : "unknown"
-      )
+      const pgErr = err as {
+        code?: string
+        constraint?: string
+        detail?: string
+        message?: string
+      }
+      console.error("[checkout] DB error:", {
+        message: pgErr.message ?? "unknown",
+        code: pgErr.code ?? null,
+        constraint: pgErr.constraint ?? null,
+        detail: pgErr.detail ?? null,
+        parcelEid,
+        sku,
+      })
 
       return NextResponse.json(
         {

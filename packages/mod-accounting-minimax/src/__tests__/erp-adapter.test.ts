@@ -148,6 +148,8 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
     const adapter = createAccountingErpAdapter({
       env: {
         MINIMAX_ENABLED: "true",
+        MINIMAX_ENV: "live",
+        PAYMENT_MODE: "live",
         MINIMAX_CLIENT_ID: "cid",
         MINIMAX_CLIENT_SECRET: "cs",
         MINIMAX_USERNAME: "u",

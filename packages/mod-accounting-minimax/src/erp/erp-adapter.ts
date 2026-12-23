@@ -34,7 +34,7 @@ import {
 import { NonVatInvoiceRenderer } from "../invoice/non-vat-renderer.js"
 
 export type ErpProviderId = "minimax" | "vasco" | "cebelca" | "noop_sandbox"
-export type ErpMode = "sandbox_noop" | "live"
+export type ErpMode = "sandbox_noop" | "draft" | "live"
 export type ErpRoutingTier = "tier_a_direct" | "tier_b_aggregate_posting"
 
 export interface ErpBuyerSnapshot {
@@ -90,6 +90,8 @@ export interface ErpIssuedDocument {
   eor: string | null
   pdfBase64: string | null
   issuedAt: string
+  minimaxOrgId?: string | null
+  documentStage?: "draft" | "issued" | "sandbox"
   routing?: {
     tier: ErpRoutingTier
     customerCode: string
@@ -184,7 +186,13 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
   async issueInvoice(
     input: CanonicalInvoiceRequest
   ): Promise<ErpIssuedDocument> {
-    const sandbox = input.isTestMode === true || this.sandboxMode
+    const canCreateDraft =
+      !this.sandboxMode &&
+      Boolean(this.config.orgId) &&
+      (this.config.draftOnly ||
+        (input.isTestMode === true && this.config.minimaxEnv === "test"))
+    const sandbox =
+      !canCreateDraft && (input.isTestMode === true || this.sandboxMode)
     const issuedAtDate = new Date()
     const currentYear = issuedAtDate.getFullYear()
     const series: "WEB1" | "SEPA" =
@@ -228,7 +236,64 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
         eor: null,
         pdfBase64: null,
         issuedAt: payload.issuedAt,
+        documentStage: "sandbox",
         routing: { tier: plan.tier, customerCode: plan.customerCode },
+      }
+    }
+
+    if (canCreateDraft) {
+      const draftNumber = sandboxReference(
+        series,
+        input.externalRef,
+        currentYear
+      )
+      const taxNumber = input.buyer?.taxNumber?.trim() || null
+      const payload = this.renderer.render({
+        invoiceNumber: draftNumber,
+        issuedAt: issuedAtDate.toISOString(),
+        customerName: buyerName,
+        customerTaxNumber: taxNumber,
+        eorCode: null,
+        lines: input.lines,
+      })
+
+      // Keep resolveCustomer active for test orgs (Locked Product Decision 3)
+      const customer =
+        taxNumber && input.buyer
+          ? await this.client.resolveCustomer({
+              taxNumber,
+              customerName: buyerName,
+              address: input.buyer.address?.trim() || null,
+              postalCode: input.buyer.postalCode?.trim() || null,
+              city: input.buyer.city?.trim() || null,
+              countryCode: input.buyer.countryCode?.trim() || null,
+            })
+          : {
+              customerId: null as number | null,
+              customerCode: GENERIC_B2C_CUSTOMER_CODE,
+            }
+
+      const draft = await this.client.addDraftIssuedInvoice({
+        payload,
+        customerId: customer.customerId,
+      })
+
+      const plan = buildMinimaxOrderCallPlan(payload, {
+        paymentMethod: input.paymentMethod,
+      })
+
+      return {
+        providerId: this.providerId,
+        mode: "draft",
+        externalDocumentId: String(draft.invoiceId),
+        documentNumber: draft.invoiceNumber,
+        zoi: null,
+        eor: null,
+        pdfBase64: null,
+        issuedAt: payload.issuedAt,
+        minimaxOrgId: draft.minimaxOrgId,
+        documentStage: "draft",
+        routing: { tier: plan.tier, customerCode: customer.customerCode },
       }
     }
 

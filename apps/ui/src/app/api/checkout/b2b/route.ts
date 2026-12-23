@@ -186,11 +186,19 @@ export async function POST(req: NextRequest) {
 
   if (conn) {
     const db = getAppDb(conn) as unknown as {
-      $client?: DrizzleSessionClient
-      session?: { client?: DrizzleSessionClient }
+      $client?: DrizzleSessionClient & {
+        connect?: () => Promise<DrizzleSessionClient & { release: () => void }>
+      }
+      session?: {
+        client?: DrizzleSessionClient & {
+          connect?: () => Promise<
+            DrizzleSessionClient & { release: () => void }
+          >
+        }
+      }
     }
-    const client = db.$client ?? db.session?.client
-    if (!client) {
+    const poolOrClient = db.$client ?? db.session?.client
+    if (!poolOrClient) {
       return NextResponse.json(
         {
           error:
@@ -199,6 +207,12 @@ export async function POST(req: NextRequest) {
         { status: 503 }
       )
     }
+
+    const leasedClient =
+      typeof poolOrClient.connect === "function"
+        ? await poolOrClient.connect()
+        : null
+    const client: DrizzleSessionClient = leasedClient ?? poolOrClient
 
     let txStarted = false
     try {
@@ -357,10 +371,18 @@ export async function POST(req: NextRequest) {
           // Ignore rollback failure
         }
       }
-      console.error(
-        "[checkout/b2b] DB error:",
-        err instanceof Error ? err.message : "unknown"
-      )
+      const pgErr = err as {
+        code?: string
+        constraint?: string
+        detail?: string
+        message?: string
+      }
+      console.error("[checkout/b2b] DB error:", {
+        message: pgErr.message ?? "unknown",
+        code: pgErr.code ?? null,
+        constraint: pgErr.constraint ?? null,
+        detail: pgErr.detail ?? null,
+      })
 
       return NextResponse.json(
         {
@@ -369,6 +391,8 @@ export async function POST(req: NextRequest) {
         },
         { status: 503 }
       )
+    } finally {
+      leasedClient?.release()
     }
   }
 

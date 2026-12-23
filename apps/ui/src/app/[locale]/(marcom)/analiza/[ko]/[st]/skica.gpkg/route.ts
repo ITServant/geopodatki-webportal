@@ -39,9 +39,13 @@ export async function GET(
   }
 
   let sessionUserId: string | null
+  let sessionEmail: string | null = null
+  let sessionEmailVerified = false
   try {
     const session = await getSessionSSR(req.headers)
     sessionUserId = session?.user?.id ?? null
+    sessionEmail = session?.user?.email ?? null
+    sessionEmailVerified = Boolean(session?.user?.emailVerified)
   } catch {
     sessionUserId = null
   }
@@ -60,6 +64,8 @@ export async function GET(
       parcelKey: `${String(summary.koId)}:${summary.parcelNumber}`,
       entitlementCookie: req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value,
       sessionUserId,
+      sessionEmail,
+      sessionEmailVerified,
       consumeQuota: true,
     },
     "gpkg",

@@ -13,6 +13,7 @@ import {
 
 export interface MinimaxOutboxBatchResult {
   synced: number
+  draftCreated?: number
   awaitingEor: number
   failed: number
   sandboxNoop: boolean
@@ -81,6 +82,16 @@ export async function processMinimaxAccountingOutbox(input: {
     warn: (msg: string, meta?: Record<string, unknown>) => void
   }
 }): Promise<MinimaxOutboxBatchResult> {
+  const minimaxEnabled =
+    process.env.MINIMAX_ENABLED?.trim().toLowerCase() === "true"
+  const draftOnly =
+    process.env.MINIMAX_DRAFT_ONLY?.trim().toLowerCase() === "true"
+  const orgId =
+    process.env.MINIMAX_ORG_ID?.trim() ||
+    process.env.MINIMAX_ORGANISATION_ID?.trim() ||
+    ""
+  const allowTestDrafts = minimaxEnabled && draftOnly && Boolean(orgId)
+
   const rows = await input.sql<OutboxRow>(
     `SELECT ab.id, ab.order_id, ab.idempotency_key, ab.invoice_number,
             ab.payment_method, ab.tax_regime, ab.amount_eur,
@@ -93,10 +104,11 @@ export async function processMinimaxAccountingOutbox(input: {
      FROM ops.accounting_outbox ab
      LEFT JOIN ops.order_ext oe ON oe.order_id = ab.order_id
      WHERE ab.status IN ('pending', 'failed')
-       AND COALESCE(ab.is_test_mode, false) = false
+       AND ($1::boolean = true OR COALESCE(ab.is_test_mode, false) = false)
        AND ab.attempts < 8
      ORDER BY ab.created_at ASC
-     LIMIT 25`
+     LIMIT 25`,
+    [allowTestDrafts]
   )
 
   const accountingSql: AccountingSqlExecutor = {
@@ -116,15 +128,20 @@ export async function processMinimaxAccountingOutbox(input: {
   })
 
   let synced = 0
+  let draftCreated = 0
   let awaitingEor = 0
   let failed = 0
 
   for (const row of rows) {
-    if (row.is_test_mode) {
+    if (row.is_test_mode && !allowTestDrafts) {
       continue
     }
     try {
-      if (row.payment_method === "card" && adapter.sandboxMode) {
+      if (
+        !allowTestDrafts &&
+        row.payment_method === "card" &&
+        adapter.sandboxMode
+      ) {
         try {
           assertZdavprEorGate({
             paymentMethod: "card",
@@ -134,7 +151,8 @@ export async function processMinimaxAccountingOutbox(input: {
           await input.sql(
             `UPDATE ops.accounting_outbox
              SET status = 'awaiting_eor',
-                 last_error = 'Manjka ZDavPR EOR koda za kartično plačilo.'
+                 last_error = 'Manjka ZDavPR EOR koda za kartično plačilo.',
+                 last_attempt_at = now()
              WHERE id = $1`,
             [row.id]
           )
@@ -214,7 +232,62 @@ export async function processMinimaxAccountingOutbox(input: {
               unitPriceEur: amountNum,
             },
           ],
+          isTestMode: Boolean(row.is_test_mode),
         }))
+
+      if (issued.mode === "draft") {
+        await input.sql(
+          `UPDATE ops.accounting_outbox
+           SET status = 'draft_created',
+               invoice_number = $2,
+               sync_tier = $3,
+               minimax_external_id = $4,
+               minimax_org_id = $5,
+               document_stage = 'draft',
+               last_http_status = 200,
+               last_attempt_at = now(),
+               last_error = NULL
+           WHERE id = $1`,
+          [
+            row.id,
+            issued.documentNumber,
+            issued.routing?.tier ?? "tier_a_direct",
+            issued.externalDocumentId,
+            issued.minimaxOrgId ?? orgId ?? null,
+          ]
+        )
+        draftCreated += 1
+        input.logger?.info("Created Minimax test draft invoice", {
+          outboxId: row.id,
+          orderId: row.order_id,
+          minimaxInvoiceId: issued.externalDocumentId,
+          minimaxOrgId: issued.minimaxOrgId ?? orgId ?? null,
+          documentStage: "draft",
+          attempt: row.attempts + 1,
+        })
+        continue
+      }
+
+      if (issued.mode === "sandbox_noop") {
+        await input.sql(
+          `UPDATE ops.accounting_outbox
+           SET status = 'pending',
+               document_stage = 'sandbox',
+               last_attempt_at = now(),
+               last_error = 'sandbox_noop: Minimax ni omogočen; račun ni bil poslan.'
+           WHERE id = $1`,
+          [row.id]
+        )
+        input.logger?.warn(
+          "Minimax outbox skipped sandbox_noop (never marked synced)",
+          {
+            outboxId: row.id,
+            orderId: row.order_id,
+            attempt: row.attempts + 1,
+          }
+        )
+        continue
+      }
 
       if (issued.mode === "live") {
         await input.sql(
@@ -243,10 +316,19 @@ export async function processMinimaxAccountingOutbox(input: {
          SET status = 'synced',
              invoice_number = $2,
              sync_tier = $3,
+             minimax_external_id = $4,
+             document_stage = 'issued',
+             last_http_status = 200,
+             last_attempt_at = now(),
              last_error = NULL,
              synced_at = now()
          WHERE id = $1`,
-        [row.id, issued.documentNumber, issued.routing?.tier ?? "tier_a_direct"]
+        [
+          row.id,
+          issued.documentNumber,
+          issued.routing?.tier ?? "tier_a_direct",
+          issued.externalDocumentId,
+        ]
       )
       synced += 1
 
@@ -289,36 +371,52 @@ export async function processMinimaxAccountingOutbox(input: {
     } catch (error) {
       failed += 1
       const msg = error instanceof Error ? error.message : String(error)
-      const nextStatus = row.attempts + 1 >= 8 ? "dead_letter" : "failed"
+      const httpStatus =
+        typeof (error as { status?: unknown }).status === "number"
+          ? (error as { status: number }).status
+          : null
+      const nextAttemptNumber = row.attempts + 1
+      const nextStatus = nextAttemptNumber >= 8 ? "dead_letter" : "failed"
+      const backoffMinutes = Math.min(2 ** Math.min(row.attempts, 6), 60)
       await input.sql(
         `UPDATE ops.accounting_outbox
          SET status = $2,
              attempts = attempts + 1,
-             last_error = $3
+             last_error = $3,
+             last_http_status = $4,
+             last_attempt_at = now(),
+             next_attempt_at = now() + ($5::int * interval '1 minute')
          WHERE id = $1`,
-        [row.id, nextStatus, msg.slice(0, 500)]
+        [row.id, nextStatus, msg.slice(0, 500), httpStatus, backoffMinutes]
       )
-      if (nextStatus === "dead_letter") {
-        input.logger?.warn(
-          "Minimax accounting outbox moved row to dead_letter",
-          {
-            outboxId: row.id,
-            orderId: row.order_id,
-            externalRef: row.external_ref ?? row.order_id,
-            error: msg.slice(0, 300),
-          }
-        )
-      }
+      input.logger?.warn("Minimax accounting outbox attempt failed", {
+        outboxId: row.id,
+        orderId: row.order_id,
+        externalRef: row.external_ref ?? row.order_id,
+        attempt: nextAttemptNumber,
+        maxAttempts: 8,
+        nextStatus,
+        httpStatus,
+        backoffMinutes,
+        error: msg.slice(0, 300),
+      })
     }
   }
 
   input.logger?.info("Processed Minimax accounting outbox", {
     synced,
+    draftCreated,
     awaitingEor,
     failed,
     sandboxNoop: adapter.sandboxMode,
     clause: NON_VAT_INVOICE_CLAUSE,
   })
 
-  return { synced, awaitingEor, failed, sandboxNoop: adapter.sandboxMode }
+  return {
+    synced,
+    draftCreated,
+    awaitingEor,
+    failed,
+    sandboxNoop: adapter.sandboxMode,
+  }
 }

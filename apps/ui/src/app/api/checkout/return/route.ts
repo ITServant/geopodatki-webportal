@@ -101,10 +101,15 @@ async function mintBetterAuthSessionCookies(params: {
   verifyUrl.searchParams.set("token", token)
   verifyUrl.searchParams.set("callbackURL", params.callbackPath)
 
-  const verifyHeaders = new Headers(params.requestHeaders)
-  verifyHeaders.delete("content-type")
-  verifyHeaders.delete("content-length")
-  verifyHeaders.delete("transfer-encoding")
+  const verifyHeaders = new Headers()
+  const publicUrl = new URL(params.publicOrigin)
+  verifyHeaders.set("host", publicUrl.host)
+  verifyHeaders.set("x-forwarded-host", publicUrl.host)
+  verifyHeaders.set("x-forwarded-proto", publicUrl.protocol.replace(":", ""))
+  const userAgent = params.requestHeaders.get("user-agent")
+  if (userAgent) {
+    verifyHeaders.set("user-agent", userAgent)
+  }
 
   const authRes = await auth.handler(
     new Request(verifyUrl.href, {
@@ -113,9 +118,22 @@ async function mintBetterAuthSessionCookies(params: {
     })
   )
 
-  return typeof authRes.headers.getSetCookie === "function"
-    ? authRes.headers.getSetCookie()
-    : []
+  const sessionCookies =
+    typeof authRes.headers.getSetCookie === "function"
+      ? authRes.headers.getSetCookie()
+      : []
+
+  const location = authRes.headers.get("location") ?? ""
+  if (sessionCookies.length === 0 || /[?&]error=/.test(location)) {
+    console.error("[checkout/return] Better Auth magic-link verify failed", {
+      status: authRes.status,
+      cookieCount: sessionCookies.length,
+      location: location || null,
+      publicOrigin: params.publicOrigin,
+    })
+  }
+
+  return sessionCookies
 }
 
 /**
@@ -177,25 +195,8 @@ export async function GET(req: NextRequest) {
     const response = NextResponse.redirect(targetUrl, 303)
     response.headers.set("Cache-Control", "no-store")
 
-    if (res.buyerEmail) {
-      try {
-        const sessionCookies = await mintBetterAuthSessionCookies({
-          buyerEmail: res.buyerEmail,
-          publicOrigin,
-          callbackPath: targetUrl.pathname + targetUrl.search,
-          requestHeaders: req.headers,
-        })
-        for (const cookie of sessionCookies) {
-          response.headers.append("set-cookie", cookie)
-        }
-      } catch (err) {
-        console.error(
-          "[checkout/return] Better Auth session minting failed",
-          err
-        )
-      }
-    }
-
+    // Set ORDER_ACCESS_COOKIE first: NextResponse.cookies.set() rebuilds the
+    // Set-Cookie header and would wipe raw headers appended before it.
     if (res.accessToken) {
       response.cookies.set(ORDER_ACCESS_COOKIE, res.accessToken, {
         httpOnly: true,
@@ -206,6 +207,31 @@ export async function GET(req: NextRequest) {
         path: "/",
         maxAge: ORDER_ACCESS_COOKIE_TTL_SECONDS,
       })
+    }
+
+    if (res.buyerEmail) {
+      try {
+        const sessionCookies = await mintBetterAuthSessionCookies({
+          buyerEmail: res.buyerEmail,
+          publicOrigin,
+          callbackPath: targetUrl.pathname + targetUrl.search,
+          requestHeaders: req.headers,
+        })
+        if (sessionCookies.length === 0) {
+          console.error(
+            "[checkout/return] mintBetterAuthSessionCookies returned empty cookies",
+            { orderId: res.orderId }
+          )
+        }
+        for (const cookie of sessionCookies) {
+          response.headers.append("set-cookie", cookie)
+        }
+      } catch (err) {
+        console.error(
+          "[checkout/return] Better Auth session minting failed",
+          err
+        )
+      }
     }
 
     return response

@@ -222,6 +222,31 @@ export function evaluateMinimaxRouting(input: {
   return "tier_a_direct"
 }
 
+export class MinimaxHttpError extends Error {
+  readonly status: number
+  readonly method: string
+  readonly path: string
+
+  constructor(
+    message: string,
+    options: { status: number; method: string; path: string }
+  ) {
+    super(message)
+    this.name = "MinimaxHttpError"
+    this.status = options.status
+    this.method = options.method
+    this.path = options.path
+  }
+}
+
+export interface MinimaxDraftInvoiceResult {
+  mode: "draft"
+  invoiceId: number
+  invoiceNumber: string
+  minimaxOrgId: string
+  customerCode: string
+}
+
 export interface MinimaxIssuePdfResult {
   mode: "sandbox_noop" | "live"
   invoiceId: number | null
@@ -299,8 +324,9 @@ export class MinimaxClient {
       } catch {
         errText = ""
       }
-      throw new Error(
-        `Minimax API ${method} ${orgRelativePath} failed (${String(res.status)}): ${errText.slice(0, 240)}`
+      throw new MinimaxHttpError(
+        `Minimax API ${method} ${orgRelativePath} failed (${String(res.status)}): ${errText.slice(0, 240)}`,
+        { status: res.status, method, path: orgRelativePath }
       )
     }
 
@@ -345,8 +371,11 @@ export class MinimaxClient {
       if (typeof existing.CustomerId === "number") {
         return { customerId: existing.CustomerId, customerCode }
       }
-    } catch {
-      // Create customer if not found
+    } catch (err) {
+      if (!(err instanceof MinimaxHttpError && err.status === 404)) {
+        throw err
+      }
+      // Create customer only when GET returned 404 Not Found
     }
 
     const payload: Record<string, unknown> = {
@@ -392,8 +421,11 @@ export class MinimaxClient {
       if (typeof existing.ItemId === "number") {
         return { itemId: existing.ItemId, code }
       }
-    } catch {
-      // Create service item if not found
+    } catch (err) {
+      if (!(err instanceof MinimaxHttpError && err.status === 404)) {
+        throw err
+      }
+      // Create service item only when GET returned 404 Not Found
     }
 
     const payload: Record<string, unknown> = {
@@ -450,6 +482,90 @@ export class MinimaxClient {
     return match.ReportTemplateId
   }
 
+  /**
+   * Creates an unissued draft invoice (`Osnutek`) via `POST /issuedinvoices` ONLY.
+   * Never calls `issueAndGeneratepdf`, never attaches FURS premises/registers,
+   * and never runs `assertZdavprEorGate`. Safe for test orgs (e.g. `246370`).
+   */
+  async addDraftIssuedInvoice(input: {
+    payload: NonVatInvoicePayload
+    customerId?: number | null
+  }): Promise<MinimaxDraftInvoiceResult> {
+    if (!this.enabled) {
+      throw new Error(
+        "MinimaxClient.addDraftIssuedInvoice requires enabled Minimax client"
+      )
+    }
+    if (!this.config.orgId) {
+      throw new Error(
+        "MinimaxClient.addDraftIssuedInvoice requires MINIMAX_ORG_ID"
+      )
+    }
+
+    const reportTemplateId = await this.resolveIssuedInvoiceReportTemplateId()
+    const resolvedRows: {
+      Item: { ID: number }
+      ItemName: string
+      Quantity: number
+      Price: number
+      VatRate: { Code: string }
+    }[] = []
+    for (const line of input.payload.lines) {
+      const normalized = normalizeMinimaxInvoiceLine(line)
+      const item = await this.resolveItem({
+        code: line.sku,
+        name: line.description,
+        priceEur: normalized.price,
+      })
+
+      resolvedRows.push({
+        Item: { ID: item.itemId },
+        ItemName: line.description,
+        Quantity: normalized.quantity,
+        Price: normalized.price,
+        VatRate: { Code: "N" },
+      })
+    }
+
+    const created = await this.requestJson<{ IssuedInvoiceId?: number }>(
+      "POST",
+      "/issuedinvoices",
+      {
+        Customer: input.customerId
+          ? { ID: input.customerId }
+          : {
+              Code:
+                input.payload.customerTaxNumber ?? GENERIC_B2C_CUSTOMER_CODE,
+            },
+        DateIssued: input.payload.issuedAt.slice(0, 10),
+        DateDue: input.payload.issuedAt.slice(0, 10),
+        InvoiceType: "R",
+        IssuedInvoiceReportTemplate: { ID: reportTemplateId },
+        Notes: input.payload.taxClause,
+        IssuedInvoiceRows: resolvedRows,
+      }
+    )
+
+    const invoiceId =
+      typeof created.IssuedInvoiceId === "number"
+        ? created.IssuedInvoiceId
+        : null
+    if (!invoiceId) {
+      throw new Error(
+        "Minimax draft POST /issuedinvoices did not return IssuedInvoiceId"
+      )
+    }
+
+    return {
+      mode: "draft",
+      invoiceId,
+      invoiceNumber: input.payload.invoiceNumber,
+      minimaxOrgId: this.config.orgId,
+      customerCode:
+        input.payload.customerTaxNumber ?? GENERIC_B2C_CUSTOMER_CODE,
+    }
+  }
+
   async addIssuedInvoiceAndFiscalize(input: {
     payload: NonVatInvoicePayload
     paymentMethod: "card" | "bank_transfer"
@@ -467,6 +583,11 @@ export class MinimaxClient {
         customerCode:
           input.payload.customerTaxNumber ?? GENERIC_B2C_CUSTOMER_CODE,
       }
+    }
+    if (this.config.draftOnly || this.config.minimaxEnv === "test") {
+      throw new Error(
+        "Safety guard: issueAndGeneratepdf is blocked when MINIMAX_DRAFT_ONLY=true or MINIMAX_ENV=test"
+      )
     }
 
     const numberingId =

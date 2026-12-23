@@ -390,6 +390,7 @@ export const opsAccountingOutbox = ops.table("accounting_outbox", {
     .$type<
       | "pending"
       | "processing"
+      | "draft_created"
       | "synced"
       | "awaiting_eor"
       | "failed"
@@ -402,7 +403,15 @@ export const opsAccountingOutbox = ops.table("accounting_outbox", {
     .defaultNow()
     .notNull(),
   lastError: text("last_error"),
+  lastHttpStatus: integer("last_http_status"),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+  externalRef: text("external_ref"),
+  externalRequestStartedAt: timestamp("external_request_started_at", {
+    withTimezone: true,
+  }),
   minimaxExternalId: text("minimax_external_id"),
+  minimaxOrgId: text("minimax_org_id"),
+  documentStage: text("document_stage"),
   payload: jsonb("payload")
     .$type<Record<string, unknown>>()
     .notNull()

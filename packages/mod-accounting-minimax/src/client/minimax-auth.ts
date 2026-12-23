@@ -23,6 +23,8 @@ export function normalizeMinimaxApiBaseUrl(rawUrl?: string): string {
 export interface MinimaxLiveConfig {
   enabled: boolean
   paymentMode: "test" | "live"
+  minimaxEnv: "test" | "live"
+  draftOnly: boolean
   baseUrl: string
   authUrl: string
   clientId: string
@@ -46,11 +48,21 @@ export function assertMinimaxLiveConfig(
 ): MinimaxLiveConfig {
   const paymentMode =
     env.PAYMENT_MODE?.trim().toLowerCase() === "live" ? "live" : "test"
+  const rawMinimaxEnv = env.MINIMAX_ENV?.trim().toLowerCase()
+  const minimaxEnv: "test" | "live" =
+    rawMinimaxEnv === "live"
+      ? "live"
+      : rawMinimaxEnv === "test"
+        ? "test"
+        : paymentMode
+  const draftOnly = env.MINIMAX_DRAFT_ONLY?.trim().toLowerCase() === "true"
   const enabled = env.MINIMAX_ENABLED?.trim().toLowerCase() === "true"
 
   const cfg: MinimaxLiveConfig = {
     enabled,
     paymentMode,
+    minimaxEnv,
+    draftOnly,
     baseUrl: normalizeMinimaxApiBaseUrl(env.MINIMAX_API_BASE_URL),
     authUrl:
       env.MINIMAX_TOKEN_URL?.trim() ||
@@ -60,7 +72,8 @@ export function assertMinimaxLiveConfig(
     clientSecret: env.MINIMAX_CLIENT_SECRET?.trim() || "",
     username: env.MINIMAX_USERNAME?.trim() || "",
     password: env.MINIMAX_PASSWORD?.trim() || "",
-    orgId: env.MINIMAX_ORG_ID?.trim() || "",
+    orgId:
+      env.MINIMAX_ORG_ID?.trim() || env.MINIMAX_ORGANISATION_ID?.trim() || "",
     reportTemplateIdIr: env.MINIMAX_REPORT_TEMPLATE_ID_IR?.trim() || "",
     numberingIdFiscal: env.MINIMAX_NUMBERING_ID_FISCAL?.trim() || "",
     numberingIdSepa: env.MINIMAX_NUMBERING_ID_SEPA?.trim() || "",

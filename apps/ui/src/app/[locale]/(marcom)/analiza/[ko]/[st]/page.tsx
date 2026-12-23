@@ -193,9 +193,13 @@ export default async function AnalizaPage({
   }
   const parcelKey = `${String(summary.koId)}:${summary.parcelNumber}`
   let sessionUserId: string | null
+  let sessionEmail: string | null = null
+  let sessionEmailVerified = false
   try {
     const session = await getSessionSSR(reqHeaders)
     sessionUserId = session?.user?.id ?? null
+    sessionEmail = session?.user?.email ?? null
+    sessionEmailVerified = Boolean(session?.user?.emailVerified)
   } catch {
     sessionUserId = null
   }
@@ -222,6 +226,8 @@ export default async function AnalizaPage({
           parcelKey,
           entitlementCookie,
           sessionUserId,
+          sessionEmail,
+          sessionEmailVerified,
         },
         kind,
         summary.eid

@@ -195,7 +195,8 @@ describe("Sprint S34 worker pipelines", () => {
 
     const res = await processMinimaxAccountingOutbox({ sql })
     expect(res).toEqual({
-      synced: 1,
+      synced: 0,
+      draftCreated: 0,
       awaitingEor: 1,
       failed: 0,
       sandboxNoop: true,
@@ -211,6 +212,13 @@ describe("Sprint S34 worker pipelines", () => {
       queries.some(
         (q) =>
           q.text.includes("SET status = 'synced'") &&
+          q.params?.[0] === "outbox-sepa-ok"
+      )
+    ).toBe(false)
+    expect(
+      queries.some(
+        (q) =>
+          q.text.includes("document_stage = 'sandbox'") &&
           q.params?.[0] === "outbox-sepa-ok"
       )
     ).toBe(true)

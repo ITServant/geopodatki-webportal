@@ -23,8 +23,14 @@ export function getAppDb(connectionString: string): AppDatabase {
 
   const pool = new Pool({
     connectionString,
-    connectionTimeoutMillis: 1500,
-    query_timeout: 3000,
+    connectionTimeoutMillis: 5000,
+    query_timeout: 10_000,
+  })
+  pool.on("error", (err) => {
+    console.error("[db/pool] idle client error", {
+      message: err.message,
+      code: (err as { code?: string }).code ?? null,
+    })
   })
   const db = drizzle(pool, { schema })
   pools.set(connectionString, { pool, db })
