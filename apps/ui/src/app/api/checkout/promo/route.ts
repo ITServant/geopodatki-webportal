@@ -186,7 +186,7 @@ export async function POST(req: NextRequest) {
     amountEur: 0,
     orderId: persistedOrderId,
     taxClause: NON_VAT_PRICE_LABEL,
-    message: "Koda sprejeta: 100 % popust za testni dostop (0,00 €)",
+    message: "Koda sprejeta: 100 % popust za promocijski dostop (0,00 €)",
   })
 
   response.cookies.set(BETA_ENTITLEMENT_COOKIE, token, {

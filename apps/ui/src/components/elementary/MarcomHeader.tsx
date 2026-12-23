@@ -21,10 +21,14 @@ const ADVANCED_TOOLS = [
   { href: "/api-docs", label: "API dokumentacija" },
 ] as const
 
-export function MarcomHeader() {
+export function MarcomHeader({
+  initialSignedIn = false,
+}: {
+  readonly initialSignedIn?: boolean
+} = {}) {
   const pathname = usePathname()
   const [toolsOpen, setToolsOpen] = useState(false)
-  const [isSignedIn, setIsSignedIn] = useState(false)
+  const [isSignedIn, setIsSignedIn] = useState(initialSignedIn)
   const menuRef = useRef<HTMLDivElement | null>(null)
 
   const handleMapResetClick = (e: React.MouseEvent<HTMLAnchorElement>) => {

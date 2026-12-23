@@ -5,7 +5,7 @@ import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 export function POST() {
   const response = NextResponse.json({
     ok: true,
-    message: "Testni dostop ponastavljen.",
+    message: "Promocijski dostop ponastavljen.",
   })
 
   response.cookies.set(BETA_ENTITLEMENT_COOKIE, "", {

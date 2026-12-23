@@ -5,10 +5,19 @@ export interface GeoQueryClient {
     text: string,
     params?: unknown[]
   ) => Promise<{ rows: T[] }>
+  connect?: () => Promise<GeoPoolClient>
+}
+
+export interface GeoPoolClient extends GeoQueryClient {
+  release: () => void
 }
 
 interface DrizzleSessionClient {
   query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
+  connect?: () => Promise<{
+    query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
+    release: () => void
+  }>
 }
 
 const CIRCUIT_BREAKER_BACKOFF_MS = 30_000
@@ -39,7 +48,7 @@ export function getGeoPool(): GeoQueryClient | null {
     return null
   }
 
-  return {
+  const result: GeoQueryClient = {
     query: async <T = Record<string, unknown>>(
       text: string,
       params?: unknown[]
@@ -56,4 +65,34 @@ export function getGeoPool(): GeoQueryClient | null {
       }
     },
   }
+
+  if (typeof client.connect === "function") {
+    const connectFn = client.connect.bind(client)
+    result.connect = async (): Promise<GeoPoolClient> => {
+      try {
+        const pooled = await connectFn()
+
+        return {
+          query: async <T = Record<string, unknown>>(
+            text: string,
+            params?: unknown[]
+          ) => {
+            const res = await pooled.query(text, params)
+
+            return { rows: res.rows as T[] }
+          },
+          release: () => {
+            pooled.release()
+          },
+        }
+      } catch (err) {
+        if (isConnectivityError(err)) {
+          geoDbDownUntil = Date.now() + CIRCUIT_BREAKER_BACKOFF_MS
+        }
+        throw err
+      }
+    }
+  }
+
+  return result
 }

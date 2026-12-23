@@ -160,6 +160,8 @@ const STORAGE_MERGED_GROUPS_KEY = "gp_workspace_merged_groups_v1"
 export function RacunClient({
   initialPlan,
   initialBilling,
+  initialSignedIn = false,
+  initialUserEmail = null,
   checkoutSuccess = false,
   checkoutPending = false,
   checkoutOrderId = null,
@@ -167,13 +169,15 @@ export function RacunClient({
 }: {
   readonly initialPlan: string | null
   readonly initialBilling: "monthly" | "annual"
+  readonly initialSignedIn?: boolean
+  readonly initialUserEmail?: string | null
   readonly checkoutSuccess?: boolean
   readonly checkoutPending?: boolean
   readonly checkoutOrderId?: string | null
   readonly planOptions: readonly PlanOption[]
 }) {
-  const [signedIn, setSignedIn] = useState(false)
-  const [userEmail, setUserEmail] = useState<string | null>(null)
+  const [signedIn, setSignedIn] = useState(initialSignedIn)
+  const [userEmail, setUserEmail] = useState<string | null>(initialUserEmail)
   const [loginEmail, setLoginEmail] = useState("")
   const [loginPassword, setLoginPassword] = useState("")
   const [authBusy, setAuthBusy] = useState(false)
@@ -951,7 +955,7 @@ export function RacunClient({
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--gp-bg)] text-[var(--gp-ink)]">
-      <MarcomHeader />
+      <MarcomHeader initialSignedIn={signedIn} />
 
       <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-8 px-4 py-10 sm:px-6 lg:px-8">
         {!signedIn ? (

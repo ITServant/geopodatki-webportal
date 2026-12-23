@@ -9,6 +9,7 @@ import { headers } from "next/headers"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
+import { getSessionSSR } from "@/lib/auth"
 import { reconcileOrderOnReturn } from "@/lib/reconcile-stripe-order"
 
 import { RacunClient } from "./_components/RacunClient"
@@ -46,11 +47,22 @@ export default async function RacunPage({
   const [{ locale }, query] = await Promise.all([params, searchParams])
   setRequestLocale(locale)
 
+  const reqHeaders = await headers()
   if (query.order) {
     await reconcileOrderOnReturn(query.order, {
       sessionId: query.session_id,
-      requestHeaders: await headers(),
+      requestHeaders: reqHeaders,
     })
+  }
+
+  let initialSignedIn = false
+  let initialUserEmail: string | null = null
+  try {
+    const session = await getSessionSSR(reqHeaders)
+    initialSignedIn = Boolean(session?.user?.id)
+    initialUserEmail = session?.user?.email ?? null
+  } catch {
+    // Keep default signed-out initial state on transient SSR session errors
   }
 
   const normalizedPlan =
@@ -86,6 +98,8 @@ export default async function RacunPage({
     <RacunClient
       initialPlan={normalizedPlan}
       initialBilling={query.billing === "annual" ? "annual" : "monthly"}
+      initialSignedIn={initialSignedIn}
+      initialUserEmail={initialUserEmail}
       checkoutSuccess={query.checkout === "success"}
       checkoutPending={query.checkout === "pending"}
       checkoutOrderId={query.order ?? null}

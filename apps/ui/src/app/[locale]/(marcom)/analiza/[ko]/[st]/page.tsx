@@ -27,7 +27,10 @@ import { findMunicipalityDecreeCanonical } from "@/lib/canonical-subject"
 import { formatAreaM2, formatDateSI, formatDecimalSI } from "@/lib/format-si"
 import { getGeoPool } from "@/lib/geo-db"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
-import { formatUtilityOperatorLabel } from "@/lib/gurs-wfs"
+import {
+  formatUtilityOperatorLabel,
+  ringD96ToMultiPolygonWkt,
+} from "@/lib/gurs-wfs"
 import { Link } from "@/lib/navigation"
 import { ORDER_ACCESS_COOKIE } from "@/lib/order-access-token"
 import {
@@ -274,7 +277,31 @@ export default async function AnalizaPage({
 
   const safeGetDeepOpnEligibility = async () => {
     try {
-      return await getDeepOpnEligibility(getGeoPool(), targetEids)
+      const parcelGeomWkt: Record<string, string> = {}
+      if (
+        summary.eid &&
+        summary.parcelRingD96 &&
+        summary.parcelRingD96.length >= 3
+      ) {
+        parcelGeomWkt[summary.eid] = ringD96ToMultiPolygonWkt(
+          summary.parcelRingD96
+        )
+      }
+      for (const lp of summary.linkedParcels ?? []) {
+        const lpTyped = lp as {
+          eid?: string
+          ringD96?: [number, number][]
+        }
+        if (lpTyped.eid && lpTyped.ringD96 && lpTyped.ringD96.length >= 3) {
+          parcelGeomWkt[lpTyped.eid] = ringD96ToMultiPolygonWkt(lpTyped.ringD96)
+        }
+      }
+
+      return await getDeepOpnEligibility(
+        getGeoPool(),
+        targetEids,
+        Object.keys(parcelGeomWkt).length > 0 ? { parcelGeomWkt } : undefined
+      )
     } catch (err) {
       console.error("[analiza/page] getDeepOpnEligibility failed", err)
 
@@ -427,7 +454,7 @@ export default async function AnalizaPage({
 
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
-      <MarcomHeader />
+      <MarcomHeader initialSignedIn={Boolean(sessionUserId)} />
       <main className="mx-auto w-full max-w-[1440px] space-y-6 px-4 pt-8 pb-12 sm:px-6 lg:px-8">
         <div>
           <Link

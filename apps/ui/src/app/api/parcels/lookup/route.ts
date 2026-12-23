@@ -8,6 +8,7 @@ import {
   lookupParcelByCoords,
   lookupParcelByKoSt,
   lookupParcelByStavba,
+  ringD96ToMultiPolygonWkt,
   type ParcelLookupResult,
 } from "@/lib/gurs-wfs"
 import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
@@ -16,10 +17,13 @@ const lookupRateLimiter = new BoundedRateLimiter(90, 60_000)
 
 async function enrichLookupWithDeepOpn(
   result: ParcelLookupResult
-): Promise<ParcelLookupResult> {
+): Promise<{ payload: ParcelLookupResult; cacheable: boolean }> {
   const eid = result.parcel?.eid?.trim()
   if (!eid) {
-    return { ...result, deepOpnStatus: "ineligible" }
+    return {
+      payload: { ...result, deepOpnStatus: "ineligible" },
+      cacheable: true,
+    }
   }
   const geoPool = getGeoPool()
   const unionEids = Array.from(
@@ -30,9 +34,17 @@ async function enrichLookupWithDeepOpn(
       ].filter(Boolean)
     )
   )
+  const parcelGeomWkt =
+    result.parcelRingD96 && result.parcelRingD96.length >= 3
+      ? { [eid]: ringD96ToMultiPolygonWkt(result.parcelRingD96) }
+      : undefined
 
   const [eligibility, cachedDrsvRegimes] = await Promise.all([
-    getDeepOpnEligibility(geoPool, [eid]),
+    getDeepOpnEligibility(
+      geoPool,
+      [eid],
+      parcelGeomWkt ? { parcelGeomWkt } : undefined
+    ),
     (async () => {
       if (!geoPool || unionEids.length === 0) return null
       try {
@@ -91,10 +103,18 @@ async function enrichLookupWithDeepOpn(
     }
   }
 
+  const hasGeomMissing = eligibility.perParcel.some((p) =>
+    p.reasonCodes.includes("GEOM_MISSING")
+  )
+  const cacheable = eligibility.status !== "unknown" && !hasGeomMissing
+
   return {
-    ...result,
-    regimes: mergedRegimes,
-    deepOpnStatus: eligibility.status,
+    payload: {
+      ...result,
+      regimes: mergedRegimes,
+      deepOpnStatus: eligibility.status,
+    },
+    cacheable,
   }
 }
 
@@ -129,8 +149,14 @@ export async function GET(req: NextRequest) {
       )
     }
 
-    return NextResponse.json(await enrichLookupWithDeepOpn(result), {
-      headers: { "Cache-Control": "public, max-age=3600" },
+    const enriched = await enrichLookupWithDeepOpn(result)
+
+    return NextResponse.json(enriched.payload, {
+      headers: {
+        "Cache-Control": enriched.cacheable
+          ? "public, max-age=3600"
+          : "private, no-store",
+      },
     })
   }
 
@@ -151,8 +177,14 @@ export async function GET(req: NextRequest) {
       )
     }
 
-    return NextResponse.json(await enrichLookupWithDeepOpn(result), {
-      headers: { "Cache-Control": "public, max-age=3600" },
+    const enriched = await enrichLookupWithDeepOpn(result)
+
+    return NextResponse.json(enriched.payload, {
+      headers: {
+        "Cache-Control": enriched.cacheable
+          ? "public, max-age=3600"
+          : "private, no-store",
+      },
     })
   }
 
@@ -198,7 +230,13 @@ export async function GET(req: NextRequest) {
     })
   }
 
-  return NextResponse.json(await enrichLookupWithDeepOpn(result), {
-    headers: { "Cache-Control": "public, max-age=3600" },
+  const enriched = await enrichLookupWithDeepOpn(result)
+
+  return NextResponse.json(enriched.payload, {
+    headers: {
+      "Cache-Control": enriched.cacheable
+        ? "public, max-age=3600"
+        : "private, no-store",
+    },
   })
 }

@@ -1321,6 +1321,7 @@ export function MapPortalClient({
           rawPayload.unconfirmedHouseMatch
         ) {
           setMatchedParcel(null)
+          setMatchedDeepOpnStatus("unknown")
           setMatchedBuildings(null)
           setAddressMatchPrecision("approximate_area")
           updateActiveParcelGeo(mapRef.current, null, [], [])
@@ -1426,6 +1427,7 @@ export function MapPortalClient({
   const selectSampleParcel = useCallback(
     (parcel: ParcelSummaryV1, coords?: [number, number] | null) => {
       setMatchedParcel(parcel)
+      setMatchedDeepOpnStatus("unknown")
       setMatchedBuildings(null)
       setMatchedLinkedParcels([])
       setMatchedInscribedRect(null)
@@ -1528,6 +1530,7 @@ export function MapPortalClient({
       if (isHouse && item.centroid) {
         const [lon, lat] = toWgs84(item.centroid)
         setMatchedParcel(null)
+        setMatchedDeepOpnStatus("unknown")
         setMatchedBuildings(null)
         setIsResolvingParcel(true)
         setPendingLocation({
@@ -1601,6 +1604,7 @@ export function MapPortalClient({
       updateSelectedSketch(mapRef.current, null, null)
       updateActiveParcelGeo(mapRef.current, null, [], [])
       setMatchedParcel(null)
+      setMatchedDeepOpnStatus("unknown")
       setMatchedBuildings(null)
       const streetBase =
         item.street || item.addressLabel.split(",", 1)[0]?.trim() || ""
@@ -1711,6 +1715,7 @@ export function MapPortalClient({
     lookupAbortRef.current?.abort()
     setIsResolvingParcel(false)
     setMatchedParcel(null)
+    setMatchedDeepOpnStatus("unknown")
     setMatchedBuildings(null)
     setAddressMatchPrecision(null)
     setMatchedLinkedParcels([])
@@ -2374,6 +2379,7 @@ export function MapPortalClient({
           nrpSplit: [],
         }
         setMatchedParcel(dynamicParcel)
+        setMatchedDeepOpnStatus("unknown")
         setMatchedBuildings(null)
         setMatchedLinkedParcels([])
         setMatchedInscribedRect(null)
@@ -2405,6 +2411,7 @@ export function MapPortalClient({
       syncSelectedFeatureStates([])
       updateSelectedSketch(map, null, null)
       setMatchedParcel(null)
+      setMatchedDeepOpnStatus("unknown")
       setMatchedBuildings(null)
       setMatchedLinkedParcels([])
       setMatchedInscribedRect(null)
@@ -4021,6 +4028,7 @@ export function MapPortalClient({
               onSelectSuggestion={handleSelectSuggestion}
               onSubmitQuery={(q) => {
                 setMatchedParcel(null)
+                setMatchedDeepOpnStatus("unknown")
                 setMatchedBuildings(null)
                 setHouseSearchError(null)
                 setSearchInputQuery(q)
@@ -4078,6 +4086,7 @@ export function MapPortalClient({
                   onSelectSuggestion={handleSelectSuggestion}
                   onSubmitQuery={(q) => {
                     setMatchedParcel(null)
+                    setMatchedDeepOpnStatus("unknown")
                     setMatchedBuildings(null)
                     setHouseSearchError(null)
                     setSearchInputQuery(q)

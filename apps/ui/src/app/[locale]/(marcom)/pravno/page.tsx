@@ -28,7 +28,7 @@ const LEGAL_DOCS = [
     slug: "pogoji",
     title: "Splošni pogoji uporabe",
     description:
-      "Pogoji brezplačne in plačljive uporabe, beta promocijske kode ter plačila Stripe in SEPA nakazila na račun podjetja.",
+      "Pogoji brezplačne in plačljive uporabe, promocijske kode ter plačila Stripe in SEPA nakazila na račun podjetja.",
   },
   {
     slug: "zasebnost",

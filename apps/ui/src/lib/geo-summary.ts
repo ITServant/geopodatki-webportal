@@ -640,7 +640,63 @@ export async function searchAddressSuggestions(
           ]
         )
 
-        for (const r of res.rows) {
+        let rows = res.rows
+        const fuzzyQuery = streetNorm || normalized
+        if (rows.length === 0 && fuzzyQuery.length >= 4 && pool.connect) {
+          const client = await pool.connect()
+          try {
+            await client.query("BEGIN")
+            await client.query(
+              "SET LOCAL pg_trgm.word_similarity_threshold = 0.4"
+            )
+            const trgmRes = await client.query<{
+              street: string | null
+              settlement: string | null
+              postal_code: string | null
+              search_text: string
+              centroid_x: number | null
+              centroid_y: number | null
+            }>(
+              `SELECT
+                 NULLIF(a.street, '') AS street,
+                 MIN(a.settlement) AS settlement,
+                 a.postal_code,
+                 trim(both ', ' from concat_ws(', ',
+                   COALESCE(NULLIF(a.street, ''), MIN(a.settlement)),
+                   NULLIF(concat_ws(' ', a.postal_code, MIN(a.settlement)), '')
+                 )) AS search_text,
+                 AVG(ST_X(a.centroid)) AS centroid_x,
+                 AVG(ST_Y(a.centroid)) AS centroid_y
+               FROM cadastre.address_search a
+               WHERE $1 <% a.search_normalized
+                 AND ($2::text IS NULL OR a.postal_code = $2 OR a.search_normalized ILIKE '%' || $2 || '%')
+                 AND ($3::text IS NULL OR a.search_normalized ILIKE '%' || $3 || '%')
+               GROUP BY
+                 a.street,
+                 lower(a.settlement),
+                 a.postal_code
+               ORDER BY
+                 word_similarity($1, a.search_normalized) DESC,
+                 length(COALESCE(NULLIF(a.street, ''), MIN(a.settlement))) ASC,
+                 MIN(a.settlement) ASC
+               LIMIT $4`,
+              [fuzzyQuery, postalCode, localityNorm, limit]
+            )
+            await client.query("COMMIT")
+            rows = trgmRes.rows
+          } catch (trgmErr) {
+            try {
+              await client.query("ROLLBACK")
+            } catch {
+              // Ignore rollback failure so original query error propagates
+            }
+            throw trgmErr
+          } finally {
+            client.release()
+          }
+        }
+
+        for (const r of rows) {
           pushUnique({
             source: "gurs",
             kind: r.street ? "street" : "settlement",

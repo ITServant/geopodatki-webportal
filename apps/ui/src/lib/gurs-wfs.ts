@@ -1541,7 +1541,7 @@ async function fetchParcelOpenEnrichment(
   return { dejanskaRaba, nrpSplit, bonitete, terrain, utilities, regimes }
 }
 
-function ringD96ToMultiPolygonWkt(ringD96: [number, number][]): string {
+export function ringD96ToMultiPolygonWkt(ringD96: [number, number][]): string {
   const closed = [...ringD96]
   if (closed.length > 0) {
     const first = closed[0]!
