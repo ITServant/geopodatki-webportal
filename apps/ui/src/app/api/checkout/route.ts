@@ -9,6 +9,7 @@ import {
 } from "@itservant/mod-cadastre"
 import {
   ANNUAL_BUSINESS_RATE_CARD,
+  B2B_SUBSCRIPTION_SKUS,
   BUSINESS_RATE_CARD,
   CONSUMER_RATE_CARD,
   CREDIT_PACK_RATE_CARD,
@@ -567,6 +568,7 @@ export async function POST(req: NextRequest) {
   let taxRegime: "non_vat" | "vat" = "non_vat"
   let parentOrderId: string | null = null
   let resolvedCompanyId: string | null = companyId ?? null
+  let existingStripeCustomerId: string | null = null
   let appliedPromo: PromoValidationResult | null = null
   const effectiveBillingMode: "personal" | "company" =
     billingMode ??
@@ -764,6 +766,44 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      // Duplicate subscription guard for B2B_SUBSCRIPTION_SKUS (same payment mode)
+      if (
+        B2B_SUBSCRIPTION_SKUS.has(annualSku) &&
+        (sessionUserId || resolvedCompanyId)
+      ) {
+        const activeSubRes = resolvedCompanyId
+          ? await client.query(
+              `SELECT id
+               FROM ops.subscription
+               WHERE company_id = $1
+                 AND is_test_mode = $2
+                 AND status IN ('active', 'trialing', 'past_due')
+               LIMIT 1`,
+              [resolvedCompanyId, isTestMode]
+            )
+          : await client.query(
+              `SELECT id
+               FROM ops.subscription
+               WHERE user_id = $1
+                 AND company_id IS NULL
+                 AND is_test_mode = $2
+                 AND status IN ('active', 'trialing', 'past_due')
+               LIMIT 1`,
+              [sessionUserId, isTestMode]
+            )
+        if (activeSubRes.rows.length > 0) {
+          return NextResponse.json(
+            {
+              error:
+                "Za ta račun ali podjetje že obstaja aktivna naročnina. Paket lahko spremenite v portalu za obračun.",
+              code: "ACTIVE_SUBSCRIPTION_EXISTS",
+              portalHint: "/api/account/billing-portal",
+            },
+            { status: 409 }
+          )
+        }
+      }
+
       const billingSnapshot =
         effectiveBillingMode === "company"
           ? {
@@ -796,6 +836,7 @@ export async function POST(req: NextRequest) {
         req.headers.get("cf-ipcountry")?.trim().toUpperCase() ||
         buyerCountry?.trim().toUpperCase() ||
         null
+
       const consentText =
         "Strinjam se, da se digitalna vsebina dobavi takoj, in potrjujem, da s tem izgubim pravico do odstopa od pogodbe (135. člen ZVPot-1)."
       const consentHmacKey =
@@ -814,6 +855,32 @@ export async function POST(req: NextRequest) {
             .update(clientIp, "utf8")
             .digest("hex")
         : null
+
+      if (sessionUserId || resolvedCompanyId) {
+        try {
+          const custRes = await client.query(
+            `SELECT stripe_customer_id
+             FROM ops.order_ext
+             WHERE stripe_customer_id IS NOT NULL
+               AND COALESCE(is_test_mode, false) = $3
+               AND (
+                 ($1::text IS NOT NULL AND (user_id = $1 OR claimed_user_id = $1))
+                 OR ($2::uuid IS NOT NULL AND company_id = $2)
+               )
+             ORDER BY created_at DESC
+             LIMIT 1`,
+            [sessionUserId, resolvedCompanyId, isTestMode]
+          )
+          existingStripeCustomerId =
+            (
+              custRes.rows[0] as
+                | undefined
+                | { stripe_customer_id?: string | null }
+            )?.stripe_customer_id ?? null
+        } catch {
+          // Non-fatal: fall back to customer_email
+        }
+      }
 
       // Unified order persistence (blueprint §1.1): the shared command always
       // stores amount_charged_cents, the normalized effectiveSku (annual
@@ -1147,7 +1214,9 @@ export async function POST(req: NextRequest) {
         "metadata[order_id]": orderId,
         "metadata[sku]": annualSku,
       })
-      if (buyerEmail) {
+      if (existingStripeCustomerId) {
+        params.set("customer", existingStripeCustomerId)
+      } else if (buyerEmail) {
         params.set("customer_email", buyerEmail)
       }
       if (isSubscription) {

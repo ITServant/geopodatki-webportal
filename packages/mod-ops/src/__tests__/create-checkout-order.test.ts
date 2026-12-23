@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  ActiveSubscriptionExistsError,
   computeIso11649CheckDigits,
   createCheckoutOrder,
   formatRfReferenceDisplay,
@@ -116,6 +117,78 @@ describe("createCheckoutOrder (Sprint B1 unified checkout)", () => {
     expect(
       tx.queries.some((q: string) => q.includes("payment_reference_rf"))
     ).toBe(true)
+  })
+
+  it("rejects duplicate active subscription for the same company in the same payment mode", async () => {
+    const queries: string[] = []
+    const tx: PaymentSqlClient = {
+      query: async <T = Record<string, unknown>>(text: string) => {
+        queries.push(text)
+        if (text.includes("FROM ops.subscription")) {
+          return { rows: [{ id: "existing-sub-1" }] as T[] }
+        }
+
+        return { rows: [] as T[] }
+      },
+    }
+
+    await expect(
+      createCheckoutOrder(
+        { query: tx.query },
+        {
+          orderId: "33333333-3333-4333-8333-333333333333",
+          buyerType: "b2b",
+          paymentMethod: "card",
+          effectiveSku: "b2b_pro_monthly",
+          priceVersionId: "pv-3",
+          amountChargedCents: 4900,
+          taxRegime: "non_vat",
+          isTestMode: true,
+          userId: "user-3",
+          companyId: "comp-3",
+          acquisition: { channel: "b2b_checkout_first" },
+        }
+      )
+    ).rejects.toThrow(ActiveSubscriptionExistsError)
+
+    expect(queries.some((q) => q.includes("INSERT INTO ops.order_ext"))).toBe(
+      false
+    )
+  })
+
+  it("rejects duplicate active personal subscription (company_id IS NULL)", async () => {
+    const queries: string[] = []
+    const tx: PaymentSqlClient = {
+      query: async <T = Record<string, unknown>>(text: string) => {
+        queries.push(text)
+        if (text.includes("FROM ops.subscription")) {
+          return { rows: [{ id: "existing-personal-sub" }] as T[] }
+        }
+
+        return { rows: [] as T[] }
+      },
+    }
+
+    await expect(
+      createCheckoutOrder(
+        { query: tx.query },
+        {
+          orderId: "44444444-4444-4444-8444-444444444444",
+          buyerType: "b2b",
+          paymentMethod: "card",
+          effectiveSku: "b2b_pro_monthly",
+          priceVersionId: "pv-4",
+          amountChargedCents: 4900,
+          taxRegime: "non_vat",
+          isTestMode: false,
+          userId: "user-4",
+          companyId: null,
+          acquisition: { channel: "b2b_checkout_first" },
+        }
+      )
+    ).rejects.toThrow(ActiveSubscriptionExistsError)
+
+    expect(queries.some((q) => q.includes("company_id IS NULL"))).toBe(true)
   })
 
   it("settles promo_100 synchronously at 0 € with an ops.order_ext audit row", async () => {

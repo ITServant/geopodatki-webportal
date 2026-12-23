@@ -43,6 +43,21 @@ export const B2B_SUBSCRIPTION_SKUS: ReadonlySet<string> = new Set([
   "b2b_studio_annual",
 ])
 
+export class ActiveSubscriptionExistsError extends Error {
+  readonly code = "ACTIVE_SUBSCRIPTION_EXISTS"
+  readonly status = 409
+  readonly existingSubscriptionId: string | null
+
+  constructor(
+    message = "Za ta račun ali podjetje že obstaja aktivna naročnina. Paket spremenite v portalu za obračun.",
+    existingSubscriptionId: string | null = null
+  ) {
+    super(message)
+    this.name = "ActiveSubscriptionExistsError"
+    this.existingSubscriptionId = existingSubscriptionId
+  }
+}
+
 export type CheckoutPaymentMethod = "card" | "bank_transfer" | "promo_100"
 
 export interface CreateCheckoutOrderInput {
@@ -198,6 +213,36 @@ async function createCheckoutOrderInTx(
         : null
 
   const isBusinessSubscription = B2B_SUBSCRIPTION_SKUS.has(effectiveSku)
+
+  if (isBusinessSubscription && (companyId || userId)) {
+    const existingSubRes = companyId
+      ? await tx.query<{ id: string }>(
+          `SELECT id
+           FROM ops.subscription
+           WHERE company_id = $1
+             AND is_test_mode = $2
+             AND status IN ('active', 'trialing', 'past_due')
+           LIMIT 1`,
+          [companyId, isTestMode]
+        )
+      : await tx.query<{ id: string }>(
+          `SELECT id
+           FROM ops.subscription
+           WHERE user_id = $1
+             AND company_id IS NULL
+             AND is_test_mode = $2
+             AND status IN ('active', 'trialing', 'past_due')
+           LIMIT 1`,
+          [userId, isTestMode]
+        )
+    if (existingSubRes.rows.length > 0) {
+      throw new ActiveSubscriptionExistsError(
+        undefined,
+        existingSubRes.rows[0]?.id ?? null
+      )
+    }
+  }
+
   const isCreditPack = Object.hasOwn(CREDIT_PACK_TOTAL_BY_SKU, effectiveSku)
 
   // SEPA / card business subscriptions get a pending `ops.subscription`;

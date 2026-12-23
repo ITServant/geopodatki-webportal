@@ -774,7 +774,9 @@ export function createWorkerRunner(
 
       const analizaMagicUrl =
         hasParcelRoute && !isB2bSubOrPack
-          ? await mintMagicLink(`/sl/analiza/${encodedKo}/${encodedParcel}`)
+          ? await mintMagicLink(
+              `/sl/analiza/${encodedKo}/${encodedParcel}?order=${encodeURIComponent(orderId)}`
+            )
           : null
       const accountMagicUrl = await mintMagicLink("/sl/racun")
 

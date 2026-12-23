@@ -48,6 +48,7 @@ export {
   type PaymentSqlClient,
 } from "./commands/mark-order-paid.js"
 export {
+  ActiveSubscriptionExistsError,
   B2B_SUBSCRIPTION_SKUS,
   CREDIT_PACK_TOTAL_BY_SKU,
   computeIso11649CheckDigits,

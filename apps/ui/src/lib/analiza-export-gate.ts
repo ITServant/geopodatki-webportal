@@ -22,7 +22,10 @@ import {
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 
-import { verifyOrderAccessToken } from "@/lib/order-access-token"
+import {
+  parseOrderAccessToken,
+  verifyOrderAccessToken,
+} from "@/lib/order-access-token"
 
 import {
   extractZkgjiUtilityDistances,
@@ -372,7 +375,10 @@ export async function resolveParcelEntitlement(
        AND o.payment_state = 'paid'
        AND o.access_revoked_at IS NULL
        AND pv.sku = ANY($2)
-       AND o.parcel_eid = ANY($3::text[])
+       AND (
+         o.parcel_eid = ANY($3::text[])
+         OR COALESCE(o.deep_opn_covered_eids, ARRAY[]::text[]) && $3::text[]
+       )
      LIMIT 1`,
     [sessionUserId, [...allowedSkus], [...candidateEids], verifiedEmail]
   )
@@ -416,42 +422,98 @@ export async function resolveParcelEntitlement(
     const deepOpnIncluded = limits?.deepOpnIncluded ?? false
     const tierAllowsArtifact = !needsDeepOpn || deepOpnIncluded
     // Strict allowedSkus intersection already filtered `pv.sku = ANY($2)`.
-    // B2B scope resolves via active ops.company_member only — a NULL
-    // company_id fails closed (no `{ unlocked: true }` bypass, D11).
-    if (monthlyLimit > 0 && sub.company_id && tierAllowsArtifact) {
-      if (input.consumeQuota) {
-        // Atomic redemption (permanent parcel_unlock idempotency + quota
-        // lock) is shared with POST /API/analiza/redeem (D10/D11).
-        const redeemRes = await redeemVpogled(
-          client as unknown as PaymentPoolLike,
-          {
-            userId: sessionUserId,
-            companyId: sub.company_id,
-            parcelEid: input.parcelEid,
-            needsDeepOpn,
+    if (monthlyLimit > 0 && tierAllowsArtifact) {
+      if (sub.company_id) {
+        // Idempotently ensure the subscriber has an active owner row in
+        // ops.company_member when matched by user_id/claimed_user_id/verified email.
+        try {
+          await client.query(
+            `INSERT INTO ops.company_member (
+               company_id, user_id, invited_email, role, status,
+               invited_by, invited_at, accepted_at
+             )
+             VALUES ($1, $2, COALESCE($3, ''), 'owner', 'active', $2, now(), now())
+             ON CONFLICT DO NOTHING`,
+            [sub.company_id, sessionUserId, verifiedEmail]
+          )
+        } catch {
+          // Non-fatal: redeemVpogled / usage check proceeds below
+        }
+
+        if (input.consumeQuota) {
+          // Atomic redemption (permanent parcel_unlock idempotency + quota
+          // lock) is shared with POST /API/analiza/redeem (D10/D11).
+          const redeemRes = await redeemVpogled(
+            client as unknown as PaymentPoolLike,
+            {
+              userId: sessionUserId,
+              companyId: sub.company_id,
+              parcelEid: input.parcelEid,
+              needsDeepOpn,
+            }
+          )
+          if (
+            redeemRes.kind === "unlocked" ||
+            redeemRes.kind === "already_unlocked"
+          ) {
+            return { unlocked: true }
           }
-        )
-        if (
-          redeemRes.kind === "unlocked" ||
-          redeemRes.kind === "already_unlocked"
-        ) {
-          return { unlocked: true }
+        } else {
+          const nowDate = new Date()
+          const ym = nowDate.toISOString().slice(0, 7)
+          const usageRes = await client.query(
+            `SELECT reports_used
+             FROM ops.b2b_usage_monthly
+             WHERE company_id = $1 AND period_ym = $2
+             LIMIT 1`,
+            [sub.company_id, ym]
+          )
+          const used = Number(
+            (usageRes.rows[0] as undefined | { reports_used?: number })
+              ?.reports_used ?? 0
+          )
+          if (used < monthlyLimit) {
+            return { unlocked: true }
+          }
         }
       } else {
-        const nowDate = new Date()
-        const ym = nowDate.toISOString().slice(0, 7)
-        const usageRes = await client.query(
-          `SELECT reports_used
-           FROM ops.b2b_usage_monthly
-           WHERE company_id = $1 AND period_ym = $2
-           LIMIT 1`,
-          [sub.company_id, ym]
+        // Personal B2B quota path when company_id IS NULL: track monthly
+        // distinct parcel unlocks in ops.parcel_unlock scoped to user:<id>.
+        const personalScopeKey = `user:${sessionUserId}`
+        const usedRes = await client.query(
+          `SELECT COUNT(DISTINCT parcel_eid)::int AS used
+           FROM ops.parcel_unlock
+           WHERE scope_key = $1
+             AND created_at >= date_trunc('month', now())`,
+          [personalScopeKey]
         )
         const used = Number(
-          (usageRes.rows[0] as undefined | { reports_used?: number })
-            ?.reports_used ?? 0
+          (usedRes.rows[0] as undefined | { used?: number })?.used ?? 0
         )
         if (used < monthlyLimit) {
+          if (input.consumeQuota) {
+            try {
+              await client.query(
+                `INSERT INTO ops.parcel_unlock (
+                   scope_key, company_id, user_id, actor_user_id,
+                   parcel_eid, tier_includes_deep_opn, source
+                 )
+                 VALUES ($1, NULL, $2, $2, $3, $4, 'subscription')
+                 ON CONFLICT (scope_key, parcel_eid) DO UPDATE
+                   SET tier_includes_deep_opn =
+                     ops.parcel_unlock.tier_includes_deep_opn OR EXCLUDED.tier_includes_deep_opn`,
+                [
+                  personalScopeKey,
+                  sessionUserId,
+                  input.parcelEid,
+                  deepOpnIncluded,
+                ]
+              )
+            } catch {
+              return { unlocked: false }
+            }
+          }
+
           return { unlocked: true }
         }
       }
@@ -532,12 +594,27 @@ export async function checkAnalizaEntitlement(input: {
     return { unlocked: false }
   }
 
-  if (input.orderId && UUID_RE.test(input.orderId)) {
+  // Verify and extract { orderId, parcelEid } directly from the signed
+  // gp_order_access token/cookie even when ?order= is absent from the URL.
+  const parsedOrderToken = parseOrderAccessToken(input.orderToken)
+  const effectiveOrderId =
+    input.orderId && UUID_RE.test(input.orderId)
+      ? input.orderId
+      : parsedOrderToken?.orderId && UUID_RE.test(parsedOrderToken.orderId)
+        ? parsedOrderToken.orderId
+        : null
+
+  if (effectiveOrderId && UUID_RE.test(effectiveOrderId)) {
     const tokenValid =
       Boolean(input.orderToken?.trim()) &&
-      candidateEids.some((eid) =>
-        verifyOrderAccessToken(input.orderToken, input.orderId!, eid)
-      )
+      (candidateEids.some((eid) =>
+        verifyOrderAccessToken(input.orderToken, effectiveOrderId, eid)
+      ) ||
+        Boolean(
+          parsedOrderToken &&
+          parsedOrderToken.orderId === effectiveOrderId &&
+          !parsedOrderToken.parcelEid
+        ))
     if (tokenValid) {
       try {
         const res = await client.query(
@@ -548,9 +625,12 @@ export async function checkAnalizaEntitlement(input: {
              AND o.payment_state = 'paid'
              AND o.access_revoked_at IS NULL
              AND pv.sku = ANY($3)
-             AND o.parcel_eid = ANY($2::text[])
+             AND (
+               o.parcel_eid = ANY($2::text[])
+               OR COALESCE(o.deep_opn_covered_eids, ARRAY[]::text[]) && $2::text[]
+             )
            LIMIT 1`,
-          [input.orderId, candidateEids, [...input.allowedSkus]]
+          [effectiveOrderId, candidateEids, [...input.allowedSkus]]
         )
         if (res.rows.length > 0) {
           return { unlocked: true }

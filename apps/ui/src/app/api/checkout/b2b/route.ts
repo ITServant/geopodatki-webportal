@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto"
 
 import {
+  ActiveSubscriptionExistsError,
   ANNUAL_BUSINESS_RATE_CARD,
+  B2B_SUBSCRIPTION_SKUS,
   BUSINESS_RATE_CARD,
   CREDIT_PACK_RATE_CARD,
   CREDIT_PACK_TOTAL_BY_SKU,
@@ -173,6 +175,7 @@ export async function POST(req: NextRequest) {
   const cleanEmail = workEmail.trim().toLowerCase()
   let userId = session?.user?.id ?? null
   let resolvedCompanyId: string | null = companyId ?? null
+  let existingStripeCustomerId: string | null = null
   const orderId = randomUUID()
   let orderResult:
     | undefined
@@ -300,6 +303,69 @@ export async function POST(req: NextRequest) {
         )
       }
 
+      // 2b. Duplicate subscription guard (same payment mode)
+      if (B2B_SUBSCRIPTION_SKUS.has(effectiveSku)) {
+        const activeSubRes = resolvedCompanyId
+          ? await client.query(
+              `SELECT id
+               FROM ops.subscription
+               WHERE company_id = $1
+                 AND is_test_mode = $2
+                 AND status IN ('active', 'trialing', 'past_due')
+               LIMIT 1`,
+              [resolvedCompanyId, isTestMode]
+            )
+          : userId
+            ? await client.query(
+                `SELECT id
+                 FROM ops.subscription
+                 WHERE user_id = $1
+                   AND company_id IS NULL
+                   AND is_test_mode = $2
+                   AND status IN ('active', 'trialing', 'past_due')
+                 LIMIT 1`,
+                [userId, isTestMode]
+              )
+            : { rows: [] }
+        if (activeSubRes.rows.length > 0) {
+          await client.query("ROLLBACK")
+          txStarted = false
+
+          return NextResponse.json(
+            {
+              error:
+                "Za ta račun ali podjetje že obstaja aktivna naročnina. Paket lahko spremenite v portalu za obračun.",
+              code: "ACTIVE_SUBSCRIPTION_EXISTS",
+              portalHint: "/api/account/billing-portal",
+            },
+            { status: 409 }
+          )
+        }
+      }
+
+      // 2c. Reuse existing Stripe Customer ID when present
+      if (userId || resolvedCompanyId) {
+        const custRes = await client.query(
+          `SELECT stripe_customer_id
+           FROM ops.order_ext
+           WHERE stripe_customer_id IS NOT NULL
+             AND COALESCE(is_test_mode, false) = $3
+             AND (
+               ($1::text IS NOT NULL AND (user_id = $1 OR claimed_user_id = $1))
+               OR ($2::uuid IS NOT NULL AND company_id = $2)
+             )
+           ORDER BY created_at DESC
+           LIMIT 1`,
+          [userId, resolvedCompanyId, isTestMode]
+        )
+        existingStripeCustomerId =
+          (
+            custRes.rows[0] as
+              | undefined
+              | { stripe_customer_id?: string | null }
+          )?.stripe_customer_id ?? null
+      }
+
       // 3. Resolve pricing.price_version
       const pvRes = await client.query(
         `SELECT pv.id
@@ -370,6 +436,16 @@ export async function POST(req: NextRequest) {
         } catch {
           // Ignore rollback failure
         }
+      }
+      if (err instanceof ActiveSubscriptionExistsError) {
+        return NextResponse.json(
+          {
+            error: err.message,
+            code: err.code,
+            portalHint: "/api/account/billing-portal",
+          },
+          { status: 409 }
+        )
       }
       const pgErr = err as {
         code?: string
@@ -515,7 +591,9 @@ export async function POST(req: NextRequest) {
       Math.round(amountEur * 100)
     ),
     "line_items[0][price_data][product_data][name]": catalogItem.nameSl,
-    customer_email: cleanEmail,
+    ...(existingStripeCustomerId
+      ? { customer: existingStripeCustomerId }
+      : { customer_email: cleanEmail }),
     "metadata[order_id]": orderId,
     "metadata[sku]": effectiveSku,
     "metadata[company_id]": resolvedCompanyId ?? "",

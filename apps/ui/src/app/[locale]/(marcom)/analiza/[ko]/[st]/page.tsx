@@ -128,6 +128,7 @@ export default async function AnalizaPage({
     checkout?: string
     session_id?: string
     sku?: string
+    access_error?: string
   }>
 }) {
   const { locale, ko, st } = await params
@@ -139,6 +140,7 @@ export default async function AnalizaPage({
   const checkoutSuccess = resolvedSearch.checkout === "success"
   const stripeSessionId = resolvedSearch.session_id?.trim() || null
   const initialSku = resolvedSearch.sku?.trim() || null
+  const accessError = resolvedSearch.access_error?.trim() || null
   setRequestLocale(locale)
 
   const koId = Number(ko)
@@ -229,6 +231,7 @@ export default async function AnalizaPage({
           orderId: reconciledOrderId,
           orderToken: effectiveOrderToken,
           parcelKey,
+          alternateParcelEids: targetEids,
           entitlementCookie,
           sessionUserId,
           sessionEmail,
@@ -466,6 +469,26 @@ export default async function AnalizaPage({
             ← Nazaj na zemljevid
           </Link>
         </div>
+
+        {accessError ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-[var(--gp-status-warn)]/40 bg-[var(--gp-surface)] px-4 py-3 text-sm text-[var(--gp-ink)]"
+          >
+            <p className="font-semibold text-[var(--gp-status-warn)]">
+              {accessError === "ARCHETYPE_FORBIDDEN_ARTIFACT"
+                ? "Izbran dokument za ta tip nepremičnine ni na voljo."
+                : accessError === "MISSING_ARTIFACT_ENTITLEMENT"
+                  ? "Vaš trenutni paket ne vključuje izbranega dokumenta."
+                  : "Za prenos dokumenta je potrebno veljavno plačilo ali prijava."}
+            </p>
+            <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+              Prijavite se z e-naslovom, uporabljenim ob nakupu, odprite
+              povezavo iz potrditvenega e-poštnega sporočila ali spodaj izberite
+              ustrezen paket.
+            </p>
+          </div>
+        ) : null}
 
         {(checkoutSuccess && anyOrderUnlocked) ||
         (Boolean(reconciledOrderId) && !unlocked && cadUnlocked) ? (

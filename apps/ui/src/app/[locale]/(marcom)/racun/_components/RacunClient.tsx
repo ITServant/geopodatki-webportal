@@ -1311,11 +1311,27 @@ export function RacunClient({
                 <div className="mt-4">
                   <button
                     type="button"
-                    aria-expanded={planChangeOpen}
+                    aria-expanded={
+                      ["active", "trialing", "past_due"].includes(
+                        activePlan.subscriptionStatus ?? ""
+                      )
+                        ? undefined
+                        : planChangeOpen
+                    }
+                    disabled={subActionBusy}
                     onClick={() => {
+                      if (
+                        ["active", "trialing", "past_due"].includes(
+                          activePlan.subscriptionStatus ?? ""
+                        )
+                      ) {
+                        void handleOpenBillingPortal()
+
+                        return
+                      }
                       setPlanChangeOpen((prev) => !prev)
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3.5 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3.5 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] disabled:opacity-50"
                   >
                     {planChangeOpen ? "Skrij izbiro paketa" : "Spremeni paket"}
                   </button>

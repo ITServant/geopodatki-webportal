@@ -73,7 +73,7 @@ export type FreeParcelSummaryResult =
       buildings?: SummaryPdfBuildingRow[]
       bonitete?: SummaryPdfBonitetaRow[]
       inscribedRect?: InscribedRectResult | null
-      linkedParcels?: SummaryPdfLinkedParcel[]
+      linkedParcels?: (SummaryPdfLinkedParcel & { eid?: string })[]
       parcelRingD96?: [number, number][]
       buildingRingsD96?: [number, number][][]
       regimes?: ParcelRegimesInfo
@@ -966,6 +966,7 @@ function mapLookupToSummary(live: ParcelLookupResult): FreeParcelSummaryResult {
     bonitete: live.bonitete,
     inscribedRect: live.inscribedRect,
     linkedParcels: live.linkedParcels.map((lp) => ({
+      eid: lp.eid,
       parcelNumber: lp.parcelNumber,
       areaOfficialM2: lp.areaOfficialM2,
       ringD96: lp.ringD96,
@@ -1524,6 +1525,7 @@ export async function getMergedFreeParcelSummary(
     buildings,
     inscribedRect: bestInscribed,
     linkedParcels: found.map((s) => ({
+      eid: s.eid,
       parcelNumber: s.parcelNumber,
       areaOfficialM2: s.areaOfficialM2,
       ringD96: s.parcelRingD96,

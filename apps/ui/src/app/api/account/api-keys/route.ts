@@ -58,6 +58,15 @@ function getDbClient(): DrizzleSessionClient | null {
   return db.$client ?? db.session?.client ?? null
 }
 
+function logApiKeyError(op: string, userId: string, err: unknown): void {
+  const pgErr = err as { code?: string; message?: string }
+  console.error(`[api/account/api-keys] ${op} failed`, {
+    code: pgErr?.code ?? null,
+    message: pgErr?.message ?? String(err),
+    userId,
+  })
+}
+
 export async function GET(req: NextRequest) {
   const userId = await requireSessionUserId(req)
   if (!userId) {
@@ -107,7 +116,9 @@ export async function GET(req: NextRequest) {
     }))
 
     return NextResponse.json({ keys })
-  } catch {
+  } catch (err) {
+    logApiKeyError("GET", userId, err)
+
     return NextResponse.json(
       { error: "Branje API ključev ni uspelo." },
       { status: 503 }
@@ -176,12 +187,38 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const [subRes, activeCountRes] = await Promise.all([
-      client.query(
+    // Check personal ops.order_ext entitlement first so active personal B2B
+    // subscribers are never blocked, then fall back to ops.company_member.
+    const personalSubRes = await client.query(
+      `SELECT o.order_id
+       FROM ops.order_ext o
+       JOIN pricing.price_version pv ON pv.id = o.price_version_id
+       WHERE o.payment_state = 'paid'
+         AND o.access_revoked_at IS NULL
+         AND COALESCE(o.subscription_status, 'active') IN ('active', 'trialing')
+         AND pv.sku IN (
+           'b2b_pro_monthly', 'b2b_pro_annual', 'b2b_pro_prepaid_6m',
+           'b2b_pro_plus_monthly', 'b2b_pro_plus_annual',
+           'b2b_studio_monthly', 'b2b_studio_annual'
+         )
+         AND o.created_at >= now() - interval '366 days'
+         AND (o.user_id = $1 OR o.claimed_user_id = $1)
+       LIMIT 1`,
+      [userId]
+    )
+
+    let hasEntitlement = personalSubRes.rows.length > 0
+    if (!hasEntitlement) {
+      const companySubRes = await client.query(
         `SELECT o.order_id
          FROM ops.order_ext o
          JOIN pricing.price_version pv ON pv.id = o.price_version_id
+         JOIN ops.company_member cm
+           ON cm.company_id = o.company_id
+          AND cm.user_id = $1
+          AND cm.status = 'active'
          WHERE o.payment_state = 'paid'
+           AND o.access_revoked_at IS NULL
            AND COALESCE(o.subscription_status, 'active') IN ('active', 'trialing')
            AND pv.sku IN (
              'b2b_pro_monthly', 'b2b_pro_annual', 'b2b_pro_prepaid_6m',
@@ -189,29 +226,13 @@ export async function POST(req: NextRequest) {
              'b2b_studio_monthly', 'b2b_studio_annual'
            )
            AND o.created_at >= now() - interval '366 days'
-           AND (
-             o.user_id = $1
-             OR o.claimed_user_id = $1
-             OR EXISTS (
-               SELECT 1
-               FROM ops.company_member cm
-               WHERE cm.company_id = o.company_id
-                 AND cm.user_id = $1
-                 AND cm.status = 'active'
-             )
-           )
          LIMIT 1`,
         [userId]
-      ),
-      client.query(
-        `SELECT COUNT(*)::int AS cnt
-         FROM ops.api_key
-         WHERE user_id = $1 AND revoked_at IS NULL`,
-        [userId]
-      ),
-    ])
+      )
+      hasEntitlement = companySubRes.rows.length > 0
+    }
 
-    if (subRes.rows.length === 0) {
+    if (!hasEntitlement) {
       return NextResponse.json(
         {
           error:
@@ -220,6 +241,13 @@ export async function POST(req: NextRequest) {
         { status: 403 }
       )
     }
+
+    const activeCountRes = await client.query(
+      `SELECT COUNT(*)::int AS cnt
+       FROM ops.api_key
+       WHERE user_id = $1 AND revoked_at IS NULL`,
+      [userId]
+    )
 
     const activeCount = Number(
       (activeCountRes.rows[0] as undefined | { cnt?: number })?.cnt ?? 0
@@ -241,7 +269,9 @@ export async function POST(req: NextRequest) {
     )
 
     return NextResponse.json({ key: created, rawKey: rawSecret })
-  } catch {
+  } catch (err) {
+    logApiKeyError("POST", userId, err)
+
     return NextResponse.json(
       { error: "Shranjevanje API ključa ni uspelo." },
       { status: 503 }
@@ -301,7 +331,9 @@ export async function DELETE(req: NextRequest) {
     )
 
     return NextResponse.json({ ok: true })
-  } catch {
+  } catch (err) {
+    logApiKeyError("DELETE", userId, err)
+
     return NextResponse.json(
       { error: "Preklic API ključa ni uspel." },
       { status: 503 }

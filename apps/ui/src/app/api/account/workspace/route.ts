@@ -247,6 +247,7 @@ export async function GET(req: NextRequest) {
                ON cm.company_id = o.company_id AND cm.user_id = $1
               AND cm.status = 'active'
              WHERE o.payment_state = 'paid'
+               AND COALESCE(o.subscription_status, 'active') <> 'canceled'
                AND pv.sku = ANY($2)
                AND o.created_at >= now() - interval '366 days'
              ORDER BY o.created_at DESC

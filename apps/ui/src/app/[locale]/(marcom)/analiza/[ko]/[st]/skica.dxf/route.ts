@@ -54,6 +54,15 @@ export async function GET(
     sessionUserId = null
   }
 
+  const targetEids = Array.from(
+    new Set(
+      [
+        summary.eid,
+        ...(summary.linkedParcels ?? []).map((lp) => lp.eid),
+      ].filter((eid): eid is string => Boolean(eid))
+    )
+  )
+
   const orderId =
     req.nextUrl.searchParams.get("orderId") ||
     req.nextUrl.searchParams.get("order")
@@ -66,6 +75,7 @@ export async function GET(
       orderId,
       orderToken,
       parcelKey: `${String(summary.koId)}:${summary.parcelNumber}`,
+      alternateParcelEids: targetEids,
       entitlementCookie: req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value,
       sessionUserId,
       sessionEmail,
@@ -77,6 +87,19 @@ export async function GET(
   )
 
   if (!entitlement.allowed) {
+    if ((req.headers.get("accept") ?? "").includes("text/html")) {
+      const redirParams = new URLSearchParams()
+      redirParams.set("access_error", entitlement.reason ?? "PAYMENT_REQUIRED")
+      if (orderId) redirParams.set("order", orderId)
+      if (parcelsParam) redirParams.set("parcels", parcelsParam)
+      const dest = new URL(
+        `/sl/analiza/${encodeURIComponent(ko)}/${encodeURIComponent(st)}?${redirParams.toString()}`,
+        req.nextUrl.origin
+      )
+
+      return NextResponse.redirect(dest, 303)
+    }
+
     return NextResponse.json(
       {
         error:

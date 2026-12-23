@@ -11,6 +11,7 @@ export type PaymentEvidence =
       sessionId: string
       paymentIntentId: string | null
       customerId?: string | null
+      customerEmail?: string | null
       subscriptionId?: string | null
       amountCents: number
       currency?: string
@@ -253,6 +254,10 @@ export async function markOrderPaid(
     evidence.kind === "stripe_session"
       ? (evidence.paymentIntentId ?? null)
       : null
+  const stripeCustomerEmail =
+    evidence.kind === "stripe_session"
+      ? evidence.customerEmail?.trim().toLowerCase() || null
+      : null
   const revolutTxId = evidence.kind === "revolut_tx" ? evidence.txId : null
 
   const updatedRes = await tx.query<{ order_id: string }>(
@@ -271,6 +276,7 @@ export async function markOrderPaid(
          stripe_subscription_id = COALESCE($6, stripe_subscription_id),
          stripe_payment_intent_id = COALESCE($7, stripe_payment_intent_id),
          revolut_tx_id = COALESCE($8, revolut_tx_id),
+         buyer_email_normalized = COALESCE(buyer_email_normalized, NULLIF($9, '')),
          subscription_status = CASE
            WHEN $6 IS NOT NULL THEN 'active'
            ELSE subscription_status
@@ -287,6 +293,7 @@ export async function markOrderPaid(
       stripeSubId,
       stripePiId,
       revolutTxId,
+      stripeCustomerEmail,
     ]
   )
 

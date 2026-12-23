@@ -54,18 +54,21 @@ export function signOrderAccessToken(
   return `${encoded}.${sig}`
 }
 
-export function verifyOrderAccessToken(
-  token: string | null | undefined,
-  orderId: string | null | undefined,
-  parcelEid?: string | null
-): boolean {
-  if (!token || !orderId) return false
+/**
+ * Verifies the signature and expiry of an order access token and returns its
+ * `{ orderId, parcelEid }` payload without requiring the caller to know
+ * `orderId` up front (e.g. `gp_order_access` cookie when `?order=` is absent).
+ */
+export function parseOrderAccessToken(
+  token: string | null | undefined
+): null | { orderId: string; parcelEid: string | null } {
+  if (!token) return null
   const dotIdx = token.indexOf(".")
-  if (dotIdx <= 0) return false
+  if (dotIdx <= 0) return null
 
   const encoded = token.slice(0, dotIdx)
   const sig = token.slice(dotIdx + 1)
-  if (!encoded || !sig) return false
+  if (!encoded || !sig) return null
 
   const expectedSig = createHmac("sha256", getSigningSecret())
     .update(encoded)
@@ -74,7 +77,7 @@ export function verifyOrderAccessToken(
   const sigBuf = Buffer.from(sig, "utf8")
   const expBuf = Buffer.from(expectedSig, "utf8")
   if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
-    return false
+    return null
   }
 
   try {
@@ -85,21 +88,40 @@ export function verifyOrderAccessToken(
       typeof parsed.exp !== "number" ||
       parsed.exp < Math.floor(Date.now() / 1000)
     ) {
-      return false
+      return null
     }
-    if (parsed.orderId !== orderId) {
-      return false
-    }
-    if (
-      parsed.parcelEid &&
-      parcelEid?.trim() &&
-      parsed.parcelEid !== parcelEid.trim()
-    ) {
-      return false
+    if (typeof parsed.orderId !== "string" || !parsed.orderId.trim()) {
+      return null
     }
 
-    return true
+    return {
+      orderId: parsed.orderId.trim(),
+      parcelEid:
+        typeof parsed.parcelEid === "string" && parsed.parcelEid.trim()
+          ? parsed.parcelEid.trim()
+          : null,
+    }
   } catch {
+    return null
+  }
+}
+
+export function verifyOrderAccessToken(
+  token: string | null | undefined,
+  orderId: string | null | undefined,
+  parcelEid?: string | null
+): boolean {
+  if (!orderId) return false
+  const parsed = parseOrderAccessToken(token)
+  if (!parsed) return false
+  if (parsed.orderId !== orderId) return false
+  if (
+    parsed.parcelEid &&
+    parcelEid?.trim() &&
+    parsed.parcelEid !== parcelEid.trim()
+  ) {
     return false
   }
+
+  return true
 }

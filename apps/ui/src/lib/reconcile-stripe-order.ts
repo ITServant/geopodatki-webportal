@@ -203,6 +203,7 @@ export async function reconcileOrderOnReturn(
                 sessionId: stripeSessionId,
                 paymentIntentId,
                 customerId,
+                customerEmail: resolvedBuyerEmail,
                 subscriptionId,
                 amountCents: session.amount_total!,
                 currency: session.currency ?? "eur",

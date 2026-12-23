@@ -145,6 +145,8 @@ export async function POST(req: NextRequest) {
         payment_intent?: string | null
         status?: string
         customer?: string | null
+        customer_email?: string | null
+        customer_details?: null | { email?: string | null }
         subscription?: string | null
         cancel_at_period_end?: boolean
         current_period_end?: number
@@ -233,6 +235,10 @@ export async function POST(req: NextRequest) {
           typeof obj.subscription === "string" ? obj.subscription : null
         const paymentIntentId =
           typeof obj.payment_intent === "string" ? obj.payment_intent : null
+        const customerEmail =
+          obj.customer_details?.email?.trim().toLowerCase() ||
+          obj.customer_email?.trim().toLowerCase() ||
+          null
         const sessionId = typeof obj.id === "string" ? obj.id : validOrderId
         const isTestEvent =
           payload.livemode === false || configuredMode === "test"
@@ -264,6 +270,7 @@ export async function POST(req: NextRequest) {
             sessionId,
             paymentIntentId,
             customerId,
+            customerEmail,
             subscriptionId,
             amountCents,
             currency: obj.currency ?? "eur",
@@ -327,6 +334,13 @@ export async function POST(req: NextRequest) {
            WHERE stripe_subscription_id = $1`,
           [subId, status, obj.cancel_at_period_end ?? null, periodEndSec]
         )
+        await client.query(
+          `UPDATE ops.subscription
+           SET status = $2,
+               updated_at = now()
+           WHERE stripe_subscription_id = $1`,
+          [subId, status]
+        )
 
         responseBody = { received: true, updatedSubscription: subId }
         break
@@ -339,6 +353,13 @@ export async function POST(req: NextRequest) {
           `UPDATE ops.order_ext
            SET subscription_status = 'canceled',
                cancel_at_period_end = true
+           WHERE stripe_subscription_id = $1`,
+          [subId]
+        )
+        await client.query(
+          `UPDATE ops.subscription
+           SET status = 'canceled',
+               updated_at = now()
            WHERE stripe_subscription_id = $1`,
           [subId]
         )
@@ -365,6 +386,13 @@ export async function POST(req: NextRequest) {
            WHERE stripe_subscription_id = $1`,
           [subId, invoiceId]
         )
+        await client.query(
+          `UPDATE ops.subscription
+           SET status = 'active',
+               updated_at = now()
+           WHERE stripe_subscription_id = $1`,
+          [subId]
+        )
 
         responseBody = { received: true, paidSubscription: subId }
         break
@@ -382,6 +410,13 @@ export async function POST(req: NextRequest) {
                stripe_invoice_id = COALESCE($2, stripe_invoice_id)
            WHERE stripe_subscription_id = $1`,
           [subId, invoiceId]
+        )
+        await client.query(
+          `UPDATE ops.subscription
+           SET status = 'past_due',
+               updated_at = now()
+           WHERE stripe_subscription_id = $1`,
+          [subId]
         )
 
         const failedOrderInfo = await client.query<{
