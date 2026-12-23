@@ -412,15 +412,24 @@ describe("S56 PDF v4, Free PDF, GPKG, Contiguity & Host-Only Cookies", () => {
         is_underground: number | null
       }[]
       expect(utilRows.length).toBeGreaterThanOrEqual(2)
+      const waterRow = utilRows.find((r) => r.kind === "water")
+      const roadRow = utilRows.find((r) => r.kind === "road")
+      expect(waterRow?.nearest_distance_m).toBeNull()
+      expect(roadRow?.nearest_distance_m).toBe(0)
       for (const r of utilRows) {
-        expect(r.nearest_distance_m).not.toBeNull()
         expect(r.shared_boundary_m).not.toBeNull()
         expect(r.is_underground).not.toBeNull()
       }
       const zcesRows = db
-        .prepare("SELECT corridor_id, operator FROM zces2_corridors")
-        .all() as { corridor_id: string; operator: string }[]
-      expect(zcesRows).toEqual([{ corridor_id: "c1", operator: "DRSI" }])
+        .prepare("SELECT geom, corridor_id, operator FROM zces2_corridors")
+        .all() as {
+        geom: Uint8Array | null
+        corridor_id: string
+        operator: string
+      }[]
+      expect(zcesRows).toEqual([
+        { geom: null, corridor_id: "c1", operator: "DRSI" },
+      ])
       db.close()
     } finally {
       try {

@@ -24,6 +24,32 @@ import { decodeBase64Bytes } from "./pdf-v4/typography"
 
 let cachedRegularFont: Uint8Array | null = null
 let cachedBoldFont: Uint8Array | null = null
+let cachedDefaultLogoBytes: Uint8Array | null | undefined
+
+async function loadDefaultGeopodatkiLogoBytes(): Promise<Uint8Array | null> {
+  if (cachedDefaultLogoBytes !== undefined) return cachedDefaultLogoBytes
+  const candidates = [
+    path.resolve(process.cwd(), "public/images/geopodatki-logo.png"),
+    path.resolve(process.cwd(), "apps/ui/public/images/geopodatki-logo.png"),
+    path.resolve(
+      process.cwd(),
+      "../../packages/mod-ops/assets/geopodatki-logo.png"
+    ),
+    path.resolve(process.cwd(), "packages/mod-ops/assets/geopodatki-logo.png"),
+  ]
+  for (const p of candidates) {
+    try {
+      cachedDefaultLogoBytes = new Uint8Array(await fs.readFile(p))
+
+      return cachedDefaultLogoBytes
+    } catch {
+      // Try next logo candidate
+    }
+  }
+  cachedDefaultLogoBytes = null
+
+  return null
+}
 
 async function loadFontBytes(): Promise<null | {
   regular: Uint8Array
@@ -387,10 +413,36 @@ export async function buildUnicodeSummaryPdf(
       color: GP_PDF_PALETTE.ink,
     })
   } else {
-    drawGeopodatkiVectorLogo(page1, margin + 14, 794, {
-      fontSize: 17,
-      boldFont: bold,
-    })
+    const defaultLogoBytes = await loadDefaultGeopodatkiLogoBytes()
+    let logoDrawn = false
+    if (defaultLogoBytes) {
+      try {
+        const img = await doc.embedPng(defaultLogoBytes)
+        const dims = img.scale(1)
+        const maxH = 19
+        const scale = Math.min(
+          maxH / Math.max(1, dims.height),
+          112 / Math.max(1, dims.width)
+        )
+        const lw = dims.width * scale
+        const lh = dims.height * scale
+        page1.drawImage(img, {
+          x: margin + 14,
+          y: 794 - lh + 13,
+          width: lw,
+          height: lh,
+        })
+        logoDrawn = true
+      } catch {
+        // Fallback to aligned inline vector wordmark
+      }
+    }
+    if (!logoDrawn) {
+      drawGeopodatkiVectorLogo(page1, margin + 14, 794, {
+        fontSize: 17,
+        boldFont: bold,
+      })
+    }
   }
   page1.drawText("BREZPLAČNI INFORMATIVNI POVZETEK", {
     x: pageWidth - margin - 188,

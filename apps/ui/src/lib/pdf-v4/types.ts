@@ -145,6 +145,15 @@ export interface ReportV4DeepOpn {
   articles: ReportV4DeepOpnArticle[]
 }
 
+export type OpnParamScalar = string | number | null
+
+export interface ReportV4OpnParameters {
+  fzMax?: OpnParamScalar
+  fiMax?: OpnParamScalar
+  heightMax?: string | null
+  setbackMinM?: OpnParamScalar
+}
+
 export interface ReportV4Input {
   subjectKey: string
   archetype: PropertyArchetype
@@ -169,7 +178,11 @@ export interface ReportV4Input {
   buildableAreaM2?: number | null
   parcelAreaM2?: number | null
   fzPct?: number | null
-  zkgjiDistances?: { labelSl: string; distanceLabelSl: string }[]
+  zkgjiDistances?: {
+    labelSl: string
+    distanceLabelSl: string
+    operator?: string | null
+  }[]
   twoRowLegalization?: TwoRowLegalizationResult | null
   /** Apartment (STANOVANJE) fields */
   apartmentUnit?: EvaluatedProstoriUnit | null
@@ -210,6 +223,19 @@ export interface ReportV4Input {
   branding?: PdfWhiteLabelBranding | null
   /** S70: Deep OPN / EUP decree articles for 39,90 € bundle_deep_opn PDFs */
   deepOpn?: ReportV4DeepOpn | null
+  /** Sprint D: Extracted OPN numeric/text parameters for 1:1 parity */
+  opnParameters?: ReportV4OpnParameters | null
+  /** Sprint D: Detailed DRSV/MK hazard records for 1:1 parity */
+  drsvHazards?: {
+    serviceLayerKey: string
+    domain: string
+    severityRank: number
+    labelSl: string
+    detailSl?: string | null
+    intersectAreaM2?: number | null
+    intersectSharePct?: number | null
+    nearestDistanceM?: number | null
+  }[]
   /** Sprint 2: 1:1 /analiza -> PDF v4 parity fields */
   joinedParcels?: { parcelNumber: string; areaM2: number }[]
   buildableRectWidthM?: number | null

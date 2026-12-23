@@ -507,17 +507,50 @@ export function buildReportV4Sections(
       })
     }
 
+    if (input.opnParameters) {
+      const p = input.opnParameters
+      const opnParts: [string, string][] = []
+      if (p.fzMax != null && String(p.fzMax).trim() !== "") {
+        opnParts.push(["Največji FZ (OPN)", safeStr(String(p.fzMax))])
+      }
+      if (p.fiMax != null && String(p.fiMax).trim() !== "") {
+        opnParts.push(["Največji FI (OPN)", safeStr(String(p.fiMax))])
+      }
+      if (p.heightMax != null && String(p.heightMax).trim() !== "") {
+        opnParts.push(["Dopustna višina (OPN)", safeStr(String(p.heightMax))])
+      }
+      if (p.setbackMinM != null && String(p.setbackMinM).trim() !== "") {
+        const setbackStr = String(p.setbackMinM).trim()
+        opnParts.push([
+          "Minimalni odmik od meje (OPN)",
+          setbackStr.endsWith("m") ? setbackStr : `${setbackStr} m`,
+        ])
+      }
+      for (const [idx, [label, val]] of opnParts.entries()) {
+        landBlocks.push({
+          id: `land-opn-param-${String(idx)}`,
+          kind: "table_row",
+          datasetKey: "MNVP_OPN_NRP",
+          tableCells: [label, val],
+        })
+      }
+    }
+
     if (input.zkgjiDistances && input.zkgjiDistances.length > 0) {
       for (const util of input.zkgjiDistances) {
         const utilLabel =
           UTILITY_LABEL_SL[util.labelSl] ?? safeStr(util.labelSl)
+        const operatorSuffix =
+          util.operator && util.operator.trim().length > 0
+            ? ` (${safeStr(util.operator)})`
+            : ""
         landBlocks.push({
           id: `zkgji-${util.labelSl}`,
           kind: "table_row",
           datasetKey: "GURS_ZKGJI",
           tableCells: [
             `Komunalni vod (${utilLabel})`,
-            safeStr(util.distanceLabelSl),
+            `${safeStr(util.distanceLabelSl, "ni zaznano v bližini")}${operatorSuffix}`,
           ],
         })
       }
@@ -769,6 +802,54 @@ export function buildReportV4Sections(
         datasetKey: "ZVKD_EVRD_RNPD",
         isBold: true,
         textLines: [`Še ${appendixRegimes.length} režimov — glejte Prilogo A.`],
+      })
+    }
+  }
+
+  if (input.drsvHazards && input.drsvHazards.length > 0) {
+    for (const [i, hz] of input.drsvHazards.slice(0, 8).entries()) {
+      const stats: string[] = []
+      if (
+        typeof hz.intersectAreaM2 === "number" &&
+        Number.isFinite(hz.intersectAreaM2) &&
+        hz.intersectAreaM2 > 0
+      ) {
+        stats.push(fmtAreaM2(hz.intersectAreaM2))
+      }
+      if (
+        typeof hz.intersectSharePct === "number" &&
+        Number.isFinite(hz.intersectSharePct) &&
+        hz.intersectSharePct > 0
+      ) {
+        stats.push(`${fmtDecimal(hz.intersectSharePct, 0)} %`)
+      }
+      if (
+        typeof hz.nearestDistanceM === "number" &&
+        Number.isFinite(hz.nearestDistanceM) &&
+        hz.nearestDistanceM > 0
+      ) {
+        stats.push(`odmik ${fmtDecimal(hz.nearestDistanceM, 1)} m`)
+      }
+      const detail = [safeStr(hz.detailSl), stats.join(", ")]
+        .filter(Boolean)
+        .join(" · ")
+      const sevLabel =
+        hz.severityRank >= 3
+          ? "Visoka"
+          : hz.severityRank >= 2
+            ? "Srednja"
+            : hz.severityRank === 1
+              ? "Opozorilo"
+              : "Ni zaznano"
+      regimeBlocks.push({
+        id: `regime-drsv-hz-${String(i)}`,
+        kind: "table_row",
+        datasetKey: "DRSV_POPLAVE_VODE",
+        tableCells: [
+          safeStr(hz.labelSl),
+          detail || "Podatek iz uradne evidence DRSV",
+          sevLabel,
+        ],
       })
     }
   }

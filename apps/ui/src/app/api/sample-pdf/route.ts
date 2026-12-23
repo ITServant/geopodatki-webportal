@@ -8,8 +8,9 @@ import {
   fetchAtlasLayerSnapshots,
   type ZkgjiVectorFeature,
 } from "@/lib/atlas-snapshots"
+import { buildReportV4InputFromParcelSummary } from "@/lib/canonical-subject"
 import { fetchDofParcelSnapshot } from "@/lib/dof-parcel-snapshot"
-import { buildUnicodeAnalizaPdf } from "@/lib/unicode-analiza-pdf"
+import { buildReportPdfV4 } from "@/lib/unicode-analiza-pdf"
 
 const SAMPLE_SUMMARY: GeoParcelFound = {
   kind: "found",
@@ -207,85 +208,78 @@ export async function GET() {
         ? atlasSnapshots.zkgjiFeatures
         : SAMPLE_ZKGJI_FEATURES,
   }
-  const { pdfBytes } = await buildUnicodeAnalizaPdf(SAMPLE_SUMMARY, elaborate, {
-    parcelReport,
-    dofPngBytes: dofSnapshot?.pngBytes ?? null,
-    dofBbox: dofSnapshot?.bbox ?? null,
-    atlasSnapshots: mergedAtlasSnapshots,
-    opnEupCode: "VI-423",
-    opnEupName: "Vič – stanovanjsko območje",
-    opnParameters: {
-      fzMax: "0,40",
-      fiMax: "1,20",
-      heightMax: "P+2+M (11,0 m)",
-      setbackMinM: "4,0",
-    },
-    drsvHazards: [
-      {
-        serviceLayerKey: "drsv_vvo",
-        domain: "water_protection",
-        severityRank: 1,
-        sourceObjectId: "vvo-3b-lj",
-        labelSl: "Vodno varstveno območje VVO IIIB (Ljubljansko polje)",
-        detailSl:
-          "Velja splošni vodovarstveni režim za ožje vodovarstveno območje IIIB (Uredba o vodovarstvenem območju za vodno telo vodonosnika Ljubljanskega polja).",
-        intersectAreaM2: 642,
-        intersectSharePct: 100,
-        nearestDistanceM: null,
-        ocZanNormalized: null,
-        attributes: {},
+  const v4Input = buildReportV4InputFromParcelSummary(
+    SAMPLE_SUMMARY,
+    elaborate,
+    {
+      dofPngBytes: dofSnapshot?.pngBytes ?? null,
+      dofBbox: dofSnapshot?.bbox ?? null,
+      atlasBbox: mergedAtlasSnapshots.bbox,
+      nrpPngBytes: mergedAtlasSnapshots.nrpPngBytes,
+      drsvPngBytes: mergedAtlasSnapshots.drsvPngBytes,
+      drsvExtraPngBytes: mergedAtlasSnapshots.drsvExtraPngBytes,
+      regimesPngBytes: mergedAtlasSnapshots.regimesPngBytes,
+      regimesExtraPngBytes: mergedAtlasSnapshots.regimesExtraPngBytes,
+      zkgjiPngBytes: mergedAtlasSnapshots.zkgjiPngBytes,
+      zkgjiFeatures: mergedAtlasSnapshots.zkgjiFeatures,
+      opnParameters: {
+        fzMax: "0,40",
+        fiMax: "1,20",
+        heightMax: "P+2+M (11,0 m)",
+        setbackMinM: "4,0",
       },
-      {
-        serviceLayerKey: "drsv_flood",
-        domain: "flood",
-        severityRank: 0,
-        sourceObjectId: "flood-0",
-        labelSl: "Opozorilna karta poplav (DRSV)",
-        detailSl: "Parcela ne leži na poplavno ogroženem območju.",
-        intersectAreaM2: 0,
-        intersectSharePct: 0,
-        nearestDistanceM: null,
-        ocZanNormalized: null,
-        attributes: {},
-      },
-    ],
-    opnDecreeArticles: [
-      {
-        id: "sample-mol-28-1",
-        municipalityCode: "061",
+      drsvHazards: [
+        {
+          serviceLayerKey: "drsv_vvo",
+          domain: "water_protection",
+          severityRank: 1,
+          labelSl: "Vodno varstveno območje VVO IIIB (Ljubljansko polje)",
+          detailSl:
+            "Velja splošni vodovarstveni režim za ožje vodovarstveno območje IIIB (Uredba o vodovarstvenem območju za vodno telo vodonosnika Ljubljanskega polja).",
+          intersectAreaM2: 642,
+          intersectSharePct: 100,
+          nearestDistanceM: null,
+        },
+        {
+          serviceLayerKey: "drsv_flood",
+          domain: "flood",
+          severityRank: 0,
+          labelSl: "Opozorilna karta poplav (DRSV)",
+          detailSl: "Parcela ne leži na poplavno ogroženem območju.",
+          intersectAreaM2: 0,
+          intersectSharePct: 0,
+          nearestDistanceM: null,
+        },
+      ],
+      deepOpn: {
         eupCode: "VI-423",
-        nrpCode: "SSse",
-        articleNo: "28. člen",
-        paragraphNo: "1",
-        topic: "FZ",
-        titleSl: "Faktor zazidanosti in odprte bivanjske površine",
-        verbatimText:
-          "V enotah urejanja prostora z namensko rabo SSse je največji dovoljeni faktor zazidanosti (FZ) 0,40, delež zelenih površin na raščenem terenu (FZP) pa najmanj 0,25.",
-        parameters: { fzMax: 0.4, fzpMin: 0.25 },
-        citationLocator: "OPN MOL, 28. člen, 1. odst.",
+        eupName: "Vič – stanovanjsko območje",
+        opnActRef: "OPN MOL",
         uradniListRef: "Uradni list RS, št. 78/10 in spremembe",
-        sourceUrl: null,
-        confidence: "verbatim",
+        articles: [
+          {
+            articleNo: "28. člen",
+            paragraphNo: "1",
+            topic: "FZ",
+            titleSl: "Faktor zazidanosti in odprte bivanjske površine",
+            verbatimText:
+              "V enotah urejanja prostora z namensko rabo SSse je največji dovoljeni faktor zazidanosti (FZ) 0,40, delež zelenih površin na raščenem terenu (FZP) pa najmanj 0,25.",
+            citationLocator: "OPN MOL, 28. člen, 1. odst.",
+          },
+          {
+            articleNo: "31. člen",
+            paragraphNo: "2",
+            topic: "odmik",
+            titleSl: "Odmiki objektov od parcelnih meja",
+            verbatimText:
+              "Odmik zahtevnih in manj zahtevnih objektov od meje sosednjih zemljiških parcel mora znašati najmanj 4,0 m, ob pisnem soglasju lastnika sosednje parcele pa je lahko manjši.",
+            citationLocator: "OPN MOL, 31. člen, 2. odst.",
+          },
+        ],
       },
-      {
-        id: "sample-mol-31-2",
-        municipalityCode: "061",
-        eupCode: "VI-423",
-        nrpCode: "SSse",
-        articleNo: "31. člen",
-        paragraphNo: "2",
-        topic: "odmik",
-        titleSl: "Odmiki objektov od parcelnih meja",
-        verbatimText:
-          "Odmik zahtevnih in manj zahtevnih objektov od meje sosednjih zemljiških parcel mora znašati najmanj 4,0 m, ob pisnem soglasju lastnika sosednje parcele pa je lahko manjši.",
-        parameters: { setbackMinM: 4 },
-        citationLocator: "OPN MOL, 31. člen, 2. odst.",
-        uradniListRef: "Uradni list RS, št. 78/10 in spremembe",
-        sourceUrl: null,
-        confidence: "verbatim",
-      },
-    ],
-  })
+    }
+  )
+  const { pdfBytes } = await buildReportPdfV4(v4Input)
 
   return new NextResponse(Buffer.from(pdfBytes), {
     status: 200,

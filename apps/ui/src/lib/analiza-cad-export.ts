@@ -151,10 +151,22 @@ function dxfText(
   ].join("\n")
 }
 
+const UTILITY_LABEL_SL: Record<string, string> = {
+  water: "vodovod",
+  wastewater: "kanalizacija",
+  electricity: "elektrika",
+  road: "cestni priključek",
+  telecom: "telekomunikacije",
+  district_heating: "daljinsko ogrevanje",
+  gas: "plinovod",
+  other: "ostala infrastruktura",
+}
+
 export function buildAnalizaDxf(
   summary: GeoParcelFound,
   elaborate: ElaborateV1,
-  bufferM = 100
+  bufferM = 100,
+  zkgjiFeatures?: { kind: string; coordsD96: [number, number][][] }[]
 ): string {
   const parcelRings = getParcelRingsD96(summary)
   const buildingRings = (summary.buildingRingsD96 ?? []).filter(
@@ -199,7 +211,16 @@ export function buildAnalizaDxf(
   // Context buffer frame on OKVIR
   entities.push(dxfLwPolyline("OKVIR", frameRing, true))
 
-  // Utility annotations on GJI (include all 7 GJI kinds, including district_heating)
+  // Utility vector lines on GJI (when real ZKGJI vector features are available)
+  for (const feat of zkgjiFeatures ?? []) {
+    for (const line of feat.coordsD96) {
+      if (line.length >= 2) {
+        entities.push(dxfLwPolyline("GJI", line, false))
+      }
+    }
+  }
+
+  // Utility annotations on GJI (include all 7 GJI kinds, in Slovenian)
   const gjiOrder = [
     "water",
     "electricity",
@@ -234,7 +255,7 @@ export function buildAnalizaDxf(
       u.nearestDistanceM !== null
         ? `${u.nearestDistanceM.toFixed(1)} m`
         : "ni podatka"
-    const label = u.kind === "district_heating" ? "daljinsko ogrevanje" : u.kind
+    const label = UTILITY_LABEL_SL[u.kind] ?? u.kind
     entities.push(
       dxfText(
         "GJI",
@@ -499,7 +520,7 @@ export async function buildAnalizaGpkg(
         CREATE TABLE utilities (
           fid INTEGER PRIMARY KEY AUTOINCREMENT,
           kind TEXT NOT NULL,
-          nearest_distance_m REAL NOT NULL,
+          nearest_distance_m REAL,
           shared_boundary_m REAL NOT NULL,
           intersects INTEGER NOT NULL DEFAULT 0,
           is_underground INTEGER NOT NULL,
@@ -624,7 +645,7 @@ export async function buildAnalizaGpkg(
             ? u.nearestDistanceM
             : u.intersects
               ? 0
-              : 50
+              : null
         const sharedBoundary =
           typeof u.sharedBoundaryM === "number" &&
           Number.isFinite(u.sharedBoundaryM)
@@ -654,7 +675,7 @@ export async function buildAnalizaGpkg(
       )
       for (const z of zces2Corridors ?? []) {
         insertZces2.run(
-          encodeGpkgPolygonBlob(parcelRings[0]!, 3794),
+          null,
           z.corridor_id,
           z.road_category,
           z.road_code ?? null,

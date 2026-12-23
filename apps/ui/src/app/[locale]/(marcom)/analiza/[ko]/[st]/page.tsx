@@ -1,11 +1,13 @@
 import {
   buildSubjectKey,
+  classifyPropertyArchetype,
   cleanOpnArticleBody,
   evaluatePreemptionRights,
   formatBoundaryStatusLabelSl,
   formatDeepOpnPartialDisclosureSl,
   formatOpnArticleHeading,
   getDeepOpnEligibility,
+  type ProtectionRegimeRecord,
 } from "@itservant/mod-cadastre"
 import { CheckCircle2, Download, FileDown, Lock } from "lucide-react"
 import type { Metadata } from "next"
@@ -1755,6 +1757,138 @@ export default async function AnalizaPage({
                 </div>
               ) : null}
             </section>
+            {(() => {
+              const hasBldg = (summary.buildings?.length ?? 0) > 0
+              const nrpCodes = summary.nrpSplit.map((n) => n.code)
+              const classification = classifyPropertyArchetype({
+                entityType: "parcel",
+                hasRegisteredBuilding: hasBldg,
+                nrpCodes,
+                buildingUse: hasBldg ? "residential" : null,
+              })
+              const archetype =
+                classification.archetype === "UNKNOWN"
+                  ? hasBldg
+                    ? "HISA"
+                    : "PARCELA"
+                  : classification.archetype
+              const now = new Date()
+              const asOf = now.toISOString().slice(0, 10)
+              const preemptionRegimes: ProtectionRegimeRecord[] = []
+              if (summary.regimes) {
+                for (const [
+                  idx,
+                  label,
+                ] of summary.regimes.evrdHeritage.entries()) {
+                  preemptionRegimes.push({
+                    id: `evrd-${String(idx)}`,
+                    source: "ZVKD",
+                    kind: "kulturna_dediscina",
+                    tier: "vplivno_obmocje",
+                    esdId: null,
+                    nameSl: label,
+                    legalRef: null,
+                    severity: "caution",
+                    asOf,
+                  })
+                }
+                if (summary.regimes.floodHazard) {
+                  preemptionRegimes.push({
+                    id: "drsv-flood",
+                    source: "DRSV",
+                    kind: "poplavno_obmocje",
+                    tier: null,
+                    esdId: null,
+                    nameSl: summary.regimes.floodHazard,
+                    legalRef: null,
+                    severity: "caution",
+                    asOf,
+                  })
+                }
+                if (summary.regimes.waterProtectionVvo) {
+                  preemptionRegimes.push({
+                    id: "drsv-vvo",
+                    source: "DRSV",
+                    kind: "vodovarstveno_obmocje",
+                    tier: null,
+                    esdId: null,
+                    nameSl: summary.regimes.waterProtectionVvo,
+                    legalRef: null,
+                    severity: "caution",
+                    asOf,
+                  })
+                }
+                if (summary.regimes.natura2000) {
+                  preemptionRegimes.push({
+                    id: "arso-natura2000",
+                    source: "ARSO",
+                    kind: "natura_2000",
+                    tier: null,
+                    esdId: null,
+                    nameSl: "Natura 2000",
+                    legalRef: null,
+                    severity: "caution",
+                    asOf,
+                  })
+                }
+                if (summary.regimes.zgsForestZone) {
+                  preemptionRegimes.push({
+                    id: "zgs-forest",
+                    source: "ZGS",
+                    kind: "gozdni_prostor",
+                    tier: null,
+                    esdId: null,
+                    nameSl: summary.regimes.zgsForestZone,
+                    legalRef: null,
+                    severity: "caution",
+                    asOf,
+                  })
+                }
+                if (summary.regimes.roadCorridor) {
+                  preemptionRegimes.push({
+                    id: "drsi-road-corridor",
+                    source: "DRSI",
+                    kind: "varovalni_pas_ceste",
+                    tier: null,
+                    esdId: null,
+                    nameSl: summary.regimes.roadCorridor,
+                    legalRef: null,
+                    severity: "caution",
+                    asOf,
+                  })
+                }
+                if (summary.regimes.mkgpAgriClass) {
+                  preemptionRegimes.push({
+                    id: "mkgp-agri-class",
+                    source: "MKGP",
+                    kind: "kmetijsko_zemljisce",
+                    tier: null,
+                    esdId: null,
+                    nameSl: summary.regimes.mkgpAgriClass,
+                    legalRef: null,
+                    severity: "info",
+                    asOf,
+                  })
+                }
+              }
+
+              return (
+                <PreemptionRightsCard
+                  preemption={evaluatePreemptionRights({
+                    archetype,
+                    nrpCodes,
+                    regimes: preemptionRegimes,
+                    municipalityDecree: findMunicipalityDecreeCanonical(
+                      summary.municipality
+                    ),
+                  })}
+                  subjectKey={buildSubjectKey({
+                    type: "parcel",
+                    eid: summary.eid,
+                  })}
+                />
+              )
+            })()}
           </div>
         ) : (
           <AnalizaUnlockClient
@@ -1766,19 +1900,6 @@ export default async function AnalizaPage({
             initialSku={initialSku}
           />
         )}
-
-        <PreemptionRightsCard
-          preemption={evaluatePreemptionRights({
-            archetype:
-              (summary.buildings?.length ?? 0) > 0 ? "HISA" : "PARCELA",
-            nrpCodes: summary.nrpSplit.map((n) => n.code),
-            regimes: [],
-            municipalityDecree: findMunicipalityDecreeCanonical(
-              summary.municipality
-            ),
-          })}
-          subjectKey={buildSubjectKey({ type: "parcel", eid: summary.eid })}
-        />
 
         <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-4 text-xs text-[var(--gp-ink-muted)]">
           {analysis.legalizationReadiness.safeHarborNoticeSl}

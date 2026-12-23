@@ -948,9 +948,29 @@ export async function buildParcelReportFromSummary(
 }
 
 export async function buildAnalizaFromSummary(
-  summary: GeoParcelFound
+  summary: GeoParcelFound,
+  options?: {
+    zkgjiFeatures?: { kind: string; coordsD96: [number, number][][] }[]
+  }
 ): Promise<ElaborateV1> {
   const report = await buildParcelReportFromSummary(summary)
+  if (
+    options?.zkgjiFeatures &&
+    options.zkgjiFeatures.length > 0 &&
+    report.legacyReport.utilities.length === 0
+  ) {
+    const seen = new Set<string>()
+    for (const feat of options.zkgjiFeatures) {
+      if (seen.has(feat.kind)) continue
+      seen.add(feat.kind)
+      report.legacyReport.utilities.push({
+        kind: feat.kind as ElaborateV1["utilities"][number]["kind"],
+        nearestDistanceM: null,
+        isUnderground: feat.kind !== "road",
+        operator: null,
+      })
+    }
+  }
 
   return report.legacyReport
 }

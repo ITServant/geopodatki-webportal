@@ -1177,6 +1177,8 @@ export interface ParcelV4RenderExtras {
   etnRentals?: ReportV4Input["etnRentals"]
   branding?: ReportV4Input["branding"]
   deepOpn?: ReportV4Input["deepOpn"]
+  opnParameters?: ReportV4Input["opnParameters"]
+  drsvHazards?: ReportV4Input["drsvHazards"]
   seismicZone?: ReportV4Input["seismicZone"]
   buildableHeadroom?: ReportV4Input["buildableHeadroom"]
   hazardCrossChecks?: ReportV4Input["hazardCrossChecks"]
@@ -1275,6 +1277,58 @@ export function buildReportV4InputFromParcelSummary(
       asOf: isoToday,
     })
   }
+  if (summary.regimes?.natura2000) {
+    regimes.push({
+      id: "arso-natura2000",
+      source: "ARSO",
+      kind: "natura_2000",
+      tier: null,
+      esdId: null,
+      nameSl: "Natura 2000",
+      legalRef: null,
+      severity: "caution",
+      asOf: isoToday,
+    })
+  }
+  if (summary.regimes?.zgsForestZone) {
+    regimes.push({
+      id: "zgs-forest",
+      source: "ZGS",
+      kind: "gozdni_prostor",
+      tier: null,
+      esdId: null,
+      nameSl: summary.regimes.zgsForestZone,
+      legalRef: null,
+      severity: "caution",
+      asOf: isoToday,
+    })
+  }
+  if (summary.regimes?.roadCorridor) {
+    regimes.push({
+      id: "drsi-road-corridor",
+      source: "DRSI",
+      kind: "varovalni_pas_ceste",
+      tier: null,
+      esdId: null,
+      nameSl: summary.regimes.roadCorridor,
+      legalRef: null,
+      severity: "caution",
+      asOf: isoToday,
+    })
+  }
+  if (summary.regimes?.mkgpAgriClass) {
+    regimes.push({
+      id: "mkgp-agri-class",
+      source: "MKGP",
+      kind: "kmetijsko_zemljisce",
+      tier: null,
+      esdId: null,
+      nameSl: summary.regimes.mkgpAgriClass,
+      legalRef: null,
+      severity: "info",
+      asOf: isoToday,
+    })
+  }
   const unified = resolveRegimesAndMnenjedajalci(regimes)
 
   const heroKpis = buildArchetypeHeroKpis(archetype, {
@@ -1360,6 +1414,24 @@ export function buildReportV4InputFromParcelSummary(
         kind: u.kind,
         nearestDistanceM: u.nearestDistanceM,
         operator: prev?.operator ?? u.operator ?? null,
+      })
+    }
+  }
+  const CANONICAL_GJI_PILLARS = [
+    "water",
+    "wastewater",
+    "electricity",
+    "road",
+    "telecom",
+    "district_heating",
+    "gas",
+  ] as const
+  for (const pillar of CANONICAL_GJI_PILLARS) {
+    if (!zkgjiByKind.has(pillar)) {
+      zkgjiByKind.set(pillar, {
+        kind: pillar,
+        nearestDistanceM: null,
+        operator: null,
       })
     }
   }
@@ -1520,13 +1592,16 @@ export function buildReportV4InputFromParcelSummary(
     fzPct: summary.existingFz !== null ? summary.existingFz * 100 : null,
     zkgjiDistances: zkgjiSource.map((u) => ({
       labelSl: u.kind,
+      operator: u.operator,
       distanceLabelSl:
         u.nearestDistanceM === 0
           ? "poteka po parceli"
           : u.nearestDistanceM !== null
             ? `${u.nearestDistanceM.toFixed(1).replace(".", ",")} m od meje parcele`
-            : "Podatek ni na voljo",
+            : "ni zaznano v bližini",
     })),
+    opnParameters: extras?.opnParameters ?? null,
+    drsvHazards: extras?.drsvHazards,
     twoRowLegalization: twoRow,
     preemption: evaluatePreemptionRights({
       archetype,

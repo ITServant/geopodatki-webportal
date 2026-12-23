@@ -6,6 +6,7 @@ import {
   assertEntitlement,
   buildAnalizaFromSummary,
 } from "@/lib/analiza-export-gate"
+import { fetchAtlasLayerSnapshots } from "@/lib/atlas-snapshots"
 import { getSessionSSR } from "@/lib/auth"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
@@ -89,9 +90,17 @@ export async function GET(
     )
   }
 
-  const elaborate = await buildAnalizaFromSummary(summary)
+  const atlasSnapshots = await fetchAtlasLayerSnapshots(summary)
+  const elaborate = await buildAnalizaFromSummary(summary, {
+    zkgjiFeatures: atlasSnapshots.zkgjiFeatures,
+  })
   const contentHash = computeArtifactSha256(elaborate, "1.0.0")
-  const dxfContent = buildAnalizaDxf(summary, elaborate, bufferM)
+  const dxfContent = buildAnalizaDxf(
+    summary,
+    elaborate,
+    bufferM,
+    atlasSnapshots.zkgjiFeatures
+  )
   const safeFileParcel = summary.parcelNumber.replaceAll(/[^a-zA-Z0-9_-]/g, "_")
 
   const response = new NextResponse(dxfContent, {

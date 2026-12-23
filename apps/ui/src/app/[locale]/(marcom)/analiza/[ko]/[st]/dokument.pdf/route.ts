@@ -468,6 +468,8 @@ export async function GET(
       etnSales,
       branding: whiteLabelBranding,
       deepOpn: deepOpnForPdf,
+      opnParameters: spatialExtras.opnParameters,
+      drsvHazards: spatialExtras.drsvHazards,
       seismicZone: spatialExtras.seismicZone
         ? {
             pgaG: spatialExtras.seismicZone.pgaG,
