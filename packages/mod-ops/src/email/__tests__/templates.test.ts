@@ -437,4 +437,59 @@ describe("mod-ops transactional email templates (S56 19-template suite)", () => 
     expect(b2b.text).toContain(b2bMagic)
     expect(b2b.html).not.toContain('href="https://geopodatki.si/racun"')
   })
+
+  it("omits raw token URLs from HTML across all templates and renders dynamic SEPA attachment copy", () => {
+    for (const { payload } of ALL_19_PAYLOADS) {
+      const rendered = renderEmailTemplate(payload)
+      const visibleText = rendered.html
+        .replaceAll(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
+        .replaceAll(/<[^>]+>/g, " ")
+      expect(visibleText).not.toMatch(/https?:\/\/\S+/)
+      expect(rendered.html).toContain(
+        'src="https://geopodatki.si/images/geopodatki-logo.png"'
+      )
+      expect(rendered.html).toContain('width="160"')
+      expect(rendered.html).toContain("podpora@geopodatki.si")
+    }
+
+    const baseSepa = {
+      template: "order_sepa_instructions" as const,
+      orderId: "00000000-0000-4000-8000-000000000003",
+      amountEurCents: 24900,
+      iban: "LT003250000000000000",
+      bic: "REVOLT21",
+      recipientName: "ECO-VIVO d.o.o.",
+      referenceSi00: "SI00 00000003",
+      dueDateSl: "16. 12. 2026",
+      accountUrl:
+        "https://geopodatki.si/api/auth/magic-link/verify?token=sepa1",
+    }
+
+    const both = renderEmailTemplate({
+      ...baseSepa,
+      hasProformaPdf: true,
+      hasInlineQr: true,
+      epcQrCid: "epc-qr",
+    })
+    expect(both.html).toContain("Odpri Moj račun in predračun")
+    expect(both.html).toContain(
+      "Predračun je v priponki; plačilno QR kodo najdete zgoraj."
+    )
+
+    const pdfOnly = renderEmailTemplate({
+      ...baseSepa,
+      hasProformaPdf: true,
+      hasInlineQr: false,
+    })
+    expect(pdfOnly.html).toContain(
+      "Predračun najdete v priponki tega sporočila."
+    )
+
+    const none = renderEmailTemplate({
+      ...baseSepa,
+      hasProformaPdf: false,
+      hasInlineQr: false,
+    })
+    expect(none.html).not.toContain("v priponki")
+  })
 })

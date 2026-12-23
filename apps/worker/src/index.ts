@@ -404,8 +404,54 @@ export function createWorkerRunner(
       let enriched = payload
       try {
         enriched = await attachSepaProformaArtifacts(payload)
-      } catch {
-        // Non-fatal: the plain email is still sent without attachments
+      } catch (err) {
+        logger.warn("email.send failed to attach SEPA proforma artifacts", {
+          to: payload.to,
+          template: payload.templatePayload.template,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+      if (enriched.templatePayload.template === "order_sepa_instructions") {
+        const sepaPayload = enriched.templatePayload
+        const existingAccountUrl = sepaPayload.accountUrl ?? ""
+        if (!existingAccountUrl.includes("/api/auth/magic-link/verify")) {
+          const appUrl = (
+            process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+          ).replace(/\/$/, "")
+          try {
+            const token = randomBytes(24).toString("hex")
+            const expiresAtDate = new Date(Date.now() + 24 * 60 * 60 * 1000)
+            const expiresAt = expiresAtDate.toISOString()
+            await sql(
+              `INSERT INTO public."verification" (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+               VALUES ($1, $2, $3, $4, now(), now())`,
+              [
+                randomUUID(),
+                token,
+                JSON.stringify({
+                  email: payload.to.trim().toLowerCase(),
+                  name: sepaPayload.buyerName ?? "",
+                }),
+                expiresAt,
+              ]
+            )
+            enriched = {
+              ...enriched,
+              templatePayload: {
+                ...sepaPayload,
+                accountUrl: `${appUrl}/api/auth/magic-link/verify?token=${encodeURIComponent(token)}&callbackURL=${encodeURIComponent("/sl/racun")}`,
+              },
+            }
+          } catch (err) {
+            logger.warn(
+              "email.send failed to mint SEPA account magic-link token",
+              {
+                orderId: sepaPayload.orderId,
+                error: err instanceof Error ? err.message : String(err),
+              }
+            )
+          }
+        }
       }
       const result = await sendTransactionalEmail(enriched, {
         jobId: String(ctx.job?.id ?? ctx.job?.attempts ?? Date.now()),
@@ -629,45 +675,45 @@ export function createWorkerRunner(
 
       const isB2bOrder = Boolean(order.company_id && order.company_name)
 
-      // B3 / Batch 5: attach the non-fiscalized Invoice PDF (Račun) to SEPA
-      // settlement emails and B2B confirmation emails so buyers always receive
-      // their downloadable invoice directly.
+      // Attach the non-fiscalized Invoice PDF (Račun) to ALL paid orders
+      // (including B2C card payments) so buyers always receive their invoice.
       let attachments: EmailAttachment[] | undefined
-      if (order.payment_method === "bank_transfer" || isB2bOrder) {
-        try {
-          const invoiceNumber = proformaNumberFromReference(
-            order.payment_reference_rf ?? "",
-            orderId
-          ).replace(/^PR-/, "R-")
-          const invoice = await buildInvoicePdf({
-            documentNumber: invoiceNumber,
-            orderId,
-            orderShortId: formatShortOrderId(orderId),
-            issuedAtSl: formatLjubljanaDateSl(new Date()),
-            buyerName: order.company_name ?? undefined,
-            buyerEmail,
-            buyerTaxNumber: order.company_tax_number ?? undefined,
-            reference: order.payment_reference_rf ?? "",
-            items: [
-              {
-                labelSl: lookupSkuLabelSl(order.sku),
-                unitLabelSl: "paketna enota",
-                qty: 1,
-                unitAmountEur: amountEurCents / 100,
-              },
-            ],
-            amountEurCents,
-          })
-          attachments = [
+      try {
+        const invoiceNumber = proformaNumberFromReference(
+          order.payment_reference_rf ?? "",
+          orderId
+        ).replace(/^PR-/, "R-")
+        const invoice = await buildInvoicePdf({
+          documentNumber: invoiceNumber,
+          orderId,
+          orderShortId: formatShortOrderId(orderId),
+          issuedAtSl: formatLjubljanaDateSl(new Date()),
+          buyerName: order.company_name ?? undefined,
+          buyerEmail,
+          buyerTaxNumber: order.company_tax_number ?? undefined,
+          reference: order.payment_reference_rf ?? "",
+          items: [
             {
-              filename: `${invoiceNumber}.pdf`,
-              content: invoice.pdfBytes,
-              contentType: "application/pdf",
+              labelSl: lookupSkuLabelSl(order.sku),
+              unitLabelSl: "paketna enota",
+              qty: 1,
+              unitAmountEur: amountEurCents / 100,
             },
-          ]
-        } catch {
-          // Non-fatal: the settlement email still goes out without the PDF
-        }
+          ],
+          amountEurCents,
+        })
+        attachments = [
+          {
+            filename: `${invoiceNumber}.pdf`,
+            content: invoice.pdfBytes,
+            contentType: "application/pdf",
+          },
+        ]
+      } catch (err) {
+        logger.warn("email.order_paid failed to build invoice PDF", {
+          orderId,
+          error: err instanceof Error ? err.message : String(err),
+        })
       }
 
       const invoiceLinkSecret =
@@ -693,35 +739,44 @@ export function createWorkerRunner(
           order.sku?.startsWith("b2b_") ||
           order.sku?.startsWith("pack_"))
 
-      let magicLoginUrl: string | null = null
-      try {
-        const token = randomBytes(24).toString("hex")
-        const expiresAtDate = new Date(Date.now() + 24 * 60 * 60 * 1000)
-        const expiresAt = expiresAtDate.toISOString()
-        const callbackPath =
-          isB2bOrder || !hasParcelRoute
-            ? "/sl/racun"
-            : `/sl/analiza/${encodedKo}/${encodedParcel}`
-        await sql(
-          `INSERT INTO public."verification" (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-           VALUES ($1, $2, $3, $4, now(), now())`,
-          [
-            randomUUID(),
-            token,
-            JSON.stringify({
-              email: buyerEmail.toLowerCase(),
-              name: order.company_name ?? "",
-            }),
-            expiresAt,
-          ]
-        )
-        magicLoginUrl = `${appUrl}/api/auth/magic-link/verify?token=${encodeURIComponent(token)}&callbackURL=${encodeURIComponent(callbackPath)}`
-      } catch (err) {
-        logger.warn("email.order_paid failed to mint magic-link token", {
-          orderId,
-          error: err instanceof Error ? err.message : String(err),
-        })
+      const mintMagicLink = async (
+        callbackPath: string
+      ): Promise<string | null> => {
+        try {
+          const token = randomBytes(24).toString("hex")
+          const expiresAtDate = new Date(Date.now() + 24 * 60 * 60 * 1000)
+          const expiresAt = expiresAtDate.toISOString()
+          await sql(
+            `INSERT INTO public."verification" (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+             VALUES ($1, $2, $3, $4, now(), now())`,
+            [
+              randomUUID(),
+              token,
+              JSON.stringify({
+                email: buyerEmail.toLowerCase(),
+                name: order.company_name ?? "",
+              }),
+              expiresAt,
+            ]
+          )
+
+          return `${appUrl}/api/auth/magic-link/verify?token=${encodeURIComponent(token)}&callbackURL=${encodeURIComponent(callbackPath)}`
+        } catch (err) {
+          logger.warn("email.order_paid failed to mint magic-link token", {
+            orderId,
+            callbackPath,
+            error: err instanceof Error ? err.message : String(err),
+          })
+
+          return null
+        }
       }
+
+      const analizaMagicUrl =
+        hasParcelRoute && !isB2bSubOrPack
+          ? await mintMagicLink(`/sl/analiza/${encodedKo}/${encodedParcel}`)
+          : null
+      const accountMagicUrl = await mintMagicLink("/sl/racun")
 
       const templatePayload: EmailTemplatePayload = isB2bOrder
         ? {
@@ -735,9 +790,15 @@ export function createWorkerRunner(
             ...(dxfDownloadUrl && { dxfUrl: dxfDownloadUrl }),
             ...(gpkgDownloadUrl && { gpkgUrl: gpkgDownloadUrl }),
             ...(invoiceDownloadUrl && { invoiceUrl: invoiceDownloadUrl }),
-            ...(magicLoginUrl && { magicLoginUrl }),
+            ...((isB2bSubOrPack
+              ? accountMagicUrl
+              : (analizaMagicUrl ?? accountMagicUrl)) && {
+              magicLoginUrl: isB2bSubOrPack
+                ? accountMagicUrl!
+                : (analizaMagicUrl ?? accountMagicUrl)!,
+            }),
             isSubscriptionOrPack: Boolean(isB2bSubOrPack),
-            accountUrl: magicLoginUrl ?? `${appUrl}/racun`,
+            accountUrl: accountMagicUrl ?? `${appUrl}/racun`,
           }
         : {
             template: "order_confirmed_b2c",
@@ -746,8 +807,10 @@ export function createWorkerRunner(
             parcelLabel,
             packageType: order.sku,
             sku: order.sku,
-            ...(magicLoginUrl && { magicLoginUrl }),
-            accountUrl: magicLoginUrl ?? `${appUrl}/racun`,
+            ...((analizaMagicUrl ?? accountMagicUrl) && {
+              magicLoginUrl: (analizaMagicUrl ?? accountMagicUrl)!,
+            }),
+            accountUrl: accountMagicUrl ?? `${appUrl}/racun`,
             ...(order.sku === "dxf_only"
               ? {
                   dxfUrl: dxfDownloadUrl ?? analizaUrl,

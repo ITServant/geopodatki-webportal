@@ -98,7 +98,11 @@ export async function attachSepaProformaArtifacts(
   const reference = tp.referenceSi00 ?? ""
   const amountEurCents = tp.amountEurCents
   const attachments: EmailAttachment[] = []
-  const templatePayload = { ...tp } as typeof tp & { epcQrCid?: string | null }
+  const templatePayload = { ...tp } as typeof tp & {
+    epcQrCid?: string | null
+    hasProformaPdf?: boolean
+    hasInlineQr?: boolean
+  }
 
   let qr: EpcQrResult | null = null
   try {
@@ -110,8 +114,11 @@ export async function attachSepaProformaArtifacts(
       reference,
       infoLine2: "SEPA nakazilo na račun podjetja",
     })
-  } catch {
-    // QR generation is best-effort — the plain payment-details email survives
+  } catch (err) {
+    console.warn("[sepa-artifacts] EPC QR generation failed:", {
+      orderId: tp.orderId,
+      error: err instanceof Error ? err.message : String(err),
+    })
   }
 
   if (qr) {
@@ -155,8 +162,12 @@ export async function attachSepaProformaArtifacts(
       amountEurCents,
       epcQrPng: qr?.pngBytes,
     })
-  } catch {
-    // Proforma is best-effort — the payment-details email survives without it
+  } catch (err) {
+    console.warn("[sepa-artifacts] Proforma PDF generation failed:", {
+      orderId: tp.orderId,
+      proformaNumber,
+      error: err instanceof Error ? err.message : String(err),
+    })
   }
 
   if (proforma) {
@@ -166,6 +177,9 @@ export async function attachSepaProformaArtifacts(
       contentType: "application/pdf",
     })
   }
+
+  templatePayload.hasInlineQr = Boolean(qr)
+  templatePayload.hasProformaPdf = Boolean(proforma)
 
   return { ...job, attachments, templatePayload }
 }

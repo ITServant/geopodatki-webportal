@@ -169,8 +169,9 @@ describe("Sprint B3 — terracotta emails, EPC QR, Proforma PDF & dedupe", () =>
         expect(rendered.html).toContain('lang="sl"')
         expect(rendered.html).toContain("#C8431A")
         expect(rendered.html).toContain(
-          '<a href="https://geopodatki.si" style="color:#FFFFFF;text-decoration:none;">geopodatki.si</a>'
+          '<img src="https://geopodatki.si/images/geopodatki-logo.png" alt="geopodatki.si" width="160" style="display:block;border:0;height:auto;">'
         )
+        expect(rendered.html).toContain("podpora@geopodatki.si")
         expect(rendered.html).not.toContain("#0f7352")
         expect(combined).not.toContain(ORDER_UUID)
         expect(combined).not.toContain("BCD 002")
@@ -401,8 +402,20 @@ describe("Sprint B3 — terracotta emails, EPC QR, Proforma PDF & dedupe", () =>
     expect(names.some((n) => n.endsWith(".png"))).toBe(true)
     expect(names.some((n) => n.endsWith(".pdf"))).toBe(true)
     expect(
-      (enriched.templatePayload as { epcQrCid?: string | null }).epcQrCid
+      (
+        enriched.templatePayload as {
+          epcQrCid?: string | null
+          hasInlineQr?: boolean
+          hasProformaPdf?: boolean
+        }
+      ).epcQrCid
     ).toBe(EPC_QR_CID)
+    expect(
+      (enriched.templatePayload as { hasInlineQr?: boolean }).hasInlineQr
+    ).toBe(true)
+    expect(
+      (enriched.templatePayload as { hasProformaPdf?: boolean }).hasProformaPdf
+    ).toBe(true)
   })
 
   describe("mailer attachments + ops.email_delivery_log dedupe", () => {

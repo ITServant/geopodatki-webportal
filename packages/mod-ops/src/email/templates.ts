@@ -119,6 +119,10 @@ export type EmailTemplatePayload =
        * (`<img src="cid:...">`), set by `attachSepaProformaArtifacts`.
        */
       epcQrCid?: string | null
+      /** Explicit flag set by `attachSepaProformaArtifacts` when Proforma PDF is attached. */
+      hasProformaPdf?: boolean | null
+      /** Explicit flag set by `attachSepaProformaArtifacts` when inline EPC QR PNG is attached. */
+      hasInlineQr?: boolean | null
       accountUrl?: string | null
       buyerName?: string | null
       buyerAddress?: string | null
@@ -373,11 +377,11 @@ function escapeHtml(raw: string): string {
 }
 
 function ctaButtonHtml(href: string, label: string): string {
-  return `<a href="${escapeHtml(href)}" style="display:inline-block;background-color:#C8431A;color:#ffffff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;line-height:1;">${escapeHtml(label)}</a>`
+  return `<a href="${escapeHtml(href)}" style="display:inline-block;background-color:#C8431A;color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;line-height:1;">${escapeHtml(label)}</a>`
 }
 
 function secondaryButtonHtml(href: string, label: string): string {
-  return `<a href="${escapeHtml(href)}" style="display:inline-block;background-color:#FAFAF9;color:#0F172A;border:1px solid #C8431A;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:600;font-size:13px;line-height:1;margin-right:8px;margin-top:4px;">${escapeHtml(label)}</a>`
+  return `<a href="${escapeHtml(href)}" style="display:inline-block;background-color:#FAFAF9;color:#C8431A;border:1px solid #C8431A;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;font-size:13px;line-height:1;margin-right:8px;margin-top:4px;">${escapeHtml(label)}</a>`
 }
 
 function wrapHtmlEmail(
@@ -406,19 +410,19 @@ function wrapHtmlEmail(
     '<html lang="sl">',
     '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">',
     `<title>${escapeHtml(title)}</title></head>`,
-    '<body style="margin:0;padding:0;background:#FAFAF9;">',
+    "<body style=\"margin:0;padding:0;background:#FAFAF9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0F172A;\">",
     preheader,
     '<div style="background:#FAFAF9;padding:24px 16px;">',
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;border-collapse:collapse;"><tr><td>',
-    '<div style="background:#C8431A;border-radius:12px 12px 0 0;padding:20px 24px;">',
-    '<p style="margin:0;color:#FFFFFF;font-size:18px;font-weight:700;letter-spacing:0.2px;"><a href="https://geopodatki.si" style="color:#FFFFFF;text-decoration:none;">geopodatki.si</a></p>',
+    '<div style="background:#FFFFFF;border:1px solid #E5DEDA;border-bottom:3px solid #C8431A;border-radius:12px 12px 0 0;padding:20px 24px;">',
+    '<a href="https://geopodatki.si" style="text-decoration:none;display:inline-block;"><img src="https://geopodatki.si/images/geopodatki-logo.png" alt="geopodatki.si" width="160" style="display:block;border:0;height:auto;"></a>',
     "</div>",
     '<div style="background:#ffffff;border:1px solid #E5DEDA;border-top:none;border-radius:0 0 12px 12px;padding:24px;">',
     `<h2 style="margin:0 0 16px;color:#C8431A;font-size:18px;">${headingHtml}</h2>`,
     body,
     "</div>",
     '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;"><tr><td style="padding:16px 4px 0;">',
-    `<p style="margin:0;font-size:12px;color:#5A6570;line-height:1.6;">geopodatki.si · ECO-VIVO d.o.o.</p>`,
+    `<p style="margin:0;font-size:12px;color:#5A6570;line-height:1.6;">geopodatki.si · ECO-VIVO d.o.o. · podpora@geopodatki.si</p>`,
     "</td></tr></table>",
     "</td></tr></table>",
     "</div>",
@@ -440,6 +444,7 @@ export function renderEmailTemplate(
         "Za enoklikno prijavo v vaš račun geopodatki.si uporabite spodnjo povezavo:",
         payload.magicLinkUrl,
         "Če prijave niste zahtevali, to sporočilo prezrite.",
+        "geopodatki.si · ECO-VIVO d.o.o. · podpora@geopodatki.si",
       ].join("\n\n")
       const html = wrapHtmlEmail(
         subject,
@@ -447,7 +452,7 @@ export function renderEmailTemplate(
           escapeHtml(greeting),
           "Za enoklikno prijavo v vaš račun geopodatki.si kliknite spodnji gumb:",
           ctaButtonHtml(payload.magicLinkUrl, "Prijavite se v račun"),
-          `<span style="font-size:12px;color:#5a6570;">Povezava: ${escapeHtml(payload.magicLinkUrl)}</span>`,
+          '<span style="font-size:12px;color:#5A6570;">Če prijave niste zahtevali, to sporočilo prezrite.</span>',
         ],
         undefined
       )
@@ -468,7 +473,6 @@ export function renderEmailTemplate(
           "Spoštovani,",
           "Za enoklikno prijavo v nadzorno ploščo geopodatki.si kliknite spodnji gumb:",
           ctaButtonHtml(payload.magicLinkUrl, "Odprite nadzorno ploščo"),
-          `<span style="font-size:12px;color:#5a6570;">Povezava: ${escapeHtml(payload.magicLinkUrl)}</span>`,
         ],
         undefined
       )
@@ -492,7 +496,6 @@ export function renderEmailTemplate(
           `Vabljeni ste v sistem <strong>geopodatki.si</strong> z vlogo <strong>${escapeHtml(payload.roleLabelSl)}</strong>.`,
           "Za enkratno prijavo brez gesla (in po želji nastavitev ključa Passkey) kliknite spodnji gumb:",
           ctaButtonHtml(payload.inviteUrl, "Odprite račun in se prijavite"),
-          `<span style="font-size:12px;color:#5a6570;">Če povezave ne morete klikniti, jo kopirajte v brskalnik: ${escapeHtml(payload.inviteUrl)}</span>`,
         ],
         undefined
       )
@@ -506,8 +509,8 @@ export function renderEmailTemplate(
       const orderRef = formatShortOrderId(payload.orderId)
       const subject = `Potrdilo naročila ${orderRef} — geopodatki.si`
       const accountUrl =
-        payload.magicLoginUrl ??
         payload.accountUrl ??
+        payload.magicLoginUrl ??
         "https://geopodatki.si/racun"
       const primaryPdfUrl = payload.magicLoginUrl ?? payload.pdfUrl ?? null
       const isDxfOnly =
@@ -584,9 +587,7 @@ export function renderEmailTemplate(
         htmlParagraphs.push(cadButtons)
       }
       if (isDxfOnly || primaryPdfUrl) {
-        htmlParagraphs.push(
-          `Moj račun: <a href="${escapeHtml(accountUrl)}">${escapeHtml(accountUrl)}</a>`
-        )
+        htmlParagraphs.push(secondaryButtonHtml(accountUrl, "Odpri Moj račun"))
       }
       htmlParagraphs.push(
         `<span style="font-size:12px;color:#57534e;">Potrditev soglasja (135. člen ZVPot-1): Strinjali ste se, da se digitalna vsebina dobavi takoj, in potrdili, da s tem izgubite pravico do odstopa od pogodbe.</span>`
@@ -600,8 +601,8 @@ export function renderEmailTemplate(
       const orderRef = formatShortOrderId(payload.orderId)
       const subject = `Potrdilo poslovnega naročila ${orderRef} — geopodatki.si`
       const accountUrl =
-        payload.magicLoginUrl ??
         payload.accountUrl ??
+        payload.magicLoginUrl ??
         "https://geopodatki.si/racun"
       const showAccountCta =
         Boolean(payload.isSubscriptionOrPack) ||
@@ -645,7 +646,14 @@ export function renderEmailTemplate(
                   : "Odpri Moj račun"
               ),
             ]
-          : [ctaButtonHtml(payload.pdfUrl!, "Prenesite poročilo PDF")]),
+          : [
+              ctaButtonHtml(
+                payload.magicLoginUrl ?? payload.pdfUrl!,
+                payload.magicLoginUrl
+                  ? "Odprite analizo in prenesite PDF"
+                  : "Prenesite poročilo PDF"
+              ),
+            ]),
         ...(payload.dxfUrl || payload.gpkgUrl
           ? [
               [
@@ -668,18 +676,8 @@ export function renderEmailTemplate(
               ),
             ]
           : []),
-        ...(payload.magicLoginUrl && !showAccountCta
-          ? [
-              secondaryButtonHtml(
-                payload.magicLoginUrl,
-                "Prijava v račun z enim klikom"
-              ),
-            ]
-          : []),
         ...(!showAccountCta && payload.pdfUrl
-          ? [
-              `Moj račun: <a href="${escapeHtml(accountUrl)}">${escapeHtml(accountUrl)}</a>`,
-            ]
+          ? [secondaryButtonHtml(accountUrl, "Odpri Moj račun")]
           : []),
       ]
 
@@ -693,6 +691,13 @@ export function renderEmailTemplate(
       const displayRef = formatRfReferenceDisplay(payload.referenceSi00)
       const subject = `Predračun in SEPA navodila ${orderRef} — geopodatki.si`
       const accountUrl = payload.accountUrl ?? "https://geopodatki.si/racun"
+      const hasProformaPdf = payload.hasProformaPdf === true
+      const hasInlineQr = Boolean(payload.hasInlineQr ?? payload.epcQrCid)
+      const attachmentNote = hasProformaPdf
+        ? hasInlineQr
+          ? "Predračun je v priponki; plačilno QR kodo najdete zgoraj."
+          : "Predračun najdete v priponki tega sporočila."
+        : ""
       const text = [
         "Spoštovani,",
         `za naročilo ${orderRef} smo pripravili predračun za SEPA nakazilo na račun podjetja.`,
@@ -702,9 +707,11 @@ export function renderEmailTemplate(
         `Znesek: ${amount}`,
         `Sklic: ${displayRef}`,
         `Rok plačila (15 dni, Europe/Ljubljana): ${payload.dueDateSl}`,
-        "Predračun in plačilno QR kodo najdete v priponkah tega sporočila.",
-        `Dostop do računa in naročil (brez gesla): ${accountUrl}`,
-      ].join("\n\n")
+        attachmentNote,
+        `Odpri Moj račun in predračun: ${accountUrl}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n")
       const html = wrapHtmlEmail(
         subject,
         [
@@ -714,8 +721,8 @@ export function renderEmailTemplate(
           payload.epcQrCid
             ? `<img src="cid:${escapeHtml(payload.epcQrCid)}" alt="EPC QR plačilna koda" width="160" height="160" style="display:block;margin:8px 0;border:1px solid #E5DEDA;border-radius:8px;">`
             : "",
-          "Predračun in plačilno QR kodo najdete tudi v priponkah tega sporočila.",
-          ctaButtonHtml(accountUrl, "Dostop do računa in naročil"),
+          attachmentNote,
+          ctaButtonHtml(accountUrl, "Odpri Moj račun in predračun"),
         ],
         { preheader: `Znesek ${amount} · Sklic ${displayRef}` }
       )
@@ -1059,7 +1066,7 @@ export function renderEmailTemplate(
           "Spoštovani,",
           `${escapeHtml(payload.invitedBySl)} vas vabi v ekipo podjetja <strong>${escapeHtml(payload.companyName)}</strong> na geopodatki.si.`,
           ctaButtonHtml(payload.inviteUrl, "Sprejmite povabilo"),
-          `Povezava: ${escapeHtml(payload.inviteUrl)}`,
+          '<span style="font-size:12px;color:#5A6570;">Če povabila niste pričakovali, to sporočilo prezrite.</span>',
         ],
         undefined
       )
