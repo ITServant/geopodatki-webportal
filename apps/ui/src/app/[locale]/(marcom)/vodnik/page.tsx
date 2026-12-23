@@ -13,6 +13,9 @@ export const metadata: Metadata = {
     "Vodnik po katastru, prostorskih predpisih in nakupu nepremičnin | geopodatki.si",
   description:
     "Strokovni vodiči za preverjanje parcele, hiše ali stanovanja pred nakupom: ureditev meje, legalizacija objektov, poplavna in plazovita območja, kulturna dediščina eVRD in vpogled v eZK.",
+  alternates: {
+    canonical: "https://geopodatki.si/vodnik",
+  },
 }
 
 const VODNIK_GUIDES = [

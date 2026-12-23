@@ -11,9 +11,11 @@ const size = {
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
 
-  const title = searchParams.get("title") ?? "My App"
-  const subtitle = searchParams.get("subtitle") ?? "Next.js + Strapi Starter"
-  const locale = searchParams.get("locale") ?? "en"
+  const title = searchParams.get("title") ?? "geopodatki.si"
+  const subtitle =
+    searchParams.get("subtitle") ??
+    "Neodvisni agregator javnih prostorskih registrov Slovenije"
+  const locale = searchParams.get("locale") ?? "sl"
 
   return new ImageResponse(
     <div
@@ -26,72 +28,54 @@ export async function GET(request: NextRequest) {
         justifyContent: "center",
         position: "relative",
         overflow: "hidden",
-        background:
-          "linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #1e1b4b 100%)",
-        fontFamily: '"Inter", sans-serif',
+        background: "#FAFAF9",
+        fontFamily: '"Manrope", "Inter", sans-serif',
       }}
     >
-      {/* Ambient orbs */}
+      {/* Subtle accent top bar */}
       <div
         style={{
           position: "absolute",
-          top: "-20%",
-          left: "-10%",
-          width: "500px",
-          height: "500px",
-          borderRadius: "50%",
-          background:
-            "radial-gradient(circle, rgba(124,58,237,0.4) 0%, transparent 70%)",
-          filter: "blur(60px)",
-        }}
-      />
-      <div
-        style={{
-          position: "absolute",
-          bottom: "-20%",
-          right: "-10%",
-          width: "500px",
-          height: "500px",
-          borderRadius: "50%",
-          background:
-            "radial-gradient(circle, rgba(59,130,246,0.4) 0%, transparent 70%)",
-          filter: "blur(60px)",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: "8px",
+          background: "#C8431A",
         }}
       />
 
-      {/* Glass card */}
+      {/* Clean card */}
       <div
         style={{
           display: "flex",
           flexDirection: "column",
-          alignItems: "center",
+          alignItems: "flex-start",
           justifyContent: "center",
-          padding: "48px 64px",
+          padding: "56px 72px",
           borderRadius: "24px",
-          background: "rgba(255,255,255,0.08)",
-          backdropFilter: "blur(16px)",
-          border: "1px solid rgba(255,255,255,0.15)",
-          boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5)",
-          maxWidth: "80%",
-          textAlign: "center",
+          background: "#FFFFFF",
+          border: "1px solid #E5E7EB",
+          maxWidth: "86%",
+          textAlign: "left",
         }}
       >
         <p
           style={{
-            fontSize: "20px",
-            color: "rgba(168,85,247,0.9)",
+            fontSize: "18px",
+            fontWeight: 600,
+            color: "#C8431A",
             marginBottom: "16px",
             letterSpacing: "2px",
             textTransform: "uppercase",
           }}
         >
-          {locale.toUpperCase()}
+          {locale.toUpperCase()} · 212 občin · GURS / OPN / DRSV / ARSO
         </p>
         <h1
           style={{
             fontSize: "64px",
             fontWeight: 700,
-            color: "white",
+            color: "#14181F",
             margin: 0,
             lineHeight: 1.1,
             letterSpacing: "-0.02em",
@@ -103,9 +87,10 @@ export async function GET(request: NextRequest) {
           <p
             style={{
               fontSize: "28px",
-              color: "rgba(255,255,255,0.7)",
-              marginTop: "16px",
+              color: "#4B5563",
+              marginTop: "20px",
               marginBottom: 0,
+              lineHeight: 1.35,
             }}
           >
             {subtitle}
@@ -118,12 +103,12 @@ export async function GET(request: NextRequest) {
         style={{
           position: "absolute",
           bottom: "32px",
-          fontSize: "16px",
-          color: "rgba(255,255,255,0.4)",
-          letterSpacing: "1px",
+          fontSize: "18px",
+          color: "#6B7280",
+          letterSpacing: "0.5px",
         }}
       >
-        example.com
+        geopodatki.si
       </p>
     </div>,
     {

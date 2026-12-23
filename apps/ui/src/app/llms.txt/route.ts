@@ -5,9 +5,10 @@ export const dynamic = "force-static"
 const LLMS_TXT = [
   "# geopodatki.si",
   "",
-  "> Enotni slovenski agregator prostorskih, katastrskih in nepremičninskih podatkov za parcele, hiše, stanovanja (etažna lastnina), kmetijska in poslovna zemljišča.",
+  "> Neodvisni slovenski agregator nespremenjenih uradnih javnih prostorskih registrov Republike Slovenije (GURS, MNVP eProstor/OPN, DRSV, ARSO, MKGP, ZGS, ZKGJI) za parcele, hiše, stanovanja (etažna lastnina), kmetijska in poslovna zemljišča.",
+  "> Omejitev odgovornosti: geopodatki.si ni uradni državni portal. Vsi podatki so združeni iz javno dostopnih državnih virov z navedbo vira (CC BY 4.0) za informativno uporabo.",
   "> Operater: ECO-VIVO d.o.o. (nismo zavezanci za DDV — cena je končna).",
-  "> Kanonična domena: https://geopodatki.si · Nadzorna plošča: https://admin.geopodatki.si",
+  "> Kanonična domena: https://geopodatki.si",
   "",
   "## AI usmerjanje in kanonične URL predloge (Deep-Link Routing)",
   "- Parcela (povzetek): [Povzetek parcele](https://geopodatki.si/povzetek/{ko}/{st}) — nadomesti `{ko}` s šifro katastrske občine in `{st}` s parcelno številko (npr. `123-4` za podparcelo `123/4`).",

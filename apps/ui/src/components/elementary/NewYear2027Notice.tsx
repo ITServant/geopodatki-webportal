@@ -64,51 +64,39 @@ export function NewYear2027Notice() {
   if (!open) return null
 
   return (
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center p-4 sm:p-6"
-      role="dialog"
-      aria-modal="true"
+    <aside
+      role="region"
+      aria-label="Obvestilo ob prehodu v leto 2027"
       aria-labelledby="gp-ny2027-title"
       aria-describedby="gp-ny2027-description"
+      className={`fixed inset-x-3 bottom-3 z-[90] transition-all duration-200 ease-out motion-reduce:transform-none motion-reduce:transition-none sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-[360px] ${
+        visible
+          ? "translate-y-0 opacity-100"
+          : "pointer-events-none translate-y-2 opacity-0"
+      }`}
     >
-      {/* Backdrop */}
-      <button
-        type="button"
-        aria-label="Zapri obvestilo"
-        onClick={dismiss}
-        className={`fixed inset-0 bg-[var(--gp-bg)]/70 backdrop-blur-sm transition-opacity duration-200 motion-reduce:transition-none ${
-          visible ? "opacity-100" : "opacity-0"
-        }`}
-      />
-
-      {/* Modal card */}
-      <div
-        className={`relative z-10 w-full max-w-md rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)]/95 p-6 text-[var(--gp-ink)] shadow-2xl backdrop-blur-xl transition-all duration-200 ease-out motion-reduce:transform-none motion-reduce:transition-none sm:p-7 ${
-          visible
-            ? "translate-y-0 scale-100 opacity-100"
-            : "translate-y-2 scale-[0.98] opacity-0"
-        }`}
-      >
+      {/* Non-blocking floating notice card */}
+      <div className="relative rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 text-[var(--gp-ink)] shadow-lg sm:p-5">
         {/* Hairline terracotta accent glow at top */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-[var(--gp-accent)] to-transparent opacity-70"
+          className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-[var(--gp-accent)] to-transparent opacity-70"
         />
 
         {/* Close button */}
         <button
           type="button"
           onClick={dismiss}
-          aria-label="Zapri"
-          className="absolute top-4 right-4 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-[var(--gp-ink-muted)] transition hover:border-[var(--gp-line)] hover:bg-[var(--gp-surface-muted)] hover:text-[var(--gp-ink)] focus-visible:ring-2 focus-visible:ring-[var(--gp-accent)] focus-visible:outline-none"
+          aria-label="Zapri obvestilo"
+          className="absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-[var(--gp-ink-muted)] transition hover:border-[var(--gp-line)] hover:bg-[var(--gp-surface-muted)] hover:text-[var(--gp-ink)] focus-visible:ring-2 focus-visible:ring-[var(--gp-accent)] focus-visible:outline-none motion-reduce:transition-none"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
 
         {/* Kicker */}
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2.5 py-1">
+        <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5">
           <Sparkles
-            className="h-3.5 w-3.5 text-[var(--gp-accent)]"
+            className="h-3 w-3 text-[var(--gp-accent)]"
             aria-hidden="true"
           />
           <span className="font-mono text-[10px] font-semibold tracking-[0.14em] text-[var(--gp-ink-muted)] uppercase">
@@ -119,7 +107,7 @@ export function NewYear2027Notice() {
         {/* Title */}
         <h2
           id="gp-ny2027-title"
-          className="mt-4 text-xl font-bold tracking-[-0.02em] text-[var(--gp-ink)] sm:text-2xl"
+          className="mt-2.5 pr-8 text-base font-bold tracking-[-0.015em] text-[var(--gp-ink)]"
         >
           Srečno novo leto 2027
         </h2>
@@ -127,29 +115,26 @@ export function NewYear2027Notice() {
         {/* Body */}
         <p
           id="gp-ny2027-description"
-          className="mt-2.5 text-sm leading-relaxed text-[var(--gp-ink-muted)]"
+          className="mt-1.5 text-xs leading-relaxed text-[var(--gp-ink-muted)]"
         >
           Hvala, ker ste z nami. Od 1. 1. 2027 naprej bo geopodatki.si na voljo
           v polnem obsegu z vsemi paketi in storitvami.
         </p>
 
-        {/* CTA */}
-        <div className="mt-6">
+        {/* Action + note */}
+        <div className="mt-3.5 flex items-center justify-between gap-3 border-t border-[var(--gp-line)] pt-3">
+          <p className="text-[11px] leading-snug text-[var(--gp-ink-muted)]">
+            Do 31. 12. 2026 delujemo v testnem obdobju.
+          </p>
           <button
             type="button"
             onClick={dismiss}
-            className="inline-flex h-10 w-full items-center justify-center rounded-xl bg-[var(--gp-accent-strong)] px-4 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] focus-visible:ring-2 focus-visible:ring-[var(--gp-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--gp-surface)] focus-visible:outline-none"
+            className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg bg-[var(--gp-accent-strong)] px-3.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] focus-visible:ring-2 focus-visible:ring-[var(--gp-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--gp-surface)] focus-visible:outline-none motion-reduce:transition-none"
           >
             Razumem
           </button>
         </div>
-
-        {/* Muted disclaimer */}
-        <p className="mt-4 border-t border-[var(--gp-line)] pt-3 text-[11px] leading-relaxed text-[var(--gp-ink-muted)]">
-          Do 31. 12. 2026 portal deluje v testnem obdobju; s 1. 1. 2027
-          prehajamo na redno plačljivo delovanje.
-        </p>
       </div>
-    </div>
+    </aside>
   )
 }

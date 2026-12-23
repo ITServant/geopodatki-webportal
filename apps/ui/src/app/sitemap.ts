@@ -21,6 +21,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }
 
   const baseUrl = getEnvVar("APP_PUBLIC_URL") || "https://geopodatki.si"
+  const staticLastMod = new Date("2026-12-23T00:00:00.000Z")
 
   const rootUrl = new URL("/", baseUrl)
   const zemljevidUrl = new URL("/zemljevid", baseUrl)
@@ -158,6 +159,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
       return {
         url: obcinaUrl.href,
+        lastModified: staticLastMod,
         changeFrequency: "weekly" as const,
         priority: m.isMestna ? 0.8 : 0.6,
       }

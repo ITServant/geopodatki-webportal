@@ -20,6 +20,10 @@ export const metadata: Metadata = {
   title: "Moj račun | geopodatki.si",
   description:
     "Upravljanje nakupov, shranjenih parcel, naročnine Pro, ekipnih sedežev in API ključev na portalu geopodatki.si.",
+  robots: {
+    index: false,
+    follow: false,
+  },
 }
 
 const QUOTA_BY_SKU: Record<string, string> = {

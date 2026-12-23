@@ -5,6 +5,7 @@ export const dynamic = "force-static"
 const LLMS_FULL_TXT = [
   "# geopodatki.si — Celotna tehnična in produktna dokumentacija",
   "",
+  "Vloga portala: Neodvisni agregator nespremenjenih uradnih javnih prostorskih registrov Republike Slovenije (GURS, MNVP eProstor/OPN, DRSV, ARSO, MKGP, ZGS, ZKGJI) z navedbo vira. Portal ni uradni državni organ.",
   "Operater: [ECO-VIVO d.o.o.](https://www.bizi.si/ECO-VIVO-D-O-O/)",
   "Davčni status: Nismo zavezanci za DDV. Cena je končna.",
   "Kanonična domena: [geopodatki.si](https://geopodatki.si)",

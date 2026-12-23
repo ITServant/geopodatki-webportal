@@ -13,7 +13,10 @@ export const metadata: Metadata = {
   title:
     "Vseh 212 slovenskih občin — OPN, predkupna pravica in cene ETN | geopodatki.si",
   description:
-    "Pregled občinskih prostorskih načrtov (OPN/OPPN), odlokov o zakoniti predkupni pravici (ZUreP-3) in tržnih cen nepremičnin (ETN) za vseh 212 občin v Sloveniji.",
+    "Neodvisni agregator nespremenjenih javnih prostorskih registrov (GURS, eProstor/OPN, DRSV, ARSO, MKGP, ZGS, ZKGJI) za vseh 212 občin v Sloveniji.",
+  alternates: {
+    canonical: "https://geopodatki.si/obcine",
+  },
 }
 
 export default async function ObcineIndexPage({

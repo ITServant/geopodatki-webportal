@@ -116,7 +116,11 @@ describe("S69 Phase 0 hotfix: reconcileOrderOnReturn (F1)", () => {
       sessionId: "cs_test_ignored",
     })
 
-    expect(res).toEqual({ paid: false, sku: "bundle_deep_opn" })
+    expect(res).toEqual({
+      paid: false,
+      sku: "bundle_deep_opn",
+      buyerEmail: null,
+    })
     expect(mockQuery).not.toHaveBeenCalledWith(
       expect.stringContaining("UPDATE ops.order_ext"),
       expect.anything()
@@ -158,7 +162,11 @@ describe("S69 Phase 0 hotfix: reconcileOrderOnReturn (F1)", () => {
 
     const res = await reconcileOrderOnReturn(ORDER_A)
 
-    expect(res).toEqual({ paid: false, sku: "bundle_deep_opn" })
+    expect(res).toEqual({
+      paid: false,
+      sku: "bundle_deep_opn",
+      buyerEmail: null,
+    })
     expect(mockQuery).not.toHaveBeenCalledWith(
       expect.stringContaining("UPDATE ops.order_ext"),
       expect.anything()

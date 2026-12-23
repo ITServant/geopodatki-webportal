@@ -33,12 +33,45 @@ export async function generateMetadata({
 
   return {
     title: `${titlePrefix} ${muni.obcinaName} — OPN, predkupna pravica in cene ETN | geopodatki.si`,
-    description: `Občinski prostorski akti OPN/OPPN, zakonita predkupna pravica (${muni.uradniListRef ?? "ZUreP-3"}), katastrske občine in tržne cene ETN za občino ${muni.obcinaName}.`,
+    description: `Prostorski akti OPN/OPPN, zakonita predkupna pravica (${muni.uradniListRef ?? "ZUreP-3"}) in tržni podatki ETN za občino ${muni.obcinaName}. Neodvisni agregator nespremenjenih javnih registrov.`,
     alternates: {
       canonical: `https://geopodatki.si/obcine/${muni.slug}`,
     },
   }
 }
+
+function getRelatedMunicipalities(currentSlug: string) {
+  const total = SLOVENIAN_MUNICIPALITIES_212.length
+  const idx = SLOVENIAN_MUNICIPALITIES_212.findIndex(
+    (m) => m.slug === currentSlug
+  )
+  if (idx === -1 || total <= 1) return []
+
+  const neighbors: (typeof SLOVENIAN_MUNICIPALITIES_212)[number][] = []
+  const offsets = [-3, -2, -1, 1, 2, 3]
+  for (const offset of offsets) {
+    const candidate =
+      SLOVENIAN_MUNICIPALITIES_212[(idx + offset + total) % total]
+    if (
+      candidate &&
+      candidate.slug !== currentSlug &&
+      neighbors.every((n) => n.slug !== candidate.slug)
+    ) {
+      neighbors.push(candidate)
+    }
+  }
+
+  return neighbors
+}
+
+const OFFICIAL_REGISTER_SOURCES = [
+  "https://www.e-prostor.gov.si/",
+  "https://ipi.eprostor.gov.si/jgp/",
+  "https://www.gov.si/drzavni-organi/organi-v-sestavi/direkcija-za-vode/",
+  "https://www.arso.gov.si/",
+  "https://rkg.gov.si/",
+  "https://www.zgs.si/",
+]
 
 export default async function ObcineDetailPage({
   params,
@@ -76,21 +109,86 @@ export default async function ObcineDetailPage({
   }
 
   const titlePrefix = muni.isMestna ? "Mestna občina" : "Občina"
+  const relatedMunicipalities = getRelatedMunicipalities(muni.slug)
+  const canonicalUrl = `https://geopodatki.si/obcine/${muni.slug}`
+
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "Dataset",
-    name: `${titlePrefix} ${muni.obcinaName} — katastrski in prostorski podatki`,
-    description: muni.scopeSummarySl,
-    url: `https://geopodatki.si/obcine/${muni.slug}`,
-    license: "https://creativecommons.org/licenses/by/4.0/",
-    creator: {
-      "@type": "Organization",
-      name: "geopodatki.si (ECO-VIVO d.o.o.)",
-    },
-    spatialCoverage: {
-      "@type": "Place",
-      name: `${titlePrefix} ${muni.obcinaName}, Slovenija`,
-    },
+    "@graph": [
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: "Domov",
+            item: "https://geopodatki.si/",
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: "Občine (212)",
+            item: "https://geopodatki.si/obcine",
+          },
+          {
+            "@type": "ListItem",
+            position: 3,
+            name: `${titlePrefix} ${muni.obcinaName}`,
+            item: canonicalUrl,
+          },
+        ],
+      },
+      {
+        "@type": "AdministrativeArea",
+        name: `${titlePrefix} ${muni.obcinaName}`,
+        identifier: muni.obcinaSifra,
+        url: canonicalUrl,
+        containedInPlace: {
+          "@type": "Country",
+          name: "Slovenija",
+        },
+      },
+      {
+        "@type": "Dataset",
+        name: `${titlePrefix} ${muni.obcinaName} — katastrski in prostorski podatki`,
+        description: `${muni.scopeSummarySl} Neodvisni agregator nespremenjenih javnih prostorskih registrov Republike Slovenije.`,
+        url: canonicalUrl,
+        license: "https://creativecommons.org/licenses/by/4.0/",
+        isBasedOn: OFFICIAL_REGISTER_SOURCES,
+        creator: {
+          "@type": "Organization",
+          name: "geopodatki.si (ECO-VIVO d.o.o.)",
+          url: "https://geopodatki.si",
+        },
+        spatialCoverage: {
+          "@type": "Place",
+          name: `${titlePrefix} ${muni.obcinaName}, Slovenija`,
+        },
+      },
+      {
+        "@type": "FAQPage",
+        mainEntity: [
+          {
+            "@type": "Question",
+            name: `Ali velja zakonita predkupna pravica v občini ${muni.obcinaName}?`,
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: muni.hasDecree
+                ? `Za ${titlePrefix.toLowerCase()} ${muni.obcinaName} je v evidenci zabeležen odlok (${muni.uradniListRef ?? "ZUreP-3"}). Odzivni rok je ${String(muni.responseDays)} dni. Za pravno zavezujoče potrdilo se obrnite na občino.`
+                : `Za ${titlePrefix.toLowerCase()} ${muni.obcinaName} preverite veljavnost predkupne pravice po ZUreP-3. Predvideni zakonski rok je ${String(muni.responseDays)} dni. Podatki so informativni agregat javnih virov.`,
+            },
+          },
+          {
+            "@type": "Question",
+            name: "Iz katerih virov prihajajo podatki na strani?",
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: "geopodatki.si je neodvisni agregator nespremenjenih javnih prostorskih registrov (GURS, MNVP eProstor/OPN, DRSV, ARSO, MKGP, ZGS, ZKGJI) in ni uradni državni portal.",
+            },
+          },
+        ],
+      },
+    ],
   }
 
   return (
@@ -184,6 +282,42 @@ export default async function ObcineDetailPage({
             </p>
           </div>
         </section>
+
+        {relatedMunicipalities.length > 0 && (
+          <section
+            aria-labelledby="related-municipalities-heading"
+            className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6"
+          >
+            <h2
+              id="related-municipalities-heading"
+              className="text-base font-semibold tracking-tight"
+            >
+              Sosednje in povezane občine
+            </h2>
+            <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+              Hiter pregled povezanih občin v evidenci 212 slovenskih občin.
+            </p>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2 md:grid-cols-3">
+              {relatedMunicipalities.map((neighbor) => (
+                <Link
+                  key={neighbor.obcinaSifra}
+                  href={`/obcine/${neighbor.slug}`}
+                  className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3.5 py-2.5 text-sm font-medium transition hover:border-[var(--gp-accent)]"
+                >
+                  {neighbor.isMestna ? "Mestna občina " : ""}
+                  {neighbor.obcinaName}
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+          Vir podatkov: geopodatki.si je neodvisni agregator nespremenjenih
+          uradnih javnih prostorskih registrov Republike Slovenije (GURS, MNVP
+          eProstor/OPN, DRSV, ARSO, MKGP, ZGS, ZKGJI) in ni uradni državni
+          portal.
+        </p>
       </main>
       <MarcomFooter />
     </div>

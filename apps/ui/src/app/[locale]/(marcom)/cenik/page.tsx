@@ -15,6 +15,9 @@ export const metadata: Metadata = {
   title: "Cenik poročil, DXF/GPKG izvozov in poslovnih paketov | geopodatki.si",
   description:
     "Pregled cen za zasebnike (poročila o parceli, hiši ali stanovanju ter CAD/GIS izvozi) in podjetja (paketi Pro, Pro+ in Studio). Cena je končna.",
+  alternates: {
+    canonical: "https://geopodatki.si/cenik",
+  },
 }
 
 export default async function CenikPage({

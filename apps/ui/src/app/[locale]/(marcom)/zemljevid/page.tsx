@@ -14,6 +14,9 @@ export const metadata: Metadata = {
     "Interaktivni katastrski zemljevid Slovenije — parcele, stavbe in namenska raba | geopodatki.si",
   description:
     "Brezplačen vpogled v kataster nepremičnin, urejenost meje, obrise stavb na ortofotu DOF025, namensko rabo prostora (OPN), varovalne pasove in cene ETN po vsej Sloveniji.",
+  alternates: {
+    canonical: "https://geopodatki.si/zemljevid",
+  },
 }
 
 export default async function ZemljevidPage({

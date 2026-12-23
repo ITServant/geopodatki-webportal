@@ -123,7 +123,7 @@ export async function reconcileOrderOnReturn(
     null
   const stripeSessionId =
     row.stripe_session_id?.trim() ||
-    (hasStripeSessionHint ? cleanCallerSessionId : null)
+    (!hasValidOrderId && hasStripeSessionHint ? cleanCallerSessionId : null)
   const stripeSecret = process.env.STRIPE_SECRET_KEY?.trim()
 
   if (!isPaid && row.payment_state === "pending") {

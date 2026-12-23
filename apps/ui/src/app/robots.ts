@@ -29,10 +29,18 @@ const DISALLOW_ROUTES = [
   "/analiza/*",
   "/ponudba/*",
   "/moje/*",
+  "/racun",
+  "/racun/*",
+  "/prijava/*",
   "/api/*",
   "/*/analiza/*",
   "/*/ponudba/*",
   "/*/moje/*",
+  "/*/racun",
+  "/*/racun/*",
+  "/*/prijava/*",
+  "/*?*sku=*",
+  "/*?*order=*",
 ]
 
 export default function robots(): MetadataRoute.Robots {
@@ -48,7 +56,16 @@ export default function robots(): MetadataRoute.Robots {
       disallow: DISALLOW_ROUTES,
     },
     {
-      userAgent: ["GPTBot", "ClaudeBot", "PerplexityBot", "Google-Extended"],
+      userAgent: [
+        "Googlebot",
+        "OAI-SearchBot",
+        "GPTBot",
+        "PerplexityBot",
+        "Claude-SearchBot",
+        "ClaudeBot",
+        "Applebot-Extended",
+        "Google-Extended",
+      ],
       allow: ALLOW_ROUTES,
       disallow: DISALLOW_ROUTES,
     },
