@@ -93,6 +93,16 @@ export async function GET(req: NextRequest) {
               created_at::text AS created_at, request_count, revoked_at
        FROM ops.api_key
        WHERE user_id = $1
+          OR user_id IN (
+            SELECT cm2.user_id
+            FROM ops.company_member cm1
+            JOIN ops.company_member cm2
+              ON cm2.company_id = cm1.company_id
+            WHERE cm1.user_id = $1
+              AND cm1.status = 'active'
+              AND cm2.status = 'active'
+              AND cm2.user_id IS NOT NULL
+          )
        ORDER BY created_at DESC
        LIMIT 50`,
       [userId]

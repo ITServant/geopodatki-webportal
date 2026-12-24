@@ -25,6 +25,15 @@ const CompanyActionSchema = z.union([
     userId: z.string().min(1),
     companyId: z.string().uuid(),
   }),
+  z.object({
+    action: z.literal("company_member.set_role"),
+    memberId: z.string().uuid(),
+    role: z.enum(["admin", "moderator", "member"]),
+  }),
+  z.object({
+    action: z.literal("company_member.revoke"),
+    memberId: z.string().uuid(),
+  }),
 ])
 
 export async function GET(req: NextRequest) {
@@ -226,6 +235,71 @@ export async function POST(req: NextRequest) {
     })
 
     return NextResponse.json({ ok: true, ...cmd })
+  }
+
+  if (body.action === "company_member.set_role") {
+    const res = await sql.query<{ id: string; role: string }>(
+      `UPDATE ops.company_member
+       SET role = $2
+       WHERE id = $1 AND role <> 'owner'
+       RETURNING id, role`,
+      [body.memberId, body.role]
+    )
+    if (res.rows.length === 0) {
+      return NextResponse.json(
+        {
+          error:
+            "Član ni najden ali pa gre za lastnika podjetja (lastništva ni mogoče spremeniti neposredno).",
+        },
+        { status: 409 }
+      )
+    }
+
+    const cmd = await executeModOpsCommand(sql, {
+      commandName: "company.verify",
+      idempotencyKey: `member-role:${body.memberId}:${body.role}:${String(Date.now())}`,
+      actorId,
+      actorRole: "Operator",
+      payload: {
+        action: "company_member.set_role",
+        memberId: body.memberId,
+        role: body.role,
+      },
+    })
+
+    return NextResponse.json({ ok: true, role: body.role, ...cmd })
+  }
+
+  if (body.action === "company_member.revoke") {
+    const res = await sql.query<{ id: string }>(
+      `UPDATE ops.company_member
+       SET status = 'revoked', revoked_at = now()
+       WHERE id = $1 AND role <> 'owner'
+       RETURNING id`,
+      [body.memberId]
+    )
+    if (res.rows.length === 0) {
+      return NextResponse.json(
+        {
+          error:
+            "Član ni najden ali pa gre za lastnika podjetja (lastnika ni mogoče odstraniti).",
+        },
+        { status: 409 }
+      )
+    }
+
+    const cmd = await executeModOpsCommand(sql, {
+      commandName: "company.verify",
+      idempotencyKey: `member-revoke:${body.memberId}:${String(Date.now())}`,
+      actorId,
+      actorRole: "Operator",
+      payload: {
+        action: "company_member.revoke",
+        memberId: body.memberId,
+      },
+    })
+
+    return NextResponse.json({ ok: true, ...cmd, memberStatus: "revoked" })
   }
 
   const normalizedTax = body.taxNumber

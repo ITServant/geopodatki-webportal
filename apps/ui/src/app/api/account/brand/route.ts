@@ -43,7 +43,16 @@ async function resolveBrandTier(
     `SELECT pv.sku
      FROM ops.order_ext o
      JOIN pricing.price_version pv ON pv.id = o.price_version_id
-     WHERE o.user_id = $1
+     WHERE (
+         o.user_id = $1
+         OR o.claimed_user_id = $1
+         OR o.company_id IN (
+           SELECT cm.company_id
+           FROM ops.company_member cm
+           WHERE cm.user_id = $1
+             AND cm.status = 'active'
+         )
+       )
        AND o.payment_state = 'paid'
        AND COALESCE(o.subscription_status, 'active') IN ('active', 'trialing')
        AND pv.sku IN (
@@ -62,6 +71,24 @@ async function resolveBrandTier(
   if (sku.startsWith("b2b_pro_plus")) return "pro_plus"
 
   return "pro"
+}
+
+async function canWriteCompanyBrand(
+  client: DrizzleSessionClient,
+  userId: string
+): Promise<boolean> {
+  const res = await client.query(
+    `SELECT role
+     FROM ops.company_member
+     WHERE user_id = $1 AND status = 'active'
+     ORDER BY (role = 'owner') DESC
+     LIMIT 1`,
+    [userId]
+  )
+  const role = (res.rows[0] as undefined | { role?: string })?.role
+  if (!role) return true
+
+  return ["owner", "admin", "manager"].includes(role)
 }
 
 export async function GET(req: NextRequest) {
@@ -87,6 +114,13 @@ export async function GET(req: NextRequest) {
               logo_s3_key, logo_mime, logo_bytes, updated_at
        FROM ops.partner_brand
        WHERE user_id = $1
+          OR company_id IN (
+            SELECT cm.company_id
+            FROM ops.company_member cm
+            WHERE cm.user_id = $1
+              AND cm.status = 'active'
+          )
+       ORDER BY (user_id = $1) DESC, updated_at DESC
        LIMIT 1`,
       [session.user.id]
     ),
@@ -170,6 +204,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { error: "Podatkovna baza trenutno ni na voljo." },
       { status: 503 }
+    )
+  }
+
+  if (!(await canWriteCompanyBrand(client, session.user.id))) {
+    return NextResponse.json(
+      {
+        error:
+          "Urejanje blagovne podobe je dovoljeno samo lastniku ali skrbniku podjetja.",
+      },
+      { status: 403 }
     )
   }
 
@@ -320,6 +364,16 @@ export async function DELETE(req: NextRequest) {
   const client = getAppClient()
   if (!client) {
     return NextResponse.json({ ok: true })
+  }
+
+  if (!(await canWriteCompanyBrand(client, session.user.id))) {
+    return NextResponse.json(
+      {
+        error:
+          "Brisanje blagovne podobe je dovoljeno samo lastniku ali skrbniku podjetja.",
+      },
+      { status: 403 }
+    )
   }
 
   const existing = await client.query(

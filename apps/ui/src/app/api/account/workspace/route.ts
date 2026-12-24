@@ -107,7 +107,7 @@ export async function GET(req: NextRequest) {
   let companySummary: null | {
     companyId: string
     legalName: string
-    role: "owner" | "admin" | "member"
+    role: "owner" | "admin" | "moderator" | "member"
     seatsLimit: number
     seatsUsed: number
     tier: "free" | "pro" | "pro_plus" | "studio"
@@ -196,6 +196,12 @@ export async function GET(req: NextRequest) {
              LEFT JOIN ops.accounting_outbox ao ON ao.order_id = o.order_id
              WHERE o.user_id = $1
                 OR o.claimed_user_id = $1
+                OR o.company_id IN (
+                  SELECT cm.company_id
+                  FROM ops.company_member cm
+                  WHERE cm.user_id = $1
+                    AND cm.status = 'active'
+                )
              ORDER BY o.created_at DESC
              LIMIT 25`,
             [userId]
@@ -224,6 +230,13 @@ export async function GET(req: NextRequest) {
                       logo_s3_key, updated_at
                FROM ops.partner_brand
                WHERE user_id = $1
+                  OR company_id IN (
+                    SELECT cm.company_id
+                    FROM ops.company_member cm
+                    WHERE cm.user_id = $1
+                      AND cm.status = 'active'
+                  )
+               ORDER BY (user_id = $1) DESC, updated_at DESC
                LIMIT 1`,
             [userId]
           ),
@@ -409,7 +422,7 @@ export async function GET(req: NextRequest) {
           | {
               id: string
               company_id: string
-              role: "owner" | "admin" | "member"
+              role: "owner" | "admin" | "moderator" | "member"
               legal_name: string
             }
         const companySubRow = companySubRes.rows[0] as

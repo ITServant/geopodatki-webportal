@@ -62,7 +62,16 @@ async function loadPartnerBrand(
       `SELECT pv.sku
        FROM ops.order_ext o
        JOIN pricing.price_version pv ON pv.id = o.price_version_id
-       WHERE o.user_id = $1
+       WHERE (
+           o.user_id = $1
+           OR o.claimed_user_id = $1
+           OR o.company_id IN (
+             SELECT cm.company_id
+             FROM ops.company_member cm
+             WHERE cm.user_id = $1
+               AND cm.status = 'active'
+           )
+         )
          AND o.payment_state = 'paid'
          AND COALESCE(o.subscription_status, 'active') IN ('active', 'trialing')
          AND pv.sku IN (
@@ -80,6 +89,13 @@ async function loadPartnerBrand(
       `SELECT mode, display_name, subtitle, footer_contact, accent_hex, logo_s3_key, updated_at
        FROM ops.partner_brand
        WHERE user_id = $1
+          OR company_id IN (
+            SELECT cm.company_id
+            FROM ops.company_member cm
+            WHERE cm.user_id = $1
+              AND cm.status = 'active'
+          )
+       ORDER BY (user_id = $1) DESC, updated_at DESC
        LIMIT 1`,
       [userId]
     )

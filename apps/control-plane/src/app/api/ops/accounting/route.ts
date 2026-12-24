@@ -3,6 +3,7 @@ import {
   runNightlySequenceReconciliation,
   type AccountingSqlExecutor,
 } from "@itservant/mod-accounting-minimax"
+import { executeModOpsCommand } from "@itservant/mod-ops"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
@@ -19,6 +20,11 @@ const AccountingActionSchema = z.discriminatedUnion("action", [
     action: z.literal("set_eor"),
     outboxId: z.string().uuid(),
     eorCode: z.string().trim().min(4).max(128),
+  }),
+  z.object({
+    action: z.literal("dismiss"),
+    outboxId: z.string().uuid(),
+    note: z.string().trim().min(3).max(500),
   }),
 ])
 
@@ -105,12 +111,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!verifySameOrigin(req)) {
-    return NextResponse.json(
-      { error: "Cross-origin forbidden" },
-      { status: 403 }
-    )
-  }
+  const csrfErr = verifySameOrigin(req)
+  if (csrfErr) return csrfErr
 
   const auth = await authorizeControlPlaneOperator(req.headers)
   if (!auth.authorized) {
@@ -150,6 +152,43 @@ export async function POST(req: NextRequest) {
     )
 
     return NextResponse.json({ ok: true, status: "pending" })
+  }
+
+  if (parsed.data.action === "dismiss") {
+    const updated = await sql.query(
+      `UPDATE ops.accounting_outbox
+       SET status = 'dismissed',
+           last_error = $2,
+           last_attempt_at = now()
+       WHERE id = $1
+         AND status NOT IN ('synced', 'awaiting_eor')
+       RETURNING id`,
+      [parsed.data.outboxId, `Dismissed by operator: ${parsed.data.note}`]
+    )
+
+    if (updated.rows.length === 0) {
+      return NextResponse.json(
+        {
+          error:
+            "Outbox row not found or cannot be dismissed (synced/awaiting_eor rows are protected).",
+        },
+        { status: 409 }
+      )
+    }
+
+    const actorId = auth.actor ?? "operator"
+    await executeModOpsCommand(sql, {
+      commandName: "accounting.dismiss",
+      idempotencyKey: `accounting-dismiss:${parsed.data.outboxId}:${String(Date.now())}`,
+      actorId,
+      actorRole: "Operator",
+      payload: {
+        outboxId: parsed.data.outboxId,
+        note: parsed.data.note,
+      },
+    })
+
+    return NextResponse.json({ ok: true, status: "dismissed" })
   }
 
   await sql.query(

@@ -58,6 +58,26 @@ export async function PATCH(req: NextRequest) {
     )
   }
 
+  const membershipRes = await client.query(
+    `SELECT role
+     FROM ops.company_member
+     WHERE user_id = $1 AND status = 'active'
+     ORDER BY (role = 'owner') DESC
+     LIMIT 1`,
+    [session.user.id]
+  )
+  const memberRole = (membershipRes.rows[0] as undefined | { role?: string })
+    ?.role
+  if (memberRole && memberRole !== "owner") {
+    return NextResponse.json(
+      {
+        error:
+          "Sprememba plačnika naročnine je dovoljena samo lastniku podjetja.",
+      },
+      { status: 403 }
+    )
+  }
+
   if (parsed.data.billingCompanyId) {
     const owned = await client.query(
       `SELECT 1 FROM ops.user_company WHERE user_id = $1 AND company_id = $2 LIMIT 1`,

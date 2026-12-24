@@ -29,12 +29,28 @@ const B2B_SUBSCRIPTION_SKUS = [
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+type CompanyMemberRole = "owner" | "admin" | "moderator" | "member"
+
+const ASSIGNABLE_ROLES = new Set<CompanyMemberRole>([
+  "admin",
+  "moderator",
+  "member",
+])
+
 interface MembershipRow {
   id: string
   company_id: string
   user_id?: string | null
   legal_name?: string
-  role: "owner" | "manager" | "member"
+  role: CompanyMemberRole | "manager"
+}
+
+function normalizeRole(role: string): CompanyMemberRole {
+  if (role === "owner") return "owner"
+  if (role === "admin" || role === "manager") return "admin"
+  if (role === "moderator") return "moderator"
+
+  return "member"
 }
 
 async function loadClient() {
@@ -191,10 +207,17 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     )
   }
-  const role =
-    payload?.role === "manager" || payload?.role === "member"
-      ? payload.role
+  const requestedRole =
+    typeof payload?.role === "string"
+      ? payload.role === "manager"
+        ? "admin"
+        : payload.role
       : "member"
+  const role: CompanyMemberRole = ASSIGNABLE_ROLES.has(
+    requestedRole as CompanyMemberRole
+  )
+    ? (requestedRole as CompanyMemberRole)
+    : "member"
   const client = await loadClient()
   if (!client) {
     return NextResponse.json({ error: "Baza ni dosegljiva." }, { status: 503 })
@@ -212,7 +235,8 @@ export async function POST(req: NextRequest) {
           [companyId, session.user!.id]
         )
         const caller = callerRes.rows[0]
-        if (!caller || (caller.role !== "owner" && caller.role !== "manager")) {
+        const callerRole = caller ? normalizeRole(caller.role) : null
+        if (!caller || (callerRole !== "owner" && callerRole !== "admin")) {
           return { error: "FORBIDDEN" }
         }
 
@@ -376,7 +400,8 @@ export async function DELETE(req: NextRequest) {
           [companyId, session.user!.id]
         )
         const caller = callerRes.rows[0]
-        if (!caller || (caller.role !== "owner" && caller.role !== "manager")) {
+        const callerRole = caller ? normalizeRole(caller.role) : null
+        if (!caller || (callerRole !== "owner" && callerRole !== "admin")) {
           return { error: "FORBIDDEN" }
         }
 
@@ -390,6 +415,9 @@ export async function DELETE(req: NextRequest) {
         const target = targetRes.rows[0]
         if (!target) return { error: "NOT_FOUND" }
         if (target.role === "owner") return { error: "OWNER" }
+        if (callerRole === "admin" && normalizeRole(target.role) === "admin") {
+          return { error: "FORBIDDEN" }
+        }
 
         await tx.query(
           `UPDATE ops.company_member
@@ -506,7 +534,7 @@ export async function PATCH(req: NextRequest) {
           // Demote old owner first so single active owner partial unique index is preserved
           await tx.query(
             `UPDATE ops.company_member
-             SET role = 'manager'
+             SET role = 'admin'
              WHERE id = $1`,
             [caller.id]
           )
@@ -564,13 +592,22 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
+  const rawNextRole =
+    typeof payload?.role === "string"
+      ? payload.role === "manager"
+        ? "admin"
+        : payload.role
+      : null
   const nextRole =
-    payload?.role === "manager" || payload?.role === "member"
-      ? payload.role
+    rawNextRole && ASSIGNABLE_ROLES.has(rawNextRole as CompanyMemberRole)
+      ? (rawNextRole as CompanyMemberRole)
       : null
   if (!nextRole) {
     return NextResponse.json(
-      { error: "Dovoljeni vlogi sta 'manager' (Skrbnik) in 'member' (Član)." },
+      {
+        error:
+          "Dovoljene vloge so 'admin' (Skrbnik), 'moderator' (Moderator) in 'member' (Član).",
+      },
       { status: 400 }
     )
   }
@@ -587,7 +624,8 @@ export async function PATCH(req: NextRequest) {
           [companyId, session.user!.id]
         )
         const caller = callerRes.rows[0]
-        if (!caller || (caller.role !== "owner" && caller.role !== "manager")) {
+        const callerRole = caller ? normalizeRole(caller.role) : null
+        if (!caller || (callerRole !== "owner" && callerRole !== "admin")) {
           return { error: "FORBIDDEN" }
         }
 
@@ -601,6 +639,12 @@ export async function PATCH(req: NextRequest) {
         const target = targetRes.rows[0]
         if (!target) return { error: "NOT_FOUND" }
         if (target.role === "owner") return { error: "OWNER" }
+        if (
+          callerRole === "admin" &&
+          (normalizeRole(target.role) === "admin" || nextRole === "admin")
+        ) {
+          return { error: "FORBIDDEN" }
+        }
 
         await tx.query(
           `UPDATE ops.company_member

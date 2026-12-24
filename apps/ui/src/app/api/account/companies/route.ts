@@ -244,6 +244,41 @@ export async function DELETE(req: NextRequest) {
     )
   }
 
+  const countRes = await client.query(
+    `SELECT COUNT(*)::int AS cnt FROM ops.user_company WHERE user_id = $1`,
+    [session.user.id]
+  )
+  const totalCount = Number(
+    (countRes.rows[0] as undefined | { cnt?: number })?.cnt ?? 0
+  )
+  if (totalCount <= 1) {
+    return NextResponse.json(
+      {
+        error:
+          "Zadnjega shranjenega podjetja ni mogoče izbrisati. Pred brisanjem dodajte drugo podjetje.",
+      },
+      { status: 409 }
+    )
+  }
+
+  const activeSubRes = await client.query(
+    `SELECT 1
+     FROM ops.subscription
+     WHERE billing_company_id = $1
+       AND status IN ('active', 'trialing', 'past_due')
+     LIMIT 1`,
+    [companyId]
+  )
+  if (activeSubRes.rows.length > 0) {
+    return NextResponse.json(
+      {
+        error:
+          "Podjetja ni mogoče izbrisati, ker je nastavljeno kot plačnik aktivne naročnine. Najprej spremenite plačnika naročnine.",
+      },
+      { status: 409 }
+    )
+  }
+
   await client.query(
     `DELETE FROM ops.user_company WHERE user_id = $1 AND company_id = $2`,
     [session.user.id, companyId]

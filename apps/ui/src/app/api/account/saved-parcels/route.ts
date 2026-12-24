@@ -73,6 +73,12 @@ export async function GET(req: NextRequest) {
              created_at, updated_at
       FROM ops.saved_parcel
       WHERE user_id = ${userId}
+         OR company_id IN (
+           SELECT cm.company_id
+           FROM ops.company_member cm
+           WHERE cm.user_id = ${userId}
+             AND cm.status = 'active'
+         )
       ORDER BY updated_at DESC
       LIMIT 200
     `)

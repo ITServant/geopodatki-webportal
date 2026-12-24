@@ -38,6 +38,23 @@ export async function POST(req: NextRequest) {
     )
   }
 
+  const membershipRes = await client.query(
+    `SELECT role
+     FROM ops.company_member
+     WHERE user_id = $1 AND status = 'active'
+     ORDER BY (role = 'owner') DESC
+     LIMIT 1`,
+    [session.user.id]
+  )
+  const memberRole = (membershipRes.rows[0] as undefined | { role?: string })
+    ?.role
+  if (memberRole && memberRole !== "owner") {
+    return NextResponse.json(
+      { error: "Preklic naročnine je dovoljen samo lastniku podjetja." },
+      { status: 403 }
+    )
+  }
+
   const subRes = await client.query(
     `SELECT order_id, stripe_subscription_id
      FROM ops.order_ext

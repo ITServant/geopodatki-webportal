@@ -17,6 +17,7 @@ export const COMMAND_SET_V1 = [
   "cadastre.regime.set_status",
   "promo_code.create",
   "promo_code.toggle",
+  "accounting.dismiss",
 ] as const
 
 export type ModOpsCommandName = (typeof COMMAND_SET_V1)[number]
