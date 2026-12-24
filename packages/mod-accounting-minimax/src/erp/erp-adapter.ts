@@ -92,6 +92,8 @@ export interface ErpIssuedDocument {
   issuedAt: string
   minimaxOrgId?: string | null
   documentStage?: "draft" | "issued" | "sandbox"
+  /** Exact env/config reason when mode === "sandbox_noop". */
+  sandboxReason?: string | null
   routing?: {
     tier: ErpRoutingTier
     customerCode: string
@@ -200,6 +202,30 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
     const buyerName = input.buyer?.legalName?.trim() || "Končni kupec"
 
     if (sandbox) {
+      const reasons: string[] = []
+      if (!this.config.enabled) {
+        reasons.push("MINIMAX_ENABLED!==true")
+      }
+      if (this.env.MINIMAX_SANDBOX_MODE === "true") {
+        reasons.push("MINIMAX_SANDBOX_MODE===true")
+      }
+      if (!this.config.clientId) {
+        reasons.push("MINIMAX_CLIENT_ID missing")
+      }
+      if (!canCreateDraft) {
+        if (!this.config.orgId) {
+          reasons.push("MINIMAX_ORG_ID missing")
+        }
+        if (
+          input.isTestMode === true &&
+          !this.config.draftOnly &&
+          this.config.minimaxEnv !== "test"
+        ) {
+          reasons.push("MINIMAX_DRAFT_ONLY!==true and MINIMAX_ENV!==test")
+        }
+      }
+      const sandboxReason =
+        reasons.length > 0 ? reasons.join(", ") : "sandbox_guard"
       const invoiceNumber = sandboxReference(
         series,
         input.externalRef,
@@ -208,7 +234,12 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
       this.log(
         "info",
         "ERP dry-run: deterministic non-fiscalized invoice reference (no provider call)",
-        { providerId: this.providerId, mode: "sandbox_noop", invoiceNumber }
+        {
+          providerId: this.providerId,
+          mode: "sandbox_noop",
+          invoiceNumber,
+          sandboxReason,
+        }
       )
       const payload = this.renderer.render({
         invoiceNumber,
@@ -237,6 +268,7 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
         pdfBase64: null,
         issuedAt: payload.issuedAt,
         documentStage: "sandbox",
+        sandboxReason,
         routing: { tier: plan.tier, customerCode: plan.customerCode },
       }
     }

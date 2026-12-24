@@ -6,15 +6,62 @@ import { useSyncExternalStore } from "react"
 type Theme = "light" | "dark"
 
 const THEME_EVENT = "gp-theme-change"
+const THEME_KEY = "gp-theme"
+
+function readPersistedTheme(): Theme {
+  try {
+    const stored = localStorage.getItem(THEME_KEY)
+    if (stored === "dark" || stored === "light") return stored
+  } catch {
+    // ignore storage errors in private browsing
+  }
+  try {
+    const match = document.cookie.match(
+      /(?:^|;\s*)gp-theme=(dark|light)(?:;|$)/
+    )
+    if (match?.[1] === "dark" || match?.[1] === "light") return match[1]
+  } catch {
+    // ignore cookie errors
+  }
+
+  return document.documentElement.dataset.theme === "dark" ? "dark" : "light"
+}
+
+function writePersistedTheme(next: Theme): void {
+  document.documentElement.dataset.theme = next
+  try {
+    localStorage.setItem(THEME_KEY, next)
+  } catch {
+    // ignore storage errors in private browsing
+  }
+  try {
+    document.cookie = `${THEME_KEY}=${next}; path=/; max-age=31536000; SameSite=Lax`
+  } catch {
+    // ignore cookie errors
+  }
+}
 
 function subscribe(callback: () => void): () => void {
+  const onSync = () => {
+    const resolved = readPersistedTheme()
+    if (document.documentElement.dataset.theme !== resolved) {
+      document.documentElement.dataset.theme = resolved
+    }
+    callback()
+  }
   window.addEventListener(THEME_EVENT, callback)
+  window.addEventListener("storage", onSync)
+  window.addEventListener("pageshow", onSync)
 
-  return () => window.removeEventListener(THEME_EVENT, callback)
+  return () => {
+    window.removeEventListener(THEME_EVENT, callback)
+    window.removeEventListener("storage", onSync)
+    window.removeEventListener("pageshow", onSync)
+  }
 }
 
 function getSnapshot(): Theme {
-  return document.documentElement.dataset.theme === "dark" ? "dark" : "light"
+  return readPersistedTheme()
 }
 
 function getServerSnapshot(): Theme {
@@ -26,12 +73,7 @@ export function ThemeToggle() {
 
   function toggleTheme() {
     const next: Theme = theme === "dark" ? "light" : "dark"
-    document.documentElement.dataset.theme = next
-    try {
-      localStorage.setItem("gp-theme", next)
-    } catch {
-      // ignore storage errors in private browsing
-    }
+    writePersistedTheme(next)
     window.dispatchEvent(new Event(THEME_EVENT))
   }
 

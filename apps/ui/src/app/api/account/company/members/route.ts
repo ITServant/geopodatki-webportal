@@ -1,7 +1,11 @@
+import { createHash, randomBytes } from "node:crypto"
+
 import {
+  enqueueEmailJob,
   ENTITLEMENT_MATRIX,
   runInPaymentTransaction,
   type EntitlementTier,
+  type MinimalPgQueryClient,
   type PaymentPoolLike,
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
@@ -212,9 +216,11 @@ export async function POST(req: NextRequest) {
           return { error: "FORBIDDEN" }
         }
 
-        await tx.query(`SELECT id FROM ops.company WHERE id = $1 FOR UPDATE`, [
-          companyId,
-        ])
+        const companyRes = await tx.query<{ id: string; legal_name: string }>(
+          `SELECT id, legal_name FROM ops.company WHERE id = $1 FOR UPDATE`,
+          [companyId]
+        )
+        const companyName = companyRes.rows[0]?.legal_name?.trim() || "Podjetje"
         const tier = await resolveCompanyTier(tx, companyId)
         const seatsLimit = tier ? ENTITLEMENT_MATRIX[tier].seats : 1
         const countRes = await tx.query<{ n: number }>(
@@ -228,19 +234,26 @@ export async function POST(req: NextRequest) {
           return { error: "SEAT_LIMIT", seatsLimit }
         }
 
+        const rawInviteToken = randomBytes(24).toString("hex")
+        const inviteTokenHash = createHash("sha256")
+          .update(rawInviteToken)
+          .digest("hex")
+
         await tx.query(
           `INSERT INTO ops.company_member (
              company_id, user_id, invited_email, role, status,
              invited_by, invited_at, invite_token_hash
            )
-           SELECT $1, NULL, $2, $3, 'invited', $4, now(), NULL::text
+           SELECT $1, NULL, $2, $3, 'invited', $4, now(), $5
            ON CONFLICT (company_id, invited_email) DO UPDATE
              SET status = 'invited',
                  role = EXCLUDED.role,
                  invited_by = EXCLUDED.invited_by,
+                 invited_at = now(),
+                 invite_token_hash = EXCLUDED.invite_token_hash,
                  revoked_at = NULL,
                  accepted_at = NULL`,
-          [companyId, email, role, session.user!.id]
+          [companyId, email, role, session.user!.id, inviteTokenHash]
         )
         await tx.query(
           `INSERT INTO ops.company_audit_log (
@@ -254,7 +267,14 @@ export async function POST(req: NextRequest) {
           ]
         )
 
-        return { error: null, seatsLimit, seatsUsed: seatsUsed + 1 }
+        return {
+          error: null,
+          seatsLimit,
+          seatsUsed: seatsUsed + 1,
+          companyName,
+          rawInviteToken,
+          inviteTokenHash,
+        }
       }
     )
 
@@ -273,7 +293,38 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    return NextResponse.json({ ok: true })
+    const baseUrl = (
+      process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+    ).replace(/\/$/, "")
+    const inviteUrl = `${baseUrl}/racun?invite=${encodeURIComponent(result.rawInviteToken ?? "")}`
+    const invitedBySl =
+      session.user.name?.trim() || session.user.email?.trim() || "Član ekipe"
+    const emailEnqueued = await enqueueEmailJob(
+      client as unknown as MinimalPgQueryClient,
+      {
+        to: email,
+        replyTo: "podpora@geopodatki.si",
+        templatePayload: {
+          template: "team_invite",
+          companyName: result.companyName ?? "Podjetje",
+          invitedBySl,
+          inviteUrl,
+        },
+      },
+      `team-invite:${companyId}:${email}:${(result.inviteTokenHash ?? "").slice(0, 12)}`
+    )
+    if (!emailEnqueued) {
+      return NextResponse.json(
+        {
+          error:
+            "Član je zabeležen v ekipi, vendar e-poštnega povabila ni bilo mogoče poslati. Preverite naslov ali poskusite znova.",
+          emailSent: false,
+        },
+        { status: 502 }
+      )
+    }
+
+    return NextResponse.json({ ok: true, emailSent: true })
   } catch {
     return NextResponse.json(
       { error: "Povabilo ni bilo mogoče obdelati. Poskusite znova." },

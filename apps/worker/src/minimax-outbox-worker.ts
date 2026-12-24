@@ -269,14 +269,22 @@ export async function processMinimaxAccountingOutbox(input: {
       }
 
       if (issued.mode === "sandbox_noop") {
+        const reason =
+          issued.sandboxReason?.trim() ||
+          (!minimaxEnabled
+            ? "MINIMAX_ENABLED!==true"
+            : !orgId
+              ? "MINIMAX_ORG_ID missing"
+              : "sandbox_guard")
+        const errorText = `sandbox_noop (${reason}): Minimax ni omogočen; račun ni bil poslan.`
         await input.sql(
           `UPDATE ops.accounting_outbox
            SET status = 'pending',
                document_stage = 'sandbox',
                last_attempt_at = now(),
-               last_error = 'sandbox_noop: Minimax ni omogočen; račun ni bil poslan.'
+               last_error = $2
            WHERE id = $1`,
-          [row.id]
+          [row.id, errorText]
         )
         input.logger?.warn(
           "Minimax outbox skipped sandbox_noop (never marked synced)",
@@ -284,6 +292,10 @@ export async function processMinimaxAccountingOutbox(input: {
             outboxId: row.id,
             orderId: row.order_id,
             attempt: row.attempts + 1,
+            sandboxReason: reason,
+            minimaxEnabled,
+            draftOnly,
+            hasOrgId: Boolean(orgId),
           }
         )
         continue

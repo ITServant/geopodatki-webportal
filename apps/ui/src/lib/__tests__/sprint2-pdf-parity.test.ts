@@ -164,7 +164,7 @@ describe("Sprint 2 PDF v4 parity, cache version, and MAP_OVERLAY_STYLES", () => 
       })
     )
     const flatText = JSON.stringify(sections)
-    expect(flatText).toContain("B · rok 31. 12. 2030")
+    expect(flatText).toContain("Razred B — rok 31. 12. 2030")
     expect(flatText).toContain("5.200 € – 10.500 €")
     expect(flatText).toContain("zmerno (5,0/10)")
   })

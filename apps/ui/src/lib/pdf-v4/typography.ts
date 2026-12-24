@@ -8,8 +8,10 @@ export function stripLatexMathTokens(raw: string): string {
   return raw
     .replaceAll(/\$\s*([^$]*?)\s*\$/g, (_m, inner: string) => {
       const cleaned = inner
+        .replaceAll(/\\(?:mathfrak|mathrm|text)\{([^}]*)\}/g, " $1")
         .replaceAll(/;+\s*$/g, "")
         .replaceAll(/\s*=\s*/g, " = ")
+        .replaceAll(/\s+/g, " ")
         .trim()
 
       return cleaned
@@ -17,9 +19,11 @@ export function stripLatexMathTokens(raw: string): string {
     .replaceAll("$", "")
     .replaceAll(/\^\{2\}|\^2/g, "²")
     .replaceAll(/\^\{3\}|\^3/g, "³")
-    .replaceAll(/\\text\{([^}]*)\}/g, "$1")
+    .replaceAll(/\\(?:mathfrak|mathrm|text)\{([^}]*)\}/g, " $1")
     .replaceAll("\\", "")
     .replaceAll("~", " ")
+    .replaceAll(/\s+/g, " ")
+    .trim()
 }
 
 /**
@@ -34,7 +38,8 @@ export function sanitizePdfV4Text(raw: string | null | undefined): string {
     .replaceAll(/(\d)\s*Ø\s*(\d)/g, "$1 – $2")
     .replaceAll(/\bØ\b/g, "–")
     .replaceAll(/(\d[\d.]*\s*€)\s*[-–—]\s*(\d)/g, "$1 – $2")
-    .replaceAll(/\b([A-E])\s*·\s*rok\b/g, "$1 · rok")
+    .replaceAll(/\b([A-D])rok\s+(\d)/gi, "Razred $1 — rok $2")
+    .replaceAll(/\b([A-D])\s*·\s*rok\b/gi, "Razred $1 — rok")
     .split("")
     .filter((ch) => {
       const code = ch.codePointAt(0) ?? 0

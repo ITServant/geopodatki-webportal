@@ -78,6 +78,7 @@ export interface PartnerBrandPdfConfig {
   accentHex?: string | null
   logoBytes?: Uint8Array | null
   logoMime?: string | null
+  updatedAt?: string | null
 }
 
 type OpnParamValue = string | number | null

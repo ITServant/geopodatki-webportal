@@ -224,7 +224,23 @@ export async function renderReportPdfV4(
 
   const ink = GP_PDF_PALETTE.ink
   const muted = GP_PDF_PALETTE.muted
-  const accent = GP_PDF_PALETTE.accent
+  const activeBrandHex =
+    input.branding &&
+    input.branding.mode !== "standard" &&
+    input.branding.companyName?.trim() &&
+    typeof input.branding.accentHex === "string"
+      ? input.branding.accentHex.trim()
+      : null
+  const hexMatch = activeBrandHex
+    ? /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/.exec(activeBrandHex)
+    : null
+  const accent = hexMatch
+    ? rgb(
+        Number.parseInt(hexMatch[1]!, 16) / 255,
+        Number.parseInt(hexMatch[2]!, 16) / 255,
+        Number.parseInt(hexMatch[3]!, 16) / 255
+      )
+    : GP_PDF_PALETTE.accent
   const border = GP_PDF_PALETTE.stoneBorder
   const warmBg = GP_PDF_PALETTE.warmBg
   const alertBg = GP_PDF_PALETTE.accentSoft
@@ -1642,7 +1658,7 @@ export async function renderReportPdfV4(
   const totalBodyPages = Math.max(0, totalPages - frontMatterCount)
   assertDigitsPreEncoded(regular, bold)
   const legalAttribution = activeBranding
-    ? `Podatkovna podlaga: geopodatki.si (CC BY 4.0)${activeBranding.contactLine ? ` · ${activeBranding.contactLine}` : ""}`
+    ? `${brandHeaderName}${activeBranding.contactLine ? ` · ${activeBranding.contactLine}` : ""} · Podatkovna podlaga: geopodatki.si (CC BY 4.0)`
     : "Podatkovna podlaga: GURS / MNVP / DRSV / ZVKD (CC BY 4.0)"
 
   for (let idx = 0; idx < totalPages; idx++) {

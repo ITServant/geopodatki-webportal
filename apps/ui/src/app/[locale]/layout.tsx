@@ -110,8 +110,7 @@ export default async function RootLayout({
 
   const csrConfig = buildCsrConfig()
 
-  const themeInitScript =
-    '(function(){try{var t=localStorage.getItem("gp-theme");if(t==="dark"||t==="light"){document.documentElement.dataset.theme=t;}else{document.documentElement.dataset.theme="light";}}catch(e){document.documentElement.dataset.theme="light";}})();'
+  const themeInitScript = String.raw`(function(){try{var t=localStorage.getItem("gp-theme");if(t!=="dark"&&t!=="light"){var m=document.cookie.match(/(?:^|;\s*)gp-theme=(dark|light)(?:;|$)/);t=m?m[1]:"light";}document.documentElement.dataset.theme=t;localStorage.setItem("gp-theme",t);document.cookie="gp-theme="+t+"; path=/; max-age=31536000; SameSite=Lax";}catch(e){try{var mc=document.cookie.match(/(?:^|;\s*)gp-theme=(dark|light)(?:;|$)/);document.documentElement.dataset.theme=mc?mc[1]:"light";}catch(_){document.documentElement.dataset.theme="light";}}})();`
 
   return (
     <html lang={locale} suppressHydrationWarning>

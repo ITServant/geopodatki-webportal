@@ -87,6 +87,8 @@ export interface PdfWhiteLabelBranding {
   logoUrl?: string | null
   logoBytes?: Uint8Array | null
   contactLine?: string | null
+  accentHex?: string | null
+  updatedAt?: string | null
 }
 
 export interface PdfBuildingItem {

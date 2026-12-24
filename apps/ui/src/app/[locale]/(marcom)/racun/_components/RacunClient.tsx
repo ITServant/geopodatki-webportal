@@ -839,13 +839,20 @@ export function RacunClient({
           role: inviteRole,
         }),
       })
-      const data = (await res.json()) as { ok?: boolean; error?: string }
-      if (res.ok && data.ok) {
+      const data = (await res.json()) as {
+        ok?: boolean
+        emailSent?: boolean
+        error?: string
+      }
+      if (res.ok && data.ok && data.emailSent === true) {
         setTeamMessage("Povabilo je poslano.")
         setInviteEmail("")
         await loadWorkspace()
       } else {
-        setTeamMessage(data.error ?? "Povabilo ni uspelo.")
+        setTeamMessage(
+          data.error ??
+            "Povabila ni bilo mogoče poslati po e-pošti. Poskusite znova."
+        )
       }
     } catch {
       setTeamMessage("Omrežna napaka pri pošiljanju povabila.")
@@ -1288,9 +1295,9 @@ export function RacunClient({
               </div>
             </div>
 
-            <div className="grid items-start gap-6 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
               {/* 1. Naročnina in obračun */}
-              <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+              <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm lg:sticky lg:top-24 lg:self-start">
                 <div className="flex items-center gap-2">
                   <Users
                     className="h-5 w-5 text-[var(--gp-accent)]"
@@ -1642,7 +1649,7 @@ export function RacunClient({
                     .
                   </div>
                 ) : (
-                  <ul className="mt-4 max-h-[520px] list-none space-y-3 overflow-y-auto pr-1 pl-0">
+                  <ul className="gp-thin-scroll mt-4 max-h-[520px] list-none space-y-3 overflow-y-auto pr-2 pl-0">
                     {orders.map((order) => {
                       const isAbandoned = isAbandonedPendingCardOrder(order)
                       const isUnpaid =
@@ -1666,8 +1673,8 @@ export function RacunClient({
                         >
                           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
                             <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p className="font-semibold">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <p className="font-semibold whitespace-nowrap">
                                   {order.invoiceNumber
                                     ? `Račun ${order.invoiceNumber}`
                                     : isUnpaidSepa
@@ -1676,34 +1683,34 @@ export function RacunClient({
                                 </p>
                                 {order.amountEur !== null &&
                                 order.amountEur !== undefined ? (
-                                  <span className="gp-num font-mono text-xs font-semibold text-[var(--gp-ink)]">
+                                  <span className="gp-num shrink-0 font-mono text-xs font-semibold whitespace-nowrap text-[var(--gp-ink)]">
                                     {formatEur(order.amountEur)}
                                   </span>
                                 ) : null}
                                 {order.paymentState === "paid" ? (
                                   <span
                                     title="Podatki na izdanem računu so nespremenljivi zaradi davčne skladnosti."
-                                    className="inline-flex items-center gap-1 rounded-full bg-[var(--gp-status-ok)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--gp-status-ok)]"
+                                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--gp-status-ok)]/15 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-[var(--gp-status-ok)]"
                                   >
                                     <FileCheck
-                                      className="h-3 w-3"
+                                      className="h-3 w-3 shrink-0"
                                       aria-hidden="true"
                                     />
                                     Račun izdan
                                   </span>
                                 ) : null}
                                 {isUnpaidSepa ? (
-                                  <span className="rounded-full bg-[var(--gp-status-warn)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--gp-status-warn)]">
+                                  <span className="shrink-0 rounded-full bg-[var(--gp-status-warn)]/15 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-[var(--gp-status-warn)]">
                                     Čaka na plačilo
                                   </span>
                                 ) : null}
                                 {isAbandoned ? (
-                                  <span className="rounded-full bg-[var(--gp-surface-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--gp-ink-muted)]">
+                                  <span className="shrink-0 rounded-full bg-[var(--gp-surface-muted)] px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-[var(--gp-ink-muted)]">
                                     Nedokončano plačilo
                                   </span>
                                 ) : null}
                                 {order.isTestMode ? (
-                                  <span className="rounded-full bg-[var(--gp-status-warn)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--gp-status-warn)]">
+                                  <span className="shrink-0 rounded-full bg-[var(--gp-status-warn)]/15 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-[var(--gp-status-warn)]">
                                     TEST
                                   </span>
                                 ) : null}
@@ -1975,363 +1982,419 @@ export function RacunClient({
                   </ul>
                 )}
               </section>
+            </div>
 
-              {/* 2b. Shranjena podjetja (3-nivojsko fakturiranje) */}
-              <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
-                <div className="flex items-center gap-2">
-                  <Building2
-                    className="h-5 w-5 text-[var(--gp-accent)]"
-                    aria-hidden="true"
-                  />
-                  <h2 className="text-lg font-bold">Moja shranjena podjetja</h2>
-                </div>
-                <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                  Shranite podatke podjetij za hiter B2B nakup ali nastavite
-                  plačnika za prihodnje naročniške račune.
-                </p>
-
-                {savedCompanies.length > 0 ? (
-                  <ul className="mt-3 space-y-2">
-                    {savedCompanies.map((comp) => (
-                      <li
-                        key={comp.companyId}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-xs"
-                      >
-                        <div>
-                          <span className="font-semibold text-[var(--gp-ink)]">
-                            {comp.legalName}
-                          </span>{" "}
-                          <span className="font-mono text-[var(--gp-ink-muted)]">
-                            (
-                            {comp.isVatPayer
-                              ? `SI${comp.taxNumber}`
-                              : comp.taxNumber}
-                            )
-                          </span>
-                          {comp.address ? (
-                            <p className="text-[11px] text-[var(--gp-ink-muted)]">
-                              {[comp.address, comp.postalCode, comp.city]
-                                .filter(Boolean)
-                                .join(", ")}
-                            </p>
-                          ) : null}
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          {billingCompanyId === comp.companyId ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--gp-status-ok)]/15 px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--gp-status-ok)]">
-                              <Check className="h-3 w-3" aria-hidden="true" />
-                              Aktivno za naročnino
-                            </span>
-                          ) : activePlan.tier !== "free" ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void (async () => {
-                                  const res = await fetch(
-                                    "/api/account/subscription/billing-company",
-                                    {
-                                      method: "PATCH",
-                                      headers: {
-                                        "content-type": "application/json",
-                                      },
-                                      body: JSON.stringify({
-                                        billingCompanyId: comp.companyId,
-                                      }),
-                                    }
-                                  )
-                                  if (res.ok) {
-                                    setBillingCompanyId(comp.companyId)
-                                    setCompanyMsg(
-                                      `Podjetje ${comp.legalName} nastavljeno za prihodnja naročniška podaljšanja.`
-                                    )
-                                    await loadWorkspace()
-                                  } else {
-                                    setCompanyMsg(
-                                      "Nastavitev podjetja za naročnino ni uspela."
-                                    )
-                                  }
-                                })()
-                              }}
-                              className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium whitespace-nowrap hover:border-[var(--gp-accent)]"
-                            >
-                              Uporabi za naročnino
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            aria-label={`Odstrani ${comp.legalName}`}
-                            onClick={() => {
-                              void (async () => {
-                                const res = await fetch(
-                                  `/api/account/companies?companyId=${encodeURIComponent(comp.companyId)}`,
-                                  { method: "DELETE" }
-                                )
-                                if (res.ok) {
-                                  await loadWorkspace()
-                                }
-                              })()
-                            }}
-                            className="rounded-lg border border-[var(--gp-line)] p-1 text-[var(--gp-ink-muted)] hover:text-[var(--gp-status-warn)]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-
-                <div className="mt-4 space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
-                  <CompanyAutocomplete
-                    onSelect={(c: CompanyCandidate) => {
-                      setNewCompName(c.name)
-                      setNewCompTax(c.isVatPayer ? `SI${c.taxId}` : c.taxId)
-                      setNewCompAddress(c.address ?? "")
-                      setNewCompPostal(c.postalCode ?? "")
-                      setNewCompCity(c.city ?? "")
-                    }}
-                    label="Dodaj podjetje (FURS / EU VIES)"
-                  />
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <input
-                      type="text"
-                      value={newCompName}
-                      onChange={(e) => {
-                        setNewCompName(e.target.value)
-                      }}
-                      placeholder="Naziv podjetja"
-                      className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={newCompTax}
-                      onChange={(e) => {
-                        setNewCompTax(e.target.value)
-                      }}
-                      placeholder="Davčna številka (8 števk)"
-                      className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={
-                        companyBusy || !newCompName.trim() || !newCompTax.trim()
-                      }
-                      onClick={() => {
-                        void (async () => {
-                          setCompanyBusy(true)
-                          setCompanyMsg(null)
-                          try {
-                            const res = await fetch("/api/account/companies", {
-                              method: "POST",
-                              headers: { "content-type": "application/json" },
-                              body: JSON.stringify({
-                                legalName: newCompName.trim(),
-                                taxNumber: newCompTax.trim(),
-                                address: newCompAddress.trim() || null,
-                                postalCode: newCompPostal.trim() || null,
-                                city: newCompCity.trim() || null,
-                              }),
-                            })
-                            const data = (await res.json()) as {
-                              ok?: boolean
-                              error?: string
-                            }
-                            if (!res.ok) {
-                              setCompanyMsg(
-                                data.error ?? "Shranjevanje podjetja ni uspelo."
-                              )
-                            } else {
-                              setNewCompName("")
-                              setNewCompTax("")
-                              setNewCompAddress("")
-                              setNewCompPostal("")
-                              setNewCompCity("")
-                              setCompanyMsg("Podjetje je shranjeno.")
-                              await loadWorkspace()
-                            }
-                          } finally {
-                            setCompanyBusy(false)
-                          }
-                        })()
-                      }}
-                      className="rounded-full bg-[var(--gp-accent-strong)] px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-50"
-                    >
-                      {companyBusy ? "Shranjujem..." : "Shrani podjetje"}
-                    </button>
-                    {companyMsg ? (
-                      <div
-                        role="status"
-                        className="rounded-lg border border-[var(--gp-status-ok)]/40 bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--gp-ink)]"
-                      >
-                        {companyMsg}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              </section>
-
-              {/* 4. Ekipa (multi-seat B2B) */}
-              {company ? (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
+              <div className="flex flex-col gap-6">
+                {/* 2b. Shranjena podjetja (3-nivojsko fakturiranje) */}
                 <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
                   <div className="flex items-center gap-2">
-                    <Users
+                    <Building2
                       className="h-5 w-5 text-[var(--gp-accent)]"
                       aria-hidden="true"
                     />
                     <h2 className="text-lg font-bold">
-                      Člani ekipe ({String(company.seatsUsed)} /{" "}
-                      {String(company.seatsLimit)} sedežev)
+                      Moja shranjena podjetja
                     </h2>
                   </div>
                   <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                    Podjetje: {company.legalName}
-                    {company.role === "owner" || company.role === "manager"
-                      ? " · upravljate povabila in člane"
-                      : " · član nima pravic upravljanja"}
+                    Shranite podatke podjetij za hiter B2B nakup ali nastavite
+                    plačnika za prihodnje naročniške račune.
                   </p>
 
-                  <ul className="mt-3 list-none space-y-2 pl-0 text-sm">
-                    {company.members.map((m) => (
-                      <li
-                        key={m.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2"
+                  {savedCompanies.length > 0 ? (
+                    <ul className="mt-3 space-y-2">
+                      {savedCompanies.map((comp) => (
+                        <li
+                          key={comp.companyId}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-xs"
+                        >
+                          <div>
+                            <span className="font-semibold text-[var(--gp-ink)]">
+                              {comp.legalName}
+                            </span>{" "}
+                            <span className="font-mono text-[var(--gp-ink-muted)]">
+                              (
+                              {comp.isVatPayer
+                                ? `SI${comp.taxNumber}`
+                                : comp.taxNumber}
+                              )
+                            </span>
+                            {comp.address ? (
+                              <p className="text-[11px] text-[var(--gp-ink-muted)]">
+                                {[comp.address, comp.postalCode, comp.city]
+                                  .filter(Boolean)
+                                  .join(", ")}
+                              </p>
+                            ) : null}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            {billingCompanyId === comp.companyId ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--gp-status-ok)]/15 px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap text-[var(--gp-status-ok)]">
+                                <Check className="h-3 w-3" aria-hidden="true" />
+                                Aktivno za naročnino
+                              </span>
+                            ) : activePlan.tier !== "free" ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void (async () => {
+                                    const res = await fetch(
+                                      "/api/account/subscription/billing-company",
+                                      {
+                                        method: "PATCH",
+                                        headers: {
+                                          "content-type": "application/json",
+                                        },
+                                        body: JSON.stringify({
+                                          billingCompanyId: comp.companyId,
+                                        }),
+                                      }
+                                    )
+                                    if (res.ok) {
+                                      setBillingCompanyId(comp.companyId)
+                                      setCompanyMsg(
+                                        `Podjetje ${comp.legalName} nastavljeno za prihodnja naročniška podaljšanja.`
+                                      )
+                                      await loadWorkspace()
+                                    } else {
+                                      setCompanyMsg(
+                                        "Nastavitev podjetja za naročnino ni uspela."
+                                      )
+                                    }
+                                  })()
+                                }}
+                                className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium whitespace-nowrap hover:border-[var(--gp-accent)]"
+                              >
+                                Uporabi za naročnino
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              aria-label={`Odstrani ${comp.legalName}`}
+                              onClick={() => {
+                                void (async () => {
+                                  const res = await fetch(
+                                    `/api/account/companies?companyId=${encodeURIComponent(comp.companyId)}`,
+                                    { method: "DELETE" }
+                                  )
+                                  if (res.ok) {
+                                    await loadWorkspace()
+                                  }
+                                })()
+                              }}
+                              className="rounded-lg border border-[var(--gp-line)] p-1 text-[var(--gp-ink-muted)] hover:text-[var(--gp-status-warn)]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+
+                  <div className="mt-4 space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+                    <CompanyAutocomplete
+                      onSelect={(c: CompanyCandidate) => {
+                        setNewCompName(c.name)
+                        setNewCompTax(c.isVatPayer ? `SI${c.taxId}` : c.taxId)
+                        setNewCompAddress(c.address ?? "")
+                        setNewCompPostal(c.postalCode ?? "")
+                        setNewCompCity(c.city ?? "")
+                      }}
+                      label="Dodaj podjetje (FURS / EU VIES)"
+                    />
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        value={newCompName}
+                        onChange={(e) => {
+                          setNewCompName(e.target.value)
+                        }}
+                        placeholder="Naziv podjetja"
+                        className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={newCompTax}
+                        onChange={(e) => {
+                          setNewCompTax(e.target.value)
+                        }}
+                        placeholder="Davčna številka (8 števk)"
+                        className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={
+                          companyBusy ||
+                          !newCompName.trim() ||
+                          !newCompTax.trim()
+                        }
+                        onClick={() => {
+                          void (async () => {
+                            setCompanyBusy(true)
+                            setCompanyMsg(null)
+                            try {
+                              const res = await fetch(
+                                "/api/account/companies",
+                                {
+                                  method: "POST",
+                                  headers: {
+                                    "content-type": "application/json",
+                                  },
+                                  body: JSON.stringify({
+                                    legalName: newCompName.trim(),
+                                    taxNumber: newCompTax.trim(),
+                                    address: newCompAddress.trim() || null,
+                                    postalCode: newCompPostal.trim() || null,
+                                    city: newCompCity.trim() || null,
+                                  }),
+                                }
+                              )
+                              const data = (await res.json()) as {
+                                ok?: boolean
+                                error?: string
+                              }
+                              if (!res.ok) {
+                                setCompanyMsg(
+                                  data.error ??
+                                    "Shranjevanje podjetja ni uspelo."
+                                )
+                              } else {
+                                setNewCompName("")
+                                setNewCompTax("")
+                                setNewCompAddress("")
+                                setNewCompPostal("")
+                                setNewCompCity("")
+                                setCompanyMsg("Podjetje je shranjeno.")
+                                await loadWorkspace()
+                              }
+                            } finally {
+                              setCompanyBusy(false)
+                            }
+                          })()
+                        }}
+                        className="rounded-full bg-[var(--gp-accent-strong)] px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-50"
                       >
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium">
-                            {m.email}
+                        {companyBusy ? "Shranjujem..." : "Shrani podjetje"}
+                      </button>
+                      {companyMsg ? (
+                        <div
+                          role="status"
+                          className="rounded-lg border border-[var(--gp-status-ok)]/40 bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--gp-ink)]"
+                        >
+                          {companyMsg}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                </section>
+
+                {/* 4. Ekipa (multi-seat B2B) */}
+                {company ? (
+                  <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+                    <div className="flex items-center gap-2">
+                      <Users
+                        className="h-5 w-5 text-[var(--gp-accent)]"
+                        aria-hidden="true"
+                      />
+                      <h2 className="text-lg font-bold">
+                        Člani ekipe ({String(company.seatsUsed)} /{" "}
+                        {String(company.seatsLimit)} sedežev)
+                      </h2>
+                    </div>
+                    <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+                      Podjetje: {company.legalName}
+                      {company.role === "owner" || company.role === "manager"
+                        ? " · upravljate povabila in člane"
+                        : " · član nima pravic upravljanja"}
+                    </p>
+
+                    <ul className="mt-3 list-none space-y-2 pl-0 text-sm">
+                      {company.members.map((m) => (
+                        <li
+                          key={m.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2"
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium">
+                              {m.email}
+                            </span>
+                            <span className="text-xs text-[var(--gp-ink-muted)]">
+                              {m.role === "owner"
+                                ? "Lastnik"
+                                : m.role === "manager"
+                                  ? "Skrbnik"
+                                  : "Član"}
+                              {m.status === "invited" ? " · povabljen" : ""}
+                              {m.status === "revoked" ? " · odstranjen" : ""}
+                            </span>
                           </span>
-                          <span className="text-xs text-[var(--gp-ink-muted)]">
-                            {m.role === "owner"
-                              ? "Lastnik"
-                              : m.role === "manager"
-                                ? "Skrbnik"
-                                : "Član"}
-                            {m.status === "invited" ? " · povabljen" : ""}
-                            {m.status === "revoked" ? " · odstranjen" : ""}
-                          </span>
-                        </span>
-                        {(company.role === "owner" ||
-                          company.role === "manager") &&
-                        m.role !== "owner" &&
-                        m.status !== "revoked" ? (
+                          {(company.role === "owner" ||
+                            company.role === "manager") &&
+                          m.role !== "owner" &&
+                          m.status !== "revoked" ? (
+                            <button
+                              type="button"
+                              disabled={teamBusy}
+                              onClick={() => {
+                                void handleRevokeMember(m.id)
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2.5 py-1 text-xs font-medium text-[var(--gp-ink-muted)] hover:text-[var(--gp-status-error)] disabled:opacity-50"
+                            >
+                              <Trash2
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                              Odstrani
+                            </button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+
+                    {company.role === "owner" || company.role === "manager" ? (
+                      <form
+                        onSubmit={(e) => {
+                          handleInvite(e)
+                        }}
+                        className="mt-4 flex flex-col gap-2 sm:flex-row"
+                      >
+                        <input
+                          type="email"
+                          required
+                          value={inviteEmail}
+                          onChange={(e) => {
+                            setInviteEmail(e.target.value)
+                          }}
+                          placeholder="sodelavec@podjetje.si"
+                          className="min-w-0 flex-1 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                        />
+                        <select
+                          value={inviteRole}
+                          onChange={(e) => {
+                            setInviteRole(
+                              e.target.value as "manager" | "member"
+                            )
+                          }}
+                          className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                        >
+                          <option value="member">Član</option>
+                          <option value="manager">Skrbnik</option>
+                        </select>
+                        <button
+                          type="submit"
+                          disabled={teamBusy}
+                          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--gp-accent-strong)] px-3.5 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
+                        >
+                          {teamBusy ? "Pošiljam..." : "Povabi"}
+                        </button>
+                      </form>
+                    ) : null}
+                    {teamMessage ? (
+                      <p className="mt-2 text-xs font-medium text-[var(--gp-status-warn)]">
+                        {teamMessage}
+                      </p>
+                    ) : null}
+                  </section>
+                ) : null}
+
+                {/* 5. Varnost računa */}
+                <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+                  <div className="flex items-center gap-2">
+                    <ShieldAlert
+                      className="h-5 w-5 text-[var(--gp-accent)]"
+                      aria-hidden="true"
+                    />
+                    <h2 className="text-lg font-bold">Varnost računa</h2>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+                    Prijavljeni e-poštni naslov: {userEmail}
+                  </p>
+
+                  <form
+                    onSubmit={(e) => {
+                      handleSavePassword(e)
+                    }}
+                    className="mt-4 space-y-3"
+                  >
+                    {hasPassword ? (
+                      <div>
+                        <label
+                          htmlFor="varnost-current-password"
+                          className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
+                        >
+                          Trenutno geslo
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="varnost-current-password"
+                            type={showCurrentPassword ? "text" : "password"}
+                            autoComplete="current-password"
+                            value={currentPassword}
+                            onChange={(e) => {
+                              setCurrentPassword(e.target.value)
+                            }}
+                            placeholder="••••••••"
+                            className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] py-2.5 pr-10 pl-3 text-sm outline-none focus:border-[var(--gp-accent)]"
+                          />
                           <button
                             type="button"
-                            disabled={teamBusy}
+                            aria-pressed={showCurrentPassword}
+                            aria-label={
+                              showCurrentPassword
+                                ? "Skrij trenutno geslo"
+                                : "Prikaži trenutno geslo"
+                            }
                             onClick={() => {
-                              void handleRevokeMember(m.id)
+                              setShowCurrentPassword((prev) => !prev)
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2.5 py-1 text-xs font-medium text-[var(--gp-ink-muted)] hover:text-[var(--gp-status-error)] disabled:opacity-50"
+                            className="absolute inset-y-0 right-0 flex items-center px-3 text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
                           >
-                            <Trash2
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
-                            />
-                            Odstrani
+                            {showCurrentPassword ? (
+                              <EyeOff className="h-4 w-4" aria-hidden="true" />
+                            ) : (
+                              <Eye className="h-4 w-4" aria-hidden="true" />
+                            )}
                           </button>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-
-                  {company.role === "owner" || company.role === "manager" ? (
-                    <form
-                      onSubmit={(e) => {
-                        handleInvite(e)
-                      }}
-                      className="mt-4 flex flex-col gap-2 sm:flex-row"
-                    >
-                      <input
-                        type="email"
-                        required
-                        value={inviteEmail}
-                        onChange={(e) => {
-                          setInviteEmail(e.target.value)
-                        }}
-                        placeholder="sodelavec@podjetje.si"
-                        className="min-w-0 flex-1 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
-                      />
-                      <select
-                        value={inviteRole}
-                        onChange={(e) => {
-                          setInviteRole(e.target.value as "manager" | "member")
-                        }}
-                        className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
-                      >
-                        <option value="member">Član</option>
-                        <option value="manager">Skrbnik</option>
-                      </select>
-                      <button
-                        type="submit"
-                        disabled={teamBusy}
-                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--gp-accent-strong)] px-3.5 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
-                      >
-                        {teamBusy ? "Pošiljam..." : "Povabi"}
-                      </button>
-                    </form>
-                  ) : null}
-                  {teamMessage ? (
-                    <p className="mt-2 text-xs font-medium text-[var(--gp-status-warn)]">
-                      {teamMessage}
-                    </p>
-                  ) : null}
-                </section>
-              ) : null}
-
-              {/* 5. Varnost računa */}
-              <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
-                <div className="flex items-center gap-2">
-                  <ShieldAlert
-                    className="h-5 w-5 text-[var(--gp-accent)]"
-                    aria-hidden="true"
-                  />
-                  <h2 className="text-lg font-bold">Varnost računa</h2>
-                </div>
-                <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                  Prijavljeni e-poštni naslov: {userEmail}
-                </p>
-
-                <form
-                  onSubmit={(e) => {
-                    handleSavePassword(e)
-                  }}
-                  className="mt-4 space-y-3"
-                >
-                  {hasPassword ? (
+                        </div>
+                      </div>
+                    ) : null}
                     <div>
                       <label
-                        htmlFor="varnost-current-password"
+                        htmlFor="varnost-new-password"
                         className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
                       >
-                        Trenutno geslo
+                        Novo geslo (vsaj 8 znakov)
                       </label>
                       <div className="relative">
                         <input
-                          id="varnost-current-password"
-                          type={showCurrentPassword ? "text" : "password"}
-                          autoComplete="current-password"
-                          value={currentPassword}
+                          id="varnost-new-password"
+                          type={showNewPassword ? "text" : "password"}
+                          autoComplete="new-password"
+                          required
+                          minLength={8}
+                          value={newPassword}
                           onChange={(e) => {
-                            setCurrentPassword(e.target.value)
+                            setNewPassword(e.target.value)
                           }}
                           placeholder="••••••••"
                           className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] py-2.5 pr-10 pl-3 text-sm outline-none focus:border-[var(--gp-accent)]"
                         />
                         <button
                           type="button"
-                          aria-pressed={showCurrentPassword}
+                          aria-pressed={showNewPassword}
                           aria-label={
-                            showCurrentPassword
-                              ? "Skrij trenutno geslo"
-                              : "Prikaži trenutno geslo"
+                            showNewPassword ? "Skrij geslo" : "Prikaži geslo"
                           }
                           onClick={() => {
-                            setShowCurrentPassword((prev) => !prev)
+                            setShowNewPassword((prev) => !prev)
                           }}
                           className="absolute inset-y-0 right-0 flex items-center px-3 text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
                         >
-                          {showCurrentPassword ? (
+                          {showNewPassword ? (
                             <EyeOff className="h-4 w-4" aria-hidden="true" />
                           ) : (
                             <Eye className="h-4 w-4" aria-hidden="true" />
@@ -2339,599 +2402,577 @@ export function RacunClient({
                         </button>
                       </div>
                     </div>
-                  ) : null}
-                  <div>
-                    <label
-                      htmlFor="varnost-new-password"
-                      className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
-                    >
-                      Novo geslo (vsaj 8 znakov)
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="varnost-new-password"
-                        type={showNewPassword ? "text" : "password"}
-                        autoComplete="new-password"
-                        required
-                        minLength={8}
-                        value={newPassword}
-                        onChange={(e) => {
-                          setNewPassword(e.target.value)
-                        }}
-                        placeholder="••••••••"
-                        className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] py-2.5 pr-10 pl-3 text-sm outline-none focus:border-[var(--gp-accent)]"
-                      />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="submit"
+                        disabled={passwordBusy}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--gp-accent-strong)] px-3.5 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
+                      >
+                        {passwordBusy ? "Shranjujem..." : "Shrani novo geslo"}
+                      </button>
                       <button
                         type="button"
-                        aria-pressed={showNewPassword}
-                        aria-label={
-                          showNewPassword ? "Skrij geslo" : "Prikaži geslo"
-                        }
                         onClick={() => {
-                          setShowNewPassword((prev) => !prev)
+                          void handleAddPasskey()
                         }}
-                        className="absolute inset-y-0 right-0 flex items-center px-3 text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line)] px-3.5 py-2 text-sm font-medium text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
                       >
-                        {showNewPassword ? (
-                          <EyeOff className="h-4 w-4" aria-hidden="true" />
-                        ) : (
-                          <Eye className="h-4 w-4" aria-hidden="true" />
-                        )}
+                        <KeyRound className="h-4 w-4" aria-hidden="true" />
+                        Dodaj ključ Passkey
                       </button>
                     </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="submit"
-                      disabled={passwordBusy}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--gp-accent-strong)] px-3.5 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
-                    >
-                      {passwordBusy ? "Shranjujem..." : "Shrani novo geslo"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void handleAddPasskey()
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line)] px-3.5 py-2 text-sm font-medium text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                    >
-                      <KeyRound className="h-4 w-4" aria-hidden="true" />
-                      Dodaj ključ Passkey
-                    </button>
-                  </div>
-                </form>
-                {passwordMessage ? (
-                  <p className="mt-2 text-xs font-medium text-[var(--gp-status-warn)]">
-                    {passwordMessage}
-                  </p>
-                ) : null}
-              </section>
-
-              {/* 6. Shranjene parcele in projekti */}
-              <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Layers
-                      className="h-5 w-5 text-[var(--gp-accent)]"
-                      aria-hidden="true"
-                    />
-                    <h2 className="text-lg font-bold">
-                      Shranjene parcele in projekti
-                    </h2>
-                  </div>
-                  <Link
-                    href="/moje/parcele"
-                    className="text-xs font-semibold text-[var(--gp-accent)] underline"
-                  >
-                    Odprite delovni prostor
-                  </Link>
-                </div>
-                <div className="mt-4 space-y-3">
-                  {mergedGroups.length > 0 ? (
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold tracking-wide text-[var(--gp-ink-muted)] uppercase">
-                        Združene gradbene parcele
-                      </p>
-                      {mergedGroups.map((g) => (
-                        <div
-                          key={`${g.ko}-${g.parcels.join(",")}`}
-                          className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm"
-                        >
-                          <span>
-                            k.o. {g.ko} · {g.parcels.join(", ")} (
-                            {formatAreaM2(g.areaM2)})
-                          </span>
-                          <Link
-                            href={`/analiza/${encodeURIComponent(g.ko)}/${encodeURIComponent(g.parcels[0] ?? "")}?parcels=${encodeURIComponent(g.parcels.join(","))}`}
-                            className="text-xs font-semibold text-[var(--gp-accent)] underline"
-                          >
-                            Analiza
-                          </Link>
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {savedParcels.length === 0 && mergedGroups.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-[var(--gp-line)] p-4 text-sm text-[var(--gp-ink-muted)]">
-                      Shranjene parcele iz brskalnika se prikažejo tukaj.
-                      Dodajte parcele na zemljevidu ali v{" "}
-                      <Link
-                        href="/moje/parcele"
-                        className="font-medium text-[var(--gp-accent)] underline"
-                      >
-                        Moje parcele
-                      </Link>
-                      .
+                  </form>
+                  {passwordMessage ? (
+                    <p className="mt-2 text-xs font-medium text-[var(--gp-status-warn)]">
+                      {passwordMessage}
                     </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {savedParcels.slice(0, 5).map((p) => (
-                        <div
-                          key={p.eid}
-                          className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm"
-                        >
-                          <span>
-                            k.o. {p.koId} {p.koName} · {p.parcelNumber} (
-                            {formatAreaM2(p.areaOfficialM2)})
-                          </span>
-                          <div className="flex gap-3 text-xs font-semibold">
+                  ) : null}
+                </section>
+              </div>
+
+              <div className="flex flex-col gap-6">
+                {/* 6. Shranjene parcele in projekti */}
+                <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Layers
+                        className="h-5 w-5 text-[var(--gp-accent)]"
+                        aria-hidden="true"
+                      />
+                      <h2 className="text-lg font-bold">
+                        Shranjene parcele in projekti
+                      </h2>
+                    </div>
+                    <Link
+                      href="/moje/parcele"
+                      className="text-xs font-semibold text-[var(--gp-accent)] underline"
+                    >
+                      Odprite delovni prostor
+                    </Link>
+                  </div>
+                  <div className="mt-4 space-y-3">
+                    {mergedGroups.length > 0 ? (
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold tracking-wide text-[var(--gp-ink-muted)] uppercase">
+                          Združene gradbene parcele
+                        </p>
+                        {mergedGroups.map((g) => (
+                          <div
+                            key={`${g.ko}-${g.parcels.join(",")}`}
+                            className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm"
+                          >
+                            <span>
+                              k.o. {g.ko} · {g.parcels.join(", ")} (
+                              {formatAreaM2(g.areaM2)})
+                            </span>
                             <Link
-                              href={`/povzetek/${String(p.koId)}/${encodeURIComponent(p.parcelNumber.replaceAll("/", "-"))}`}
-                              className="text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                            >
-                              Povzetek
-                            </Link>
-                            <Link
-                              href={`/analiza/${String(p.koId)}/${encodeURIComponent(p.parcelNumber.replaceAll("/", "-"))}`}
-                              className="text-[var(--gp-accent)] underline"
+                              href={`/analiza/${encodeURIComponent(g.ko)}/${encodeURIComponent(g.parcels[0] ?? "")}?parcels=${encodeURIComponent(g.parcels.join(","))}`}
+                              className="text-xs font-semibold text-[var(--gp-accent)] underline"
                             >
                               Analiza
                             </Link>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </section>
+                        ))}
+                      </div>
+                    ) : null}
 
-              {/* 4. API ključi */}
-              <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
-                <div className="flex items-center justify-between gap-2">
+                    {savedParcels.length === 0 && mergedGroups.length === 0 ? (
+                      <p className="rounded-xl border border-dashed border-[var(--gp-line)] p-4 text-sm text-[var(--gp-ink-muted)]">
+                        Shranjene parcele iz brskalnika se prikažejo tukaj.
+                        Dodajte parcele na zemljevidu ali v{" "}
+                        <Link
+                          href="/moje/parcele"
+                          className="font-medium text-[var(--gp-accent)] underline"
+                        >
+                          Moje parcele
+                        </Link>
+                        .
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {savedParcels.slice(0, 5).map((p) => (
+                          <div
+                            key={p.eid}
+                            className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm"
+                          >
+                            <span>
+                              k.o. {p.koId} {p.koName} · {p.parcelNumber} (
+                              {formatAreaM2(p.areaOfficialM2)})
+                            </span>
+                            <div className="flex gap-3 text-xs font-semibold">
+                              <Link
+                                href={`/povzetek/${String(p.koId)}/${encodeURIComponent(p.parcelNumber.replaceAll("/", "-"))}`}
+                                className="text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                              >
+                                Povzetek
+                              </Link>
+                              <Link
+                                href={`/analiza/${String(p.koId)}/${encodeURIComponent(p.parcelNumber.replaceAll("/", "-"))}`}
+                                className="text-[var(--gp-accent)] underline"
+                              >
+                                Analiza
+                              </Link>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                {/* 4. API ključi */}
+                <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Key
+                        className="h-5 w-5 text-[var(--gp-accent)]"
+                        aria-hidden="true"
+                      />
+                      <h2 className="text-lg font-bold">
+                        API ključi (X-API-Key)
+                      </h2>
+                    </div>
+                    <Link
+                      href="/api-docs"
+                      className="text-xs font-semibold text-[var(--gp-accent)] underline"
+                    >
+                      API dokumentacija
+                    </Link>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+                    {canCreateApiKeys(activePlan.tier)
+                      ? `API dostop je odklenjen za vaš aktivni paket (${activePlan.nameSl}). Uporabite glavo X-API-Key za produkcijske zahtevke.`
+                      : "Na brezplačnem paketu je API dostop omejen. Za produkcijske zahtevke nadgradite na paket Pro, Pro+ ali Studio."}
+                  </p>
+
+                  <form
+                    onSubmit={(e) => {
+                      handleCreateApiKey(e)
+                    }}
+                    className="mt-4 flex gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={newKeyLabel}
+                      onChange={(e) => {
+                        setNewKeyLabel(e.target.value)
+                      }}
+                      placeholder="npr. QGIS vtičnik ali produkcija"
+                      aria-label="Oznaka API ključa"
+                      className="min-w-0 flex-1 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={
+                        !newKeyLabel.trim() ||
+                        !canCreateApiKeys(activePlan.tier)
+                      }
+                      className="shrink-0 rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
+                    >
+                      Ustvarite ključ
+                    </button>
+                  </form>
+                  {apiKeyError ? (
+                    <p
+                      role="alert"
+                      className="mt-2 text-xs font-medium text-[var(--gp-status-warn)]"
+                    >
+                      {apiKeyError}
+                    </p>
+                  ) : null}
+
+                  {createdRawKey ? (
+                    <div className="mt-3 rounded-xl border border-[var(--gp-status-ok)]/40 bg-[var(--gp-bg)] p-3 text-xs">
+                      <p className="font-semibold text-[var(--gp-status-ok)]">
+                        Nov API ključ (kopirajte takoj, kasneje ne bo več
+                        viden):
+                      </p>
+                      <div className="mt-1.5 flex items-center justify-between gap-2">
+                        <code className="font-mono break-all text-[var(--gp-ink)]">
+                          {createdRawKey}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(createdRawKey)
+                            setCopiedKey(true)
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2 py-1 font-semibold"
+                        >
+                          {copiedKey ? (
+                            <Check className="h-3.5 w-3.5 text-[var(--gp-status-ok)]" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          {copiedKey ? "Kopirano" : "Kopirajte"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="mt-4 space-y-2">
+                    {apiKeys.length === 0 ? (
+                      <p className="text-xs text-[var(--gp-ink-muted)]">
+                        Še nimate ustvarjenih API ključev.
+                      </p>
+                    ) : (
+                      apiKeys.map((k) => (
+                        <div
+                          key={k.id}
+                          className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-xs"
+                        >
+                          <div>
+                            <p className="font-semibold">
+                              {k.label}{" "}
+                              {k.revoked ? (
+                                <span className="text-[var(--gp-status-warn)]">
+                                  (Preklican)
+                                </span>
+                              ) : null}
+                            </p>
+                            <p className="font-mono text-[var(--gp-ink-muted)]">
+                              {k.prefix}... · {String(k.requestCount)} zahtev
+                            </p>
+                          </div>
+                          {!k.revoked ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleRevokeApiKey(k.id)
+                              }}
+                              className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium text-[var(--gp-status-warn)] hover:border-[var(--gp-status-warn)]"
+                            >
+                              Prekličite
+                            </button>
+                          ) : null}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </section>
+
+                {/* 5. Blagovna podoba poročil (Pro+ / Studio) */}
+                <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
                   <div className="flex items-center gap-2">
-                    <Key
+                    <ImageIcon
                       className="h-5 w-5 text-[var(--gp-accent)]"
                       aria-hidden="true"
                     />
                     <h2 className="text-lg font-bold">
-                      API ključi (X-API-Key)
+                      Blagovna podoba poročil (Pro+ in Studio)
                     </h2>
                   </div>
-                  <Link
-                    href="/api-docs"
-                    className="text-xs font-semibold text-[var(--gp-accent)] underline"
-                  >
-                    API dokumentacija
-                  </Link>
-                </div>
-                <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                  {canCreateApiKeys(activePlan.tier)
-                    ? `API dostop je odklenjen za vaš aktivni paket (${activePlan.nameSl}). Uporabite glavo X-API-Key za produkcijske zahtevke.`
-                    : "Na brezplačnem paketu je API dostop omejen. Za produkcijske zahtevke nadgradite na paket Pro, Pro+ ali Studio."}
-                </p>
-
-                <form
-                  onSubmit={(e) => {
-                    handleCreateApiKey(e)
-                  }}
-                  className="mt-4 flex gap-2"
-                >
-                  <input
-                    type="text"
-                    value={newKeyLabel}
-                    onChange={(e) => {
-                      setNewKeyLabel(e.target.value)
-                    }}
-                    placeholder="npr. QGIS vtičnik ali produkcija"
-                    aria-label="Oznaka API ključa"
-                    className="min-w-0 flex-1 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={
-                      !newKeyLabel.trim() || !canCreateApiKeys(activePlan.tier)
-                    }
-                    className="shrink-0 rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
-                  >
-                    Ustvarite ključ
-                  </button>
-                </form>
-                {apiKeyError ? (
-                  <p
-                    role="alert"
-                    className="mt-2 text-xs font-medium text-[var(--gp-status-warn)]"
-                  >
-                    {apiKeyError}
-                  </p>
-                ) : null}
-
-                {createdRawKey ? (
-                  <div className="mt-3 rounded-xl border border-[var(--gp-status-ok)]/40 bg-[var(--gp-bg)] p-3 text-xs">
-                    <p className="font-semibold text-[var(--gp-status-ok)]">
-                      Nov API ključ (kopirajte takoj, kasneje ne bo več viden):
-                    </p>
-                    <div className="mt-1.5 flex items-center justify-between gap-2">
-                      <code className="font-mono break-all text-[var(--gp-ink)]">
-                        {createdRawKey}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await navigator.clipboard.writeText(createdRawKey)
-                          setCopiedKey(true)
-                        }}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2 py-1 font-semibold"
-                      >
-                        {copiedKey ? (
-                          <Check className="h-3.5 w-3.5 text-[var(--gp-status-ok)]" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        {copiedKey ? "Kopirano" : "Kopirajte"}
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
-
-                <div className="mt-4 space-y-2">
-                  {apiKeys.length === 0 ? (
-                    <p className="text-xs text-[var(--gp-ink-muted)]">
-                      Še nimate ustvarjenih API ključev.
-                    </p>
-                  ) : (
-                    apiKeys.map((k) => (
-                      <div
-                        key={k.id}
-                        className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-xs"
-                      >
+                  {activePlan.tier === "pro_plus" ||
+                  activePlan.tier === "studio" ? (
+                    <form
+                      onSubmit={handleSaveBrand}
+                      className="mt-4 space-y-3 text-xs"
+                    >
+                      <div className="grid gap-3 sm:grid-cols-2">
                         <div>
-                          <p className="font-semibold">
-                            {k.label}{" "}
-                            {k.revoked ? (
-                              <span className="text-[var(--gp-status-warn)]">
-                                (Preklican)
-                              </span>
-                            ) : null}
-                          </p>
-                          <p className="font-mono text-[var(--gp-ink-muted)]">
-                            {k.prefix}... · {String(k.requestCount)} zahtev
-                          </p>
-                        </div>
-                        {!k.revoked ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleRevokeApiKey(k.id)
-                            }}
-                            className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium text-[var(--gp-status-warn)] hover:border-[var(--gp-status-warn)]"
+                          <label
+                            htmlFor="brand-name"
+                            className="block font-semibold text-[var(--gp-ink)]"
                           >
-                            Prekličite
-                          </button>
-                        ) : null}
-                      </div>
-                    ))
-                  )}
-                </div>
-              </section>
-
-              {/* 5. Blagovna podoba poročil (Pro+ / Studio) */}
-              <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
-                <div className="flex items-center gap-2">
-                  <ImageIcon
-                    className="h-5 w-5 text-[var(--gp-accent)]"
-                    aria-hidden="true"
-                  />
-                  <h2 className="text-lg font-bold">
-                    Blagovna podoba poročil (Pro+ in Studio)
-                  </h2>
-                </div>
-                {activePlan.tier === "pro_plus" ||
-                activePlan.tier === "studio" ? (
-                  <form
-                    onSubmit={handleSaveBrand}
-                    className="mt-4 space-y-3 text-xs"
-                  >
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <label
-                          htmlFor="brand-name"
-                          className="block font-semibold text-[var(--gp-ink)]"
-                        >
-                          Naziv podjetja na naslovnici
-                        </label>
-                        <input
-                          id="brand-name"
-                          type="text"
-                          required
-                          maxLength={120}
-                          value={brandDisplayName}
-                          onChange={(e) => setBrandDisplayName(e.target.value)}
-                          placeholder="Arhitekturni biro d.o.o."
-                          className="mt-1 w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
-                        />
-                      </div>
-                      <div>
-                        <label
-                          htmlFor="brand-mode"
-                          className="block font-semibold text-[var(--gp-ink)]"
-                        >
-                          Način prikaza v PDF
-                        </label>
-                        <select
-                          id="brand-mode"
-                          value={
-                            activePlan.tier === "pro_plus"
-                              ? "co_brand"
-                              : brandMode
-                          }
-                          disabled={activePlan.tier === "pro_plus"}
-                          onChange={(e) =>
-                            setBrandMode(
-                              e.target.value as "co_brand" | "white_label"
-                            )
-                          }
-                          className="mt-1 w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
-                        >
-                          <option value="co_brand">
-                            So-blagovna podoba (Pro+)
-                          </option>
-                          {activePlan.tier === "studio" ? (
-                            <option value="white_label">
-                              Bela oznaka — popoln lasten ovitek (Studio)
-                            </option>
-                          ) : null}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <label
-                          htmlFor="brand-subtitle"
-                          className="block font-semibold text-[var(--gp-ink)]"
-                        >
-                          Podnaslov (neobvezno)
-                        </label>
-                        <input
-                          id="brand-subtitle"
-                          type="text"
-                          maxLength={160}
-                          value={brandSubtitle}
-                          onChange={(e) => setBrandSubtitle(e.target.value)}
-                          placeholder="Prostorsko in geodetsko svetovanje"
-                          className="mt-1 w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
-                        />
-                      </div>
-                      <div>
-                        <label
-                          htmlFor="brand-accent"
-                          className="block font-semibold text-[var(--gp-ink)]"
-                        >
-                          Poudarna barva (HEX)
-                        </label>
-                        <div className="mt-1 flex items-center gap-2">
+                            Naziv podjetja na naslovnici
+                          </label>
                           <input
-                            id="brand-accent"
-                            type="color"
-                            value={
-                              /^#[0-9A-Fa-f]{6}$/.test(brandAccentHex)
-                                ? brandAccentHex
-                                : "#B4532A"
-                            }
-                            onChange={(e) => setBrandAccentHex(e.target.value)}
-                            className="h-10 w-12 shrink-0 cursor-pointer rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] p-1"
-                          />
-                          <input
+                            id="brand-name"
                             type="text"
-                            aria-label="Koda poudarne barve (HEX)"
-                            maxLength={7}
-                            pattern="^#[0-9A-Fa-f]{6}$"
-                            value={brandAccentHex}
-                            onChange={(e) => setBrandAccentHex(e.target.value)}
-                            placeholder="#B4532A"
-                            className="h-10 w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 font-mono text-sm uppercase outline-none focus:border-[var(--gp-accent)]"
+                            required
+                            maxLength={120}
+                            value={brandDisplayName}
+                            onChange={(e) =>
+                              setBrandDisplayName(e.target.value)
+                            }
+                            placeholder="Arhitekturni biro d.o.o."
+                            className="mt-1 w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
                           />
                         </div>
+                        <div>
+                          <label
+                            htmlFor="brand-mode"
+                            className="block font-semibold text-[var(--gp-ink)]"
+                          >
+                            Način prikaza v PDF
+                          </label>
+                          <select
+                            id="brand-mode"
+                            value={
+                              activePlan.tier === "pro_plus"
+                                ? "co_brand"
+                                : brandMode
+                            }
+                            disabled={activePlan.tier === "pro_plus"}
+                            onChange={(e) =>
+                              setBrandMode(
+                                e.target.value as "co_brand" | "white_label"
+                              )
+                            }
+                            className="mt-1 w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                          >
+                            <option value="co_brand">
+                              So-blagovna podoba (Pro+)
+                            </option>
+                            {activePlan.tier === "studio" ? (
+                              <option value="white_label">
+                                Bela oznaka — popoln lasten ovitek (Studio)
+                              </option>
+                            ) : null}
+                          </select>
+                        </div>
                       </div>
-                    </div>
 
-                    <div>
-                      <label
-                        htmlFor="brand-footer"
-                        className="block font-semibold text-[var(--gp-ink)]"
-                      >
-                        Kontaktni podatek v nogi poročila
-                      </label>
-                      <input
-                        id="brand-footer"
-                        type="text"
-                        maxLength={200}
-                        value={brandFooterContact}
-                        onChange={(e) => setBrandFooterContact(e.target.value)}
-                        placeholder="info@biro.si · www.biro.si"
-                        className="mt-1 w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
-                      />
-                    </div>
-
-                    <div>
-                      <span className="block font-semibold text-[var(--gp-ink)]">
-                        Logotip (PNG, JPEG ali WebP, do 512 KB)
-                      </span>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-3">
-                        <input
-                          id="brand-logo"
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          onChange={(e) =>
-                            setBrandLogoFile(e.target.files?.[0] ?? null)
-                          }
-                          className="sr-only"
-                        />
-                        <label
-                          htmlFor="brand-logo"
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
-                        >
-                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                          Izberi logotip
-                        </label>
-                        <span className="text-xs text-[var(--gp-ink-muted)]">
-                          {brandLogoFile
-                            ? brandLogoFile.name
-                            : "Datoteka ni izbrana"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {brandLogoPreviewLocal || brandState?.logoPreviewUrl ? (
-                      <div className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-12 max-w-[180px] items-center justify-center rounded border border-[var(--gp-line)] bg-white p-2">
-                            <Image
-                              src={
-                                brandLogoPreviewLocal ??
-                                brandState?.logoPreviewUrl ??
-                                ""
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor="brand-subtitle"
+                            className="block font-semibold text-[var(--gp-ink)]"
+                          >
+                            Podnaslov (neobvezno)
+                          </label>
+                          <input
+                            id="brand-subtitle"
+                            type="text"
+                            maxLength={160}
+                            value={brandSubtitle}
+                            onChange={(e) => setBrandSubtitle(e.target.value)}
+                            placeholder="Prostorsko in geodetsko svetovanje"
+                            className="mt-1 w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="brand-accent"
+                            className="block font-semibold text-[var(--gp-ink)]"
+                          >
+                            Poudarna barva (HEX)
+                          </label>
+                          <div className="mt-1 flex items-center gap-2">
+                            <input
+                              id="brand-accent"
+                              type="color"
+                              value={
+                                /^#[0-9A-Fa-f]{6}$/.test(brandAccentHex)
+                                  ? brandAccentHex
+                                  : "#B4532A"
                               }
-                              alt={
-                                brandDisplayName ||
-                                brandState?.displayName ||
-                                "Logotip"
+                              onChange={(e) =>
+                                setBrandAccentHex(e.target.value)
                               }
-                              width={160}
-                              height={40}
-                              unoptimized
-                              className="h-8 w-auto max-w-[160px] object-contain"
+                              className="h-10 w-12 shrink-0 cursor-pointer rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] p-1"
+                            />
+                            <input
+                              type="text"
+                              aria-label="Koda poudarne barve (HEX)"
+                              maxLength={7}
+                              pattern="^#[0-9A-Fa-f]{6}$"
+                              value={brandAccentHex}
+                              onChange={(e) =>
+                                setBrandAccentHex(e.target.value)
+                              }
+                              placeholder="#B4532A"
+                              className="h-10 w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 font-mono text-sm uppercase outline-none focus:border-[var(--gp-accent)]"
                             />
                           </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="brand-footer"
+                          className="block font-semibold text-[var(--gp-ink)]"
+                        >
+                          Kontaktni podatek v nogi poročila
+                        </label>
+                        <input
+                          id="brand-footer"
+                          type="text"
+                          maxLength={200}
+                          value={brandFooterContact}
+                          onChange={(e) =>
+                            setBrandFooterContact(e.target.value)
+                          }
+                          placeholder="info@biro.si · www.biro.si"
+                          className="mt-1 w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
+                        />
+                      </div>
+
+                      <div>
+                        <span className="block font-semibold text-[var(--gp-ink)]">
+                          Logotip (PNG, JPEG ali WebP, do 512 KB)
+                        </span>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                          <input
+                            id="brand-logo"
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={(e) =>
+                              setBrandLogoFile(e.target.files?.[0] ?? null)
+                            }
+                            className="sr-only"
+                          />
+                          <label
+                            htmlFor="brand-logo"
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+                          >
+                            <Upload
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            Izberi logotip
+                          </label>
                           <span className="text-xs text-[var(--gp-ink-muted)]">
-                            {brandLogoPreviewLocal
-                              ? "Predogled (še ni shranjeno)"
-                              : `Naložen logotip (${brandState?.mode === "white_label" ? "bela etiketa" : "soznamčenje"})`}
+                            {brandLogoFile
+                              ? brandLogoFile.name
+                              : "Datoteka ni izbrana"}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          disabled={brandBusy}
-                          onClick={() => {
-                            void handleDeleteBrand()
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2.5 py-1 text-xs font-medium text-[var(--gp-status-warn)] hover:border-[var(--gp-status-warn)]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          Odstrani
-                        </button>
                       </div>
-                    ) : null}
 
-                    {brandMessage ? (
-                      <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5 text-xs text-[var(--gp-ink)]">
-                        {brandMessage}
-                      </p>
-                    ) : null}
+                      {brandLogoPreviewLocal || brandState?.logoPreviewUrl ? (
+                        <div className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-12 max-w-[180px] items-center justify-center rounded border border-[var(--gp-line)] bg-white p-2">
+                              <Image
+                                src={
+                                  brandLogoPreviewLocal ??
+                                  brandState?.logoPreviewUrl ??
+                                  ""
+                                }
+                                alt={
+                                  brandDisplayName ||
+                                  brandState?.displayName ||
+                                  "Logotip"
+                                }
+                                width={160}
+                                height={40}
+                                unoptimized
+                                className="h-8 w-auto max-w-[160px] object-contain"
+                              />
+                            </div>
+                            <span className="text-xs text-[var(--gp-ink-muted)]">
+                              {brandLogoPreviewLocal
+                                ? "Predogled (še ni shranjeno)"
+                                : `Naložen logotip (${brandState?.mode === "white_label" ? "bela etiketa" : "soznamčenje"})`}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={brandBusy}
+                            onClick={() => {
+                              void handleDeleteBrand()
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2.5 py-1 text-xs font-medium text-[var(--gp-status-warn)] hover:border-[var(--gp-status-warn)]"
+                          >
+                            <Trash2
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            Odstrani
+                          </button>
+                        </div>
+                      ) : null}
 
-                    <button
-                      type="submit"
-                      disabled={brandBusy}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
-                    >
-                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                      {brandBusy
-                        ? "Shranjevanje..."
-                        : "Shranite blagovno podobo"}
-                    </button>
-                  </form>
-                ) : (
-                  <p className="mt-3 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
-                    Nalaganje lastnega logotipa na PDF poročila je na voljo pri
-                    paketih <strong>Pro+</strong> (so-blagovna podoba) in{" "}
-                    <strong>Studio</strong> (popolna bela oznaka).
-                  </p>
-                )}
-              </section>
+                      {brandMessage ? (
+                        <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5 text-xs text-[var(--gp-ink)]">
+                          {brandMessage}
+                        </p>
+                      ) : null}
 
-              {/* 6. Izbris računa in osebnih podatkov (GDPR) */}
-              <section className="rounded-2xl border border-[var(--gp-status-warn)]/30 bg-[var(--gp-surface)] p-6 shadow-sm">
-                <div className="flex items-center gap-2">
-                  <ShieldAlert
-                    className="h-5 w-5 text-[var(--gp-status-warn)]"
-                    aria-hidden="true"
-                  />
-                  <h2 className="text-lg font-bold">
-                    Izbris računa in osebnih podatkov (GDPR)
-                  </h2>
-                </div>
-                <p className="mt-2 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
-                  Trajno izbriše vaš uporabniški račun, seje, ključe Passkey,
-                  shranjene parcele, logotip ter prekliče vse API ključe in
-                  aktivne naročnine. Finančni zapisi računov ostanejo
-                  psevdonimizirani za zakonsko hrambo.
-                </p>
-
-                {!gdprModalOpen ? (
-                  <button
-                    type="button"
-                    onClick={() => setGdprModalOpen(true)}
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-status-warn)]/50 px-4 py-2 text-xs font-semibold text-[var(--gp-status-warn)] transition hover:bg-[var(--gp-status-warn)]/10"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    Zahtevaj izbris računa
-                  </button>
-                ) : (
-                  <div className="mt-4 space-y-3 rounded-xl border border-[var(--gp-status-warn)]/40 bg-[var(--gp-bg)] p-4 text-xs">
-                    <p className="font-semibold text-[var(--gp-ink)]">
-                      Za potrditev vpišite natančno:{" "}
-                      <span className="font-mono">IZBRIŠI MOJ RAČUN</span>
+                      <button
+                        type="submit"
+                        disabled={brandBusy}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
+                      >
+                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                        {brandBusy
+                          ? "Shranjevanje..."
+                          : "Shranite blagovno podobo"}
+                      </button>
+                    </form>
+                  ) : (
+                    <p className="mt-3 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+                      Nalaganje lastnega logotipa na PDF poročila je na voljo
+                      pri paketih <strong>Pro+</strong> (so-blagovna podoba) in{" "}
+                      <strong>Studio</strong> (popolna bela oznaka).
                     </p>
-                    <input
-                      type="text"
-                      value={gdprConfirmText}
-                      onChange={(e) => setGdprConfirmText(e.target.value)}
-                      placeholder="IZBRIŠI MOJ RAČUN"
-                      className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 font-mono text-xs outline-none focus:border-[var(--gp-status-warn)]"
-                    />
-                    {gdprError ? (
-                      <p className="font-medium text-[var(--gp-status-warn)]">
-                        {gdprError}
-                      </p>
-                    ) : null}
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={gdprBusy}
-                        onClick={() => {
-                          void handleDeleteAccount()
-                        }}
-                        className="rounded-full bg-red-600 px-4 py-2 font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
-                      >
-                        {gdprBusy ? "Brisanje..." : "Potrdi trajni izbris"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setGdprModalOpen(false)
-                          setGdprConfirmText("")
-                          setGdprError(null)
-                        }}
-                        className="rounded-full border border-[var(--gp-line)] px-4 py-2 font-semibold text-[var(--gp-ink-muted)]"
-                      >
-                        Prekliči
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </section>
+                  )}
+                </section>
+              </div>
             </div>
+
+            {/* 6. Izbris računa in osebnih podatkov (GDPR) */}
+            <section className="w-full rounded-2xl border border-[var(--gp-status-warn)]/30 bg-[var(--gp-surface)] p-6 shadow-sm">
+              <div className="flex items-center gap-2">
+                <ShieldAlert
+                  className="h-5 w-5 text-[var(--gp-status-warn)]"
+                  aria-hidden="true"
+                />
+                <h2 className="text-lg font-bold">
+                  Izbris računa in osebnih podatkov (GDPR)
+                </h2>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+                Trajno izbriše vaš uporabniški račun, seje, ključe Passkey,
+                shranjene parcele, logotip ter prekliče vse API ključe in
+                aktivne naročnine. Finančni zapisi računov ostanejo
+                psevdonimizirani za zakonsko hrambo.
+              </p>
+
+              {!gdprModalOpen ? (
+                <button
+                  type="button"
+                  onClick={() => setGdprModalOpen(true)}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-status-warn)]/50 px-4 py-2 text-xs font-semibold text-[var(--gp-status-warn)] transition hover:bg-[var(--gp-status-warn)]/10"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Zahtevaj izbris računa
+                </button>
+              ) : (
+                <div className="mt-4 space-y-3 rounded-xl border border-[var(--gp-status-warn)]/40 bg-[var(--gp-bg)] p-4 text-xs">
+                  <p className="font-semibold text-[var(--gp-ink)]">
+                    Za potrditev vpišite natančno:{" "}
+                    <span className="font-mono">IZBRIŠI MOJ RAČUN</span>
+                  </p>
+                  <input
+                    type="text"
+                    value={gdprConfirmText}
+                    onChange={(e) => setGdprConfirmText(e.target.value)}
+                    placeholder="IZBRIŠI MOJ RAČUN"
+                    className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 font-mono text-xs outline-none focus:border-[var(--gp-status-warn)]"
+                  />
+                  {gdprError ? (
+                    <p className="font-medium text-[var(--gp-status-warn)]">
+                      {gdprError}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={gdprBusy}
+                      onClick={() => {
+                        void handleDeleteAccount()
+                      }}
+                      className="rounded-full bg-red-600 px-4 py-2 font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
+                    >
+                      {gdprBusy ? "Brisanje..." : "Potrdi trajni izbris"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGdprModalOpen(false)
+                        setGdprConfirmText("")
+                        setGdprError(null)
+                      }}
+                      className="rounded-full border border-[var(--gp-line)] px-4 py-2 font-semibold text-[var(--gp-ink-muted)]"
+                    >
+                      Prekliči
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
           </>
         )}
       </main>

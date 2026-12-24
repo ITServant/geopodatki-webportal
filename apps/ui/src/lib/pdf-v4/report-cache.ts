@@ -29,6 +29,26 @@ export function computeDataFingerprint(
   input: ReportV4Input,
   sectionSetHash: string
 ): string {
+  const brandingFingerprint = input.branding
+    ? {
+        mode: input.branding.mode ?? "standard",
+        companyName: input.branding.companyName ?? null,
+        contactLine: input.branding.contactLine ?? null,
+        accentHex: input.branding.accentHex ?? null,
+        updatedAt: input.branding.updatedAt ?? null,
+        logoSha256: input.branding.logoBytes
+          ? createHash("sha256")
+              .update(input.branding.logoBytes)
+              .digest("hex")
+              .slice(0, 16)
+          : input.branding.logoDataUrl
+            ? createHash("sha256")
+                .update(input.branding.logoDataUrl)
+                .digest("hex")
+                .slice(0, 16)
+            : (input.branding.logoUrl ?? null),
+      }
+    : null
   const payload = JSON.stringify({
     subjectKey: input.subjectKey,
     archetype: input.archetype,
@@ -41,6 +61,7 @@ export function computeDataFingerprint(
     regimeCount: input.regimes.length,
     maps: input.maps.map((m) => m.contentHash),
     generatedAtIso: input.generatedAtIso,
+    branding: brandingFingerprint,
   })
 
   return createHash("sha256").update(payload).digest("hex")

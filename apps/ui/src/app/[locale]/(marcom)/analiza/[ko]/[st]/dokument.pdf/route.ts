@@ -109,6 +109,7 @@ async function loadPartnerBrand(
       footerContact: row.footer_contact ?? null,
       accentHex: row.accent_hex ?? null,
       logoBytes,
+      updatedAt: row.updated_at ?? null,
     }
     const brandHash = createHash("sha256")
       .update(
@@ -419,6 +420,8 @@ export async function GET(
             companyName: partnerInfo.brand.displayName,
             logoBytes: partnerInfo.brand.logoBytes ?? null,
             contactLine: partnerInfo.brand.footerContact ?? null,
+            accentHex: partnerInfo.brand.accentHex ?? null,
+            updatedAt: partnerInfo.brand.updatedAt ?? partnerInfo.brandHash,
           }
         : null
 

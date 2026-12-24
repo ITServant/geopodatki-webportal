@@ -699,15 +699,19 @@ export function buildReportV4Sections(
           const classClean = safeStr(lv.classLabelSl)
             .replace(/^([A-D])\s*rok\b/i, "Razred $1 — rok")
             .replace(/^([A-D])\s*·\s*rok\b/i, "Razred $1 — rok")
+            .replace(/^([A-D])$/i, "Razred $1")
           const cutoffFormatted = fmtCutoffLabelSl(lv.cutoffLabelSl)
+          const combined = [classClean, cutoffFormatted]
+            .filter(Boolean)
+            .join(
+              cutoffFormatted?.toLowerCase().startsWith("rok") ? " — " : " · "
+            )
+            .replaceAll(/\b([A-D])\s*rok\b/gi, "Razred $1 — rok")
           legBlocks.push({
             id: "leg-class",
             kind: "table_row",
             datasetKey: "GURS_KN_STAVBE",
-            tableCells: [
-              "Razred in presečni datum",
-              [classClean, cutoffFormatted].filter(Boolean).join(" · "),
-            ],
+            tableCells: ["Razred in presečni datum", combined],
           })
         }
         legBlocks.push(
