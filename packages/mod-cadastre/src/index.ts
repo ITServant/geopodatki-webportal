@@ -338,8 +338,10 @@ export {
   type EtnRenFallbackContext,
 } from "./evaluator/etn-and-provenance.js"
 export {
+  MUNICIPALITY_NEIGHBORS,
   SLOVENIAN_MUNICIPALITIES_212,
   findMunicipalityBySlugOrName,
+  getMunicipalityNeighborSlugs,
   slugifyObcinaName,
   type Municipality212Record,
 } from "./data/slovenian-municipalities-212.js"

@@ -22,7 +22,12 @@ export function ClientProviders({
   useTranslatedZod(z)
 
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+    <ThemeProvider
+      attribute="class"
+      storageKey="gp-theme"
+      defaultTheme="system"
+      enableSystem
+    >
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     </ThemeProvider>
   )

@@ -83,6 +83,7 @@ export interface ReportV4CacheKeyParts {
 export interface PdfWhiteLabelBranding {
   mode?: "standard" | "co_brand" | "white_label"
   companyName?: string | null
+  subtitle?: string | null
   logoDataUrl?: string | null
   logoUrl?: string | null
   logoBytes?: Uint8Array | null

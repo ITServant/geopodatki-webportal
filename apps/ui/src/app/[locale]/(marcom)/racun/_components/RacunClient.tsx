@@ -25,7 +25,8 @@ import {
   Users,
 } from "lucide-react"
 import Image from "next/image"
-import { useEffect, useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import {
   CompanyAutocomplete,
@@ -143,7 +144,7 @@ interface PartnerBrandState {
 interface WorkspaceCompany {
   companyId: string
   legalName: string
-  role: "owner" | "manager" | "member"
+  role: "owner" | "admin" | "moderator" | "member" | "manager"
   seatsLimit: number
   seatsUsed: number
   tier: "free" | "pro" | "pro_plus" | "studio"
@@ -153,6 +154,26 @@ interface WorkspaceCompany {
     role: string
     status: string
   }[]
+}
+
+type TeamRole = "owner" | "admin" | "moderator" | "member"
+type AssignableTeamRole = "admin" | "moderator" | "member"
+
+function normalizeTeamRole(role: string): TeamRole {
+  if (role === "owner") return "owner"
+  if (role === "admin" || role === "manager") return "admin"
+  if (role === "moderator") return "moderator"
+
+  return "member"
+}
+
+function formatTeamRoleSl(role: string): string {
+  const norm = normalizeTeamRole(role)
+  if (norm === "owner") return "Lastnik"
+  if (norm === "admin") return "Administrator"
+  if (norm === "moderator") return "Moderator"
+
+  return "Član"
 }
 
 const STORAGE_PARCELS_KEY = "gp_workspace_parcels_v1"
@@ -177,8 +198,14 @@ export function RacunClient({
   readonly checkoutOrderId?: string | null
   readonly planOptions: readonly PlanOption[]
 }) {
+  const router = useRouter()
+  const inviteAcceptedRef = useRef(false)
   const [signedIn, setSignedIn] = useState(initialSignedIn)
   const [userEmail, setUserEmail] = useState<string | null>(initialUserEmail)
+  const [inviteBanner, setInviteBanner] = useState<null | {
+    tone: "success" | "warn"
+    text: string
+  }>(null)
   const [loginEmail, setLoginEmail] = useState("")
   const [loginPassword, setLoginPassword] = useState("")
   const [authBusy, setAuthBusy] = useState(false)
@@ -199,9 +226,14 @@ export function RacunClient({
   const [planChangeOpen, setPlanChangeOpen] = useState(false)
   const [company, setCompany] = useState<WorkspaceCompany | null>(null)
   const [inviteEmail, setInviteEmail] = useState("")
-  const [inviteRole, setInviteRole] = useState<"manager" | "member">("member")
+  const [inviteRole, setInviteRole] = useState<AssignableTeamRole>("member")
   const [teamBusy, setTeamBusy] = useState(false)
   const [teamMessage, setTeamMessage] = useState<string | null>(null)
+
+  const callerTeamRole = company ? normalizeTeamRole(company.role) : null
+  const isNonOwnerMember = Boolean(company && callerTeamRole !== "owner")
+  const canManageBilling = !isNonOwnerMember
+  const canManageTeam = callerTeamRole === "owner" || callerTeamRole === "admin"
 
   const handleSendMagicLink = async () => {
     const clean = (magicLinkEmail || loginEmail).trim()
@@ -497,6 +529,57 @@ export function RacunClient({
     }
     init()
   }, [])
+
+  useEffect(() => {
+    if (!signedIn || inviteAcceptedRef.current) return
+    if (typeof window === "undefined") return
+    const params = new URLSearchParams(window.location.search)
+    const token = params.get("invite")?.trim()
+    if (!token) return
+    inviteAcceptedRef.current = true
+
+    void (async () => {
+      try {
+        const res = await fetch("/api/account/company/members/accept", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ token }),
+        })
+        const data = (await res.json()) as {
+          ok?: boolean
+          role?: string
+          error?: string
+        }
+        if (res.ok && data.ok) {
+          setInviteBanner({
+            tone: "success",
+            text: `Povabilo sprejeto. Zdaj ste član podjetja z vlogo ${formatTeamRoleSl(data.role ?? "member")}.`,
+          })
+          await loadWorkspace()
+        } else {
+          setInviteBanner({
+            tone: "warn",
+            text:
+              data.error ??
+              "Sprejem povabila ni uspel. Preverite povezavo ali se prijavite s povabljenim e-poštnim naslovom.",
+          })
+        }
+      } catch {
+        setInviteBanner({
+          tone: "warn",
+          text: "Omrežna napaka pri sprejemu povabila.",
+        })
+      } finally {
+        params.delete("invite")
+        const qs = params.toString()
+        const cleanUrl = qs
+          ? `${window.location.pathname}?${qs}`
+          : window.location.pathname
+        // eslint-disable-next-line unicorn/no-unsafe-string-replacement
+        router.replace(cleanUrl, { scroll: false })
+      }
+    })()
+  }, [signedIn, router])
 
   useEffect(() => {
     if (!brandLogoPreviewLocal) return
@@ -856,6 +939,40 @@ export function RacunClient({
       }
     } catch {
       setTeamMessage("Omrežna napaka pri pošiljanju povabila.")
+    } finally {
+      setTeamBusy(false)
+    }
+  }
+
+  const handleSetMemberRole = async (
+    memberId: string,
+    role: "admin" | "moderator" | "member"
+  ) => {
+    if (!company) return
+    setTeamBusy(true)
+    setTeamMessage(null)
+    try {
+      const res = await fetch("/api/account/company/members", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "set_role",
+          companyId: company.companyId,
+          memberId,
+          role,
+        }),
+      })
+      const data = (await res.json()) as { ok?: boolean; error?: string }
+      if (res.ok && data.ok) {
+        setTeamMessage(
+          `Vloga člana je spremenjena v ${formatTeamRoleSl(role)}.`
+        )
+        await loadWorkspace()
+      } else {
+        setTeamMessage(data.error ?? "Sprememba vloge ni uspela.")
+      }
+    } catch {
+      setTeamMessage("Omrežna napaka pri spremembi vloge.")
     } finally {
       setTeamBusy(false)
     }
@@ -1282,6 +1399,11 @@ export function RacunClient({
                 <span className="rounded-full bg-[var(--gp-surface-muted)] px-2.5 py-0.5 text-xs font-semibold text-[var(--gp-ink-muted)]">
                   {activePlan.nameSl}
                 </span>
+                {isNonOwnerMember && company ? (
+                  <span className="rounded-full bg-[var(--gp-accent)]/15 px-2.5 py-0.5 text-xs font-semibold text-[var(--gp-accent-strong)]">
+                    {company.legalName} · {formatTeamRoleSl(company.role)}
+                  </span>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => {
@@ -1294,6 +1416,19 @@ export function RacunClient({
                 </button>
               </div>
             </div>
+
+            {inviteBanner ? (
+              <div
+                role={inviteBanner.tone === "warn" ? "alert" : "status"}
+                className={`mt-4 rounded-xl border px-4 py-3 text-sm font-medium ${
+                  inviteBanner.tone === "success"
+                    ? "border-[var(--gp-status-ok)]/40 bg-[var(--gp-status-ok)]/10 text-[var(--gp-ink)]"
+                    : "border-[var(--gp-status-warn)]/40 bg-[var(--gp-status-warn)]/10 text-[var(--gp-status-warn)]"
+                }`}
+              >
+                {inviteBanner.text}
+              </div>
+            ) : null}
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
               {/* 1. Naročnina in obračun */}
@@ -1362,7 +1497,25 @@ export function RacunClient({
                       Preklic zakazan ob koncu obdobja
                     </p>
                   ) : null}
-                  {activePlan.tier !== "free" ? (
+                  {isNonOwnerMember && company ? (
+                    <div className="mt-3 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-2 text-xs text-[var(--gp-ink-muted)]">
+                      Dostopate prek podjetja{" "}
+                      <strong className="text-[var(--gp-ink)]">
+                        {company.legalName}
+                      </strong>{" "}
+                      (podedovan paket:{" "}
+                      <strong className="text-[var(--gp-ink)]">
+                        {activePlan.nameSl}
+                      </strong>
+                      , vloga:{" "}
+                      <strong className="text-[var(--gp-ink)]">
+                        {formatTeamRoleSl(company.role)}
+                      </strong>
+                      ). Naročnino, plačilno kartico in obračunsko podjetje
+                      upravlja izključno lastnik podjetja.
+                    </div>
+                  ) : null}
+                  {canManageBilling && activePlan.tier !== "free" ? (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {activePlan.hasStripeCustomer ? (
                         <button
@@ -1456,36 +1609,25 @@ export function RacunClient({
                   </p>
                 ) : null}
 
-                <div className="mt-4">
-                  <button
-                    type="button"
-                    aria-expanded={
-                      ["active", "trialing", "past_due"].includes(
-                        activePlan.subscriptionStatus ?? ""
-                      )
-                        ? undefined
-                        : planChangeOpen
-                    }
-                    disabled={subActionBusy}
-                    onClick={() => {
-                      if (
-                        ["active", "trialing", "past_due"].includes(
-                          activePlan.subscriptionStatus ?? ""
-                        )
-                      ) {
-                        void handleOpenBillingPortal()
+                {canManageBilling ? (
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      aria-expanded={planChangeOpen}
+                      disabled={subActionBusy}
+                      onClick={() => {
+                        setPlanChangeOpen((prev) => !prev)
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3.5 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] disabled:opacity-50"
+                    >
+                      {planChangeOpen
+                        ? "Skrij izbiro paketa"
+                        : "Spremeni paket"}
+                    </button>
+                  </div>
+                ) : null}
 
-                        return
-                      }
-                      setPlanChangeOpen((prev) => !prev)
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3.5 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] disabled:opacity-50"
-                  >
-                    {planChangeOpen ? "Skrij izbiro paketa" : "Spremeni paket"}
-                  </button>
-                </div>
-
-                {planChangeOpen ? (
+                {canManageBilling && planChangeOpen ? (
                   <div className="mt-4 space-y-3 border-t border-[var(--gp-line)] pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label
@@ -1984,6 +2126,19 @@ export function RacunClient({
               </section>
             </div>
 
+            {inviteBanner ? (
+              <div
+                role={inviteBanner.tone === "warn" ? "alert" : "status"}
+                className={`mt-4 rounded-xl border px-4 py-3 text-sm font-medium ${
+                  inviteBanner.tone === "success"
+                    ? "border-[var(--gp-status-ok)]/40 bg-[var(--gp-status-ok)]/10 text-[var(--gp-ink)]"
+                    : "border-[var(--gp-status-warn)]/40 bg-[var(--gp-status-warn)]/10 text-[var(--gp-status-warn)]"
+                }`}
+              >
+                {inviteBanner.text}
+              </div>
+            ) : null}
+
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
               <div className="flex flex-col gap-6">
                 {/* 2b. Shranjena podjetja (3-nivojsko fakturiranje) */}
@@ -2034,7 +2189,8 @@ export function RacunClient({
                                 <Check className="h-3 w-3" aria-hidden="true" />
                                 Aktivno za naročnino
                               </span>
-                            ) : activePlan.tier !== "free" ? (
+                            ) : canManageBilling &&
+                              activePlan.tier !== "free" ? (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -2069,24 +2225,65 @@ export function RacunClient({
                                 Uporabi za naročnino
                               </button>
                             ) : null}
-                            <button
-                              type="button"
-                              aria-label={`Odstrani ${comp.legalName}`}
-                              onClick={() => {
-                                void (async () => {
-                                  const res = await fetch(
-                                    `/api/account/companies?companyId=${encodeURIComponent(comp.companyId)}`,
-                                    { method: "DELETE" }
-                                  )
-                                  if (res.ok) {
-                                    await loadWorkspace()
-                                  }
-                                })()
-                              }}
-                              className="rounded-lg border border-[var(--gp-line)] p-1 text-[var(--gp-ink-muted)] hover:text-[var(--gp-status-warn)]"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            {(() => {
+                              const isLastCompany = savedCompanies.length <= 1
+                              const isActiveBillingCompany =
+                                billingCompanyId === comp.companyId
+                              const deleteDisabled =
+                                !canManageBilling ||
+                                isLastCompany ||
+                                isActiveBillingCompany
+                              const deleteTitle = !canManageBilling
+                                ? "Brisanje podjetja lahko izvede samo lastnik računa."
+                                : isActiveBillingCompany
+                                  ? "Podjetja ni mogoče izbrisati, ker je nastavljeno kot aktivni plačnik naročnine."
+                                  : isLastCompany
+                                    ? "Zadnjega shranjenega podjetja ni mogoče izbrisati. Najprej dodajte drugo podjetje."
+                                    : `Odstrani ${comp.legalName}`
+
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={deleteDisabled}
+                                  title={deleteTitle}
+                                  aria-label={`Odstrani ${comp.legalName}`}
+                                  onClick={() => {
+                                    if (deleteDisabled) return
+                                    void (async () => {
+                                      setCompanyMsg(null)
+                                      const res = await fetch(
+                                        `/api/account/companies?companyId=${encodeURIComponent(comp.companyId)}`,
+                                        { method: "DELETE" }
+                                      )
+                                      if (res.ok) {
+                                        setCompanyMsg(
+                                          `Podjetje ${comp.legalName} je odstranjeno.`
+                                        )
+                                        await loadWorkspace()
+                                      } else {
+                                        let data: { error?: string }
+                                        try {
+                                          data = (await res.json()) as {
+                                            error?: string
+                                          }
+                                        } catch {
+                                          data = {}
+                                        }
+                                        setCompanyMsg(
+                                          data.error ??
+                                            (res.status === 409
+                                              ? "Podjetja ni mogoče izbrisati, ker je zadnje shranjeno ali aktivni plačnik naročnine."
+                                              : "Brisanje podjetja ni uspelo.")
+                                        )
+                                      }
+                                    })()
+                                  }}
+                                  className="rounded-lg border border-[var(--gp-line)] p-1 text-[var(--gp-ink-muted)] hover:text-[var(--gp-status-warn)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-[var(--gp-ink-muted)]"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )
+                            })()}
                           </div>
                         </li>
                       ))}
@@ -2207,55 +2404,83 @@ export function RacunClient({
                     </div>
                     <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
                       Podjetje: {company.legalName}
-                      {company.role === "owner" || company.role === "manager"
-                        ? " · upravljate povabila in člane"
+                      {canManageTeam
+                        ? " · upravljate povabila, vloge in člane"
                         : " · član nima pravic upravljanja"}
                     </p>
 
                     <ul className="mt-3 list-none space-y-2 pl-0 text-sm">
-                      {company.members.map((m) => (
-                        <li
-                          key={m.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2"
-                        >
-                          <span className="min-w-0">
-                            <span className="block truncate font-medium">
-                              {m.email}
+                      {company.members.map((m) => {
+                        const memberNormRole = normalizeTeamRole(m.role)
+                        const canEditMember =
+                          canManageTeam &&
+                          memberNormRole !== "owner" &&
+                          m.status !== "revoked" &&
+                          !(
+                            callerTeamRole === "admin" &&
+                            memberNormRole === "admin"
+                          )
+
+                        return (
+                          <li
+                            key={m.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2"
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate font-medium">
+                                {m.email}
+                              </span>
+                              <span className="text-xs text-[var(--gp-ink-muted)]">
+                                {formatTeamRoleSl(m.role)}
+                                {m.status === "invited" ? " · povabljen" : ""}
+                                {m.status === "revoked" ? " · odstranjen" : ""}
+                              </span>
                             </span>
-                            <span className="text-xs text-[var(--gp-ink-muted)]">
-                              {m.role === "owner"
-                                ? "Lastnik"
-                                : m.role === "manager"
-                                  ? "Skrbnik"
-                                  : "Član"}
-                              {m.status === "invited" ? " · povabljen" : ""}
-                              {m.status === "revoked" ? " · odstranjen" : ""}
-                            </span>
-                          </span>
-                          {(company.role === "owner" ||
-                            company.role === "manager") &&
-                          m.role !== "owner" &&
-                          m.status !== "revoked" ? (
-                            <button
-                              type="button"
-                              disabled={teamBusy}
-                              onClick={() => {
-                                void handleRevokeMember(m.id)
-                              }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2.5 py-1 text-xs font-medium text-[var(--gp-ink-muted)] hover:text-[var(--gp-status-error)] disabled:opacity-50"
-                            >
-                              <Trash2
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                              />
-                              Odstrani
-                            </button>
-                          ) : null}
-                        </li>
-                      ))}
+                            {canEditMember ? (
+                              <div className="flex items-center gap-2">
+                                <select
+                                  aria-label={`Vloga za ${m.email}`}
+                                  disabled={teamBusy}
+                                  value={memberNormRole}
+                                  onChange={(e) => {
+                                    void handleSetMemberRole(
+                                      m.id,
+                                      e.target.value as
+                                        | "admin"
+                                        | "moderator"
+                                        | "member"
+                                    )
+                                  }}
+                                  className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-2 py-1 text-xs outline-none focus:border-[var(--gp-accent)] disabled:opacity-50"
+                                >
+                                  <option value="member">Član</option>
+                                  <option value="moderator">Moderator</option>
+                                  {callerTeamRole === "owner" ? (
+                                    <option value="admin">Administrator</option>
+                                  ) : null}
+                                </select>
+                                <button
+                                  type="button"
+                                  disabled={teamBusy}
+                                  onClick={() => {
+                                    void handleRevokeMember(m.id)
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--gp-line)] px-2.5 py-1 text-xs font-medium text-[var(--gp-ink-muted)] hover:text-[var(--gp-status-error)] disabled:opacity-50"
+                                >
+                                  <Trash2
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                  Odstrani
+                                </button>
+                              </div>
+                            ) : null}
+                          </li>
+                        )
+                      })}
                     </ul>
 
-                    {company.role === "owner" || company.role === "manager" ? (
+                    {canManageTeam ? (
                       <form
                         onSubmit={(e) => {
                           handleInvite(e)
@@ -2275,14 +2500,13 @@ export function RacunClient({
                         <select
                           value={inviteRole}
                           onChange={(e) => {
-                            setInviteRole(
-                              e.target.value as "manager" | "member"
-                            )
+                            setInviteRole(e.target.value as AssignableTeamRole)
                           }}
                           className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--gp-accent)]"
                         >
                           <option value="member">Član</option>
-                          <option value="manager">Skrbnik</option>
+                          <option value="moderator">Moderator</option>
+                          <option value="admin">Administrator</option>
                         </select>
                         <button
                           type="submit"

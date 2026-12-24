@@ -1,6 +1,7 @@
 import {
   SLOVENIAN_MUNICIPALITIES_212,
   findMunicipalityBySlugOrName,
+  getMunicipalityNeighborSlugs,
 } from "@itservant/mod-cadastre"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
@@ -41,6 +42,19 @@ export async function generateMetadata({
 }
 
 function getRelatedMunicipalities(currentSlug: string) {
+  const neighborSlugs = getMunicipalityNeighborSlugs(currentSlug)
+  if (neighborSlugs) {
+    const resolved = neighborSlugs
+      .map((s) => findMunicipalityBySlugOrName(s))
+      .filter(
+        (m): m is (typeof SLOVENIAN_MUNICIPALITIES_212)[number] =>
+          m !== null && m.slug !== currentSlug
+      )
+    if (resolved.length > 0) {
+      return resolved
+    }
+  }
+
   const total = SLOVENIAN_MUNICIPALITIES_212.length
   const idx = SLOVENIAN_MUNICIPALITIES_212.findIndex(
     (m) => m.slug === currentSlug
@@ -292,7 +306,7 @@ export default async function ObcineDetailPage({
               id="related-municipalities-heading"
               className="text-base font-semibold tracking-tight"
             >
-              Sosednje in povezane občine
+              Sosednje občine
             </h2>
             <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
               Hiter pregled povezanih občin v evidenci 212 slovenskih občin.

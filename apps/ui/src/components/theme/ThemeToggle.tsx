@@ -24,18 +24,28 @@ function readPersistedTheme(): Theme {
     // ignore cookie errors
   }
 
-  return document.documentElement.dataset.theme === "dark" ? "dark" : "light"
+  if (document.documentElement.dataset.theme === "dark") return "dark"
+  if (document.documentElement.dataset.theme === "light") return "light"
+
+  try {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light"
+  } catch {
+    return "light"
+  }
 }
 
 function writePersistedTheme(next: Theme): void {
   document.documentElement.dataset.theme = next
+  document.documentElement.classList.toggle("dark", next === "dark")
   try {
     localStorage.setItem(THEME_KEY, next)
   } catch {
     // ignore storage errors in private browsing
   }
   try {
-    document.cookie = `${THEME_KEY}=${next}; path=/; max-age=31536000; SameSite=Lax`
+    document.cookie = `${THEME_KEY}=${next}; Path=/; Max-Age=31536000; SameSite=Lax`
   } catch {
     // ignore cookie errors
   }

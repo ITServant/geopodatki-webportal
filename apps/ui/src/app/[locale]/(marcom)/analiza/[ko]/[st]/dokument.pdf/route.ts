@@ -434,6 +434,7 @@ export async function GET(
         ? {
             mode: partnerInfo.brand.mode,
             companyName: partnerInfo.brand.displayName,
+            subtitle: partnerInfo.brand.subtitle ?? null,
             logoBytes: partnerInfo.brand.logoBytes ?? null,
             contactLine: partnerInfo.brand.footerContact ?? null,
             accentHex: partnerInfo.brand.accentHex ?? null,

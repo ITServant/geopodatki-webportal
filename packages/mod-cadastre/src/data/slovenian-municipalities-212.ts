@@ -1,3 +1,5 @@
+import municipalityNeighborsRaw from "./municipality-neighbors.json" with { type: "json" }
+
 export interface Municipality212Record {
   obcinaSifra: string
   obcinaName: string
@@ -403,6 +405,18 @@ export const SLOVENIAN_MUNICIPALITIES_212: readonly Municipality212Record[] =
     appliesToNrpGroups: m.nrp ?? ["SS", "SK", "CU", "IG", "PC"],
     exemptsEtaznaLastnina: m.exemptsEtazna ?? true,
   }))
+
+export const MUNICIPALITY_NEIGHBORS: Readonly<
+  Record<string, readonly string[]>
+> = municipalityNeighborsRaw
+
+export function getMunicipalityNeighborSlugs(
+  slug: string
+): readonly string[] | null {
+  const entry = MUNICIPALITY_NEIGHBORS[slug]
+
+  return Array.isArray(entry) && entry.length > 0 ? entry : null
+}
 
 export function findMunicipalityBySlugOrName(
   slugOrName: string

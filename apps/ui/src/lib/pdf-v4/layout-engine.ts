@@ -492,25 +492,26 @@ export async function renderReportPdfV4(
   const embedRasterSafe = async (
     bytes: Uint8Array
   ): Promise<PDFImage | null> => {
-    try {
-      const isPng =
-        bytes.length >= 4 &&
-        bytes[0] === 0x89 &&
-        bytes[1] === 0x50 &&
-        bytes[2] === 0x4e &&
-        bytes[3] === 0x47
-      if (isPng) return await doc.embedPng(bytes)
-      const isJpg =
-        bytes.length >= 3 &&
-        bytes[0] === 0xff &&
-        bytes[1] === 0xd8 &&
-        bytes[2] === 0xff
-      if (isJpg) return await doc.embedJpg(bytes)
+    if (bytes.byteLength === 0) return null
+    const isJpg =
+      bytes.length >= 3 &&
+      bytes[0] === 0xff &&
+      bytes[1] === 0xd8 &&
+      bytes[2] === 0xff
 
-      return await doc.embedPng(bytes)
-    } catch {
-      return null
+    const attempts: (() => Promise<PDFImage>)[] = isJpg
+      ? [() => doc.embedJpg(bytes), () => doc.embedPng(bytes)]
+      : [() => doc.embedPng(bytes), () => doc.embedJpg(bytes)]
+
+    for (const attempt of attempts) {
+      try {
+        return await attempt()
+      } catch {
+        // Try alternate raster format before giving up
+      }
     }
+
+    return null
   }
 
   // Resolve optional B2B white-label branding (Pro+ & Studio)
@@ -591,14 +592,28 @@ export async function renderReportPdfV4(
       })
       coverHeaderX += lw + 8
     }
-    cover.drawText(sanitizePdfV4Text(brandHeaderName), {
+    const brandNameClean = sanitizePdfV4Text(brandHeaderName)
+    const brandSubtitleClean = activeBranding.subtitle
+      ? sanitizePdfV4Text(activeBranding.subtitle)
+      : ""
+    cover.drawText(brandNameClean, {
       x: coverHeaderX,
-      y: cy,
+      y: brandSubtitleClean ? cy + 3 : cy,
       size: 10,
       font: bold,
       color: ink,
     })
-    pushText(brandHeaderName)
+    pushText(brandNameClean)
+    if (brandSubtitleClean) {
+      cover.drawText(brandSubtitleClean, {
+        x: coverHeaderX,
+        y: cy - 6,
+        size: 7.5,
+        font: regular,
+        color: muted,
+      })
+      pushText(brandSubtitleClean)
+    }
   } else {
     if (defaultLogoImg) {
       const dims = defaultLogoImg.scale(1)
@@ -1743,8 +1758,8 @@ export async function renderReportPdfV4(
       p.drawLine({
         start: { x: MARGIN, y: PAGE_H - 38 },
         end: { x: PAGE_W - MARGIN, y: PAGE_H - 38 },
-        thickness: 0.5,
-        color: border,
+        thickness: activeBrandHex ? 1 : 0.5,
+        color: activeBrandHex ? accent : border,
       })
     }
 

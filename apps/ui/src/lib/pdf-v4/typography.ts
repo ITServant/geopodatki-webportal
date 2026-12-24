@@ -40,6 +40,10 @@ export function sanitizePdfV4Text(raw: string | null | undefined): string {
     .replaceAll(/(\d[\d.]*\s*€)\s*[-–—]\s*(\d)/g, "$1 – $2")
     .replaceAll(/\b([A-D])rok\s+(\d)/gi, "Razred $1 — rok $2")
     .replaceAll(/\b([A-D])\s*·\s*rok\b/gi, "Razred $1 — rok")
+    .replaceAll(/<{2,}|>{2,}|<\/>/g, "")
+    .replaceAll(/\s*<\/?[a-zA-Z][^>]*>\s*/g, " ")
+    .replaceAll(/\s*[<>]+\s*$/g, "")
+    .replaceAll(/^\s*[<>]+\s*/g, "")
     .split("")
     .filter((ch) => {
       const code = ch.codePointAt(0) ?? 0

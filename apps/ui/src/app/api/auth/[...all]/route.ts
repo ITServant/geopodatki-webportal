@@ -28,6 +28,17 @@ function checkMagicLinkRateLimit(email: string): boolean {
   return true
 }
 
+function preserveThemeCookie(req: NextRequest, res: NextResponse): void {
+  const theme = req.cookies.get("gp-theme")?.value
+  if (theme === "dark" || theme === "light") {
+    res.cookies.set("gp-theme", theme, {
+      path: "/",
+      sameSite: "lax",
+      maxAge: 31_536_000,
+    })
+  }
+}
+
 export async function GET(req: NextRequest) {
   const url = req.nextUrl
   // Safe Links / email scanner GET prefetch guard: redirect to a landing page
@@ -41,7 +52,10 @@ export async function GET(req: NextRequest) {
       const callbackURL = url.searchParams.get("callbackURL")
       if (callbackURL) target.searchParams.set("callbackURL", callbackURL)
 
-      return NextResponse.redirect(target, { status: 302 })
+      const redirectRes = NextResponse.redirect(target, { status: 302 })
+      preserveThemeCookie(req, redirectRes)
+
+      return redirectRes
     }
   }
 
@@ -190,6 +204,7 @@ export async function POST(req: NextRequest) {
       for (const cookie of setCookies) {
         redirectRes.headers.append("set-cookie", cookie)
       }
+      preserveThemeCookie(req, redirectRes)
 
       return redirectRes
     } catch {
