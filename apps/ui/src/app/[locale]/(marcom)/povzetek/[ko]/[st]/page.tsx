@@ -73,9 +73,26 @@ export async function generateMetadata({
     }
   }
 
+  const title = `Parcela ${res.parcelNumber}, k.o. ${res.koName} — kataster, namenska raba in omejitve | geopodatki.si`
+  const description = `Brezplačen katastrski in prostorski povzetek za parcelo ${res.parcelNumber} v k.o. ${res.koName} (občina ${res.municipality}): površina, urejenost meje, zazidljivost, namenska raba OPN, varovalni pasovi in predkupna pravica.`
+  const canonicalUrl = `https://geopodatki.si/povzetek/${String(res.koId)}/${encodeURIComponent(res.parcelNumber.replaceAll("/", "-"))}`
+
   return {
-    title: `Parcela ${res.parcelNumber}, k.o. ${res.koName} — kataster, namenska raba in omejitve | geopodatki.si`,
-    description: `Brezplačen katastrski in prostorski povzetek za parcelo ${res.parcelNumber} v k.o. ${res.koName} (občina ${res.municipality}): površina, urejenost meje, zazidljivost, namenska raba OPN, varovalni pasovi in predkupna pravica.`,
+    title,
+    description,
+    openGraph: {
+      type: "website",
+      locale: "sl_SI",
+      url: canonicalUrl,
+      siteName: "geopodatki.si",
+      title,
+      description,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+    },
   }
 }
 

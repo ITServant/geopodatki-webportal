@@ -29,7 +29,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const iskalnikUrl = new URL("/iskalnik", baseUrl)
   const pravnoUrl = new URL("/pravno", baseUrl)
   const sampleSummaryUrl = new URL("/povzetek/1736/412-3", baseUrl)
-  const sampleObcinaUrl = new URL("/obcina/Ljubljana", baseUrl)
   const sampleKoUrl = new URL("/k.o./1736", baseUrl)
   const cenikZasebnikiUrl = new URL("/cenik/zasebniki", baseUrl)
   const cenikPodjetjaUrl = new URL("/cenik/podjetja", baseUrl)
@@ -84,11 +83,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       url: sampleSummaryUrl.href,
       changeFrequency: "weekly",
       priority: 0.7,
-    },
-    {
-      url: sampleObcinaUrl.href,
-      changeFrequency: "weekly",
-      priority: 0.6,
     },
     {
       url: sampleKoUrl.href,

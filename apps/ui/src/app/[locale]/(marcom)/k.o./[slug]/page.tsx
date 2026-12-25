@@ -79,10 +79,14 @@ export async function generateMetadata({
 }: PageProps): Promise<Metadata> {
   const { slug } = await params
   const decoded = decodeValidSlug(slug) ?? "Katastrska občina"
+  const canonicalPath = decodeValidSlug(slug)
+    ? `https://geopodatki.si/k.o./${encodeURIComponent(decoded)}`
+    : undefined
 
   return {
     title: `Katastrska občina ${decoded} | geopodatki.si`,
     description: `Javni seznam parcel in informativnih povzetkov za katastrsko občino ${decoded}.`,
+    ...(canonicalPath && { alternates: { canonical: canonicalPath } }),
   }
 }
 

@@ -3,6 +3,7 @@ import {
   findMunicipalityBySlugOrName,
   getMunicipalityNeighborSlugs,
 } from "@itservant/mod-cadastre"
+import { ChevronDown } from "lucide-react"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import type { Locale } from "next-intl"
@@ -10,8 +11,16 @@ import { setRequestLocale } from "next-intl/server"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import { MunicipalityParcelSearch } from "@/components/obcine/MunicipalityParcelSearch"
+import { formatAreaM2, formatParcelUrlSlug } from "@/lib/format-si"
 import { getGeoPool } from "@/lib/geo-db"
 import { Link } from "@/lib/navigation"
+import {
+  RELATED_VODNIK_LINKS,
+  buildMunicipalityFaqItems,
+  formatEtnDisplay,
+  loadMunicipalityCadastreStats,
+} from "@/lib/obcine-stats"
 import { safeJsonLd } from "@/lib/safe-json-ld"
 
 export const revalidate = 3600
@@ -31,12 +40,28 @@ export async function generateMetadata({
     return { title: "Občina | geopodatki.si" }
   }
   const titlePrefix = muni.isMestna ? "Mestna občina" : "Občina"
+  const title = `${titlePrefix} ${muni.obcinaName} — OPN, predkupna pravica in cene ETN | geopodatki.si`
+  const description = `Prostorski akti OPN/OPPN, zakonita predkupna pravica (${muni.uradniListRef ?? "ZUreP-3"}) in tržni podatki ETN za občino ${muni.obcinaName}. Neodvisni agregator nespremenjenih javnih registrov.`
+  const canonicalUrl = `https://geopodatki.si/obcine/${muni.slug}`
 
   return {
-    title: `${titlePrefix} ${muni.obcinaName} — OPN, predkupna pravica in cene ETN | geopodatki.si`,
-    description: `Prostorski akti OPN/OPPN, zakonita predkupna pravica (${muni.uradniListRef ?? "ZUreP-3"}) in tržni podatki ETN za občino ${muni.obcinaName}. Neodvisni agregator nespremenjenih javnih registrov.`,
+    title,
+    description,
     alternates: {
-      canonical: `https://geopodatki.si/obcine/${muni.slug}`,
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      type: "website",
+      locale: "sl_SI",
+      url: canonicalUrl,
+      siteName: "geopodatki.si",
+      title,
+      description,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
     },
   }
 }
@@ -100,27 +125,9 @@ export default async function ObcineDetailPage({
     notFound()
   }
 
-  let eupCount = 0
-  let etnMedianEurM2: number | null = null
-  const pool = getGeoPool()
-  if (pool) {
-    try {
-      const eupRes = await pool.query<{ cnt: number }>(
-        `SELECT count(*)::int AS cnt FROM cadastre.opn_eup_zones WHERE municipality_code = $1`,
-        [muni.obcinaSifra]
-      )
-      eupCount = eupRes.rows[0]?.cnt ?? 0
-
-      const etnRes = await pool.query<{ med: string | null }>(
-        `SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY price_eur_m2)::numeric(10,0)::text AS med
-         FROM cadastre.etn_sales
-         WHERE price_eur_m2 IS NOT NULL`
-      )
-      etnMedianEurM2 = etnRes.rows[0]?.med ? Number(etnRes.rows[0].med) : null
-    } catch {
-      // Non-fatal fallback
-    }
-  }
+  const stats = await loadMunicipalityCadastreStats(getGeoPool(), muni)
+  const etnDisplay = formatEtnDisplay(stats)
+  const faqItems = buildMunicipalityFaqItems(muni, stats)
 
   const titlePrefix = muni.isMestna ? "Mestna občina" : "Občina"
   const relatedMunicipalities = getRelatedMunicipalities(muni.slug)
@@ -181,26 +188,14 @@ export default async function ObcineDetailPage({
       },
       {
         "@type": "FAQPage",
-        mainEntity: [
-          {
-            "@type": "Question",
-            name: `Ali velja zakonita predkupna pravica v občini ${muni.obcinaName}?`,
-            acceptedAnswer: {
-              "@type": "Answer",
-              text: muni.hasDecree
-                ? `Za ${titlePrefix.toLowerCase()} ${muni.obcinaName} je v evidenci zabeležen odlok (${muni.uradniListRef ?? "ZUreP-3"}). Odzivni rok je ${String(muni.responseDays)} dni. Za pravno zavezujoče potrdilo se obrnite na občino.`
-                : `Za ${titlePrefix.toLowerCase()} ${muni.obcinaName} preverite veljavnost predkupne pravice po ZUreP-3. Predvideni zakonski rok je ${String(muni.responseDays)} dni. Podatki so informativni agregat javnih virov.`,
-            },
+        mainEntity: faqItems.map((item) => ({
+          "@type": "Question",
+          name: item.question,
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: item.answer,
           },
-          {
-            "@type": "Question",
-            name: "Iz katerih virov prihajajo podatki na strani?",
-            acceptedAnswer: {
-              "@type": "Answer",
-              text: "geopodatki.si je neodvisni agregator nespremenjenih javnih prostorskih registrov (GURS, MNVP eProstor/OPN, DRSV, ARSO, MKGP, ZGS, ZKGJI) in ni uradni državni portal.",
-            },
-          },
-        ],
+        })),
       },
     ],
   }
@@ -235,6 +230,8 @@ export default async function ObcineDetailPage({
           <p className="mt-2 max-w-2xl text-sm text-[var(--gp-ink-muted)]">
             {muni.scopeSummarySl}
           </p>
+
+          <MunicipalityParcelSearch municipalityName={muni.obcinaName} />
 
           <div className="mt-5 flex flex-wrap gap-3">
             <Link
@@ -273,8 +270,8 @@ export default async function ObcineDetailPage({
               Enote urejanja prostora (OPN EUP)
             </h2>
             <p className="mt-2 text-base font-bold">
-              {eupCount > 0
-                ? `${String(eupCount)} EUP poligonov`
+              {stats.eupCount > 0
+                ? `${String(stats.eupCount)} EUP poligonov`
                 : "PIS MNVP sloj"}
             </p>
             <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
@@ -286,14 +283,154 @@ export default async function ObcineDetailPage({
             <h2 className="text-sm font-semibold text-[var(--gp-ink-muted)]">
               Tržna mediana (GURS ETN)
             </h2>
-            <p className="mt-2 text-base font-bold">
-              {etnMedianEurM2 !== null
-                ? `${String(etnMedianEurM2)} €/m²`
-                : "Na voljo v poročilu"}
-            </p>
+            <p className="mt-2 text-base font-bold">{etnDisplay.primary}</p>
             <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-              Informativni statistični razpon (CC BY 4.0)
+              {etnDisplay.detail}
             </p>
+          </div>
+        </section>
+
+        {stats.parcelCount > 0 && (
+          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4">
+              <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
+                Parcele v katastrski evidenci
+              </p>
+              <p className="gp-num mt-1 text-xl font-bold">
+                {stats.parcelCount.toLocaleString("sl-SI")}
+              </p>
+            </div>
+            {stats.avgAreaM2 !== null && (
+              <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4">
+                <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
+                  Povprečna površina parcele
+                </p>
+                <p className="gp-num mt-1 text-xl font-bold">
+                  {formatAreaM2(stats.avgAreaM2)}
+                </p>
+              </div>
+            )}
+            {stats.medianAreaM2 !== null && (
+              <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4">
+                <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
+                  Mediana površine parcele
+                </p>
+                <p className="gp-num mt-1 text-xl font-bold">
+                  {formatAreaM2(stats.medianAreaM2)}
+                </p>
+              </div>
+            )}
+            {stats.nrpShares && (
+              <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4">
+                <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
+                  Namenska raba (NRP delež)
+                </p>
+                <p className="gp-num mt-1 text-sm font-bold">
+                  Stavbna: {String(stats.nrpShares.buildablePct)} %
+                </p>
+                <p className="gp-num text-xs text-[var(--gp-ink-muted)]">
+                  Kmetijska in gozdna: {String(stats.nrpShares.agroForestPct)} %
+                </p>
+              </div>
+            )}
+          </section>
+        )}
+
+        {stats.koList.length > 0 && (
+          <section
+            aria-labelledby="ko-list-heading"
+            className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6"
+          >
+            <h2
+              id="ko-list-heading"
+              className="text-base font-semibold tracking-tight"
+            >
+              Katastrske občine ({String(stats.koList.length)})
+            </h2>
+            <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+              Kliknite katastrsko občino (k.o.) za javni pregled parcel.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {stats.koList.map((ko) => (
+                <Link
+                  key={ko.koId}
+                  href={`/k.o./${String(ko.koId)}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs font-medium transition hover:border-[var(--gp-accent)]"
+                >
+                  <span>
+                    {ko.koName} ({String(ko.koId)})
+                  </span>
+                  <span className="gp-num text-[var(--gp-ink-muted)]">
+                    · {ko.parcelCount.toLocaleString("sl-SI")}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {stats.sampleParcels.length > 0 && (
+          <section
+            aria-labelledby="sample-parcels-heading"
+            className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6"
+          >
+            <h2
+              id="sample-parcels-heading"
+              className="text-base font-semibold tracking-tight"
+            >
+              Primeri parcel v občini {muni.obcinaName}
+            </h2>
+            <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+              Brezplačni informativni povzetki izbranih parcel iz javnega
+              katastra.
+            </p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {stats.sampleParcels.map((p) => (
+                <Link
+                  key={p.eid}
+                  href={`/povzetek/${String(p.koId)}/${encodeURIComponent(formatParcelUrlSlug(p.parcelNumber))}`}
+                  className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5 transition hover:border-[var(--gp-accent)]"
+                >
+                  <p className="font-mono text-xs text-[var(--gp-ink-muted)]">
+                    k.o. {p.koName} ({String(p.koId)})
+                  </p>
+                  <p className="mt-1 text-sm font-bold">
+                    Parcela <span className="gp-num">{p.parcelNumber}</span>
+                  </p>
+                  <p className="gp-num text-xs text-[var(--gp-ink-muted)]">
+                    {formatAreaM2(p.areaOfficialM2)}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section
+          aria-labelledby="municipality-faq-heading"
+          className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6"
+        >
+          <h2
+            id="municipality-faq-heading"
+            className="text-base font-semibold tracking-tight"
+          >
+            Pogosta vprašanja za občino {muni.obcinaName}
+          </h2>
+          <div className="mt-4 divide-y divide-[var(--gp-line)]">
+            {faqItems.map((item) => (
+              <details key={item.question} className="group py-3">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-[var(--gp-ink)]">
+                  <span>{item.question}</span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="h-4 w-4 shrink-0 text-[var(--gp-ink-muted)] transition-transform group-open:rotate-180"
+                  />
+                </summary>
+                <p className="mt-2 text-sm leading-relaxed text-[var(--gp-ink-muted)]">
+                  {item.answer}
+                </p>
+              </details>
+            ))}
           </div>
         </section>
 
@@ -325,6 +462,34 @@ export default async function ObcineDetailPage({
             </div>
           </section>
         )}
+
+        <section
+          aria-labelledby="related-guides-heading"
+          className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6"
+        >
+          <h2
+            id="related-guides-heading"
+            className="text-base font-semibold tracking-tight"
+          >
+            Povezani vodniki
+          </h2>
+          <div className="mt-4 grid gap-3 md:grid-cols-3">
+            {RELATED_VODNIK_LINKS.map((guide) => (
+              <Link
+                key={guide.slug}
+                href={guide.href}
+                className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-4 transition hover:border-[var(--gp-accent)]"
+              >
+                <p className="text-sm font-semibold text-[var(--gp-ink)]">
+                  {guide.title}
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+                  {guide.description}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
 
         <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
           Vir podatkov: geopodatki.si je neodvisni agregator nespremenjenih
