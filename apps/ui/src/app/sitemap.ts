@@ -25,6 +25,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const rootUrl = new URL("/", baseUrl)
   const zemljevidUrl = new URL("/zemljevid", baseUrl)
+  const legalizacijaUrl = new URL("/legalizacija", baseUrl)
   const izracunUrl = new URL("/izracun", baseUrl)
   const iskalnikUrl = new URL("/iskalnik", baseUrl)
   const pravnoUrl = new URL("/pravno", baseUrl)
@@ -57,6 +58,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     {
       url: zemljevidUrl.href,
       changeFrequency: "daily",
+      priority: 0.9,
+    },
+    {
+      url: legalizacijaUrl.href,
+      changeFrequency: "weekly",
       priority: 0.9,
     },
     {

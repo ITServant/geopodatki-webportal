@@ -13,24 +13,35 @@ const MAX_LEAD_BUCKETS = 5000
 
 const ipRequests = new Map<string, number[]>()
 
-const LeadCaptureSchema = z.object({
-  name: z.string().trim().min(1).max(160),
-  email: z.string().trim().email(),
-  track: z
-    .enum(["owner_waitlist", "pro_partner_waitlist", "partner_lead"])
-    .default("owner_waitlist"),
-  providerType: z
-    .enum(["geodet", "arhitekt", "projektant", "odvetnik"])
-    .optional(),
-  leadHook: z.string().trim().max(64).optional(),
-  koId: z.number().int().positive().optional(),
-  parcelNumber: z.string().trim().max(32).optional(),
-  consentAccepted: z.literal(true),
-  vatCountry: z.string().trim().length(2).optional(),
-  vatId: z.string().trim().max(32).optional(),
-  source: z.string().trim().max(64).optional(),
-  website: z.string().max(0).optional(),
-})
+const LeadCaptureSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160).optional(),
+    email: z.string().trim().email(),
+    track: z
+      .enum(["owner_waitlist", "pro_partner_waitlist", "partner_lead"])
+      .default("owner_waitlist"),
+    providerType: z
+      .enum(["geodet", "arhitekt", "projektant", "odvetnik"])
+      .optional(),
+    leadHook: z.string().trim().max(64).optional(),
+    koId: z.number().int().positive().optional(),
+    parcelNumber: z.string().trim().max(32).optional(),
+    consentAccepted: z.literal(true),
+    vatCountry: z.string().trim().length(2).optional(),
+    vatId: z.string().trim().max(32).optional(),
+    source: z.string().trim().max(64).optional(),
+    website: z.string().max(0).optional(),
+  })
+  .superRefine((data, ctx) => {
+    const isGz1cAlert = data.leadHook === "gz1c_decree_alert"
+    if (!isGz1cAlert && (!data.name || data.name.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["name"],
+        message: "Ime in priimek sta obvezna.",
+      })
+    }
+  })
 
 function isRateLimited(ip: string): boolean {
   const now = Date.now()
@@ -94,6 +105,10 @@ export async function POST(req: NextRequest) {
   }
 
   const normalizedEmail = parsed.data.email.toLowerCase()
+  const resolvedName =
+    parsed.data.name && parsed.data.name.length > 0
+      ? parsed.data.name
+      : "Naročnik GZ-1C"
   const nowDate = new Date()
   const consentTimestamp = nowDate.toISOString()
   const {
@@ -151,7 +166,7 @@ export async function POST(req: NextRequest) {
           )
           VALUES (
             ${BRAND_ID},
-            ${parsed.data.name},
+            ${resolvedName},
             ${normalizedEmail},
             'lead',
             ${consentTimestamp}
@@ -219,7 +234,7 @@ export async function POST(req: NextRequest) {
       {
         ok: true,
         lead: {
-          name: parsed.data.name,
+          name: resolvedName,
           email: normalizedEmail,
           track,
           consentAccepted: true,

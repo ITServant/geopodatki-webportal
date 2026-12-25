@@ -36,7 +36,7 @@ export interface UnifiedRegimesResult {
   hasZvkdVplivnoObmocje: boolean
 }
 
-const AUTHORITY_LABELS: Record<ProtectionRegimeSource, string> = {
+export const AUTHORITY_LABELS: Record<ProtectionRegimeSource, string> = {
   ZVKD: "Zavod za varstvo kulturne dediščine Slovenije (ZVKD)",
   DRSV: "Direkcija RS za vode (DRSV)",
   ARSO: "Agencija RS za okolje / ZRSVN (ARSO)",

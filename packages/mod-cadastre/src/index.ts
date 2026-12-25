@@ -294,6 +294,20 @@ export {
   type TwoRowLegalizationRow,
 } from "./evaluator/hero-and-permit-rules.js"
 export {
+  DEFAULT_GZ1C_STATUS_NOTICE_SL,
+  KAT_DISCLAIMER_SL,
+  buildLegalizationPrecheck,
+  type LegalizationEra,
+  type LegalizationPrecheckAnswers,
+  type LegalizationPrecheckBuildingInput,
+  type LegalizationPrecheckInput,
+  type LegalizationPrecheckResult,
+  type PrecheckBuildingTriage,
+  type PrecheckChecklistItem,
+  type PrecheckMnenjedajalec,
+} from "./evaluator/legalization-precheck.js"
+export {
+  AUTHORITY_LABELS,
   resolveRegimesAndMnenjedajalci,
   type MnenjedajalecProjection,
   type ProtectionRegimeRecord,
