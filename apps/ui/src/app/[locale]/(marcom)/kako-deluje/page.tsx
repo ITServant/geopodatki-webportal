@@ -116,7 +116,7 @@ export default async function KakoDelujePage({
       />
       <MarcomHeader />
 
-      <main className="mx-auto max-w-5xl space-y-10 px-4 py-10 sm:px-6 sm:py-14">
+      <main className="mx-auto w-full max-w-[1440px] space-y-10 px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
         <header className="space-y-4">
           <p className="font-mono text-xs font-bold tracking-widest text-[var(--gp-accent)] uppercase">
             Rentgen zemljišča · 5 slojev javnih registrov
