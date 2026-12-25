@@ -418,27 +418,27 @@ export default async function AnalizaPage({
       sku: "pdf_report",
       title: "Poročilo o nepremičnini",
       price: priceBySku.get("pdf_report") ?? 14.9,
-      desc: "EIz, ZCes-2 cestni varovalni pasovi, PVGIS sončni potencial, ARSO hrup, eVRD, ETN in zakonite predkupne pravice 212 občin.",
+      desc: "EIz, ZCes-2 cestni varovalni pasovi, PVGIS sončni potencial, ARSO hrup, eVRD (varstvo kulturne dediščine — ZVKDS), ETN (uradna evidenca prodajnih cen) in zakonite predkupne pravice 212 občin.",
     },
     {
       sku: "bundle_pdf_dxf",
       title: "Celoten paket (Poročilo, DXF in GPKG)",
       price: priceBySku.get("bundle_pdf_dxf") ?? 19.9,
-      desc: "PDF poročilo + AutoCAD DXF + GPKG s 100 m kontekstnim pasom.",
+      desc: "PDF poročilo + AutoCAD DXF (CAD datoteka za projektanta ali geodeta) + GPKG s 100 m kontekstnim pasom.",
     },
     {
       sku: "dxf_only",
       title: "CAD paket (DXF in GPKG)",
       price: priceBySku.get("dxf_only") ?? 9.9,
-      desc: "AutoCAD R2018 DXF v EPSG:3794 (D96/TM) in GPKG s 100 m kontekstnim pasom.",
+      desc: "AutoCAD R2018 DXF (CAD datoteka za projektanta ali geodeta) v EPSG:3794 (D96/TM) in GPKG s 100 m kontekstnim pasom.",
     },
     {
       sku: "bundle_deep_opn",
       title: "Celoten paket z globinskim OPN",
       price: priceBySku.get("bundle_deep_opn") ?? 39.9,
       desc: hasDeepOpnCoverage
-        ? "Vključuje verificirana določila odloka OPN in EUP, DRSV nevarnosti ter DXF in GPKG."
-        : "Razširjena OPN/EUP analiza za mestne občine, DRSV nevarnosti ter DXF in GPKG.",
+        ? "Vključuje verificirana določila OPN (občinski prostorski načrt) in EUP, nevarnosti DRSV (Direkcija RS za vode) ter DXF (CAD datoteka za projektanta ali geodeta) in GPKG."
+        : "Razširjena analiza OPN (občinski prostorski načrt) in EUP za mestne občine, nevarnosti DRSV (Direkcija RS za vode) ter DXF (CAD datoteka za projektanta ali geodeta) in GPKG.",
       disabled: !hasDeepOpnCoverage,
       unavailableReason: !hasDeepOpnCoverage
         ? deepOpnUnavailableReason
@@ -1934,7 +1934,7 @@ export default async function AnalizaPage({
               unlockOptions={unlockOptions}
               initialSku={initialSku}
             />
-            <ReportTrustBox />
+            <ReportTrustBox showSampleLink />
             <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-4 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
               {GZ1C_LEGISLATIVE_STATUS_NOTICE_SL}
             </p>

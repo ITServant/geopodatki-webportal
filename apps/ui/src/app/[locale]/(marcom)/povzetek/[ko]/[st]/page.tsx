@@ -704,8 +704,13 @@ export default async function FreeParcelSummaryPage({
               <div className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-lg font-bold text-[var(--gp-ink)]">
-                    Naravne nevarnosti (DRSV / ARSO / GeoZS)
+                    Naravne nevarnosti (
+                    <abbr title="Direkcija RS za vode">DRSV</abbr> / ARSO /
+                    GeoZS)
                   </h2>
+                  <p className="w-full text-xs text-[var(--gp-ink-muted)]">
+                    DRSV = Direkcija RS za vode
+                  </p>
                   <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5 text-xs font-semibold text-[var(--gp-ink-muted)]">
                     {badgeText}
                   </span>
@@ -779,7 +784,11 @@ export default async function FreeParcelSummaryPage({
               !previewWaveB.etnMarketMedian.suppressedDueToSmallSample &&
               previewWaveB.etnMarketMedian.medianEurM2 !== null ? (
                 <span className="gp-num rounded-full border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-1 text-xs font-semibold text-[var(--gp-ink)]">
-                  ETN mediana:{" "}
+                  <abbr title="uradna evidenca prodajnih cen">ETN</abbr>{" "}
+                  <span className="font-normal text-[var(--gp-ink-muted)]">
+                    (uradna evidenca cen)
+                  </span>{" "}
+                  mediana:{" "}
                   {formatDecimalSI(previewWaveB.etnMarketMedian.medianEurM2, 0)}{" "}
                   €/m² (n = {previewWaveB.etnMarketMedian.sampleCount})
                 </span>
@@ -840,8 +849,11 @@ export default async function FreeParcelSummaryPage({
             <ul className="grid list-disc gap-1.5 pl-5 text-sm text-[var(--gp-ink-muted)] sm:grid-cols-2">
               <li>
                 Izračuni <TermHint term="FZ">FZ</TermHint>,{" "}
-                <TermHint term="FI">FI</TermHint>,{" "}
-                <TermHint term="BTP">BTP</TermHint> in največja zazidljiva
+                <TermHint term="FI">FI</TermHint>{" "}
+                <span className="text-xs text-[var(--gp-ink-muted)]">
+                  (koliko površine smete pozidati)
+                </span>
+                , <TermHint term="BTP">BTP</TermHint> in največja zazidljiva
                 površina
               </li>
               <li>
@@ -853,7 +865,14 @@ export default async function FreeParcelSummaryPage({
                 <TermHint term="GZ-1 / GZ-1C">GZ-1 / GZ-1C</TermHint> (150. čl.
                 GZ-1 in 146.a čl. GZ-1C)
               </li>
-              <li>Geodetski izvoz DXF in GPKG v D96/TM (EPSG:3794)</li>
+              <li>
+                Geodetski izvoz{" "}
+                <abbr title="CAD datoteka za projektanta ali geodeta">DXF</abbr>{" "}
+                <span className="text-xs text-[var(--gp-ink-muted)]">
+                  (CAD datoteka za projektanta ali geodeta)
+                </span>{" "}
+                in GPKG v D96/TM (EPSG:3794)
+              </li>
             </ul>
           </div>
           <div className="flex flex-wrap gap-3">

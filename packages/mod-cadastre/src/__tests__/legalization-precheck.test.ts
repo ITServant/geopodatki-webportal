@@ -157,4 +157,38 @@ describe("buildLegalizationPrecheck", () => {
     expect(gz1c?.cutoffDate).toBe("1995-01-01")
     expect(gz1c?.status).toBe("proposed")
   })
+
+  it("never emits contradictory NOT_APPLICABLE label for 1995-2005 buildings next to GZ-1C notice", () => {
+    const res = buildLegalizationPrecheck({
+      koId: 1736,
+      koName: "Bežigrad",
+      parcelNumber: "503/1",
+      municipality: "Ljubljana",
+      areaOfficialM2: 600,
+      buildings: [
+        {
+          stavbaEid: "3003",
+          stStavbe: "77",
+          yearBuilt: 2000,
+          floors: 2,
+          footprintAreaM2: 120,
+          partsCount: 1,
+          registeredInKn: true,
+        },
+      ],
+      protectionRegimes: [],
+      answers: {
+        era: "1995_2005",
+        finished: true,
+        inspectionActive: false,
+      },
+    })
+
+    const serialized = JSON.stringify(res)
+    expect(serialized).not.toContain("NOT_APPLICABLE")
+    expect(res.activeTrack.effectiveRuleSet).toBe("GZ-1 / GZ-1B")
+    expect(res.activeTrack.filingDeadlineSl).toBe("31. 12. 2030")
+    expect(res.gz1cInformationalNoteSl).toContain("22. 12. 2026")
+    expect(res.gz1cInformationalNoteSl).toContain("pred 1. 1. 2006")
+  })
 })

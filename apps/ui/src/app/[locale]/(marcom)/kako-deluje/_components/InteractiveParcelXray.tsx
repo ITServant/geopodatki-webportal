@@ -53,7 +53,7 @@ export const XRAY_LAYERS: readonly XrayLayerDef[] = [
     title: "OPN in namenska raba",
     source: "MNVP PIS · OPN / EUP",
     summary:
-      "Delež namenske rabe prostora (NRP), enota urejanja prostora (EUP) ter okvirni prostorski pogoji za gradnjo ali prenovo.",
+      "Delež namenske rabe prostora (NRP), občinski prostorski načrt (OPN) in enota urejanja prostora (EUP) ter okvirni pogoji, koliko površine smete pozidati (FZ / FI).",
   },
   {
     id: 4,
@@ -61,7 +61,7 @@ export const XRAY_LAYERS: readonly XrayLayerDef[] = [
     title: "Varovanja in mnenjedajalci",
     source: "DRSV · MK eVRD · ARSO · GeoZS",
     summary:
-      "Poplavna območja, vodovarstveni pasovi (VVO), plazovitost, kulturna dediščina, Natura 2000 in seznam verjetnih mnenjedajalcev.",
+      "Poplavna območja (DRSV — Direkcija RS za vode), vodovarstveno območje (VVO), plazovitost, varstvo kulturne dediščine (ZVKDS / eVRD), Natura 2000 in verjetni mnenjedajalci.",
   },
   {
     id: 5,
@@ -69,7 +69,7 @@ export const XRAY_LAYERS: readonly XrayLayerDef[] = [
     title: "Trg (ETN) in legalizacija",
     source: "GURS ETN · GURS REN · GZ-1 / GZ-1B",
     summary:
-      "Okvirne tržne primerjave iz sklenjenih poslov (kjer je vzorec dovolj velik), referenčna vrednost ter osnovna triaža pred legalizacijo.",
+      "Okvirne tržne primerjave iz uradne evidence prodajnih cen (ETN, kjer je vzorec dovolj velik), referenčna vrednost ter osnovna triaža pred legalizacijo.",
   },
 ] as const
 

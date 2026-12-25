@@ -7,6 +7,7 @@ import {
   useCodelistsOverview,
 } from "@/components/CodelistsOverviewCard"
 import type { TenantRow } from "@/components/CommandCenterClient"
+import { Gz1cAlertsPanel } from "@/components/Gz1cAlertsPanel"
 import { LegalizationRegimesPanel } from "@/components/LegalizationRegimesPanel"
 import {
   formatDateSl,
@@ -1671,6 +1672,7 @@ export function OpsConsolePanel({
         {tab === "opn_rules" ? (
           <div className="mt-4 space-y-8">
             <LegalizationRegimesPanel />
+            <Gz1cAlertsPanel />
             <CodelistsOverviewCard data={codelistsData} />
             <div className="border-t border-[var(--gp-border)] pt-6">
               <OpnRulesTabPanel />

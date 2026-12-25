@@ -38,6 +38,11 @@ export const metadata: Metadata = {
     description:
       "Kataster nepremičnin za slovenske parcele, hiše in stanovanja: namenska raba OPN/OPPN, zazidljivost, zakonite predkupne pravice, varovalni pasovi, kulturna dediščina eVRD in tržne cene ETN.",
   },
+  appleWebApp: {
+    capable: true,
+    title: "Geopodatki",
+    statusBarStyle: "default",
+  },
   icons: {
     icon: [
       { url: "/favicon.svg", type: "image/svg+xml" },
@@ -116,11 +121,7 @@ export default async function RootLayout({
     <html lang={locale} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
-        <link rel="manifest" href="/manifest.json" />
         <meta name="theme-color" content="#C8431A" />
-        <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="geopodatki.si" />
       </head>
       <body
         className={cn(

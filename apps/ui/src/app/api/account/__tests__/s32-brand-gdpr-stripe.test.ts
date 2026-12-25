@@ -66,21 +66,27 @@ describe("Sprint S32: Partner Brand, Persistent Stripe Webhooks & GDPR Delete", 
     mockGetSessionSSR.mockResolvedValue({ user: { id: "u-1" } })
 
     // 1. Free tier -> 403
-    mockAppQuery.mockResolvedValueOnce({ rows: [] })
+    mockAppQuery
+      .mockResolvedValueOnce({ rows: [] }) // canWriteCompanyBrand
+      .mockResolvedValueOnce({ rows: [] }) // resolveBrandTier
     const fdFree = new FormData()
     fdFree.set("displayName", "Biro")
     const rFree = await brandPost(buildBrandRequest(fdFree))
     expect(rFree.status).toBe(403)
 
     // 2. Pro tier -> 403
-    mockAppQuery.mockResolvedValueOnce({ rows: [{ sku: "b2b_pro_monthly" }] })
+    mockAppQuery
+      .mockResolvedValueOnce({ rows: [] }) // canWriteCompanyBrand
+      .mockResolvedValueOnce({ rows: [{ sku: "b2b_pro_monthly" }] })
     const rPro = await brandPost(buildBrandRequest(fdFree))
     expect(rPro.status).toBe(403)
 
     // 3. Pro+ with SVG -> 400
-    mockAppQuery.mockResolvedValueOnce({
-      rows: [{ sku: "b2b_pro_plus_monthly" }],
-    })
+    mockAppQuery
+      .mockResolvedValueOnce({ rows: [] }) // canWriteCompanyBrand
+      .mockResolvedValueOnce({
+        rows: [{ sku: "b2b_pro_plus_monthly" }],
+      })
     const fdSvg = new FormData()
     fdSvg.set("displayName", "Biro Pro+")
     fdSvg.set(
@@ -93,9 +99,11 @@ describe("Sprint S32: Partner Brand, Persistent Stripe Webhooks & GDPR Delete", 
     expect(rSvg.status).toBe(400)
 
     // 4. Pro+ with > 512 KB -> 400
-    mockAppQuery.mockResolvedValueOnce({
-      rows: [{ sku: "b2b_pro_plus_monthly" }],
-    })
+    mockAppQuery
+      .mockResolvedValueOnce({ rows: [] }) // canWriteCompanyBrand
+      .mockResolvedValueOnce({
+        rows: [{ sku: "b2b_pro_plus_monthly" }],
+      })
     const bigBuf = new Uint8Array(600_000)
     bigBuf.set(PNG_MAGIC, 0)
     const fdBig = new FormData()
@@ -106,6 +114,7 @@ describe("Sprint S32: Partner Brand, Persistent Stripe Webhooks & GDPR Delete", 
 
     // 5. Pro+ valid PNG -> forces co_brand even if white_label requested
     mockAppQuery
+      .mockResolvedValueOnce({ rows: [] }) // canWriteCompanyBrand
       .mockResolvedValueOnce({ rows: [{ sku: "b2b_pro_plus_monthly" }] })
       .mockResolvedValueOnce({
         rows: [
@@ -144,6 +153,7 @@ describe("Sprint S32: Partner Brand, Persistent Stripe Webhooks & GDPR Delete", 
 
     // 6. Studio valid PNG -> allows white_label
     mockAppQuery
+      .mockResolvedValueOnce({ rows: [] }) // canWriteCompanyBrand
       .mockResolvedValueOnce({ rows: [{ sku: "b2b_studio_monthly" }] })
       .mockResolvedValueOnce({
         rows: [

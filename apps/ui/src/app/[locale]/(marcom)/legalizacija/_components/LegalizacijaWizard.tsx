@@ -565,7 +565,9 @@ export function LegalizacijaWizard() {
                 <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
                   V trenutno povezanih prostorskih slojih za to zemljišče ni
                   zaznanih posebnih varovalnih režimov. Pred oddajo vloge naj
-                  projektant preveri še občinski OPN in lokacijsko informacijo.
+                  projektant preveri še občinski{" "}
+                  <abbr title="občinski prostorski načrt">OPN</abbr> (občinski
+                  prostorski načrt) in lokacijsko informacijo.
                 </p>
               ) : (
                 <ul className="space-y-2">
@@ -593,16 +595,27 @@ export function LegalizacijaWizard() {
             </div>
           </div>
 
-          <div className="space-y-2 rounded-xl border border-[var(--gp-accent)]/30 bg-[var(--gp-accent-soft)] p-4">
-            <h4 className="text-sm font-bold text-[var(--gp-ink)]">
-              {result.activeTrack.titleSl}
-            </h4>
-            <p className="text-sm leading-relaxed text-[var(--gp-ink-muted)]">
-              {result.activeTrack.summarySl}
-            </p>
-            <p className="border-t border-[var(--gp-accent)]/20 pt-2 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
-              {result.gz1cInformationalNoteSl}
-            </p>
+          <div className="space-y-3 rounded-xl border border-[var(--gp-accent)]/30 bg-[var(--gp-accent-soft)] p-4">
+            <div className="space-y-1">
+              <p className="text-[11px] font-bold tracking-wide text-[var(--gp-accent)] uppercase">
+                Veljavni zakon: {result.activeTrack.effectiveRuleSet} (rok{" "}
+                {result.activeTrack.filingDeadlineSl})
+              </p>
+              <h4 className="text-sm font-bold text-[var(--gp-ink)]">
+                {result.activeTrack.titleSl}
+              </h4>
+              <p className="text-sm leading-relaxed text-[var(--gp-ink-muted)]">
+                {result.activeTrack.summarySl}
+              </p>
+            </div>
+            <div className="space-y-1 border-t border-[var(--gp-accent)]/20 pt-2.5">
+              <p className="text-[11px] font-bold tracking-wide text-[var(--gp-ink)] uppercase">
+                Potrjena novela GZ-1C (22. 12. 2026 — čaka na objavo in uredbo)
+              </p>
+              <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+                {result.gz1cInformationalNoteSl}
+              </p>
+            </div>
           </div>
 
           <div className="space-y-2.5">
@@ -637,17 +650,28 @@ export function LegalizacijaWizard() {
               <p className="mt-0.5 text-xs text-[var(--gp-ink-muted)]">
                 Paket{" "}
                 <strong>PDF + DXF za projektanta in geodeta (€19,90)</strong>{" "}
-                vključuje podrobne prostorske parametre, mnenjedajalce in CAD
-                izvoz (EPSG:3794).
+                vključuje podrobne prostorske parametre, mnenjedajalce in{" "}
+                <abbr title="CAD datoteka za projektanta ali geodeta">DXF</abbr>{" "}
+                izvoz (CAD datoteka za projektanta ali geodeta, EPSG:3794).
               </p>
             </div>
-            <Link
-              href={analizaHref}
-              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[var(--gp-accent)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
-            >
-              <FileDown className="h-4 w-4" aria-hidden="true" />
-              PDF + DXF (€19,90)
-            </Link>
+            <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
+              <Link
+                href={analizaHref}
+                className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[var(--gp-accent)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
+              >
+                <FileDown className="h-4 w-4" aria-hidden="true" />
+                PDF + DXF (€19,90)
+              </Link>
+              <Link
+                href="/povzetek/1723/699"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-medium text-[var(--gp-ink-muted)] transition hover:text-[var(--gp-accent)] hover:underline"
+              >
+                Najprej poglejte primer: K.O. 1723 / 699 →
+              </Link>
+            </div>
           </div>
         </section>
       )}

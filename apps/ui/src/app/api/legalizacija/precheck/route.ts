@@ -11,10 +11,37 @@ import { z } from "zod"
 
 import { getGeoPool, type GeoQueryClient } from "@/lib/geo-db"
 import { GZ1C_LEGISLATIVE_STATUS_NOTICE_SL } from "@/lib/gz1c-notice"
+import { getTrustedClientIp } from "@/lib/rate-limit"
 
 export const dynamic = "force-dynamic"
 
 const PRECHECK_TIMEOUT_MS = 2500
+const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000
+const RATE_LIMIT_MAX_REQUESTS = 30
+const MAX_RATE_LIMIT_BUCKETS = 5000
+
+const ipRequests = new Map<string, number[]>()
+
+function isRateLimited(ip: string): boolean {
+  const now = Date.now()
+  const windowStart = now - RATE_LIMIT_WINDOW_MS
+  const recent = (ipRequests.get(ip) ?? []).filter((ts) => ts > windowStart)
+
+  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+    ipRequests.set(ip, recent)
+
+    return true
+  }
+
+  recent.push(now)
+  if (!ipRequests.has(ip) && ipRequests.size >= MAX_RATE_LIMIT_BUCKETS) {
+    const oldestIp = ipRequests.keys().next().value
+    if (oldestIp !== undefined) ipRequests.delete(oldestIp)
+  }
+  ipRequests.set(ip, recent)
+
+  return false
+}
 
 const PrecheckQuerySchema = z.object({
   koId: z.coerce.number().int().positive().max(99999),
@@ -176,6 +203,14 @@ async function queryProtectionRegimes(
 }
 
 export async function GET(req: NextRequest) {
+  const clientIp = getTrustedClientIp(req.headers)
+  if (isRateLimited(clientIp)) {
+    return NextResponse.json(
+      { error: "Preveč zahtevkov. Poskusite znova čez nekaj minut." },
+      { status: 429 }
+    )
+  }
+
   const sp = req.nextUrl.searchParams
   const rawParcel = (sp.get("parcelNumber") ?? "").replaceAll("-", "/").trim()
 
@@ -268,7 +303,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(result, {
       status: 200,
       headers: {
-        "Cache-Control": "no-store",
+        "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
       },
     })
   } catch (err) {

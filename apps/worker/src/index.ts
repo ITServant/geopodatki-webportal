@@ -54,6 +54,10 @@ import {
   runIncrementalGursDeltaSync,
   startGursSyncScheduler,
 } from "./gurs-sync-scheduler.js"
+import {
+  runDatasetFreshnessWatch,
+  runPisrsApiLegislationWatch,
+} from "./legislative-dataset-watchdog.js"
 import { processMinimaxAccountingOutbox } from "./minimax-outbox-worker.js"
 import {
   startOutboxScheduler,
@@ -1801,6 +1805,8 @@ export async function bootstrapWorker(
 
   let lastFursSyncDate = ""
   let lastPisrsWatchDate = ""
+  let lastPisrsApiWatchDate = ""
+  let lastDatasetFreshnessDate = ""
   const ljubljanaFormatter = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Ljubljana",
     weekday: "short",
@@ -1836,6 +1842,33 @@ export async function bootstrapWorker(
         await runPisrsWatchdog({ geoSql, logger })
       } catch (err) {
         logger.error("Weekly PISRS watchdog failed", {
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+
+    if (hour === 6 && minute >= 15 && lastPisrsApiWatchDate !== dateKey) {
+      lastPisrsApiWatchDate = dateKey
+      try {
+        await runPisrsApiLegislationWatch({ appSql: sql, logger })
+      } catch (err) {
+        logger.error("Daily PISRS API legislation watch failed", {
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+
+    if (
+      weekday === "Mon" &&
+      hour === 6 &&
+      minute >= 30 &&
+      lastDatasetFreshnessDate !== dateKey
+    ) {
+      lastDatasetFreshnessDate = dateKey
+      try {
+        await runDatasetFreshnessWatch({ appSql: sql, geoSql, logger })
+      } catch (err) {
+        logger.error("Weekly dataset freshness watch failed", {
           error: err instanceof Error ? err.message : String(err),
         })
       }

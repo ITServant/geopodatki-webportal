@@ -1,9 +1,13 @@
 import { CheckCircle2, Info } from "lucide-react"
 
+import { Link } from "@/lib/navigation"
+
 export function ReportTrustBox({
   className = "",
+  showSampleLink = false,
 }: {
   readonly className?: string
+  readonly showSampleLink?: boolean
 }) {
   return (
     <section
@@ -21,25 +25,33 @@ export function ReportTrustBox({
         <ul className="space-y-1 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
           <li>
             Tržne primerljive{" "}
-            <strong className="text-[var(--gp-ink)]">ETN transakcije</strong> in
-            oceno vrednosti
+            <strong className="text-[var(--gp-ink)]">
+              <abbr title="uradna evidenca prodajnih cen">ETN</abbr> transakcije
+            </strong>{" "}
+            (uradna evidenca prodajnih cen) in oceno vrednosti
           </li>
           <li>
             <strong className="text-[var(--gp-ink)]">
-              OPN / FZ / FI / BTP
+              <abbr title="občinski prostorski načrt">OPN</abbr> / FZ / FI / BTP
             </strong>{" "}
-            parametre in prostorske pogoje
+            (občinski prostorski načrt, koliko površine smete pozidati)
           </li>
           <li>
             Presojo{" "}
             <strong className="text-[var(--gp-ink)]">GZ-1 / GZ-1B</strong>,{" "}
-            <strong className="text-[var(--gp-ink)]">eVRD</strong> in okoljskih
-            režimov
+            <strong className="text-[var(--gp-ink)]">
+              <abbr title="varstvo kulturne dediščine">ZVKDS</abbr> / eVRD
+            </strong>{" "}
+            (varstvo kulturne dediščine) in okoljskih režimov
           </li>
           <li>
             CAD izvoz{" "}
-            <strong className="text-[var(--gp-ink)]">DXF / GPKG</strong>{" "}
-            (EPSG:3794) pri ustreznem paketu
+            <strong className="text-[var(--gp-ink)]">
+              <abbr title="CAD datoteka za projektanta ali geodeta">DXF</abbr> /
+              GPKG
+            </strong>{" "}
+            (CAD datoteka za projektanta ali geodeta, EPSG:3794) pri ustreznem
+            paketu
           </li>
         </ul>
       </div>
@@ -61,6 +73,18 @@ export function ReportTrustBox({
           občine. Neposredne povezave in navodila za pridobitev obeh so
           vključeni v poročilo.
         </p>
+        {showSampleLink ? (
+          <div className="pt-1">
+            <Link
+              href="/povzetek/1723/699"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-medium text-[var(--gp-ink-muted)] transition hover:text-[var(--gp-accent)] hover:underline"
+            >
+              Najprej poglejte primer: K.O. 1723 / 699 →
+            </Link>
+          </div>
+        ) : null}
       </div>
     </section>
   )

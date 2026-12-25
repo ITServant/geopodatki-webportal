@@ -204,6 +204,24 @@ export async function POST(req: NextRequest) {
         `)
       }
 
+      if (leadHook === "gz1c_decree_alert") {
+        const tagInsert = await tx.execute<{ id: string }>(sql`
+          INSERT INTO mod_crm.tags (brand_id, name)
+          VALUES (${BRAND_ID}, 'GZ-1C Obvestila')
+          ON CONFLICT (brand_id, name) DO UPDATE
+            SET name = EXCLUDED.name
+          RETURNING id
+        `)
+        const tagId = tagInsert.rows[0]?.id
+        if (tagId) {
+          await tx.execute(sql`
+            INSERT INTO mod_crm.contact_tags (brand_id, contact_id, tag_id)
+            VALUES (${BRAND_ID}, ${contactId}::uuid, ${tagId}::uuid)
+            ON CONFLICT (brand_id, contact_id, tag_id) DO NOTHING
+          `)
+        }
+      }
+
       const activityInsert = await tx.execute<{ id: string }>(sql`
         INSERT INTO mod_crm.activities (
           brand_id,

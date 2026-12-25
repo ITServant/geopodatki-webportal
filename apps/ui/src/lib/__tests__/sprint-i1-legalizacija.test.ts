@@ -162,6 +162,10 @@ describe("Sprint I1: /legalizacija pre-check API, GZ-1C alert, FAQ/JSON-LD parit
       }) // insert contact
       .mockResolvedValueOnce({ rows: [] }) // insert identity
       .mockResolvedValueOnce({
+        rows: [{ id: "99999999-9999-9999-9999-999999999999" }],
+      }) // upsert tag
+      .mockResolvedValueOnce({ rows: [] }) // insert contact_tags
+      .mockResolvedValueOnce({
         rows: [{ id: "22222222-2222-2222-2222-222222222222" }],
       }) // insert activity
 

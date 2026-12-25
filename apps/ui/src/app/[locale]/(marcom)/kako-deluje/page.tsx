@@ -6,6 +6,7 @@ import { setRequestLocale } from "next-intl/server"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { Link } from "@/lib/navigation"
+import { safeJsonLd } from "@/lib/safe-json-ld"
 
 import { InteractiveParcelXray } from "./_components/InteractiveParcelXray"
 
@@ -22,10 +23,10 @@ const LIVE_PILOT_EXAMPLE = {
 
 const INCLUDED_ITEMS = [
   "Katastrsko stanje zemljišča, površina, urejenost meje in vpisane stavbe (GURS KN).",
-  "Namenska raba prostora (NRP), enota urejanja prostora (EUP) in dobesedni citati OPN, kjer so digitalizirani.",
-  "Zaznani varstveni režimi (poplave, VVO, plazovitost, eVRD, Natura 2000) in seznam verjetnih mnenjedajalcev.",
+  "Namenska raba prostora (NRP), enota urejanja prostora (EUP) in dobesedni citati OPN (občinski prostorski načrt), kjer so digitalizirani.",
+  "Zaznani varstveni režimi (poplave, vodovarstveno območje — VVO, plazovitost, varstvo kulturne dediščine — eVRD/ZVKDS, Natura 2000) in seznam verjetnih mnenjedajalcev.",
   "Podporni LiDAR podatki o naklonu terena in okvirnem sončnem potencialu streh, kjer je pokritost na voljo.",
-  "Tržni kontekst (ETN mediana ob zadostnem vzorcu ali REN) ter predpreverjanje pred legalizacijo po GZ-1 / GZ-1B.",
+  "Tržni kontekst (ETN — uradna evidenca prodajnih cen, ob zadostnem vzorcu ali REN) ter predpreverjanje pred legalizacijo po GZ-1 / GZ-1B.",
 ] as const
 
 const NOT_REPLACED_ITEMS = [
@@ -67,8 +68,52 @@ export default async function KakoDelujePage({
   const { locale } = await params
   setRequestLocale(locale)
 
+  const breadcrumbJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Domov",
+        item: SITE_URL,
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Kako deluje",
+        item: PAGE_URL,
+      },
+    ],
+  }
+
+  const softwareAppJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "geopodatki.si — Vpogled v zemljišče",
+    applicationCategory: "UtilitiesApplication",
+    operatingSystem: "Web",
+    url: PAGE_URL,
+    inLanguage: "sl-SI",
+    description:
+      "Petplastni pregled zemljišča v Sloveniji: kataster in stavbe (GURS), LiDAR teren, OPN in namenska raba, varstveni režimi ter trg (ETN) in predpreverjanje legalizacije.",
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "EUR",
+    },
+  }
+
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(softwareAppJsonLd) }}
+      />
       <MarcomHeader />
 
       <main className="mx-auto max-w-5xl space-y-10 px-4 py-10 sm:px-6 sm:py-14">
