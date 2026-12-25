@@ -5,6 +5,7 @@ import {
 } from "@itservant/mod-cadastre"
 import { ChevronDown } from "lucide-react"
 import type { Metadata } from "next"
+import { unstable_noStore as noStore } from "next/cache"
 import { notFound } from "next/navigation"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
@@ -28,9 +29,10 @@ import {
 import { safeJsonLd } from "@/lib/safe-json-ld"
 
 export const revalidate = 3600
+export const dynamicParams = true
 
 export function generateStaticParams() {
-  return SLOVENIAN_MUNICIPALITIES_212.map((m) => ({ slug: m.slug }))
+  return []
 }
 
 export async function generateMetadata({
@@ -137,6 +139,9 @@ export default async function ObcineDetailPage({
     resolveMunicipalityPreemptionDecree(staticMuni.obcinaName),
     loadMunicipalityCadastreStats(getGeoPool(), staticMuni),
   ])
+  if (!stats.dbAvailable) {
+    noStore()
+  }
   const muni = dbDecree
     ? {
         ...staticMuni,
@@ -335,48 +340,26 @@ export default async function ObcineDetailPage({
         </section>
 
         {stats.parcelCount > 0 && (
-          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4">
-              <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
-                Parcele (trenutno indeksirano v bazi)
-              </p>
-              <p className="gp-num mt-1 text-xl font-bold">
-                {formatIntSI(stats.parcelCount)}
-              </p>
-            </div>
-            {stats.avgAreaM2 !== null && (
-              <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4">
-                <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
-                  Povprečna površina parcele
-                </p>
-                <p className="gp-num mt-1 text-xl font-bold">
-                  {formatAreaM2(stats.avgAreaM2)}
-                </p>
-              </div>
-            )}
-            {stats.medianAreaM2 !== null && (
-              <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4">
-                <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
-                  Mediana površine parcele
-                </p>
-                <p className="gp-num mt-1 text-xl font-bold">
-                  {formatAreaM2(stats.medianAreaM2)}
-                </p>
-              </div>
-            )}
-            {stats.nrpShares && (
-              <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4">
-                <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
-                  Namenska raba (NRP delež)
-                </p>
-                <p className="gp-num mt-1 text-sm font-bold">
-                  Stavbna: {String(stats.nrpShares.buildablePct)} %
-                </p>
-                <p className="gp-num text-xs text-[var(--gp-ink-muted)]">
-                  Kmetijska in gozdna: {String(stats.nrpShares.agroForestPct)} %
-                </p>
-              </div>
-            )}
+          <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
+            <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
+              Vzorčni primeri parcel v občini {muni.obcinaName}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+              Spodaj so prikazani izbrani vzorčni primeri parcel (
+              <span>trenutno indeksirano v bazi</span>:{" "}
+              <span className="gp-num">{formatIntSI(stats.koList.length)}</span>{" "}
+              k.o.
+              {stats.avgAreaM2 !== null
+                ? ` · povprečna površina vzorca ${formatAreaM2(stats.avgAreaM2)}`
+                : ""}
+              {stats.medianAreaM2 !== null
+                ? ` · mediana površine vzorca ${formatAreaM2(stats.medianAreaM2)}`
+                : ""}
+              {stats.nrpShares
+                ? ` · NRP vzorca: stavbna ${String(stats.nrpShares.buildablePct)} %, kmetijska in gozdna ${String(stats.nrpShares.agroForestPct)} %`
+                : ""}
+              ). Celoten kataster preverite prek iskalnika ali zemljevida.
+            </p>
           </section>
         )}
 

@@ -95,6 +95,15 @@ describe("Sprint H2 — /obcine/[slug] ETN scoping & real stats", () => {
             ] as T[],
           }
         }
+        if (text.includes("cadastre.dataset_snapshot")) {
+          return { rows: [{ as_of: "2026-12-01" }] as T[] }
+        }
+        if (
+          text.includes("cadastre.etn_sales") &&
+          !text.includes("ko_id = ANY")
+        ) {
+          return { rows: [{ cnt: 650 }] as T[] }
+        }
         if (text.includes("cadastre.etn_sales")) {
           return { rows: [{ cnt: 12, med: "245" }] as T[] }
         }
@@ -108,21 +117,28 @@ describe("Sprint H2 — /obcine/[slug] ETN scoping & real stats", () => {
       obcinaName: "Ljubljana",
     })
 
-    const etnQuery = queries.find((q) => q.text.includes("cadastre.etn_sales"))
+    const etnQuery = queries.find(
+      (q) =>
+        q.text.includes("cadastre.etn_sales") &&
+        q.text.includes("ko_id = ANY($1::int[])")
+    )
     expect(etnQuery).toBeDefined()
     expect(etnQuery?.text).toContain("WHERE ko_id = ANY($1::int[])")
     expect(etnQuery?.params).toEqual([[1736, 1728]])
 
+    expect(stats.dbAvailable).toBe(true)
     expect(stats.eupCount).toBe(42)
     expect(stats.parcelCount).toBe(215)
     expect(stats.avgAreaM2).toBe(720)
     expect(stats.medianAreaM2).toBe(510)
     expect(stats.nrpShares).toEqual({ buildablePct: 60, agroForestPct: 30 })
+    expect(stats.etnNationalPricedCount).toBe(650)
+    expect(stats.etnDatasetAsOf).toBe("2026-12-01")
     expect(stats.etnSampleCount).toBe(12)
     expect(stats.etnMedianEurM2).toBe(245)
     expect(formatEtnDisplay(stats)).toEqual({
       primary: "245 €/m²",
-      detail: "(n = 12 transakcij) · samo k.o. te občine (CC BY 4.0)",
+      detail: "n = 12 primerljivih poslov (GURS ETN, stanje 2026-12-01)",
     })
   })
 
@@ -141,7 +157,11 @@ describe("Sprint H2 — /obcine/[slug] ETN scoping & real stats", () => {
       obcinaName: "Testna",
     })
 
-    expect(queries.some((q) => q.includes("cadastre.etn_sales"))).toBe(false)
+    expect(
+      queries.some(
+        (q) => q.includes("cadastre.etn_sales") && q.includes("ko_id = ANY")
+      )
+    ).toBe(false)
     expect(stats.etnSampleCount).toBe(0)
     expect(stats.etnMedianEurM2).toBeNull()
   })
@@ -153,6 +173,12 @@ describe("Sprint H2 — /obcine/[slug] ETN scoping & real stats", () => {
           return {
             rows: [{ ko_id: 1001, ko_name: "Test", parcel_count: 10 }] as T[],
           }
+        }
+        if (
+          text.includes("cadastre.etn_sales") &&
+          !text.includes("ko_id = ANY")
+        ) {
+          return { rows: [{ cnt: 600 }] as T[] }
         }
         if (text.includes("cadastre.etn_sales")) {
           return { rows: [{ cnt: 3, med: "999" }] as T[] }
@@ -170,7 +196,9 @@ describe("Sprint H2 — /obcine/[slug] ETN scoping & real stats", () => {
     expect(stats.etnSampleCount).toBe(3)
     expect(stats.etnMedianEurM2).toBeNull()
     expect(formatEtnDisplay(stats).primary).toBe(ETN_INSUFFICIENT_DATA_LABEL)
-    expect(formatEtnDisplay(stats).detail).toContain("n = 3 transakcij")
+    expect(formatEtnDisplay(stats).detail).toContain(
+      "manj kot 5 primerljivih poslih"
+    )
   })
 })
 
@@ -224,7 +252,12 @@ describe("Sprint H2 — /obcina redirect, sitemap, canonical, FAQ & vodnik links
         uradniListRef: "Uradni list RS, št. 75/23",
         responseDays: 30,
       },
-      { etnMedianEurM2: null, etnSampleCount: 2 }
+      {
+        dbAvailable: true,
+        etnMedianEurM2: null,
+        etnSampleCount: 2,
+        etnNationalPricedCount: 600,
+      }
     )
     expect(
       faq.some((item) => item.answer === GZ1C_LEGISLATIVE_STATUS_NOTICE_SL)

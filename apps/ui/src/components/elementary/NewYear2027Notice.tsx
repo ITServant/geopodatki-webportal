@@ -76,7 +76,7 @@ export function NewYear2027Notice() {
       }`}
     >
       {/* Non-blocking floating notice card */}
-      <div className="relative rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 text-[var(--gp-ink)] shadow-lg sm:p-5">
+      <div className="relative rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-3 text-xs text-[var(--gp-ink)] shadow-lg sm:p-4 sm:text-sm">
         {/* Hairline terracotta accent glow at top */}
         <div
           aria-hidden="true"

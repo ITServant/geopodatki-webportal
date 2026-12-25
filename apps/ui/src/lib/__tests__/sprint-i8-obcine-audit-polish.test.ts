@@ -37,7 +37,12 @@ describe("Sprint I8 — /obcine legal citations, deadlines & formatting", () => 
         uradniListRef: "Uradni list RS, št. 75/23",
         responseDays: 30,
       },
-      { etnMedianEurM2: 3820, etnSampleCount: 1234 }
+      {
+        dbAvailable: true,
+        etnMedianEurM2: 3820,
+        etnSampleCount: 1234,
+        etnNationalPricedCount: 1234,
+      }
     )
     const preemptionFaq = faq[0]?.answer ?? ""
     expect(preemptionFaq).toContain("Za pravno zavezujoče potrdilo")
@@ -52,11 +57,13 @@ describe("Sprint I8 — /obcine legal citations, deadlines & formatting", () => 
   it("formats counts and ETN prices with sl-SI thousands separators", () => {
     expect(formatIntSI(8012)).toBe("8.012")
     const etn = formatEtnDisplay({
+      dbAvailable: true,
       etnMedianEurM2: 3820,
       etnSampleCount: 1234,
+      etnNationalPricedCount: 1234,
     })
     expect(etn.primary).toBe("3.820 €/m²")
-    expect(etn.detail).toContain("n = 1.234 transakcij")
+    expect(etn.detail).toContain("n = 1.234 primerljivih poslov")
   })
 
   it("diversifies sample parcels across distinct k.o. and labels indexed scope honestly", () => {

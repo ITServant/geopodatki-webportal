@@ -1,0 +1,183 @@
+import { NextResponse, type NextRequest } from "next/server"
+
+import { authorizeControlPlaneOperator } from "@/lib/operator-auth"
+import { getGeoSqlExecutor, getOpsSqlExecutor } from "@/lib/ops-db"
+import { authErrorResponse } from "@/lib/ops-request"
+
+export interface DatasetSnapshotRow {
+  dataset_key: string
+  source: string | null
+  as_of: string | null
+  cadence_days: number | null
+  row_count: number
+  updated_at: string | null
+  status: "full" | "sample"
+}
+
+export interface CronStateRow {
+  job_key: string
+  last_run_at: string | null
+  last_status: string | null
+  last_error: string | null
+  updated_at: string | null
+}
+
+function classifyDatasetStatus(
+  datasetKey: string,
+  rowCount: number
+): "full" | "sample" {
+  if (datasetKey === "etn_sales") {
+    return rowCount >= 500 ? "full" : "sample"
+  }
+
+  return rowCount >= 100 ? "full" : "sample"
+}
+
+export async function GET(req: NextRequest) {
+  const auth = await authorizeControlPlaneOperator(req.headers)
+  if (!auth.authorized) {
+    return authErrorResponse(auth)
+  }
+
+  const geoSql = getGeoSqlExecutor()
+  const opsSql = getOpsSqlExecutor()
+
+  const snapshots: DatasetSnapshotRow[] = []
+  let liveCounts = {
+    opnEupZones: 0,
+    parcelPublicView: 0,
+    etnSalesTotal: 0,
+    etnSalesPriced: 0,
+    etnMunicipalitiesWith5Plus: 0,
+  }
+  const cronState: CronStateRow[] = []
+
+  if (geoSql) {
+    try {
+      const [snapRes, opnRes, parcelRes, etnRes, etnMuniRes] =
+        await Promise.allSettled([
+          geoSql.query<{
+            dataset_key: string
+            source: string | null
+            as_of: string | null
+            cadence_days: number | null
+            row_count: number | null
+            updated_at: string | null
+          }>(
+            `SELECT
+               dataset_key,
+               source,
+               as_of::text AS as_of,
+               cadence_days,
+               COALESCE(row_count, 0)::int AS row_count,
+               updated_at::text AS updated_at
+             FROM cadastre.dataset_snapshot
+             ORDER BY dataset_key ASC`
+          ),
+          geoSql.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt FROM cadastre.opn_eup_zones`
+          ),
+          geoSql.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt FROM cadastre.parcel_public_view`
+          ),
+          geoSql.query<{ total: number; priced: number }>(
+            `SELECT
+               count(*)::int AS total,
+               count(*) FILTER (WHERE price_eur_m2 IS NOT NULL)::int AS priced
+             FROM cadastre.etn_sales`
+          ),
+          geoSql.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt
+             FROM (
+               SELECT p.municipality
+               FROM cadastre.etn_sales e
+               INNER JOIN (
+                 SELECT DISTINCT ko_id, municipality
+                 FROM cadastre.parcel_public_view
+                 WHERE municipality IS NOT NULL
+               ) p ON p.ko_id = e.ko_id
+               WHERE e.price_eur_m2 IS NOT NULL
+               GROUP BY p.municipality
+               HAVING count(*) >= 5
+             ) t`
+          ),
+        ])
+
+      if (snapRes.status === "fulfilled") {
+        for (const r of snapRes.value.rows) {
+          const rowCount = Number(r.row_count ?? 0)
+          snapshots.push({
+            dataset_key: r.dataset_key,
+            source: r.source,
+            as_of: r.as_of,
+            cadence_days: r.cadence_days,
+            row_count: rowCount,
+            updated_at: r.updated_at,
+            status: classifyDatasetStatus(r.dataset_key, rowCount),
+          })
+        }
+      }
+
+      if (opnRes.status === "fulfilled") {
+        liveCounts = {
+          ...liveCounts,
+          opnEupZones: Number(opnRes.value.rows[0]?.cnt ?? 0),
+        }
+      }
+      if (parcelRes.status === "fulfilled") {
+        liveCounts = {
+          ...liveCounts,
+          parcelPublicView: Number(parcelRes.value.rows[0]?.cnt ?? 0),
+        }
+      }
+      if (etnRes.status === "fulfilled") {
+        liveCounts = {
+          ...liveCounts,
+          etnSalesTotal: Number(etnRes.value.rows[0]?.total ?? 0),
+          etnSalesPriced: Number(etnRes.value.rows[0]?.priced ?? 0),
+        }
+      }
+      if (etnMuniRes.status === "fulfilled") {
+        liveCounts = {
+          ...liveCounts,
+          etnMunicipalitiesWith5Plus: Number(
+            etnMuniRes.value.rows[0]?.cnt ?? 0
+          ),
+        }
+      }
+    } catch (err) {
+      console.error("[ops/datasets] geo query failed:", err)
+    }
+  }
+
+  if (opsSql) {
+    try {
+      const cronRes = await opsSql.query<CronStateRow>(
+        `SELECT
+           job_key,
+           last_run_at::text AS last_run_at,
+           last_status,
+           last_error,
+           updated_at::text AS updated_at
+         FROM core.cron_state
+         ORDER BY updated_at DESC NULLS LAST
+         LIMIT 25`
+      )
+      for (const row of cronRes.rows) {
+        cronState.push(row)
+      }
+    } catch (err) {
+      console.error("[ops/datasets] cron_state query failed:", err)
+    }
+  }
+
+  return NextResponse.json({
+    snapshots,
+    liveCounts,
+    cronState,
+    thresholds: {
+      etnFullMinRows: 500,
+      defaultFullMinRows: 100,
+    },
+  })
+}

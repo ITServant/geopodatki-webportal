@@ -7,6 +7,7 @@ import {
   useCodelistsOverview,
 } from "@/components/CodelistsOverviewCard"
 import type { TenantRow } from "@/components/CommandCenterClient"
+import { DatasetsReadinessCard } from "@/components/DatasetsReadinessCard"
 import { Gz1cAlertsPanel } from "@/components/Gz1cAlertsPanel"
 import { LegalizationRegimesPanel } from "@/components/LegalizationRegimesPanel"
 import {
@@ -275,7 +276,8 @@ export function OpsConsolePanel({
   const [orderFeedback, setOrderFeedback] = useState<string | null>(null)
 
   // Contacts
-  const codelistsData = useCodelistsOverview()
+  const { data: codelistsData, refresh: refreshCodelists } =
+    useCodelistsOverview()
   const [contacts, setContacts] = useState<ContactMessageItem[]>([])
   const [unreadContactsCount, setUnreadContactsCount] = useState<number>(0)
   const [contactStatusFilter, setContactStatusFilter] = useState<string>("all")
@@ -1671,9 +1673,13 @@ export function OpsConsolePanel({
         {/* TAB 5: OPN & Zakonodaja */}
         {tab === "opn_rules" ? (
           <div className="mt-4 space-y-8">
+            <DatasetsReadinessCard />
             <LegalizationRegimesPanel />
             <Gz1cAlertsPanel />
-            <CodelistsOverviewCard data={codelistsData} />
+            <CodelistsOverviewCard
+              data={codelistsData}
+              onUpdated={refreshCodelists}
+            />
             <div className="border-t border-[var(--gp-border)] pt-6">
               <OpnRulesTabPanel />
             </div>

@@ -4,9 +4,10 @@ import type { GeoQueryClient } from "@/lib/geo-db"
 import { GZ1C_LEGISLATIVE_STATUS_NOTICE_SL } from "@/lib/gz1c-notice"
 
 export const ETN_MIN_SAMPLE_COUNT = 5
-export const ETN_INSUFFICIENT_DATA_LABEL = "Premalo zabeleženih prodaj (n < 5)"
+export const ETN_MIN_NATIONAL_ROWS = 500
+export const ETN_INSUFFICIENT_DATA_LABEL = "Premalo primerljivih poslov (n < 5)"
 
-const GEO_QUERY_TIMEOUT_MS = 2500
+const GEO_QUERY_TIMEOUT_MS = 5000
 
 export interface RelatedVodnikLink {
   href: string
@@ -59,9 +60,12 @@ export interface MunicipalityNrpShares {
 }
 
 export interface MunicipalityCadastreStats {
+  dbAvailable: boolean
   eupCount: number
   etnMedianEurM2: number | null
   etnSampleCount: number
+  etnNationalPricedCount: number
+  etnDatasetAsOf: string | null
   parcelCount: number
   avgAreaM2: number | null
   medianAreaM2: number | null
@@ -75,11 +79,16 @@ export interface MunicipalityFaqItem {
   answer: string
 }
 
-export function createEmptyMunicipalityStats(): MunicipalityCadastreStats {
+export function createEmptyMunicipalityStats(
+  dbAvailable = false
+): MunicipalityCadastreStats {
   return {
+    dbAvailable,
     eupCount: 0,
     etnMedianEurM2: null,
     etnSampleCount: 0,
+    etnNationalPricedCount: 0,
+    etnDatasetAsOf: null,
     parcelCount: 0,
     avgAreaM2: null,
     medianAreaM2: null,
@@ -105,22 +114,53 @@ export function formatIntSI(value: number): string {
 }
 
 export function formatEtnDisplay(stats: {
+  dbAvailable?: boolean
   etnMedianEurM2: number | null
   etnSampleCount: number
+  etnNationalPricedCount?: number
+  etnDatasetAsOf?: string | null
 }): { primary: string; detail: string } {
+  const dbAvailable = stats.dbAvailable ?? true
+  // 1. Transient DB outage
+  if (!dbAvailable) {
+    return {
+      primary: "Tržna evidenca (GURS ETN)",
+      detail:
+        "Podatki se trenutno osvežujejo — preverite cene na ravni posamezne parcele.",
+    }
+  }
+
+  const nationalPricedCount = stats.etnNationalPricedCount ?? 0
+  // 2. Bulk ETN dataset not yet imported or municipality has no ETN slice
+  if (
+    nationalPricedCount < ETN_MIN_NATIONAL_ROWS ||
+    stats.etnSampleCount === 0
+  ) {
+    return {
+      primary: "Podatki ETN v pripravi",
+      detail:
+        "Celotna evidenca trga nepremičnin (GURS ETN) se pripravlja za polni uvoz. Informativne cene preverite na ravni posamezne parcele ali v javnem vpogledu GURS.",
+    }
+  }
+
+  // 3. Statistical privacy suppression (n < 5)
   if (
     stats.etnSampleCount < ETN_MIN_SAMPLE_COUNT ||
     stats.etnMedianEurM2 === null
   ) {
     return {
       primary: ETN_INSUFFICIENT_DATA_LABEL,
-      detail: `(n = ${formatIntSI(stats.etnSampleCount)} transakcij) · brez vsedržavnega povprečja`,
+      detail:
+        "Zaradi statistične zanesljivosti se mediana pri manj kot 5 primerljivih poslih ne prikazuje (brez vsedržavnega povprečja).",
     }
   }
 
+  const asOf = stats.etnDatasetAsOf ?? null
+
+  // 4. Full ETN dataset + sufficient local sample
   return {
     primary: `${formatIntSI(stats.etnMedianEurM2)} €/m²`,
-    detail: `(n = ${formatIntSI(stats.etnSampleCount)} transakcij) · samo k.o. te občine (CC BY 4.0)`,
+    detail: `n = ${formatIntSI(stats.etnSampleCount)} primerljivih poslov (GURS ETN${asOf ? `, stanje ${asOf}` : ""})`,
   }
 }
 
@@ -152,100 +192,156 @@ export async function loadMunicipalityCadastreStats(
   pool: GeoQueryClient | null,
   muni: Pick<Municipality212Record, "obcinaSifra" | "obcinaName">
 ): Promise<MunicipalityCadastreStats> {
-  const stats = createEmptyMunicipalityStats()
+  const stats = createEmptyMunicipalityStats(false)
   if (!pool) {
+    console.error("[obcine-stats] geo pool unavailable", {
+      obcinaSifra: muni.obcinaSifra,
+    })
+
     return stats
   }
 
   const muniKeys = buildMunicipalityMatchKeys(muni.obcinaName)
 
   try {
-    const [eupRes, parcelAggRes, koRes, nrpRes, sampleRes] =
-      await Promise.allSettled([
-        withQueryTimeout(
-          pool.query<{ cnt: number }>(
-            `SELECT count(*)::int AS cnt
-             FROM cadastre.opn_eup_zones
-             WHERE municipality_code = $1`,
-            [muni.obcinaSifra]
-          )
-        ),
-        withQueryTimeout(
-          pool.query<{
-            parcel_count: number
-            avg_area_m2: number | null
-            median_area_m2: number | null
-          }>(
-            `SELECT
-               count(*)::int AS parcel_count,
-               avg(area_official_m2)::float8 AS avg_area_m2,
-               percentile_cont(0.5) WITHIN GROUP (ORDER BY area_official_m2)::float8 AS median_area_m2
-             FROM cadastre.parcel_public_view
-             WHERE lower(municipality) = ANY($1::text[])`,
-            [muniKeys]
-          )
-        ),
-        withQueryTimeout(
-          pool.query<{
-            ko_id: number
-            ko_name: string
-            parcel_count: number
-          }>(
-            `SELECT
+    const [
+      eupRes,
+      parcelAggRes,
+      koRes,
+      nrpRes,
+      sampleRes,
+      etnMetaRes,
+      etnNationalRes,
+    ] = await Promise.allSettled([
+      withQueryTimeout(
+        pool.query<{ cnt: number }>(
+          `SELECT count(*)::int AS cnt
+           FROM cadastre.opn_eup_zones
+           WHERE municipality_code = $1`,
+          [muni.obcinaSifra]
+        )
+      ),
+      withQueryTimeout(
+        pool.query<{
+          parcel_count: number
+          avg_area_m2: number | null
+          median_area_m2: number | null
+        }>(
+          `SELECT
+             count(*)::int AS parcel_count,
+             avg(area_official_m2)::float8 AS avg_area_m2,
+             percentile_cont(0.5) WITHIN GROUP (ORDER BY area_official_m2)::float8 AS median_area_m2
+           FROM cadastre.parcel_public_view
+           WHERE lower(municipality) = ANY($1::text[])`,
+          [muniKeys]
+        )
+      ),
+      withQueryTimeout(
+        pool.query<{
+          ko_id: number
+          ko_name: string
+          parcel_count: number
+        }>(
+          `SELECT
+             ko_id,
+             MIN(ko_name) AS ko_name,
+             count(*)::int AS parcel_count
+           FROM cadastre.parcel_public_view
+           WHERE lower(municipality) = ANY($1::text[])
+           GROUP BY ko_id
+           ORDER BY parcel_count DESC, ko_id ASC
+           LIMIT 100`,
+          [muniKeys]
+        )
+      ),
+      withQueryTimeout(
+        pool.query<{
+          buildable_weight: number | null
+          agro_forest_weight: number | null
+          total_weight: number | null
+        }>(
+          `SELECT
+             SUM(CASE WHEN z.nrp_code ~ '^(S|C|I|B|Z|T|A|P)' THEN z.share_pct ELSE 0 END)::float8 AS buildable_weight,
+             SUM(CASE WHEN z.nrp_code ~ '^(K|G)' THEN z.share_pct ELSE 0 END)::float8 AS agro_forest_weight,
+             SUM(z.share_pct)::float8 AS total_weight
+           FROM cadastre.zoning_nrp z
+           INNER JOIN cadastre.parcel_public_view p ON p.eid = z.parcel_eid
+           WHERE lower(p.municipality) = ANY($1::text[])
+             AND z.share_pct > 0`,
+          [muniKeys]
+        )
+      ),
+      withQueryTimeout(
+        pool.query<{
+          eid: string
+          ko_id: number
+          ko_name: string
+          parcel_number: string
+          area_official_m2: number
+        }>(
+          `SELECT eid, ko_id, ko_name, parcel_number, area_official_m2
+           FROM (
+             SELECT
+               eid,
                ko_id,
-               MIN(ko_name) AS ko_name,
-               count(*)::int AS parcel_count
+               ko_name,
+               parcel_number,
+               area_official_m2,
+               ROW_NUMBER() OVER (PARTITION BY ko_id ORDER BY area_official_m2 DESC) AS rn
              FROM cadastre.parcel_public_view
              WHERE lower(municipality) = ANY($1::text[])
-             GROUP BY ko_id
-             ORDER BY parcel_count DESC, ko_id ASC
-             LIMIT 100`,
-            [muniKeys]
-          )
-        ),
-        withQueryTimeout(
-          pool.query<{
-            buildable_weight: number | null
-            agro_forest_weight: number | null
-            total_weight: number | null
-          }>(
-            `SELECT
-               SUM(CASE WHEN z.nrp_code ~ '^(S|C|I|B|Z|T|A|P)' THEN z.share_pct ELSE 0 END)::float8 AS buildable_weight,
-               SUM(CASE WHEN z.nrp_code ~ '^(K|G)' THEN z.share_pct ELSE 0 END)::float8 AS agro_forest_weight,
-               SUM(z.share_pct)::float8 AS total_weight
-             FROM cadastre.zoning_nrp z
-             INNER JOIN cadastre.parcel_public_view p ON p.eid = z.parcel_eid
-             WHERE lower(p.municipality) = ANY($1::text[])
-               AND z.share_pct > 0`,
-            [muniKeys]
-          )
-        ),
-        withQueryTimeout(
-          pool.query<{
-            eid: string
-            ko_id: number
-            ko_name: string
-            parcel_number: string
-            area_official_m2: number
-          }>(
-            `SELECT eid, ko_id, ko_name, parcel_number, area_official_m2
-             FROM (
-               SELECT
-                 eid,
-                 ko_id,
-                 ko_name,
-                 parcel_number,
-                 area_official_m2,
-                 ROW_NUMBER() OVER (PARTITION BY ko_id ORDER BY area_official_m2 DESC) AS rn
-               FROM cadastre.parcel_public_view
-               WHERE lower(municipality) = ANY($1::text[])
-             ) ranked
-             ORDER BY rn ASC, area_official_m2 DESC
-             LIMIT 8`,
-            [muniKeys]
-          )
-        ),
-      ])
+           ) ranked
+           ORDER BY rn ASC, area_official_m2 DESC
+           LIMIT 8`,
+          [muniKeys]
+        )
+      ),
+      withQueryTimeout(
+        pool.query<{ as_of: string | null }>(
+          `SELECT as_of::text AS as_of
+           FROM cadastre.dataset_snapshot
+           WHERE dataset_key = 'etn_sales'
+           ORDER BY updated_at DESC NULLS LAST
+           LIMIT 1`
+        )
+      ),
+      withQueryTimeout(
+        pool.query<{ cnt: number }>(
+          `SELECT count(*)::int AS cnt
+           FROM cadastre.etn_sales
+           WHERE price_eur_m2 IS NOT NULL`
+        )
+      ),
+    ])
+
+    const rejectedQueries = [
+      ["opn_eup_zones", eupRes],
+      ["parcel_agg", parcelAggRes],
+      ["ko_list", koRes],
+      ["zoning_nrp", nrpRes],
+      ["sample_parcels", sampleRes],
+      ["etn_dataset_snapshot", etnMetaRes],
+      ["etn_national_count", etnNationalRes],
+    ] as const
+
+    for (const [label, res] of rejectedQueries) {
+      if (res.status === "rejected") {
+        console.error("[obcine-stats] query failed", {
+          query: label,
+          obcinaSifra: muni.obcinaSifra,
+          reason:
+            res.reason instanceof Error
+              ? res.reason.message
+              : String(res.reason),
+        })
+      }
+    }
+
+    const coreFulfilled =
+      eupRes.status === "fulfilled" ||
+      parcelAggRes.status === "fulfilled" ||
+      koRes.status === "fulfilled"
+    stats.dbAvailable = coreFulfilled
 
     if (eupRes.status === "fulfilled") {
       stats.eupCount = eupRes.value.rows[0]?.cnt ?? 0
@@ -297,6 +393,14 @@ export async function loadMunicipalityCadastreStats(
       }))
     }
 
+    if (etnMetaRes.status === "fulfilled") {
+      stats.etnDatasetAsOf = etnMetaRes.value.rows[0]?.as_of ?? null
+    }
+
+    if (etnNationalRes.status === "fulfilled") {
+      stats.etnNationalPricedCount = etnNationalRes.value.rows[0]?.cnt ?? 0
+    }
+
     // Strict ko_id filter: ONLY query cadastre.etn_sales when municipality ko_ids exist.
     const koIds = stats.koList.map((k) => k.koId)
     if (koIds.length > 0) {
@@ -319,8 +423,11 @@ export async function loadMunicipalityCadastreStats(
           ? Number(medRaw)
           : null
     }
-  } catch {
-    // Non-fatal fallback: keep already-populated fields or safe empty defaults.
+  } catch (err) {
+    console.error("[obcine-stats] unexpected failure loading stats", {
+      obcinaSifra: muni.obcinaSifra,
+      reason: err instanceof Error ? err.message : String(err),
+    })
   }
 
   return stats
@@ -337,14 +444,28 @@ export function buildMunicipalityFaqItems(
     Municipality212Record,
     "obcinaName" | "isMestna" | "hasDecree" | "uradniListRef" | "responseDays"
   > & { reviewedBy?: string | null },
-  stats: Pick<MunicipalityCadastreStats, "etnMedianEurM2" | "etnSampleCount">
+  stats: Pick<
+    MunicipalityCadastreStats,
+    "etnMedianEurM2" | "etnSampleCount"
+  > & {
+    dbAvailable?: boolean
+    etnNationalPricedCount?: number
+    etnDatasetAsOf?: string | null
+  }
 ): MunicipalityFaqItem[] {
   const titlePrefix = muni.isMestna ? "mestno občino" : "občino"
-  const etnAnswer =
-    stats.etnSampleCount >= ETN_MIN_SAMPLE_COUNT &&
-    stats.etnMedianEurM2 !== null
-      ? `Po evidenci trga nepremičnin (GURS ETN) za katastrske občine v občini ${muni.obcinaName} znaša mediana ${formatIntSI(stats.etnMedianEurM2)} €/m² na vzorcu n = ${formatIntSI(stats.etnSampleCount)} transakcij. Podatek je informativni statistični kazalnik in ne nadomešča cenitve.`
-      : `Za občino ${muni.obcinaName} velja: ${ETN_INSUFFICIENT_DATA_LABEL} (n = ${formatIntSI(stats.etnSampleCount)} transakcij). Kadar je zabeleženih manj kot 5 prodaj v katastrskih občinah občine, mediane ne prikazujemo in ne nadomeščamo z vsedržavnim povprečjem.`
+  const etnDisplay = formatEtnDisplay(stats)
+  const dbAvailable = stats.dbAvailable ?? true
+  const nationalCount = stats.etnNationalPricedCount ?? 0
+
+  const etnAnswer = !dbAvailable
+    ? `Podatki tržne evidence (GURS ETN) za občino ${muni.obcinaName} se trenutno osvežujejo. Informativne cene preverite na ravni posamezne parcele ali v javnem vpogledu GURS.`
+    : nationalCount < ETN_MIN_NATIONAL_ROWS || stats.etnSampleCount === 0
+      ? `Za občino ${muni.obcinaName} velja: ${etnDisplay.primary}. ${etnDisplay.detail}`
+      : stats.etnSampleCount >= ETN_MIN_SAMPLE_COUNT &&
+          stats.etnMedianEurM2 !== null
+        ? `Po evidenci trga nepremičnin (GURS ETN) za katastrske občine v občini ${muni.obcinaName} znaša mediana ${etnDisplay.primary} (${etnDisplay.detail}). Podatek je informativni statistični kazalnik in ne nadomešča cenitve.`
+        : `Za občino ${muni.obcinaName} velja: ${ETN_INSUFFICIENT_DATA_LABEL}. ${etnDisplay.detail}`
 
   const preemptionAnswer =
     muni.reviewedBy === "pending_verification"
