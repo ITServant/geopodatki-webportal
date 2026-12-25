@@ -12,6 +12,8 @@ export interface Municipality212Record {
   scopeSummarySl: string
   appliesToNrpGroups: string[]
   exemptsEtaznaLastnina: boolean
+  reviewedBy: string | null
+  asOf: string | null
 }
 
 export function slugifyObcinaName(name: string): string {
@@ -31,11 +33,12 @@ interface RawMuniTuple {
   name: string
   isMestna?: boolean
   decreeTitle?: string
-  uradniListRef?: string
+  uradniListRef?: string | null
   responseDays?: number
   scope?: string
   nrp?: string[]
   exemptsEtazna?: boolean
+  reviewedBy?: string
 }
 
 const RAW_212: RawMuniTuple[] = [
@@ -61,12 +64,13 @@ const RAW_212: RawMuniTuple[] = [
     isMestna: true,
     decreeTitle:
       "Odlok o določitvi območja predkupne pravice Mestne občine Celje",
-    uradniListRef: "Uradni list RS, št. 68/2018",
+    uradniListRef: "Uradni list RS, št. 45/03",
     responseDays: 30,
     scope:
       "Stavbna zemljišča na območju EUP mestnega jedra, gospodarskih con in javne infrastrukture.",
     nrp: ["SS", "CU", "CD", "IG", "IP", "PC", "ZS", "ZP"],
     exemptsEtazna: true,
+    reviewedBy: "verified_2026-12-25",
   },
   { sifra: "012", name: "Cerklje na Gorenjskem" },
   { sifra: "013", name: "Cerknica" },
@@ -124,12 +128,13 @@ const RAW_212: RawMuniTuple[] = [
     name: "Koper",
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Koper",
-    uradniListRef: "Uradni list RS, št. 102/2021",
+    uradniListRef: "Uradne objave, št. 17/03",
     responseDays: 30,
     scope:
       "Stavbna zemljišča na ureditvenem območju mesta Koper, obalnega pasu in con javne infrastrukture.",
     nrp: ["SS", "CU", "CD", "BT", "IG", "PC", "ZP", "ZS"],
     exemptsEtazna: true,
+    reviewedBy: "verified_2026-12-25",
   },
   { sifra: "197", name: "Kostanjevica na Krki" },
   { sifra: "165", name: "Kostel" },
@@ -140,12 +145,13 @@ const RAW_212: RawMuniTuple[] = [
     isMestna: true,
     decreeTitle:
       "Odlok o določitvi območij predkupne pravice Mestne občine Kranj",
-    uradniListRef: "Uradni list RS, št. 41/2019",
+    uradniListRef: "Uradni list RS, št. 95/14",
     responseDays: 30,
     scope:
       "Nezazidana in pozidana stavbna zemljišča v starem mestnem jedru ter razvojnih conah MOK.",
     nrp: ["SS", "CU", "CD", "IG", "IP", "PC", "ZS"],
     exemptsEtazna: true,
+    reviewedBy: "verified_2026-12-25",
   },
   { sifra: "053", name: "Kranjska Gora" },
   { sifra: "166", name: "Križevci" },
@@ -154,12 +160,13 @@ const RAW_212: RawMuniTuple[] = [
     name: "Krško",
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Krško",
-    uradniListRef: "Uradni list RS, št. 55/2020",
+    uradniListRef: null,
     responseDays: 30,
     scope:
-      "Stavbna zemljišča na območju poselitvenih in gospodarskih con Krško–Leskovec.",
+      "Preverite veljavni odlok na krsko.si ali v PISRS; zakonski rok občine po ZUreP-3C znaša 30 dni.",
     nrp: ["SS", "SK", "CU", "IG", "IP", "PC"],
     exemptsEtazna: true,
+    reviewedBy: "pending_verification",
   },
   { sifra: "055", name: "Kungota" },
   { sifra: "056", name: "Kuzma" },
@@ -179,6 +186,7 @@ const RAW_212: RawMuniTuple[] = [
       "Velja na celotnem ureditvenem območju poselitve MOL za stavbna, prometna in zelena zemljišča; etažna lastnina je praviloma izvzeta (ZUreP-3).",
     nrp: ["SS", "CU", "CD", "IG", "IP", "PC", "ZP", "ZS", "ZD"],
     exemptsEtazna: true,
+    reviewedBy: "verified_2026-12-25",
   },
   { sifra: "062", name: "Ljubno" },
   { sifra: "063", name: "Ljutomer" },
@@ -196,12 +204,14 @@ const RAW_212: RawMuniTuple[] = [
     name: "Maribor",
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Maribor",
-    uradniListRef: "MUV Maribor, št. 14/2019",
+    uradniListRef:
+      "Medobčinski uradni vestnik, št. 1/04, 28/05, 17/06, 28/06, 11/08, 30/21",
     responseDays: 30,
     scope:
       "Stavbna zemljišča na območjih centralnih dejavnosti, javne infrastrukture in zelenih površin MOM.",
     nrp: ["SS", "CU", "CD", "IG", "IP", "PC", "ZP", "ZS"],
     exemptsEtazna: true,
+    reviewedBy: "verified_2026-12-25",
   },
   { sifra: "168", name: "Markovci" },
   { sifra: "071", name: "Medvode" },
@@ -223,12 +233,13 @@ const RAW_212: RawMuniTuple[] = [
     isMestna: true,
     decreeTitle:
       "Odlok o določitvi območij predkupne pravice Mestne občine Murska Sobota",
-    uradniListRef: "Uradni list RS, št. 74/2020",
+    uradniListRef: "Uradni list RS, št. 18/16",
     responseDays: 30,
     scope:
       "Stavbna zemljišča v območju mesta Murska Sobota, gospodarskih con in prometne infrastrukture.",
     nrp: ["SS", "CU", "IG", "IP", "PC", "ZS"],
     exemptsEtazna: true,
+    reviewedBy: "verified_2026-12-25",
   },
   { sifra: "081", name: "Muta" },
   { sifra: "082", name: "Naklo" },
@@ -238,24 +249,27 @@ const RAW_212: RawMuniTuple[] = [
     name: "Nova Gorica",
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Nova Gorica",
-    uradniListRef: "Uradni list RS, št. 33/2020",
+    uradniListRef:
+      "Uradne objave časopisa OKO, št. 4/2003 in Uradni list RS, št. 9/2013",
     responseDays: 30,
     scope:
       "Stavbna in infrastrukturna zemljišča v urbanem območju Nove Gorice in Solkana.",
     nrp: ["SS", "CU", "CD", "IG", "PC", "ZP"],
     exemptsEtazna: true,
+    reviewedBy: "verified_2026-12-25",
   },
   {
     sifra: "085",
     name: "Novo mesto",
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Novo mesto",
-    uradniListRef: "Uradni list RS, št. 51/2019",
+    uradniListRef: "Dolenjski uradni list, št. 14/26",
     responseDays: 30,
     scope:
       "Stavbna zemljišča na območju mestnega jedra, gospodarskih con in prometnic MONM.",
     nrp: ["SS", "CU", "CD", "IG", "IP", "PC", "ZS"],
     exemptsEtazna: true,
+    reviewedBy: "verified_2026-12-25",
   },
   { sifra: "086", name: "Odranci" },
   { sifra: "171", name: "Oplotnica" },
@@ -278,12 +292,13 @@ const RAW_212: RawMuniTuple[] = [
     name: "Ptuj",
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Ptuj",
-    uradniListRef: "Uradni list RS, št. 28/2020",
+    uradniListRef: "Uradni vestnik Mestne občine Ptuj, št. 5/03, 5/06",
     responseDays: 30,
     scope:
       "Stavbna zemljišča na območju starega mestnega jedra Ptuja in con javnega interesa.",
     nrp: ["SS", "CU", "CD", "IG", "PC", "ZP"],
     exemptsEtazna: true,
+    reviewedBy: "verified_2026-12-25",
   },
   { sifra: "097", name: "Puconci" },
   { sifra: "098", name: "Rače - Fram" },
@@ -311,12 +326,13 @@ const RAW_212: RawMuniTuple[] = [
     name: "Slovenj Gradec",
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Slovenj Gradec",
-    uradniListRef: "Uradni list RS, št. 61/2019",
+    uradniListRef: "Uradni list RS, št. 50/18 in 96/22",
     responseDays: 30,
     scope:
       "Stavbna zemljišča v urbanem središču Slovenj Gradca in območjih gospodarskih con.",
     nrp: ["SS", "CU", "IG", "PC", "ZS"],
     exemptsEtazna: true,
+    reviewedBy: "verified_2026-12-25",
   },
   { sifra: "111", name: "Slovenska Bistrica" },
   { sifra: "112", name: "Slovenske Konjice" },
@@ -360,12 +376,13 @@ const RAW_212: RawMuniTuple[] = [
     name: "Velenje",
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Velenje",
-    uradniListRef: "Uradni list RS, št. 49/2020",
+    uradniListRef: "Uradni vestnik MOV, št. 13/22",
     responseDays: 30,
     scope:
       "Stavbna zemljišča na poselitvenem območju Velenja in conah za javno infrastrukturo.",
     nrp: ["SS", "CU", "CD", "IG", "PC", "ZS"],
     exemptsEtazna: true,
+    reviewedBy: "verified_2026-12-25",
   },
   { sifra: "188", name: "Velika Polana" },
   { sifra: "134", name: "Velike Lašče" },
@@ -404,6 +421,8 @@ export const SLOVENIAN_MUNICIPALITIES_212: readonly Municipality212Record[] =
       `Preverba občinskega odloka o predkupni pravici po 199.–201. čl. ZUreP-3 za občino ${m.name} (velja, če je občina sprejela odlok).`,
     appliesToNrpGroups: m.nrp ?? ["SS", "SK", "CU", "IG", "PC"],
     exemptsEtaznaLastnina: m.exemptsEtazna ?? true,
+    reviewedBy: m.reviewedBy ?? "unverified_seed",
+    asOf: "2026-12-25",
   }))
 
 export const MUNICIPALITY_NEIGHBORS: Readonly<

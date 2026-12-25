@@ -12,11 +12,14 @@ import { setRequestLocale } from "next-intl/server"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { MunicipalityParcelSearch } from "@/components/obcine/MunicipalityParcelSearch"
+import { resolveMunicipalityPreemptionDecree } from "@/lib/canonical-subject"
 import { formatAreaM2, formatParcelUrlSlug } from "@/lib/format-si"
 import { getGeoPool } from "@/lib/geo-db"
 import { Link } from "@/lib/navigation"
 import {
+  KRSKO_PENDING_VERIFICATION_NOTICE_SL,
   RELATED_VODNIK_LINKS,
+  UNVERIFIED_MUNICIPALITY_PREEMPTION_NOTICE_SL,
   buildMunicipalityFaqItems,
   formatEtnDisplay,
   formatIntSI,
@@ -36,14 +39,18 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>
 }): Promise<Metadata> {
   const { slug } = await params
-  const muni = findMunicipalityBySlugOrName(slug)
-  if (!muni) {
+  const staticMuni = findMunicipalityBySlugOrName(slug)
+  if (!staticMuni) {
     return { title: "Občina | geopodatki.si" }
   }
-  const titlePrefix = muni.isMestna ? "Mestna občina" : "Občina"
-  const title = `${titlePrefix} ${muni.obcinaName} — OPN, predkupna pravica in cene ETN | geopodatki.si`
-  const description = `Prostorski akti OPN/OPPN, zakonita predkupna pravica (${muni.uradniListRef ?? "ZUreP-3"}) in tržni podatki ETN za občino ${muni.obcinaName}. Neodvisni agregator nespremenjenih javnih registrov.`
-  const canonicalUrl = `https://geopodatki.si/obcine/${muni.slug}`
+  const decree = await resolveMunicipalityPreemptionDecree(
+    staticMuni.obcinaName
+  )
+  const uradniListRef = decree?.uradniListRef ?? staticMuni.uradniListRef
+  const titlePrefix = staticMuni.isMestna ? "Mestna občina" : "Občina"
+  const title = `${titlePrefix} ${staticMuni.obcinaName} — OPN, predkupna pravica in cene ETN | geopodatki.si`
+  const description = `Prostorski akti OPN/OPPN, zakonita predkupna pravica (${uradniListRef ?? "ZUreP-3C"}) in tržni podatki ETN za občino ${staticMuni.obcinaName}. Neodvisni agregator nespremenjenih javnih registrov.`
+  const canonicalUrl = `https://geopodatki.si/obcine/${staticMuni.slug}`
 
   return {
     title,
@@ -121,12 +128,31 @@ export default async function ObcineDetailPage({
   const { locale, slug } = await params
   setRequestLocale(locale)
 
-  const muni = findMunicipalityBySlugOrName(slug)
-  if (!muni) {
+  const staticMuni = findMunicipalityBySlugOrName(slug)
+  if (!staticMuni) {
     notFound()
   }
 
-  const stats = await loadMunicipalityCadastreStats(getGeoPool(), muni)
+  const [dbDecree, stats] = await Promise.all([
+    resolveMunicipalityPreemptionDecree(staticMuni.obcinaName),
+    loadMunicipalityCadastreStats(getGeoPool(), staticMuni),
+  ])
+  const muni = dbDecree
+    ? {
+        ...staticMuni,
+        hasDecree: dbDecree.hasDecree,
+        decreeTitle: dbDecree.decreeTitle,
+        uradniListRef: dbDecree.uradniListRef,
+        responseDays: dbDecree.responseDays,
+        scopeSummarySl: dbDecree.scopeSummarySl,
+        appliesToNrpGroups: [...dbDecree.appliesToNrpGroups],
+        exemptsEtaznaLastnina: dbDecree.exemptsEtaznaLastnina,
+        reviewedBy: dbDecree.reviewedBy ?? staticMuni.reviewedBy,
+        asOf: dbDecree.asOf ?? staticMuni.asOf,
+      }
+    : staticMuni
+
+  const isPendingVerification = muni.reviewedBy === "pending_verification"
   const etnDisplay = formatEtnDisplay(stats)
   const faqItems = buildMunicipalityFaqItems(muni, stats)
 
@@ -259,20 +285,25 @@ export default async function ObcineDetailPage({
               <span
                 aria-hidden="true"
                 className={`h-2 w-2 shrink-0 rounded-full ${
-                  muni.hasDecree
+                  muni.hasDecree && !isPendingVerification
                     ? "bg-[var(--gp-accent)]"
                     : "bg-[var(--gp-ink-muted)]/50"
                 }`}
               />
               <span>
-                {muni.hasDecree
-                  ? "Veljaven občinski odlok"
-                  : "Preverba po ZUreP-3"}
+                {isPendingVerification
+                  ? "Preverba odloka v teku"
+                  : muni.hasDecree
+                    ? "Veljaven občinski odlok"
+                    : "Odlok še ni verificiran"}
               </span>
             </p>
             <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-              {muni.uradniListRef ?? "Brez zaznanega posebnega odloka v bazi"} ·
-              odzivni rok {String(muni.responseDays)} dni
+              {isPendingVerification
+                ? KRSKO_PENDING_VERIFICATION_NOTICE_SL
+                : muni.hasDecree && muni.uradniListRef
+                  ? `${muni.uradniListRef} · odzivni rok ${String(muni.responseDays)} dni`
+                  : UNVERIFIED_MUNICIPALITY_PREEMPTION_NOTICE_SL}
             </p>
           </div>
 

@@ -98,7 +98,7 @@ export function buildMunicipalityMatchKeys(obcinaName: string): string[] {
 const SL_INT_FORMATTER = new Intl.NumberFormat("sl-SI", {
   maximumFractionDigits: 0,
   useGrouping: "always",
-})
+} as unknown as Intl.NumberFormatOptions)
 
 export function formatIntSI(value: number): string {
   return SL_INT_FORMATTER.format(value)
@@ -326,11 +326,17 @@ export async function loadMunicipalityCadastreStats(
   return stats
 }
 
+export const UNVERIFIED_MUNICIPALITY_PREEMPTION_NOTICE_SL =
+  "Občinski odlok še ni individualno verificiran v našem registru. Za zavezujoč podatek preverite na spletni strani občine ali v PISRS (zakonski rok 30 dni po ZUreP-3C)."
+
+export const KRSKO_PENDING_VERIFICATION_NOTICE_SL =
+  "Preverite veljavni odlok na krsko.si ali v PISRS; zakonski rok občine po ZUreP-3C znaša 30 dni."
+
 export function buildMunicipalityFaqItems(
   muni: Pick<
     Municipality212Record,
     "obcinaName" | "isMestna" | "hasDecree" | "uradniListRef" | "responseDays"
-  >,
+  > & { reviewedBy?: string | null },
   stats: Pick<MunicipalityCadastreStats, "etnMedianEurM2" | "etnSampleCount">
 ): MunicipalityFaqItem[] {
   const titlePrefix = muni.isMestna ? "mestno občino" : "občino"
@@ -340,12 +346,17 @@ export function buildMunicipalityFaqItems(
       ? `Po evidenci trga nepremičnin (GURS ETN) za katastrske občine v občini ${muni.obcinaName} znaša mediana ${formatIntSI(stats.etnMedianEurM2)} €/m² na vzorcu n = ${formatIntSI(stats.etnSampleCount)} transakcij. Podatek je informativni statistični kazalnik in ne nadomešča cenitve.`
       : `Za občino ${muni.obcinaName} velja: ${ETN_INSUFFICIENT_DATA_LABEL} (n = ${formatIntSI(stats.etnSampleCount)} transakcij). Kadar je zabeleženih manj kot 5 prodaj v katastrskih občinah občine, mediane ne prikazujemo in ne nadomeščamo z vsedržavnim povprečjem.`
 
+  const preemptionAnswer =
+    muni.reviewedBy === "pending_verification"
+      ? KRSKO_PENDING_VERIFICATION_NOTICE_SL
+      : muni.hasDecree
+        ? `Za ${titlePrefix} ${muni.obcinaName} je v evidenci zabeležen odlok (${muni.uradniListRef ?? "ZUreP-3"}). Odzivni rok je ${String(muni.responseDays)} dni. Za pravno zavezujoče potrdilo se obrnite na občino.`
+        : UNVERIFIED_MUNICIPALITY_PREEMPTION_NOTICE_SL
+
   return [
     {
       question: `Ali velja zakonita predkupna pravica v občini ${muni.obcinaName}?`,
-      answer: muni.hasDecree
-        ? `Za ${titlePrefix} ${muni.obcinaName} je v evidenci zabeležen odlok (${muni.uradniListRef ?? "ZUreP-3"}). Odzivni rok je ${String(muni.responseDays)} dni. Za pravno zavezujoče potrdilo se obrnite na občino.`
-        : `Za ${titlePrefix} ${muni.obcinaName} preverite veljavnost predkupne pravice po ZUreP-3. Predvideni zakonski rok je ${String(muni.responseDays)} dni. Podatki so informativni agregat javnih virov.`,
+      answer: preemptionAnswer,
     },
     {
       question: `Kakšna je mediana cen nepremičnin (ETN) v občini ${muni.obcinaName}?`,

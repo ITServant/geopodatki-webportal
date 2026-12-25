@@ -17,6 +17,7 @@ import { PreemptionRightsCard } from "@/components/report/PreemptionRightsCard"
 import { ReportTrustBox } from "@/components/ReportTrustBox"
 import { TermHint } from "@/components/ui/TermHint"
 import { buildParcelReportFromSummary } from "@/lib/analiza-export-gate"
+import { resolveMunicipalityPreemptionDecree } from "@/lib/canonical-subject"
 import {
   formatAreaM2,
   formatDecimalSI,
@@ -29,6 +30,10 @@ import {
 import { formatUtilityOperatorLabel } from "@/lib/gurs-wfs"
 import { GZ1C_LEGISLATIVE_STATUS_BULLETS_SL } from "@/lib/gz1c-notice"
 import { Link } from "@/lib/navigation"
+import {
+  KRSKO_PENDING_VERIFICATION_NOTICE_SL,
+  UNVERIFIED_MUNICIPALITY_PREEMPTION_NOTICE_SL,
+} from "@/lib/obcine-stats"
 import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import { signSummaryPdfToken } from "@/lib/pdf-token"
 import { safeJsonLd } from "@/lib/safe-json-ld"
@@ -140,7 +145,10 @@ export default async function FreeParcelSummaryPage({
 
   const badge = boundaryLabel(result.boundaryStatus)
   const areaDeltaHighlight = Math.abs(result.areaDeltaPct) > 1
-  const spatialExtras = await loadParcelSpatialExtras(result)
+  const [spatialExtras, muniDecree] = await Promise.all([
+    loadParcelSpatialExtras(result),
+    resolveMunicipalityPreemptionDecree(result.municipality),
+  ])
   let previewWaveB: Awaited<
     ReturnType<typeof buildParcelReportFromSummary>
   >["waveB"]
@@ -931,10 +939,15 @@ export default async function FreeParcelSummaryPage({
             archetype: (result.buildings?.length ?? 0) > 0 ? "HISA" : "PARCELA",
             nrpCodes: result.nrpSplit.map((n) => n.code),
             regimes: [],
-            municipalityDecree: findMunicipalityBySlugOrName(
-              result.municipality
-            ),
+            municipalityDecree: muniDecree,
           })}
+          municipalityNoticeSl={
+            muniDecree?.reviewedBy === "pending_verification"
+              ? KRSKO_PENDING_VERIFICATION_NOTICE_SL
+              : muniDecree && !muniDecree.hasDecree
+                ? UNVERIFIED_MUNICIPALITY_PREEMPTION_NOTICE_SL
+                : null
+          }
           subjectKey={buildSubjectKey({ type: "parcel", eid: result.eid })}
         />
       </div>

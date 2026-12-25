@@ -15,6 +15,8 @@ export interface MunicipalityPreemptionDecree {
   scopeSummarySl: string
   appliesToNrpGroups: readonly string[]
   exemptsEtaznaLastnina: boolean
+  reviewedBy?: string | null
+  asOf?: string | null
 }
 
 export interface PreemptionRightHit {

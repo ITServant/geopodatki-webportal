@@ -5,9 +5,11 @@ import { Link } from "@/lib/navigation"
 export function PreemptionRightsCard({
   preemption,
   subjectKey,
+  municipalityNoticeSl,
 }: {
   preemption: PreemptionEvaluationResult
   subjectKey?: string
+  municipalityNoticeSl?: string | null
 }) {
   return (
     <section className="mt-6 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-paper-elevated)] p-5">
@@ -70,6 +72,12 @@ export function PreemptionRightsCard({
           predkupnih pravic.
         </p>
       )}
+
+      {municipalityNoticeSl ? (
+        <p className="mt-3 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-paper)] px-3 py-2 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+          {municipalityNoticeSl}
+        </p>
+      ) : null}
 
       <div className="mt-3 space-y-1.5 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
         <p className="font-semibold text-[var(--gp-ink)]">Opozorilo</p>

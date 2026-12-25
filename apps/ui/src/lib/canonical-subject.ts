@@ -279,7 +279,7 @@ export function findMunicipalityDecreeCanonical(
   return findMunicipalityBySlugOrName(cleanName)
 }
 
-async function resolveMunicipalityPreemptionDecree(
+export async function resolveMunicipalityPreemptionDecree(
   municipalityName: string
 ): Promise<MunicipalityPreemptionDecree | null> {
   const pool = getGeoPool()
@@ -299,10 +299,13 @@ async function resolveMunicipalityPreemptionDecree(
         scope_summary_sl: string
         applies_to_nrp_groups: string[]
         exempts_etazna_lastnina: boolean
+        reviewed_by: string | null
+        as_of: string | null
       }>(
         `SELECT obcina_sifra, obcina_name, has_decree, decree_title,
                 uradni_list_ref, response_days, scope_summary_sl,
-                applies_to_nrp_groups, exempts_etazna_lastnina
+                applies_to_nrp_groups, exempts_etazna_lastnina,
+                reviewed_by, as_of::text AS as_of
          FROM cadastre.municipality_preemption
          WHERE lower(obcina_name) = lower($1)
          LIMIT 1`,
@@ -320,6 +323,8 @@ async function resolveMunicipalityPreemptionDecree(
           scopeSummarySl: row.scope_summary_sl,
           appliesToNrpGroups: row.applies_to_nrp_groups,
           exemptsEtaznaLastnina: row.exempts_etazna_lastnina,
+          reviewedBy: row.reviewed_by,
+          asOf: row.as_of,
         }
       }
     } catch {

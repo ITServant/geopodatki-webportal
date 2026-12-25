@@ -221,8 +221,8 @@ describe("Sprint H2 — /obcina redirect, sitemap, canonical, FAQ & vodnik links
         obcinaName: "Ljubljana",
         isMestna: true,
         hasDecree: true,
-        uradniListRef: "Ur. l. RS, št. 78/2010",
-        responseDays: 15,
+        uradniListRef: "Uradni list RS, št. 75/23",
+        responseDays: 30,
       },
       { etnMedianEurM2: null, etnSampleCount: 2 }
     )
