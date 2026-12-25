@@ -19,6 +19,8 @@ import {
 import Link from "next/link"
 import { useEffect, useState } from "react"
 
+import { trackUmamiEvent } from "@/lib/umami"
+
 interface SuggestItem {
   source: string
   kind?: string
@@ -166,6 +168,12 @@ export function LegalizacijaWizard() {
         return
       }
       setResult(payload as LegalizationPrecheckResult)
+      trackUmamiEvent("legalizacija_wizard_complete", {
+        koId: selectedParcel.koId,
+        era,
+        finished,
+        inspectionActive,
+      })
     } catch {
       setError("Napaka pri povezavi s strežnikom. Poskusite znova.")
       setResult(null)
@@ -325,7 +333,12 @@ export function LegalizacijaWizard() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setStep(2)}
+                  onClick={() => {
+                    trackUmamiEvent("legalizacija_wizard_step1_complete", {
+                      koId: selectedParcel.koId,
+                    })
+                    setStep(2)
+                  }}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--gp-accent)] px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90"
                 >
                   Naprej

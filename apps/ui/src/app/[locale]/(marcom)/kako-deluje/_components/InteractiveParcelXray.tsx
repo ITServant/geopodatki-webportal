@@ -5,6 +5,7 @@ import { ArrowRight } from "lucide-react"
 import { useState } from "react"
 
 import { Link } from "@/lib/navigation"
+import { trackUmamiEvent } from "@/lib/umami"
 
 export type XrayLayerId = 1 | 2 | 3 | 4 | 5
 
@@ -214,6 +215,9 @@ export function InteractiveParcelXray() {
                 onClick={() => {
                   setActiveIntentId(intent.id)
                   setFocusedLayerId(null)
+                  trackUmamiEvent("kako_deluje_intent_select", {
+                    intent: intent.id,
+                  })
                 }}
                 className={`relative rounded-full border px-4 py-2 text-xs font-semibold transition sm:text-sm ${
                   selected
@@ -523,16 +527,23 @@ export function InteractiveParcelXray() {
 
             <p className="mt-2.5 text-center font-mono text-[11px] text-[var(--gp-ink-muted)]">
               {activeLayerMeta
-                ? `Izbran sloj ${activeLayerMeta.code}: ${activeLayerMeta.title}`
-                : `Poudarjeni sloji za namen »${activeIntent.label}«: ${activeIntent.highlightedLayers
-                    .map((id) => `0${String(id)}`)
+                ? `Izbran sloj: ${activeLayerMeta.title}`
+                : `Poudarjeni sloji za namen »${activeIntent.label}«: ${[
+                    ...activeIntent.highlightedLayers,
+                  ]
+                    .sort((a, b) => b - a)
+                    .map(
+                      (id) =>
+                        XRAY_LAYERS.find((l) => l.id === id)?.title ??
+                        String(id)
+                    )
                     .join(" · ")}`}
             </p>
           </div>
 
-          {/* Right: 5 Interactive Layer Cards */}
+          {/* Right: 5 Interactive Layer Cards (ordered top-to-bottom to match isometric stack) */}
           <div className="space-y-2.5 lg:col-span-6">
-            {XRAY_LAYERS.map((layer) => {
+            {[...XRAY_LAYERS].reverse().map((layer) => {
               const highlighted = isLayerHighlighted(layer.id)
               const focused = focusedLayerId === layer.id
 
@@ -554,11 +565,8 @@ export function InteractiveParcelXray() {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-[var(--gp-ink)]">
-                        <span className="font-mono text-xs font-semibold text-[var(--gp-accent)]">
-                          {layer.code}
-                        </span>
-                        <span>{layer.title}</span>
+                      <p className="text-sm font-bold text-[var(--gp-ink)]">
+                        {layer.title}
                       </p>
                       <p className="mt-1 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
                         {layer.summary}
@@ -597,6 +605,12 @@ export function InteractiveParcelXray() {
           </div>
           <Link
             href={activeIntent.ctaHref}
+            onClick={() => {
+              trackUmamiEvent("kako_deluje_sample_click", {
+                intent: activeIntent.id,
+                href: activeIntent.ctaHref,
+              })
+            }}
             className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--gp-accent)] px-5 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent-strong)]"
           >
             <span>{activeIntent.ctaLabel.replace(" →", "")}</span>

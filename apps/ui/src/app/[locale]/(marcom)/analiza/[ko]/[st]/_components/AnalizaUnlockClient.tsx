@@ -19,6 +19,7 @@ import { useEffect, useState } from "react"
 
 import { trackEvent } from "@/lib/analytics"
 import { formatEur } from "@/lib/format-si"
+import { trackUmamiEvent } from "@/lib/umami"
 
 const REVOLUT_SEPA_EXPLAINER =
   "Prejemnik: ECO-VIVO d.o.o., Krakovska ulica 35, 1000 Ljubljana · Banka: Revolut Bank UAB (LT IBAN) · SEPA nakazilo v EUR brez dodatnih stroškov."
@@ -306,6 +307,10 @@ export function AnalizaUnlockClient({
     trackEvent({
       name: "checkout_started",
       props: { sku: activeOption.sku, method: paymentMethod },
+    })
+    trackUmamiEvent("analiza_checkout_start", {
+      sku: activeOption.sku,
+      method: paymentMethod,
     })
     try {
       const returnSearch = new URLSearchParams(window.location.search)
@@ -685,6 +690,9 @@ export function AnalizaUnlockClient({
               aria-expanded={false}
               onClick={() => {
                 setPromoOpen(true)
+                trackUmamiEvent("analiza_promo_expand", {
+                  sku: activeOption?.sku ?? selectedSku,
+                })
               }}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--gp-ink-muted)] underline-offset-4 transition hover:text-[var(--gp-accent)] hover:underline"
             >

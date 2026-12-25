@@ -3,6 +3,17 @@
 import { Bell, CheckCircle2, Loader2 } from "lucide-react"
 import { useState, type FormEvent } from "react"
 
+import { trackUmamiEvent } from "@/lib/umami"
+
+function isValidEmail(value: string): boolean {
+  const at = value.indexOf("@")
+  if (at <= 0 || value.includes("@", at + 1)) return false
+  if (value.includes(" ")) return false
+  const dot = value.indexOf(".", at + 2)
+
+  return dot > at + 1 && dot < value.length - 1
+}
+
 export function Gz1cAlertForm() {
   const [email, setEmail] = useState("")
   const [consentAccepted, setConsentAccepted] = useState(false)
@@ -14,6 +25,12 @@ export function Gz1cAlertForm() {
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setError(null)
+    const trimmedEmail = email.trim()
+    if (!isValidEmail(trimmedEmail)) {
+      setError("Prosimo, vnesite veljaven e-poštni naslov.")
+
+      return
+    }
     if (!consentAccepted) {
       setError(
         "Za prijavo je potrebno soglasje za obdelavo e-poštnega naslova."
@@ -27,7 +44,7 @@ export function Gz1cAlertForm() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: email.trim(),
+          email: trimmedEmail,
           track: "owner_waitlist",
           leadHook: "gz1c_decree_alert",
           source: "legalizacija_gz1c_alert",
@@ -48,6 +65,7 @@ export function Gz1cAlertForm() {
         return
       }
       setSubmitted(true)
+      trackUmamiEvent("legalizacija_gz1c_alert_signup")
     } catch {
       setError("Napaka pri povezavi. Poskusite znova.")
     } finally {
@@ -88,7 +106,7 @@ export function Gz1cAlertForm() {
               </span>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-3">
+            <form noValidate onSubmit={handleSubmit} className="space-y-3">
               {/* Honeypot field */}
               <input
                 type="text"
