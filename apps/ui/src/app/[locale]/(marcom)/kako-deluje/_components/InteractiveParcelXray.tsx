@@ -222,9 +222,9 @@ export function InteractiveParcelXray() {
                     intent: intent.id,
                   })
                 }}
-                className={`relative min-h-[44px] rounded-full border px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+                className={`relative isolate min-h-[44px] overflow-hidden rounded-full border px-4 py-2 text-xs font-semibold transition sm:text-sm ${
                   selected
-                    ? "border-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
+                    ? "border-[var(--gp-accent)] bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
                     : "border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)] hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
                 }`}
               >
@@ -232,7 +232,7 @@ export function InteractiveParcelXray() {
                   <motion.span
                     layoutId="xray-intent-pill"
                     transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                    className="absolute inset-0 -z-0 rounded-full bg-[var(--gp-accent)]"
+                    className="absolute inset-0 z-0 rounded-full bg-[var(--gp-accent)]"
                   />
                 ) : null}
                 <span className="relative z-10">{intent.label}</span>
@@ -242,10 +242,10 @@ export function InteractiveParcelXray() {
         </div>
 
         {/* Main X-Ray Grid: Architectural Isometric Stack + 5 Interactive Layer Rows */}
-        <div className="grid gap-5 overflow-hidden rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 sm:gap-6 sm:p-6 lg:grid-cols-12 lg:items-center">
+        <div className="grid gap-5 overflow-hidden rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 sm:gap-6 sm:p-6 lg:grid-cols-12 lg:items-start">
           {/* Left: Isometric 5-Layer Architectural SVG */}
-          <div className="min-w-0 lg:col-span-6">
-            <div className="aspect-[360/320] max-h-[300px] w-full overflow-hidden rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] sm:aspect-auto sm:h-[380px] sm:max-h-none">
+          <div className="min-w-0 lg:sticky lg:top-24 lg:col-span-6">
+            <div className="aspect-[360/320] max-h-[300px] w-full overflow-hidden rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] sm:aspect-auto sm:h-[380px] sm:max-h-none">
               <svg
                 viewBox="0 0 360 320"
                 preserveAspectRatio="xMidYMid meet"
@@ -574,8 +574,8 @@ export function InteractiveParcelXray() {
                   className={`min-h-[44px] w-full rounded-xl border p-3.5 text-left transition duration-200 ${
                     highlighted
                       ? focused
-                        ? "border-[var(--gp-accent)] bg-[var(--gp-accent-soft)]/65 ring-1 ring-[var(--gp-accent)]/35"
-                        : "border-[var(--gp-accent)] bg-[var(--gp-accent-soft)]/50"
+                        ? "border-l-2 border-[var(--gp-accent)] border-l-[var(--gp-accent)] bg-[var(--gp-accent-soft)]/65 ring-1 ring-[var(--gp-accent)]/35"
+                        : "border-l-2 border-[var(--gp-accent)] border-l-[var(--gp-accent)] bg-[var(--gp-accent-soft)]/50"
                       : "border-[var(--gp-line)] bg-[var(--gp-bg)] opacity-75 hover:opacity-100"
                   }`}
                 >

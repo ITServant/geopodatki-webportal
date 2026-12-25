@@ -20,6 +20,7 @@ const REGISTRY_LINKS = [
     href: "/pravno/viri#mope-drsi-pvgis",
     label: "MOPE, DRSI / DARS in EU JRC (EIz, ceste, PVGIS)",
   },
+  { href: "/obcine", label: "Občine (212)" },
 ] as const
 
 const TOOL_LINKS = [

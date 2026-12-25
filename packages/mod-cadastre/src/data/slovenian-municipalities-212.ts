@@ -62,7 +62,7 @@ const RAW_212: RawMuniTuple[] = [
     decreeTitle:
       "Odlok o določitvi območja predkupne pravice Mestne občine Celje",
     uradniListRef: "Uradni list RS, št. 68/2018",
-    responseDays: 15,
+    responseDays: 30,
     scope:
       "Stavbna zemljišča na območju EUP mestnega jedra, gospodarskih con in javne infrastrukture.",
     nrp: ["SS", "CU", "CD", "IG", "IP", "PC", "ZS", "ZP"],
@@ -125,7 +125,7 @@ const RAW_212: RawMuniTuple[] = [
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Koper",
     uradniListRef: "Uradni list RS, št. 102/2021",
-    responseDays: 15,
+    responseDays: 30,
     scope:
       "Stavbna zemljišča na ureditvenem območju mesta Koper, obalnega pasu in con javne infrastrukture.",
     nrp: ["SS", "CU", "CD", "BT", "IG", "PC", "ZP", "ZS"],
@@ -141,7 +141,7 @@ const RAW_212: RawMuniTuple[] = [
     decreeTitle:
       "Odlok o določitvi območij predkupne pravice Mestne občine Kranj",
     uradniListRef: "Uradni list RS, št. 41/2019",
-    responseDays: 15,
+    responseDays: 30,
     scope:
       "Nezazidana in pozidana stavbna zemljišča v starem mestnem jedru ter razvojnih conah MOK.",
     nrp: ["SS", "CU", "CD", "IG", "IP", "PC", "ZS"],
@@ -155,7 +155,7 @@ const RAW_212: RawMuniTuple[] = [
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Krško",
     uradniListRef: "Uradni list RS, št. 55/2020",
-    responseDays: 15,
+    responseDays: 30,
     scope:
       "Stavbna zemljišča na območju poselitvenih in gospodarskih con Krško–Leskovec.",
     nrp: ["SS", "SK", "CU", "IG", "IP", "PC"],
@@ -173,8 +173,8 @@ const RAW_212: RawMuniTuple[] = [
     isMestna: true,
     decreeTitle:
       "Odlok o določitvi območja predkupne pravice Mestne občine Ljubljana",
-    uradniListRef: "Uradni list RS, št. 25/2019 in 118/2022",
-    responseDays: 15,
+    uradniListRef: "Uradni list RS, št. 75/23",
+    responseDays: 30,
     scope:
       "Velja na celotnem ureditvenem območju poselitve MOL za stavbna, prometna in zelena zemljišča; etažna lastnina je praviloma izvzeta (ZUreP-3).",
     nrp: ["SS", "CU", "CD", "IG", "IP", "PC", "ZP", "ZS", "ZD"],
@@ -197,7 +197,7 @@ const RAW_212: RawMuniTuple[] = [
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Maribor",
     uradniListRef: "MUV Maribor, št. 14/2019",
-    responseDays: 15,
+    responseDays: 30,
     scope:
       "Stavbna zemljišča na območjih centralnih dejavnosti, javne infrastrukture in zelenih površin MOM.",
     nrp: ["SS", "CU", "CD", "IG", "IP", "PC", "ZP", "ZS"],
@@ -224,7 +224,7 @@ const RAW_212: RawMuniTuple[] = [
     decreeTitle:
       "Odlok o določitvi območij predkupne pravice Mestne občine Murska Sobota",
     uradniListRef: "Uradni list RS, št. 74/2020",
-    responseDays: 15,
+    responseDays: 30,
     scope:
       "Stavbna zemljišča v območju mesta Murska Sobota, gospodarskih con in prometne infrastrukture.",
     nrp: ["SS", "CU", "IG", "IP", "PC", "ZS"],
@@ -239,7 +239,7 @@ const RAW_212: RawMuniTuple[] = [
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Nova Gorica",
     uradniListRef: "Uradni list RS, št. 33/2020",
-    responseDays: 15,
+    responseDays: 30,
     scope:
       "Stavbna in infrastrukturna zemljišča v urbanem območju Nove Gorice in Solkana.",
     nrp: ["SS", "CU", "CD", "IG", "PC", "ZP"],
@@ -251,7 +251,7 @@ const RAW_212: RawMuniTuple[] = [
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Novo mesto",
     uradniListRef: "Uradni list RS, št. 51/2019",
-    responseDays: 15,
+    responseDays: 30,
     scope:
       "Stavbna zemljišča na območju mestnega jedra, gospodarskih con in prometnic MONM.",
     nrp: ["SS", "CU", "CD", "IG", "IP", "PC", "ZS"],
@@ -279,7 +279,7 @@ const RAW_212: RawMuniTuple[] = [
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Ptuj",
     uradniListRef: "Uradni list RS, št. 28/2020",
-    responseDays: 15,
+    responseDays: 30,
     scope:
       "Stavbna zemljišča na območju starega mestnega jedra Ptuja in con javnega interesa.",
     nrp: ["SS", "CU", "CD", "IG", "PC", "ZP"],
@@ -312,7 +312,7 @@ const RAW_212: RawMuniTuple[] = [
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Slovenj Gradec",
     uradniListRef: "Uradni list RS, št. 61/2019",
-    responseDays: 15,
+    responseDays: 30,
     scope:
       "Stavbna zemljišča v urbanem središču Slovenj Gradca in območjih gospodarskih con.",
     nrp: ["SS", "CU", "IG", "PC", "ZS"],
@@ -361,7 +361,7 @@ const RAW_212: RawMuniTuple[] = [
     isMestna: true,
     decreeTitle: "Odlok o predkupni pravici Mestne občine Velenje",
     uradniListRef: "Uradni list RS, št. 49/2020",
-    responseDays: 15,
+    responseDays: 30,
     scope:
       "Stavbna zemljišča na poselitvenem območju Velenja in conah za javno infrastrukturo.",
     nrp: ["SS", "CU", "CD", "IG", "PC", "ZS"],
@@ -398,7 +398,7 @@ export const SLOVENIAN_MUNICIPALITIES_212: readonly Municipality212Record[] =
     hasDecree: Boolean(m.decreeTitle),
     decreeTitle: m.decreeTitle ?? null,
     uradniListRef: m.uradniListRef ?? null,
-    responseDays: m.responseDays ?? 15,
+    responseDays: m.responseDays ?? 30,
     scopeSummarySl:
       m.scope ??
       `Preverba občinskega odloka o predkupni pravici po 199.–201. čl. ZUreP-3 za občino ${m.name} (velja, če je občina sprejela odlok).`,

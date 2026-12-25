@@ -244,7 +244,21 @@ export default async function FreeParcelSummaryPage({
             </p>
             <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--gp-ink)] sm:text-3xl">
               Parcela <span className="gp-num">{result.parcelNumber}</span> ·{" "}
-              {result.municipality}
+              {(() => {
+                const resolvedMuni = findMunicipalityBySlugOrName(
+                  result.municipality
+                )
+                if (!resolvedMuni) return result.municipality
+
+                return (
+                  <Link
+                    href={`/obcine/${resolvedMuni.slug}`}
+                    className="underline-offset-4 hover:text-[var(--gp-accent)] hover:underline"
+                  >
+                    {result.municipality}
+                  </Link>
+                )
+              })()}
             </h1>
           </div>
 

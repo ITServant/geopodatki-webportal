@@ -19,6 +19,7 @@ import {
   RELATED_VODNIK_LINKS,
   buildMunicipalityFaqItems,
   formatEtnDisplay,
+  formatIntSI,
   loadMunicipalityCadastreStats,
 } from "@/lib/obcine-stats"
 import { safeJsonLd } from "@/lib/safe-json-ld"
@@ -207,7 +208,7 @@ export default async function ObcineDetailPage({
         dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
       />
       <MarcomHeader />
-      <main className="mx-auto w-full max-w-[1160px] space-y-6 px-4 py-8 sm:px-6">
+      <main className="mx-auto w-full max-w-[1440px] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between text-xs text-[var(--gp-ink-muted)]">
           <Link
             href="/obcine"
@@ -218,7 +219,7 @@ export default async function ObcineDetailPage({
           <span className="font-mono">Šifra občine: {muni.obcinaSifra}</span>
         </div>
 
-        <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+        <section className="rounded-2xl border border-l-2 border-[var(--gp-line)] border-l-[var(--gp-accent)] bg-[var(--gp-surface)] p-6 shadow-sm">
           <p className="text-xs font-semibold tracking-wider text-[var(--gp-accent-strong)] uppercase">
             {muni.isMestna
               ? "Mestna občina (globinski OPN)"
@@ -254,10 +255,20 @@ export default async function ObcineDetailPage({
             <h2 className="text-sm font-semibold text-[var(--gp-ink-muted)]">
               Občinska predkupna pravica (ZUreP-3)
             </h2>
-            <p className="mt-2 text-base font-bold">
-              {muni.hasDecree
-                ? "Veljaven občinski odlok"
-                : "Preverba po ZUreP-3"}
+            <p className="mt-2 flex items-center gap-2 text-base font-bold">
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  muni.hasDecree
+                    ? "bg-[var(--gp-accent)]"
+                    : "bg-[var(--gp-ink-muted)]/50"
+                }`}
+              />
+              <span>
+                {muni.hasDecree
+                  ? "Veljaven občinski odlok"
+                  : "Preverba po ZUreP-3"}
+              </span>
             </p>
             <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
               {muni.uradniListRef ?? "Brez zaznanega posebnega odloka v bazi"} ·
@@ -269,9 +280,9 @@ export default async function ObcineDetailPage({
             <h2 className="text-sm font-semibold text-[var(--gp-ink-muted)]">
               Enote urejanja prostora (OPN EUP)
             </h2>
-            <p className="mt-2 text-base font-bold">
+            <p className="gp-num mt-2 text-base font-bold">
               {stats.eupCount > 0
-                ? `${String(stats.eupCount)} EUP poligonov`
+                ? `${formatIntSI(stats.eupCount)} EUP poligonov`
                 : "PIS MNVP sloj"}
             </p>
             <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
@@ -283,7 +294,9 @@ export default async function ObcineDetailPage({
             <h2 className="text-sm font-semibold text-[var(--gp-ink-muted)]">
               Tržna mediana (GURS ETN)
             </h2>
-            <p className="mt-2 text-base font-bold">{etnDisplay.primary}</p>
+            <p className="gp-num mt-2 text-base font-bold">
+              {etnDisplay.primary}
+            </p>
             <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
               {etnDisplay.detail}
             </p>
@@ -294,10 +307,10 @@ export default async function ObcineDetailPage({
           <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4">
               <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
-                Parcele v katastrski evidenci
+                Parcele (trenutno indeksirano v bazi)
               </p>
               <p className="gp-num mt-1 text-xl font-bold">
-                {stats.parcelCount.toLocaleString("sl-SI")}
+                {formatIntSI(stats.parcelCount)}
               </p>
             </div>
             {stats.avgAreaM2 !== null && (
@@ -339,13 +352,14 @@ export default async function ObcineDetailPage({
         {stats.koList.length > 0 && (
           <section
             aria-labelledby="ko-list-heading"
-            className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6"
+            className="rounded-2xl border border-l-2 border-[var(--gp-line)] border-l-[var(--gp-accent)] bg-[var(--gp-surface-muted)] p-5 sm:p-6"
           >
             <h2
               id="ko-list-heading"
               className="text-base font-semibold tracking-tight"
             >
-              Katastrske občine ({String(stats.koList.length)})
+              Katastrske občine ({formatIntSI(stats.koList.length)} · trenutno
+              indeksirano v bazi)
             </h2>
             <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
               Kliknite katastrsko občino (k.o.) za javni pregled parcel.
@@ -355,13 +369,13 @@ export default async function ObcineDetailPage({
                 <Link
                   key={ko.koId}
                   href={`/k.o./${String(ko.koId)}`}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs font-medium transition hover:border-[var(--gp-accent)]"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium transition hover:border-[var(--gp-accent)]"
                 >
                   <span>
                     {ko.koName} ({String(ko.koId)})
                   </span>
                   <span className="gp-num text-[var(--gp-ink-muted)]">
-                    · {ko.parcelCount.toLocaleString("sl-SI")}
+                    · {formatIntSI(ko.parcelCount)}
                   </span>
                 </Link>
               ))}
@@ -437,7 +451,7 @@ export default async function ObcineDetailPage({
         {relatedMunicipalities.length > 0 && (
           <section
             aria-labelledby="related-municipalities-heading"
-            className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6"
+            className="rounded-2xl border border-l-2 border-[var(--gp-line)] border-l-[var(--gp-accent)] bg-[var(--gp-surface-muted)] p-5 sm:p-6"
           >
             <h2
               id="related-municipalities-heading"
@@ -453,7 +467,7 @@ export default async function ObcineDetailPage({
                 <Link
                   key={neighbor.obcinaSifra}
                   href={`/obcine/${neighbor.slug}`}
-                  className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3.5 py-2.5 text-sm font-medium transition hover:border-[var(--gp-accent)]"
+                  className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3.5 py-2.5 text-sm font-medium transition hover:border-[var(--gp-accent)]"
                 >
                   {neighbor.isMestna ? "Mestna občina " : ""}
                   {neighbor.obcinaName}

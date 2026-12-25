@@ -76,7 +76,7 @@ export function Gz1cAlertForm() {
   return (
     <section
       aria-label="Obvestilo ob uveljavitvi novele GZ-1C"
-      className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6"
+      className="rounded-2xl border border-l-2 border-[var(--gp-line)] border-l-[var(--gp-accent)] bg-[var(--gp-surface-muted)] p-5 sm:p-6"
     >
       <div className="flex items-start gap-3">
         <Bell
@@ -125,7 +125,7 @@ export function Gz1cAlertForm() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="ime.priimek@email.si"
+                  placeholder="ime.priimek@primer.si"
                   aria-label="E-poštni naslov za obvestilo GZ-1C"
                   className="w-full rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3.5 py-2.5 text-sm text-[var(--gp-ink)] placeholder:text-[var(--gp-ink-muted)] focus:border-[var(--gp-accent)] focus:ring-2 focus:ring-[var(--gp-accent)]/20 focus:outline-none"
                 />

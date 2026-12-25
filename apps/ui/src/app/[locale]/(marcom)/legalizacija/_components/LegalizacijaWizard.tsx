@@ -1,8 +1,9 @@
 "use client"
 
-import type {
-  LegalizationEra,
-  LegalizationPrecheckResult,
+import {
+  findMunicipalityBySlugOrName,
+  type LegalizationEra,
+  type LegalizationPrecheckResult,
 } from "@itservant/mod-cadastre"
 import {
   AlertTriangle,
@@ -16,9 +17,9 @@ import {
   Search,
   ShieldAlert,
 } from "lucide-react"
-import Link from "next/link"
 import { useEffect, useState } from "react"
 
+import { Link } from "@/lib/navigation"
 import { trackUmamiEvent } from "@/lib/umami"
 
 interface SuggestItem {
@@ -523,7 +524,22 @@ export function LegalizacijaWizard() {
               </h3>
               {result.parcelRef.municipality && (
                 <p className="text-xs text-[var(--gp-ink-muted)]">
-                  Občina {result.parcelRef.municipality}
+                  Občina{" "}
+                  {(() => {
+                    const resolvedMuni = findMunicipalityBySlugOrName(
+                      result.parcelRef.municipality
+                    )
+                    if (!resolvedMuni) return result.parcelRef.municipality
+
+                    return (
+                      <Link
+                        href={`/obcine/${resolvedMuni.slug}`}
+                        className="font-medium text-[var(--gp-accent)] underline-offset-2 hover:underline"
+                      >
+                        {result.parcelRef.municipality}
+                      </Link>
+                    )
+                  })()}
                   {result.parcelRef.areaOfficialM2
                     ? ` · ${Math.round(result.parcelRef.areaOfficialM2)} m²`
                     : ""}
@@ -593,7 +609,11 @@ export function LegalizacijaWizard() {
               ) : (
                 <ul className="list-none space-y-2 pl-0">
                   {visibleMnenjedajalci.map((m) => {
+                    const titleText = m.authorityNameSl.trim()
                     const reasonText = m.reasonSl?.trim() ?? ""
+                    const showReason =
+                      reasonText.length > 0 &&
+                      reasonText.toLowerCase() !== titleText.toLowerCase()
 
                     return (
                       <li
@@ -603,10 +623,8 @@ export function LegalizacijaWizard() {
                           SEVERITY_STYLES.info
                         }`}
                       >
-                        <span className="block font-bold">
-                          {m.authorityNameSl.trim()}
-                        </span>
-                        {reasonText.length > 0 ? (
+                        <span className="block font-bold">{titleText}</span>
+                        {showReason ? (
                           <span className="block opacity-90">{reasonText}</span>
                         ) : null}
                       </li>
@@ -675,11 +693,10 @@ export function LegalizacijaWizard() {
                 Potrebujete celovite podlage za vlogo?
               </p>
               <p className="mt-0.5 text-xs text-[var(--gp-ink-muted)]">
-                Paket{" "}
-                <strong>PDF + DXF za projektanta in geodeta (19,90 €)</strong>{" "}
-                vključuje podrobne prostorske parametre, mnenjedajalce in{" "}
+                Paket <strong>PDF + DXF (19,90 €)</strong> vključuje podrobne
+                prostorske parametre, mnenjedajalce in{" "}
                 <abbr title="CAD datoteka za projektanta ali geodeta">DXF</abbr>{" "}
-                izvoz (CAD datoteka za projektanta ali geodeta, EPSG:3794).
+                podlage (EPSG:3794) za projektanta ali geodeta.
               </p>
             </div>
             <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">

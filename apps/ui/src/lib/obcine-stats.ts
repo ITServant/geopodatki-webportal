@@ -95,6 +95,15 @@ export function buildMunicipalityMatchKeys(obcinaName: string): string[] {
   return [lower, `občina ${lower}`, `mestna občina ${lower}`]
 }
 
+const SL_INT_FORMATTER = new Intl.NumberFormat("sl-SI", {
+  maximumFractionDigits: 0,
+  useGrouping: "always",
+})
+
+export function formatIntSI(value: number): string {
+  return SL_INT_FORMATTER.format(value)
+}
+
 export function formatEtnDisplay(stats: {
   etnMedianEurM2: number | null
   etnSampleCount: number
@@ -105,13 +114,13 @@ export function formatEtnDisplay(stats: {
   ) {
     return {
       primary: ETN_INSUFFICIENT_DATA_LABEL,
-      detail: `(n = ${String(stats.etnSampleCount)} transakcij) · brez vsedržavnega povprečja`,
+      detail: `(n = ${formatIntSI(stats.etnSampleCount)} transakcij) · brez vsedržavnega povprečja`,
     }
   }
 
   return {
-    primary: `${String(stats.etnMedianEurM2)} €/m²`,
-    detail: `(n = ${String(stats.etnSampleCount)} transakcij) · samo k.o. te občine (CC BY 4.0)`,
+    primary: `${formatIntSI(stats.etnMedianEurM2)} €/m²`,
+    detail: `(n = ${formatIntSI(stats.etnSampleCount)} transakcij) · samo k.o. te občine (CC BY 4.0)`,
   }
 }
 
@@ -220,9 +229,18 @@ export async function loadMunicipalityCadastreStats(
             area_official_m2: number
           }>(
             `SELECT eid, ko_id, ko_name, parcel_number, area_official_m2
-             FROM cadastre.parcel_public_view
-             WHERE lower(municipality) = ANY($1::text[])
-             ORDER BY area_official_m2 DESC
+             FROM (
+               SELECT
+                 eid,
+                 ko_id,
+                 ko_name,
+                 parcel_number,
+                 area_official_m2,
+                 ROW_NUMBER() OVER (PARTITION BY ko_id ORDER BY area_official_m2 DESC) AS rn
+               FROM cadastre.parcel_public_view
+               WHERE lower(municipality) = ANY($1::text[])
+             ) ranked
+             ORDER BY rn ASC, area_official_m2 DESC
              LIMIT 8`,
             [muniKeys]
           )
@@ -319,8 +337,8 @@ export function buildMunicipalityFaqItems(
   const etnAnswer =
     stats.etnSampleCount >= ETN_MIN_SAMPLE_COUNT &&
     stats.etnMedianEurM2 !== null
-      ? `Po evidenci trga nepremičnin (GURS ETN) za katastrske občine v občini ${muni.obcinaName} znaša mediana ${String(stats.etnMedianEurM2)} €/m² na vzorcu n = ${String(stats.etnSampleCount)} transakcij. Podatek je informativni statistični kazalnik in ne nadomešča cenitve.`
-      : `Za občino ${muni.obcinaName} velja: ${ETN_INSUFFICIENT_DATA_LABEL} (n = ${String(stats.etnSampleCount)} transakcij). Kadar je zabeleženih manj kot 5 prodaj v katastrskih občinah občine, mediane ne prikazujemo in ne nadomeščamo z vsedržavnim povprečjem.`
+      ? `Po evidenci trga nepremičnin (GURS ETN) za katastrske občine v občini ${muni.obcinaName} znaša mediana ${formatIntSI(stats.etnMedianEurM2)} €/m² na vzorcu n = ${formatIntSI(stats.etnSampleCount)} transakcij. Podatek je informativni statistični kazalnik in ne nadomešča cenitve.`
+      : `Za občino ${muni.obcinaName} velja: ${ETN_INSUFFICIENT_DATA_LABEL} (n = ${formatIntSI(stats.etnSampleCount)} transakcij). Kadar je zabeleženih manj kot 5 prodaj v katastrskih občinah občine, mediane ne prikazujemo in ne nadomeščamo z vsedržavnim povprečjem.`
 
   return [
     {
