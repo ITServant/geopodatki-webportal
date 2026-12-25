@@ -31,6 +31,11 @@ export function PredlogiFormClient({
 
       return
     }
+    if (replyEmail.trim() && !replyEmail.trim().includes("@")) {
+      setErrorMsg("Vnesite veljaven e-poštni naslov za odgovor.")
+
+      return
+    }
 
     setSubmitting(true)
     try {
@@ -88,7 +93,7 @@ export function PredlogiFormClient({
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form noValidate onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label
                 htmlFor="predlog-topic"

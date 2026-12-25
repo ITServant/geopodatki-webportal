@@ -726,6 +726,11 @@ export function RacunClient({
 
   const handleSaveBrand = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!brandDisplayName.trim()) {
+      setBrandMessage("Vnesite naziv podjetja na naslovnici.")
+
+      return
+    }
     setBrandBusy(true)
     setBrandMessage(null)
     try {
@@ -813,6 +818,11 @@ export function RacunClient({
       setAuthMessage(
         "Vnesite e-poštni naslov in geslo ali se prijavite s ključem Passkey."
       )
+
+      return
+    }
+    if (!loginEmail.trim().includes("@")) {
+      setAuthMessage("Vnesite veljaven e-poštni naslov.")
 
       return
     }
@@ -909,7 +919,12 @@ export function RacunClient({
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!company || !inviteEmail.trim()) return
+    if (!company) return
+    if (!inviteEmail.trim() || !inviteEmail.trim().includes("@")) {
+      setTeamMessage("Vnesite veljaven e-poštni naslov sodelavca.")
+
+      return
+    }
     setTeamBusy(true)
     setTeamMessage(null)
     try {
@@ -1308,6 +1323,7 @@ export function RacunClient({
                 </div>
 
                 <form
+                  noValidate
                   onSubmit={(e) => {
                     handleSignIn(e)
                   }}
@@ -2482,6 +2498,7 @@ export function RacunClient({
 
                     {canManageTeam ? (
                       <form
+                        noValidate
                         onSubmit={(e) => {
                           handleInvite(e)
                         }}
@@ -2539,6 +2556,7 @@ export function RacunClient({
                   </p>
 
                   <form
+                    noValidate
                     onSubmit={(e) => {
                       handleSavePassword(e)
                     }}
@@ -2889,6 +2907,7 @@ export function RacunClient({
                   {activePlan.tier === "pro_plus" ||
                   activePlan.tier === "studio" ? (
                     <form
+                      noValidate
                       onSubmit={handleSaveBrand}
                       className="mt-4 space-y-3 text-xs"
                     >

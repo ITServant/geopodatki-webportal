@@ -65,7 +65,7 @@ export function ContactForm({
           type="text"
           required
           label={t("message")}
-          aria-label="contact-message"
+          aria-label="Sporočilo"
         />
       </AppForm>
       <div className="flex w-full flex-col gap-4">

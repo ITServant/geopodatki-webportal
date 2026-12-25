@@ -67,7 +67,7 @@ function BlockFallback({
           type="button"
           onClick={() => setHidden(true)}
           className="shrink-0 rounded p-1 text-yellow-500 hover:bg-yellow-100 dark:hover:bg-yellow-800/30"
-          aria-label="Dismiss"
+          aria-label="Zapri"
         >
           <XIcon className="size-4" />
         </button>

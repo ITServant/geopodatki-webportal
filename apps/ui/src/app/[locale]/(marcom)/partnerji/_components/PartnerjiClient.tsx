@@ -89,17 +89,30 @@ export function PartnerjiClient() {
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">(
     "idle"
   )
+  const [validationError, setValidationError] = useState<string | null>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!selectedCategory || !email.trim()) return
+    if (!selectedCategory) return
+    const trimmedEmail = email.trim()
+    if (!trimmedEmail || !trimmedEmail.includes("@")) {
+      setValidationError("Vnesite veljaven e-poštni naslov.")
+
+      return
+    }
+    if (!consent) {
+      setValidationError("Pred oddajo potrdite soglasje za obdelavo podatkov.")
+
+      return
+    }
+    setValidationError(null)
     setStatus("sending")
     try {
       const res = await fetch("/api/crm/leads", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          email: email.trim(),
+          email: trimmedEmail,
           track: "pro_partner_waitlist",
           gdprConsent: consent,
           note: `${selectedCategory.leadHook}: ${parcelNote.trim()}`,
@@ -141,6 +154,7 @@ export function PartnerjiClient() {
                 onClick={() => {
                   setSelectedCategory(item)
                   setStatus("idle")
+                  setValidationError(null)
                 }}
                 className="rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
               >
@@ -234,6 +248,7 @@ export function PartnerjiClient() {
               </div>
             ) : (
               <form
+                noValidate
                 onSubmit={(e) => {
                   void handleSubmit(e)
                 }}
@@ -283,6 +298,11 @@ export function PartnerjiClient() {
                     strokovnjakom.
                   </span>
                 </label>
+                {validationError ? (
+                  <p className="text-xs text-[var(--gp-status-danger)]">
+                    {validationError}
+                  </p>
+                ) : null}
                 {status === "error" ? (
                   <p className="text-xs text-[var(--gp-status-danger)]">
                     Oddaja ni uspela. Poskusite znova.

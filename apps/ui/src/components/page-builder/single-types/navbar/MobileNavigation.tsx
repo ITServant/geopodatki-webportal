@@ -88,7 +88,7 @@ export function MobileNavigation({
                   setOpen(false)
                 }}
                 className="ml-auto"
-                aria-label="Close menu"
+                aria-label="Zapri meni"
               >
                 <X className="h-5 w-5" />
               </Button>

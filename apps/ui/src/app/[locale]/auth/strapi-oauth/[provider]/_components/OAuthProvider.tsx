@@ -44,7 +44,7 @@ export function OAuthProvider({
     if (accessToken) {
       handleSync(accessToken, provider)
     } else {
-      toast.error("Missing access_token from Strapi redirect")
+      toast.error("Prijava ni uspela: manjka dostopni žeton.")
     }
 
     // eslint-disable-next-line react-hooks/exhaustive-deps

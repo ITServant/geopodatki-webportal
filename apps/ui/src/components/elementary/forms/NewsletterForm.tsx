@@ -36,13 +36,13 @@ export function NewsletterForm() {
             autoComplete="email"
             required
             fieldClassName="h-14 bg-background"
-            aria-label="email"
+            aria-label="E-poštni naslov"
           />
           <Button
             type="submit"
             className="absolute top-1/2 right-3 -translate-y-1/2 md:w-fit"
             form={newsletterForm}
-            aria-label="Submit form"
+            aria-label="Pošlji obrazec"
           >
             <MoveRight className="size-4" />
           </Button>

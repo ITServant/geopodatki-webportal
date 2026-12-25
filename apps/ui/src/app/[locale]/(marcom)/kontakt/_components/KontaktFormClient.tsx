@@ -49,6 +49,33 @@ export function KontaktFormClient({
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setErrorMsg(null)
+
+    if (fullName.trim().length < 2) {
+      setErrorMsg("Vnesite ime in priimek.")
+
+      return
+    }
+    if (!email.trim() || !email.includes("@")) {
+      setErrorMsg("Vnesite veljaven e-poštni naslov.")
+
+      return
+    }
+    if (subject.trim().length < 3) {
+      setErrorMsg("Vnesite zadevo sporočila.")
+
+      return
+    }
+    if (message.trim().length < 10) {
+      setErrorMsg("Sporočilo naj vsebuje vsaj 10 znakov.")
+
+      return
+    }
+    if (!consentAccepted) {
+      setErrorMsg("Pred oddajo potrdite soglasje za obdelavo podatkov.")
+
+      return
+    }
+
     setSubmitting(true)
 
     const trimmedKo = koId.trim()
@@ -203,6 +230,7 @@ export function KontaktFormClient({
           </div>
         ) : (
           <form
+            noValidate
             onSubmit={handleSubmit}
             className="space-y-5 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm sm:p-8"
           >

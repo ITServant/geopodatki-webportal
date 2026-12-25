@@ -20,7 +20,7 @@ export function NavbarMobileToggle() {
       variant="ghost"
       size="icon"
       className={cn("lg:hidden", mobileOpen && "hamburger-menu")}
-      aria-label="Toggle menu"
+      aria-label="Preklopi meni"
       onClick={() => setMobileOpen((open) => !open)}
     >
       {mobileOpen ? <X /> : <Menu />}

@@ -199,7 +199,11 @@ export function B2bCheckoutClient({
 
       <div className="grid gap-8 lg:grid-cols-[1.35fr_0.9fr] lg:items-start">
         {/* Left: Checkout Form */}
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-6">
+        <form
+          noValidate
+          onSubmit={(e) => void handleSubmit(e)}
+          className="space-y-6"
+        >
           {!sessionEmail ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-4 py-3 text-xs">
               <span className="text-[var(--gp-ink-muted)]">

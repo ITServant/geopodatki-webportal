@@ -17,6 +17,7 @@ import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
 import { OnParcelRedeemButton } from "@/components/analiza/OnParcelRedeemButton"
+import { PurchaseCompletedBeacon } from "@/components/analytics/PurchaseCompletedBeacon"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { PreemptionRightsCard } from "@/components/report/PreemptionRightsCard"
@@ -179,6 +180,7 @@ export default async function AnalizaPage({
   const reqHeaders = await headers()
   let effectiveOrderToken = orderToken
   let reconciledOrderId = orderId
+  let reconciledSku: string | null = null
   if (orderId || stripeSessionId) {
     try {
       const reconcileRes = await reconcileOrderOnReturn(orderId, {
@@ -187,6 +189,9 @@ export default async function AnalizaPage({
       })
       if (!reconciledOrderId && reconcileRes.orderId) {
         reconciledOrderId = reconcileRes.orderId
+      }
+      if (reconcileRes.sku) {
+        reconciledSku = reconcileRes.sku
       }
       if (!effectiveOrderToken && reconcileRes.accessToken) {
         effectiveOrderToken = reconcileRes.accessToken
@@ -501,6 +506,10 @@ export default async function AnalizaPage({
         {(checkoutSuccess && anyOrderUnlocked) ||
         (Boolean(reconciledOrderId) && !unlocked && cadUnlocked) ? (
           <div className="gp-chip-positive-soft flex flex-col gap-3 rounded-xl px-4 py-3.5 text-sm sm:flex-row sm:items-center sm:justify-between">
+            <PurchaseCompletedBeacon
+              orderId={reconciledOrderId}
+              sku={reconciledSku}
+            />
             <div>
               <p className="font-semibold">
                 {!unlocked && cadUnlocked
