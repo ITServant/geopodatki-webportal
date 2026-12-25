@@ -14,6 +14,7 @@ import { setRequestLocale } from "next-intl/server"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { PreemptionRightsCard } from "@/components/report/PreemptionRightsCard"
+import { ReportTrustBox } from "@/components/ReportTrustBox"
 import { TermHint } from "@/components/ui/TermHint"
 import { buildParcelReportFromSummary } from "@/lib/analiza-export-gate"
 import {
@@ -26,6 +27,7 @@ import {
   getMergedFreeParcelSummary,
 } from "@/lib/geo-summary"
 import { formatUtilityOperatorLabel } from "@/lib/gurs-wfs"
+import { GZ1C_LEGISLATIVE_STATUS_NOTICE_SL } from "@/lib/gz1c-notice"
 import { Link } from "@/lib/navigation"
 import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import { signSummaryPdfToken } from "@/lib/pdf-token"
@@ -829,6 +831,12 @@ export default async function FreeParcelSummaryPage({
             </Link>
           </div>
         </section>
+
+        <ReportTrustBox />
+
+        <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-4 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+          {GZ1C_LEGISLATIVE_STATUS_NOTICE_SL}
+        </p>
 
         <PreemptionRightsCard
           preemption={evaluatePreemptionRights({

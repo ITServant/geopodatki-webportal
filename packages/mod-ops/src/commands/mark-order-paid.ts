@@ -277,6 +277,18 @@ export async function markOrderPaid(
          stripe_payment_intent_id = COALESCE($7, stripe_payment_intent_id),
          revolut_tx_id = COALESCE($8, revolut_tx_id),
          buyer_email_normalized = COALESCE(buyer_email_normalized, NULLIF($9, '')),
+         acquisition = CASE
+           WHEN NULLIF($9, '') IS NOT NULL
+             AND NULLIF(TRIM(COALESCE(acquisition->>'buyerEmail', '')), '') IS NULL
+             THEN jsonb_set(COALESCE(acquisition, '{}'::jsonb), ARRAY['buyerEmail']::text[], to_jsonb($9::text), true)
+           ELSE acquisition
+         END,
+         billing_snapshot_json = CASE
+           WHEN NULLIF($9, '') IS NOT NULL
+             AND NULLIF(TRIM(COALESCE(billing_snapshot_json->>'buyerEmail', '')), '') IS NULL
+             THEN jsonb_set(COALESCE(billing_snapshot_json, '{}'::jsonb), ARRAY['buyerEmail']::text[], to_jsonb($9::text), true)
+           ELSE billing_snapshot_json
+         END,
          subscription_status = CASE
            WHEN $6 IS NOT NULL THEN 'active'
            ELSE subscription_status
@@ -409,7 +421,7 @@ export async function markOrderPaid(
       dedupeKey: `email.order_paid:${orderId}`,
       payload: {
         orderId,
-        buyerEmail: order.buyer_email,
+        buyerEmail: order.buyer_email ?? stripeCustomerEmail,
         amountCents: expectedAmountCents,
       },
     },

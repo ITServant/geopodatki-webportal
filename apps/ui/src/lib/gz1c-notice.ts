@@ -1,0 +1,2 @@
+export const GZ1C_LEGISLATIVE_STATUS_NOTICE_SL =
+  "Stanje zakonodaje (22. 12. 2026): Državni zbor je 22. 12. 2026 potrdil novelo Gradbenega zakona (GZ-1C) za ureditev starejših objektov (nad 20 let) in 30-dnevne roke mnenjedajalcev. Do objave v Uradnem listu RS in sprejema uredbe o nadomestilu (osnutek predvideva okvir 500–25.000 €, delitev 60 % država / 40 % občina) veljajo pravila GZ-1 / GZ-1B (rok 31. 12. 2030)."

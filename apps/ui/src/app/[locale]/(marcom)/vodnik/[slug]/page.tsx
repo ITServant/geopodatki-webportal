@@ -14,6 +14,7 @@ import { setRequestLocale } from "next-intl/server"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import { GZ1C_LEGISLATIVE_STATUS_NOTICE_SL } from "@/lib/gz1c-notice"
 import { Link } from "@/lib/navigation"
 import { renderMdxBlocks } from "@/lib/render-mdx-blocks"
 import { safeJsonLd } from "@/lib/safe-json-ld"
@@ -317,6 +318,12 @@ export default async function VodnikGuidePage({
                     <strong>{legalRulesHash}</strong>
                   </span>
                 </div>
+              ) : null}
+              {slug === "legalizacija-gz-1c" ||
+              slug === "preverjanje-pred-legalizacijo-gz-1c" ? (
+                <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-3 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+                  {GZ1C_LEGISLATIVE_STATUS_NOTICE_SL}
+                </p>
               ) : null}
             </header>
             <div className="space-y-4 text-base leading-relaxed text-[var(--gp-ink-muted)]">

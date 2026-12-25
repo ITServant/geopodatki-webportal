@@ -149,6 +149,58 @@ describe("B2C checkout payload from AnalizaUnlockClient", () => {
     const body = (await res.json()) as { code?: string }
     expect(body.code).toBe("CONSENT_REQUIRED")
   })
+
+  it("allows optional buyerEmail for card/wallet checkout (Sprint H1 safety gate)", async () => {
+    const res = await checkoutPost(
+      new NextRequest("http://localhost/api/checkout", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "198.51.100.13",
+        },
+        body: JSON.stringify({
+          sku: "bundle_pdf_dxf",
+          paymentMethod: "card",
+          billingMode: "personal",
+          parcelEid: "100100000400686199",
+          koId: 1720,
+          parcelNumber: "19/4",
+          zvpot1WaiverAccepted: true,
+          returnPath: "/analiza/1720/19-4",
+        }),
+      })
+    )
+
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { orderId?: string }
+    expect(body.orderId).toBeTruthy()
+  })
+
+  it("strictly requires buyerEmail for bank_transfer (SEPA) checkout", async () => {
+    const res = await checkoutPost(
+      new NextRequest("http://localhost/api/checkout", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "198.51.100.14",
+        },
+        body: JSON.stringify({
+          sku: "bundle_pdf_dxf",
+          paymentMethod: "bank_transfer",
+          billingMode: "personal",
+          parcelEid: "100100000400686199",
+          koId: 1720,
+          parcelNumber: "19/4",
+          zvpot1WaiverAccepted: true,
+          returnPath: "/analiza/1720/19-4",
+        }),
+      })
+    )
+
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { code?: string }
+    expect(body.code).toBe("VALIDATION_ERROR")
+  })
 })
 
 describe("Safeguard A: multi-parcel checkout cap", () => {

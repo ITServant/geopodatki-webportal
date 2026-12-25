@@ -519,6 +519,20 @@ export async function POST(req: NextRequest) {
     deepOpnCoveredEids = eligibility.coveredParcelEids
   }
 
+  // SEPA bank transfer strictly requires buyerEmail for proforma & payment instructions.
+  // Card/wallet checkout allows optional buyerEmail (Stripe supplies customer_details.email
+  // in webhook/reconcile before markOrderPaid, confirmation email, and accounting_outbox).
+  if (paymentMethod === "bank_transfer" && !buyerEmail?.trim()) {
+    return NextResponse.json(
+      {
+        error:
+          "Za SEPA nakazilo vnesite veljaven e-poštni naslov kupca za pošiljanje predračuna.",
+        code: "VALIDATION_ERROR",
+      },
+      { status: 400 }
+    )
+  }
+
   const isProd = process.env.NODE_ENV === "production"
   const conn = process.env.DATABASE_URL_APP?.trim()
   if (isProd && !conn) {
@@ -689,6 +703,37 @@ export async function POST(req: NextRequest) {
       }
 
       if (promoCode?.trim()) {
+        const promoPreview = await validatePromoCode(promoCode, {
+          sku,
+          consume: false,
+          client,
+        })
+        if (!promoPreview.valid) {
+          return NextResponse.json(
+            {
+              error:
+                promoPreview.errorMessage ??
+                "Promocijska koda ni veljavna ali je potekla.",
+              code: "INVALID_PROMO_CODE",
+            },
+            { status: 400 }
+          )
+        }
+        const previewAmountEur = computePromoDiscountedAmount(
+          amountEur,
+          promoPreview.discountType ?? "free_100",
+          promoPreview.discountValue ?? 100
+        )
+        if (previewAmountEur <= 0 && !buyerEmail?.trim()) {
+          return NextResponse.json(
+            {
+              error:
+                "Za 100 % promocijsko kodo (brez Stripe plačila) vnesite veljaven e-poštni naslov kupca za dostavo dostopa.",
+              code: "VALIDATION_ERROR",
+            },
+            { status: 400 }
+          )
+        }
         const promoRes = await validatePromoCode(promoCode, {
           sku,
           consume: true,
@@ -957,6 +1002,36 @@ export async function POST(req: NextRequest) {
       )
     }
   } else if (promoCode?.trim()) {
+    const promoPreview = await validatePromoCode(promoCode, {
+      sku,
+      consume: false,
+    })
+    if (!promoPreview.valid) {
+      return NextResponse.json(
+        {
+          error:
+            promoPreview.errorMessage ??
+            "Promocijska koda ni veljavna ali je potekla.",
+          code: "INVALID_PROMO_CODE",
+        },
+        { status: 400 }
+      )
+    }
+    const previewAmountEur = computePromoDiscountedAmount(
+      amountEur,
+      promoPreview.discountType ?? "free_100",
+      promoPreview.discountValue ?? 100
+    )
+    if (previewAmountEur <= 0 && !buyerEmail?.trim()) {
+      return NextResponse.json(
+        {
+          error:
+            "Za 100 % promocijsko kodo (brez Stripe plačila) vnesite veljaven e-poštni naslov kupca za dostavo dostopa.",
+          code: "VALIDATION_ERROR",
+        },
+        { status: 400 }
+      )
+    }
     const promoRes = await validatePromoCode(promoCode, {
       sku,
       consume: true,

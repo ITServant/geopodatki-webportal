@@ -1,6 +1,10 @@
 "use client"
 
-import { formatShortOrderId, NON_VAT_PRICE_LABEL } from "@itservant/mod-ops"
+import {
+  CONSUMER_RATE_CARD,
+  formatShortOrderId,
+  NON_VAT_PRICE_LABEL,
+} from "@itservant/mod-ops"
 import {
   ArrowRight,
   Building2,
@@ -10,7 +14,7 @@ import {
   Tag,
 } from "lucide-react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 
 import { trackEvent } from "@/lib/analytics"
@@ -51,7 +55,7 @@ function computePromoPrice(
   )
 }
 
-function resolvePreferredSku(
+export function resolvePreferredSku(
   initialSku: string | null | undefined,
   unlockOptions: readonly UnlockOption[]
 ): string {
@@ -61,21 +65,26 @@ function resolvePreferredSku(
   if (requested && !requested.disabled) {
     return requested.sku
   }
-  if (requested?.disabled) {
-    return (
-      unlockOptions.find((o) => o.sku === "bundle_pdf_dxf" && !o.disabled)
-        ?.sku ??
-      unlockOptions.find((o) => !o.disabled)?.sku ??
-      "bundle_pdf_dxf"
-    )
-  }
 
   return (
+    unlockOptions.find((o) => o.sku === "bundle_pdf_dxf" && !o.disabled)?.sku ??
     unlockOptions.find((o) => o.sku === "pdf_report" && !o.disabled)?.sku ??
     unlockOptions.find((o) => !o.disabled)?.sku ??
-    "pdf_report"
+    "bundle_pdf_dxf"
   )
 }
+
+export function getVisibleMainUnlockOptions(
+  unlockOptions: readonly UnlockOption[]
+): UnlockOption[] {
+  return unlockOptions.filter(
+    (o) => o.sku !== "dxf_only" && !(o.sku === "bundle_deep_opn" && o.disabled)
+  )
+}
+
+const BUNDLE_PDF_DXF_HIGHLIGHT_BADGE_SL =
+  CONSUMER_RATE_CARD.find((item) => item.sku === "bundle_pdf_dxf")
+    ?.highlightBadgeSl ?? null
 
 export function AnalizaUnlockClient({
   koId,
@@ -99,6 +108,10 @@ export function AnalizaUnlockClient({
   }
 }) {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const urlPromoCode = (
+    searchParams.get("promo") ?? searchParams.get("promoCode")
+  )?.trim()
   const [skuOverride, setSkuOverride] = useState<null | {
     forInitialSku: string | null | undefined
     sku: string
@@ -116,7 +129,8 @@ export function AnalizaUnlockClient({
   )
   const [buyerEmail, setBuyerEmail] = useState("")
   const [zvpot1WaiverAccepted, setZvpot1WaiverAccepted] = useState(false)
-  const [promoCode, setPromoCode] = useState("")
+  const [promoOpen, setPromoOpen] = useState(Boolean(urlPromoCode))
+  const [promoCode, setPromoCode] = useState(urlPromoCode ?? "")
   const [promoBusy, setPromoBusy] = useState(false)
   const [promoError, setPromoError] = useState<string | null>(null)
   const [promoSuccess, setPromoSuccess] = useState<string | null>(null)
@@ -172,6 +186,9 @@ export function AnalizaUnlockClient({
   const effectivePrice = appliedCheckoutPromo
     ? computePromoPrice(baseEffectivePrice, appliedCheckoutPromo)
     : baseEffectivePrice
+
+  const requiresBuyerEmail =
+    paymentMethod === "bank_transfer" || effectivePrice <= 0
 
   const handleApplyPromo = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -258,9 +275,20 @@ export function AnalizaUnlockClient({
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!activeOption || activeOption.disabled) return
-    if (!buyerEmail.trim() || !buyerEmail.includes("@")) {
+    const trimmedEmail = buyerEmail.trim()
+    if (requiresBuyerEmail) {
+      if (!trimmedEmail || !trimmedEmail.includes("@")) {
+        setCheckoutError(
+          effectivePrice <= 0
+            ? "Za 100 % promocijsko kodo vnesite veljaven e-poštni naslov kupca za dostavo dostopa."
+            : "Vnesite veljaven e-poštni naslov kupca za pošiljanje SEPA predračuna."
+        )
+
+        return
+      }
+    } else if (trimmedEmail && !trimmedEmail.includes("@")) {
       setCheckoutError(
-        "Vnesite veljaven e-poštni naslov kupca za dostavo dokumentacije."
+        "Vnesite veljaven e-poštni naslov kupca ali pustite polje prazno (uporabimo e-pošto iz Stripe plačila)."
       )
 
       return
@@ -303,7 +331,7 @@ export function AnalizaUnlockClient({
             parcelNumbers && parcelNumbers.length > 0
               ? parcelNumbers
               : undefined,
-          buyerEmail: buyerEmail.trim(),
+          buyerEmail: trimmedEmail || undefined,
           saveCompanyToBook: false,
           zvpot1WaiverAccepted,
           promoCode: appliedCheckoutPromo?.code ?? undefined,
@@ -355,8 +383,12 @@ export function AnalizaUnlockClient({
     }
   }
 
-  const mainUnlockOptions = unlockOptions.filter((o) => o.sku !== "dxf_only")
+  const mainUnlockOptions = getVisibleMainUnlockOptions(unlockOptions)
   const dxfOption = unlockOptions.find((o) => o.sku === "dxf_only") ?? null
+  const mainGridColsClass =
+    mainUnlockOptions.length >= 3
+      ? "sm:grid-cols-2 lg:grid-cols-3"
+      : "sm:grid-cols-2"
 
   return (
     <div className="space-y-6">
@@ -364,11 +396,15 @@ export function AnalizaUnlockClient({
       <section
         role="radiogroup"
         aria-label="Izbira paketa za analizo parcele"
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        className={`grid gap-4 ${mainGridColsClass}`}
       >
         {mainUnlockOptions.map((item) => {
           const isDisabled = Boolean(item.disabled)
           const selected = !isDisabled && item.sku === selectedSku
+          const isHighlightedBundle =
+            item.sku === "bundle_pdf_dxf" &&
+            !isDisabled &&
+            Boolean(BUNDLE_PDF_DXF_HIGHLIGHT_BADGE_SL)
           const isRecommendedOpn = item.sku === "bundle_deep_opn" && !isDisabled
 
           return (
@@ -392,15 +428,19 @@ export function AnalizaUnlockClient({
                   ? "cursor-not-allowed border-[var(--gp-line)] bg-[var(--gp-surface)] opacity-60"
                   : selected
                     ? "cursor-pointer border-[var(--gp-accent-strong)] bg-[var(--gp-surface)] ring-2 ring-[var(--gp-accent-strong)]/25"
-                    : isRecommendedOpn
+                    : isHighlightedBundle || isRecommendedOpn
                       ? "gp-card-positive-accent cursor-pointer bg-[var(--gp-surface)] hover:border-[var(--gp-accent)]"
                       : "cursor-pointer border-[var(--gp-line)] bg-[var(--gp-surface)] hover:border-[var(--gp-accent)]"
               }`}
             >
               <div>
-                {isRecommendedOpn ? (
+                {isHighlightedBundle ? (
                   <span className="gp-badge-positive-solid mb-2 inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
-                    Priporočeno · OPN na voljo
+                    {BUNDLE_PDF_DXF_HIGHLIGHT_BADGE_SL}
+                  </span>
+                ) : isRecommendedOpn ? (
+                  <span className="gp-badge-positive-solid mb-2 inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
+                    OPN na voljo
                   </span>
                 ) : null}
                 <h2 className="text-lg font-bold text-[var(--gp-ink)]">
@@ -443,62 +483,14 @@ export function AnalizaUnlockClient({
         })}
       </section>
 
-      {/* Promo Code + Checkout Box */}
-      <section className="grid gap-6 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 md:grid-cols-2">
-        {/* Promo Code */}
-        <form onSubmit={handleApplyPromo} className="space-y-3">
-          <div className="flex items-center gap-2">
-            <Tag
-              className="h-4 w-4 text-[var(--gp-accent)]"
-              aria-hidden="true"
-            />
-            <h3 className="text-base font-bold text-[var(--gp-ink)]">
-              Promocijska koda
-            </h3>
-          </div>
-          <p className="text-xs text-[var(--gp-ink-muted)]">
-            Če ste prejeli promocijsko ali recenzentsko kodo, jo vnesite za
-            takojšen brezplačni odklep.
-          </p>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={promoCode}
-              onChange={(e) => {
-                setPromoCode(e.target.value)
-              }}
-              placeholder="Vnesite promocijsko kodo"
-              aria-label="Promocijska koda"
-              className="min-w-0 flex-1 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
-            />
-            <button
-              type="submit"
-              disabled={promoBusy || !promoCode.trim()}
-              className="shrink-0 rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
-            >
-              {promoBusy ? "Preverjam..." : "Uporabite kodo"}
-            </button>
-          </div>
-          {promoError ? (
-            <p className="text-xs font-medium text-[var(--gp-status-warn)]">
-              {promoError}
-            </p>
-          ) : null}
-          {promoSuccess ? (
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--gp-status-ok)]">
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              {promoSuccess}
-            </p>
-          ) : null}
-        </form>
-
-        {/* Checkout (B2C single-parcel retail) */}
+      {/* Checkout Box (B2C single-parcel retail) with collapsed promo toggle */}
+      <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">
         <form
           noValidate
           onSubmit={(e) => {
             void handleCheckout(e)
           }}
-          className="space-y-3 border-t border-[var(--gp-line)] pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-6"
+          className="space-y-3"
         >
           <h3 className="text-base font-bold text-[var(--gp-ink)]">
             Nakup paketa: {activeOption?.title}
@@ -509,17 +501,23 @@ export function AnalizaUnlockClient({
                 htmlFor="buyer-email"
                 className="mb-1 block text-xs font-semibold text-[var(--gp-ink)]"
               >
-                E-poštni naslov kupca *
+                {requiresBuyerEmail
+                  ? "E-poštni naslov kupca *"
+                  : "E-poštni naslov kupca (neobvezno)"}
               </label>
               <input
                 id="buyer-email"
                 type="email"
-                required
+                required={requiresBuyerEmail}
                 value={buyerEmail}
                 onChange={(e) => {
                   setBuyerEmail(e.target.value)
                 }}
-                placeholder="ime@primer.si"
+                placeholder={
+                  requiresBuyerEmail
+                    ? "ime@primer.si"
+                    : "ime@primer.si (sicer iz Apple Pay / Google Pay / Stripe)"
+                }
                 className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
               />
             </div>
@@ -541,7 +539,7 @@ export function AnalizaUnlockClient({
               }`}
             >
               <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
-              Kartično plačilo (Stripe)
+              Apple Pay · Google Pay · Visa / Mastercard
             </button>
             <button
               type="button"
@@ -564,7 +562,7 @@ export function AnalizaUnlockClient({
           </div>
           <p className="text-[11px] leading-relaxed text-[var(--gp-ink-muted)]">
             {paymentMethod === "card"
-              ? "Kartično plačilo (Stripe): takojšen odklep poročila in CAD datotek."
+              ? "Takojšnje plačilo prek Stripe (Apple Pay, Google Pay, Visa, Mastercard): takojšen odklep poročila in CAD datotek."
               : "SEPA nakazilo na račun podjetja: po oddaji prejmete predračun s QR kodo za plačilo; dostop se odklene po knjiženju plačila."}
           </p>
           {isDeltaUpgradeEligible && existingSingleOrder ? (
@@ -643,7 +641,7 @@ export function AnalizaUnlockClient({
               ? "Pripravljam naročilo..."
               : paymentMethod === "bank_transfer"
                 ? "Izdajte SEPA predračun →"
-                : "Nadaljujte na kartično plačilo →"}
+                : "Takojšnje plačilo · Apple Pay, Google Pay, kartica →"}
           </button>
           {checkoutError ? (
             <p
@@ -678,6 +676,78 @@ export function AnalizaUnlockClient({
             </div>
           ) : null}
         </form>
+
+        {/* Collapsed Promo Code Toggle */}
+        <div className="mt-4 border-t border-[var(--gp-line)] pt-3">
+          {!promoOpen && !promoSuccess && !appliedCheckoutPromo ? (
+            <button
+              type="button"
+              aria-expanded={false}
+              onClick={() => {
+                setPromoOpen(true)
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--gp-ink-muted)] underline-offset-4 transition hover:text-[var(--gp-accent)] hover:underline"
+            >
+              <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+              Imate promocijsko kodo?
+            </button>
+          ) : (
+            <form onSubmit={handleApplyPromo} className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Tag
+                    className="h-3.5 w-3.5 text-[var(--gp-accent)]"
+                    aria-hidden="true"
+                  />
+                  <span className="text-xs font-semibold text-[var(--gp-ink)]">
+                    Promocijska koda
+                  </span>
+                </div>
+                {!promoSuccess && !appliedCheckoutPromo ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPromoOpen(false)
+                    }}
+                    className="text-[11px] text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                  >
+                    Skrij
+                  </button>
+                ) : null}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={promoCode}
+                  onChange={(e) => {
+                    setPromoCode(e.target.value)
+                  }}
+                  placeholder="Vnesite promocijsko kodo"
+                  aria-label="Promocijska koda"
+                  className="min-w-0 flex-1 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
+                />
+                <button
+                  type="submit"
+                  disabled={promoBusy || !promoCode.trim()}
+                  className="shrink-0 rounded-xl bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
+                >
+                  {promoBusy ? "Preverjam..." : "Uporabite kodo"}
+                </button>
+              </div>
+              {promoError ? (
+                <p className="text-xs font-medium text-[var(--gp-status-warn)]">
+                  {promoError}
+                </p>
+              ) : null}
+              {promoSuccess ? (
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--gp-status-ok)]">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  {promoSuccess}
+                </p>
+              ) : null}
+            </form>
+          )}
+        </div>
       </section>
 
       {/* Standalone CAD option placed below checkout so it never mimics active checkout summary */}

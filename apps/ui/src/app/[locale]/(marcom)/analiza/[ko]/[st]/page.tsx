@@ -20,6 +20,7 @@ import { OnParcelRedeemButton } from "@/components/analiza/OnParcelRedeemButton"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { PreemptionRightsCard } from "@/components/report/PreemptionRightsCard"
+import { ReportTrustBox } from "@/components/ReportTrustBox"
 import {
   assertEntitlement,
   buildParcelReportFromSummary,
@@ -33,6 +34,7 @@ import {
   formatUtilityOperatorLabel,
   ringD96ToMultiPolygonWkt,
 } from "@/lib/gurs-wfs"
+import { GZ1C_LEGISLATIVE_STATUS_NOTICE_SL } from "@/lib/gz1c-notice"
 import { Link } from "@/lib/navigation"
 import { ORDER_ACCESS_COOKIE } from "@/lib/order-access-token"
 import {
@@ -42,6 +44,10 @@ import {
 import { loadActivePricingSegment } from "@/lib/pricing-loader"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 import { reconcileOrderOnReturn } from "@/lib/reconcile-stripe-order"
+import {
+  fetchRegisterProvenanceMap,
+  formatRegisterAsOfFooterSl,
+} from "@/lib/register-provenance"
 
 import { AnalizaUnlockClient } from "./_components/AnalizaUnlockClient"
 import { CheckoutPendingBanner } from "./_components/CheckoutPendingBanner"
@@ -327,6 +333,7 @@ export default async function AnalizaPage({
     deepOpnEntitlement,
     spatialExtras,
     deepOpnEligibility,
+    registerProvenance,
   ] = await Promise.all([
     buildParcelReportFromSummary(summary),
     safeLoadPricing(),
@@ -336,6 +343,7 @@ export default async function AnalizaPage({
     safeAssertEntitlement("deep_opn"),
     safeLoadSpatialExtras(),
     safeGetDeepOpnEligibility(),
+    fetchRegisterProvenanceMap(),
   ])
   const analysis = parcelReport.legacyReport
   const unlocked = entitlement.allowed
@@ -739,6 +747,9 @@ export default async function AnalizaPage({
                   </li>
                 ))}
               </ul>
+              <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-3 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+                {GZ1C_LEGISLATIVE_STATUS_NOTICE_SL}
+              </p>
             </section>
 
             {analysis.linkedParcels && analysis.linkedParcels.length > 1 ? (
@@ -1914,22 +1925,27 @@ export default async function AnalizaPage({
             })()}
           </div>
         ) : (
-          <AnalizaUnlockClient
-            koId={summary.koId}
-            parcelNumber={summary.parcelNumber}
-            parcelNumbers={bundleParcelNumbers}
-            parcelEid={summary.eid}
-            unlockOptions={unlockOptions}
-            initialSku={initialSku}
-          />
+          <div className="space-y-6">
+            <AnalizaUnlockClient
+              koId={summary.koId}
+              parcelNumber={summary.parcelNumber}
+              parcelNumbers={bundleParcelNumbers}
+              parcelEid={summary.eid}
+              unlockOptions={unlockOptions}
+              initialSku={initialSku}
+            />
+            <ReportTrustBox />
+            <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-4 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+              {GZ1C_LEGISLATIVE_STATUS_NOTICE_SL}
+            </p>
+          </div>
         )}
 
         <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-4 text-xs text-[var(--gp-ink-muted)]">
           {analysis.legalizationReadiness.safeHarborNoticeSl}
         </p>
         <p className="text-center font-mono text-[11px] text-[var(--gp-ink-muted)]">
-          Podatki osveženi: {formatDateSI(new Date())} | Viri: GURS
-          (KN/REN/ETN), MNVP (PIS/OPN), ARSO, ZVKD
+          {formatRegisterAsOfFooterSl(registerProvenance)}
         </p>
       </main>
       <MarcomFooter />
