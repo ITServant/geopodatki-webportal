@@ -10,6 +10,8 @@ import { Link, usePathname } from "@/lib/navigation"
 
 const NAV_LINKS = [
   { href: "/", label: "Zemljevid" },
+  { href: "/legalizacija", label: "Legalizacija" },
+  { href: "/kako-deluje", label: "Kako deluje" },
   { href: "/cenik", label: "Cenik" },
   { href: "/vodnik", label: "Vodnik" },
 ] as const
@@ -83,10 +85,10 @@ export function MarcomHeader({
           </Link>
         </div>
 
-        {/* Center: Primary links (visible on sm+; included in mobile menu below) */}
+        {/* Center: Primary links (visible on md+; included in mobile menu below) */}
         <nav
           aria-label="Glavna navigacija"
-          className="hidden items-center gap-6 text-sm font-medium text-[var(--gp-ink-muted)] sm:flex"
+          className="hidden items-center gap-6 text-sm font-medium text-[var(--gp-ink-muted)] md:flex"
         >
           {NAV_LINKS.map((item) => (
             <Link
@@ -134,7 +136,7 @@ export function MarcomHeader({
             </button>
             {toolsOpen ? (
               <div className="absolute right-0 z-50 mt-2 w-52 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1.5 shadow-xl">
-                <div className="mb-1 border-b border-[var(--gp-line)] pb-1 sm:hidden">
+                <div className="mb-1 border-b border-[var(--gp-line)] pb-1 md:hidden">
                   {NAV_LINKS.map((item) => (
                     <Link
                       key={item.href}

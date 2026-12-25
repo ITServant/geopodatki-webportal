@@ -488,6 +488,34 @@ export default async function FreeParcelSummaryPage({
                 </p>
               </>
             )}
+            {previewWaveB?.lidarSolar &&
+            (previewWaveB.lidarSolar.slopeGt15Pct !== null ||
+              previewWaveB.lidarSolar.slopeGt25Pct !== null ||
+              previewWaveB.lidarSolar.estimatedRoofPvKwp !== null) ? (
+              <p className="gp-num border-t border-[var(--gp-line)] pt-2 text-xs text-[var(--gp-ink-muted)]">
+                <span className="font-semibold text-[var(--gp-ink)]">
+                  LiDAR:
+                </span>{" "}
+                {previewWaveB.lidarSolar.slopeGt15Pct !== null
+                  ? `naklon >15 %: ${formatDecimalSI(previewWaveB.lidarSolar.slopeGt15Pct, 0)} %`
+                  : null}
+                {previewWaveB.lidarSolar.slopeGt15Pct !== null &&
+                previewWaveB.lidarSolar.slopeGt25Pct !== null
+                  ? " · "
+                  : null}
+                {previewWaveB.lidarSolar.slopeGt25Pct !== null
+                  ? `>25 %: ${formatDecimalSI(previewWaveB.lidarSolar.slopeGt25Pct, 0)} %`
+                  : null}
+                {(previewWaveB.lidarSolar.slopeGt15Pct !== null ||
+                  previewWaveB.lidarSolar.slopeGt25Pct !== null) &&
+                previewWaveB.lidarSolar.estimatedRoofPvKwp !== null
+                  ? " · "
+                  : null}
+                {previewWaveB.lidarSolar.estimatedRoofPvKwp !== null
+                  ? `PV potencial: ~${formatDecimalSI(previewWaveB.lidarSolar.estimatedRoofPvKwp, 1)} kWp`
+                  : null}
+              </p>
+            ) : null}
           </div>
 
           <div className="space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6">

@@ -24,6 +24,8 @@ const REGISTRY_LINKS = [
 
 const TOOL_LINKS = [
   { href: "/", label: "Interaktivni zemljevid" },
+  { href: "/legalizacija", label: "Predpreverjanje legalizacije" },
+  { href: "/kako-deluje", label: "Kako deluje" },
   { href: "/iskalnik", label: "Kriterijski iskalnik parcel" },
   { href: "/izracun", label: "Izračun donosnosti" },
   { href: "/cenik/zasebniki", label: "Cenik za zasebnike" },

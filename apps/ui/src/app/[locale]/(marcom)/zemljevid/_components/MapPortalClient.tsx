@@ -3458,6 +3458,15 @@ export function MapPortalClient({
                     </span>
                   </span>
                 ) : null}
+                {matchedTerrain?.slopeDeg !== null &&
+                matchedTerrain?.slopeDeg !== undefined ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 font-medium text-[var(--gp-ink)]">
+                    Naklon terena:{" "}
+                    <span className="gp-num font-semibold">
+                      {formatDecimalSI(matchedTerrain.slopeDeg, 1)} °
+                    </span>
+                  </span>
+                ) : null}
                 {matchedBonitete.length > 0 ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 font-medium text-[var(--gp-ink)]">
                     <TermHint term="Boniteta">Boniteta</TermHint>:{" "}
@@ -3822,6 +3831,14 @@ export function MapPortalClient({
         </div>
 
         <LivingParcelStack />
+        <div className="text-right">
+          <Link
+            href="/kako-deluje"
+            className="text-xs font-medium text-[var(--gp-ink-muted)] underline-offset-4 transition hover:text-[var(--gp-accent)] hover:underline"
+          >
+            Kako deluje →
+          </Link>
+        </div>
 
         <div className="space-y-2">
           <p className="text-xs font-semibold text-[var(--gp-ink-muted)] uppercase">
