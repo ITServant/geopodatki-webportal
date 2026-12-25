@@ -25,8 +25,8 @@ export function ClientProviders({
     <ThemeProvider
       attribute="class"
       storageKey="gp-theme"
-      defaultTheme="system"
-      enableSystem
+      defaultTheme="light"
+      enableSystem={false}
     >
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     </ThemeProvider>
