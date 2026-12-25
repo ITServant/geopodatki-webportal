@@ -1,8 +1,21 @@
+import { randomUUID } from "node:crypto"
+
 import { validateVatFormat } from "@itservant/mod-crm"
+import {
+  clearEmailSuppressionForReason,
+  enqueueEmailJob,
+  formatLjubljanaDateTime,
+  UNSUBSCRIBE_REASON_GZ1C,
+  type MinimalPgQueryClient,
+} from "@itservant/mod-ops"
 import { getAppDb, sql } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
+import {
+  resolvePublicSiteUrl,
+  signUnsubscribeToken,
+} from "@/lib/email-unsubscribe"
 import { getEnvVar } from "@/lib/env-vars"
 import { getTrustedClientIp } from "@/lib/rate-limit"
 
@@ -120,6 +133,8 @@ export async function POST(req: NextRequest) {
     koId,
     parcelNumber,
   } = parsed.data
+  const isGz1cAlert = leadHook === "gz1c_decree_alert"
+  const consentAuditId = isGz1cAlert ? `gz1c:${randomUUID()}` : consentTimestamp
   const vatFormatValid =
     vatId && vatCountry ? validateVatFormat(vatCountry, vatId) : null
   const externalRefId = `${normalizedEmail}:${track}:${leadHook ?? "default"}`
@@ -132,6 +147,7 @@ export async function POST(req: NextRequest) {
     source: parsed.data.source ?? `phase0_5_${track}`,
     consentAccepted: true,
     consentTimestamp,
+    consentAuditId,
     vatCountry: vatCountry ?? null,
     vatId: vatId ?? null,
     vatFormatValid,
@@ -139,7 +155,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const db = getAppDb(dbUrl)
-    await db.transaction(async (tx) => {
+    const txOutcome = await db.transaction(async (tx) => {
       await tx.execute(
         sql`SELECT set_config('app.brand_id', ${BRAND_ID}, true)`
       )
@@ -169,7 +185,7 @@ export async function POST(req: NextRequest) {
             ${resolvedName},
             ${normalizedEmail},
             'lead',
-            ${consentTimestamp}
+            ${consentAuditId}
           )
           RETURNING id
         `)
@@ -196,6 +212,13 @@ export async function POST(req: NextRequest) {
           )
           ON CONFLICT (brand_id, kind, value_normalized) DO NOTHING
         `)
+      } else if (isGz1cAlert) {
+        await tx.execute(sql`
+          UPDATE mod_crm.contacts
+          SET last_interaction_at = now(),
+              consent_audit_id = ${consentAuditId}
+          WHERE id = ${contactId}::uuid
+        `)
       } else {
         await tx.execute(sql`
           UPDATE mod_crm.contacts
@@ -204,7 +227,7 @@ export async function POST(req: NextRequest) {
         `)
       }
 
-      if (leadHook === "gz1c_decree_alert") {
+      if (isGz1cAlert) {
         const tagInsert = await tx.execute<{ id: string }>(sql`
           INSERT INTO mod_crm.tags (brand_id, name)
           VALUES (${BRAND_ID}, 'GZ-1C Obvestila')
@@ -244,26 +267,121 @@ export async function POST(req: NextRequest) {
       `)
 
       const isNew = Boolean(activityInsert.rows[0]?.id)
+      let confirmationQueued = false
+      let confirmationDeduped24h = false
 
-      return { contactId, isNew }
+      if (isGz1cAlert) {
+        const pgClient: MinimalPgQueryClient = {
+          query: async (text: string, params?: unknown[]) => {
+            const res = await tx.execute(
+              params && params.length > 0
+                ? sql.raw(
+                    text.replaceAll(/\$(\d+)/g, (_m, idx) => {
+                      const value = params[Number(idx) - 1]
+                      if (value === null || value === undefined) return "NULL"
+
+                      return `'${String(value).replaceAll("'", "''")}'`
+                    })
+                  )
+                : sql.raw(text)
+            )
+
+            return { rows: res?.rows ?? [] }
+          },
+        }
+
+        // Only clear a prior unsubscribe suppression on explicit new consent
+        await clearEmailSuppressionForReason(
+          pgClient,
+          normalizedEmail,
+          UNSUBSCRIBE_REASON_GZ1C
+        )
+
+        // 24h rate-limit guard per normalized email to prevent inbox flooding
+        let recentlyQueued: boolean
+        try {
+          const recentRes = await tx.execute<{ exists: number }>(sql`
+            SELECT 1 AS exists
+            FROM core.job_queue
+            WHERE queue = 'email.send'
+              AND dedupe_key LIKE ${`gz1c-confirm:${normalizedEmail}:%`}
+              AND created_at > now() - interval '24 hours'
+            LIMIT 1
+          `)
+          recentlyQueued = (recentRes?.rows?.length ?? 0) > 0
+        } catch {
+          recentlyQueued = false
+        }
+
+        if (recentlyQueued) {
+          confirmationDeduped24h = true
+        } else {
+          const dayBucket = Math.floor(
+            nowDate.getTime() / (24 * 60 * 60 * 1000)
+          )
+          const dedupeKey = `gz1c-confirm:${normalizedEmail}:${String(dayBucket)}`
+          const siteUrl = resolvePublicSiteUrl()
+          const token = signUnsubscribeToken(normalizedEmail, {
+            iat: Math.floor(nowDate.getTime() / 1000),
+          })
+          const unsubscribePageUrl = `${siteUrl}/sl/odjava?token=${encodeURIComponent(token)}`
+          const unsubscribeApiUrl = `${siteUrl}/api/email/unsubscribe?token=${encodeURIComponent(token)}`
+          const parcelRef =
+            koId !== undefined && parcelNumber
+              ? `k.o. ${String(koId)} / ${parcelNumber}`
+              : null
+
+          confirmationQueued = await enqueueEmailJob(
+            pgClient,
+            {
+              to: normalizedEmail,
+              headers: {
+                "List-Unsubscribe": `<${unsubscribeApiUrl}>`,
+                "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+              },
+              templatePayload: {
+                template: "gz1c_decree_alert_confirmation",
+                consentAuditId,
+                consentDateSl: formatLjubljanaDateTime(nowDate),
+                parcelRef,
+                privacyUrl: `${siteUrl}/sl/zasebnost`,
+                unsubscribeUrl: unsubscribePageUrl,
+              },
+            },
+            dedupeKey
+          )
+        }
+      }
+
+      return {
+        contactId,
+        isNew,
+        confirmationQueued,
+        confirmationDeduped24h,
+      }
     })
+
+    const responseStatus = txOutcome.confirmationDeduped24h ? 200 : 201
 
     return NextResponse.json(
       {
         ok: true,
+        confirmationQueued: txOutcome.confirmationQueued,
+        confirmationDeduped24h: txOutcome.confirmationDeduped24h,
         lead: {
           name: resolvedName,
           email: normalizedEmail,
           track,
           consentAccepted: true,
           consentTimestamp,
+          consentAuditId,
           vatCountry: vatCountry ?? null,
           vatId: vatId ?? null,
           vatFormatValid,
           source: parsed.data.source ?? `phase0_5_${track}`,
         },
       },
-      { status: 201 }
+      { status: responseStatus }
     )
   } catch (error) {
     const code =

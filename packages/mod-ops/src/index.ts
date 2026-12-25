@@ -100,6 +100,7 @@ export {
   type ScopedApiKeyRecord,
 } from "./quotas/b2b-quotas.js"
 export {
+  clearEmailSuppressionForReason,
   enqueueEmailJob,
   isEmailSuppressed,
   recordEmailSuppression,
@@ -107,6 +108,14 @@ export {
   type EmailSendJobPayload,
   type MinimalPgQueryClient,
 } from "./email/enqueue.js"
+export {
+  UNSUBSCRIBE_REASON_GZ1C,
+  UNSUBSCRIBE_SCOPE_GZ1C,
+  signUnsubscribeToken,
+  verifyUnsubscribeToken,
+  type UnsubscribeScope,
+  type UnsubscribeTokenPayload,
+} from "./email/unsubscribe.js"
 export {
   formatLjubljanaDateSl,
   formatLjubljanaDateTime,

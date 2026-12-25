@@ -36,7 +36,7 @@ export const XRAY_LAYERS: readonly XrayLayerDef[] = [
     title: "Kataster in stavbe",
     source: "GURS KN · EID",
     summary:
-      "Uradna površina, urejenost meje ter vpisane stavbe in deli stavb na zemljišču (parcelna številka in k.o. / št. parcele).",
+      "Velikost zemljišča, urejenost meje ter seznam vpisanih stavb in delov stavb (k.o. in parcelna številka).",
   },
   {
     id: 2,
@@ -44,9 +44,9 @@ export const XRAY_LAYERS: readonly XrayLayerDef[] = [
     title: "LiDAR teren in osončenost",
     source: "ARSO LiDAR · EU JRC PVGIS",
     summary:
-      "Podporni sloj reliefa: ocena naklona terena (>15 % / >25 %), nadmorske višine in okvirnega sončnega potenciala streh.",
+      "Podporni sloj reliefa: naklon terena (>15 % / >25 %), višina in okvirni sončni potencial streh.",
     supportingNote:
-      "Podporni sloj — dopolnjuje katastrsko in prostorsko presojo, ne nadomešča geodetskega posnetka terena.",
+      "Podporni sloj — dopolnjuje podatke, ne nadomešča geodetskega posnetka terena.",
   },
   {
     id: 3,
@@ -54,7 +54,7 @@ export const XRAY_LAYERS: readonly XrayLayerDef[] = [
     title: "OPN in namenska raba",
     source: "MNVP PIS · OPN / EUP",
     summary:
-      "Delež namenske rabe prostora (NRP), občinski prostorski načrt (OPN) in enota urejanja prostora (EUP) ter okvirni pogoji, koliko površine smete pozidati (FZ / FI).",
+      "Namenska raba prostora (NRP), občinski načrt (OPN) in okvirni delež površine, ki jo smete pozidati (FZ / FI).",
   },
   {
     id: 4,
@@ -62,7 +62,7 @@ export const XRAY_LAYERS: readonly XrayLayerDef[] = [
     title: "Varovanja in mnenjedajalci",
     source: "DRSV · MK eVRD · ARSO · GeoZS",
     summary:
-      "Poplavna območja (DRSV — Direkcija RS za vode), vodovarstveno območje (VVO), plazovitost, varstvo kulturne dediščine (ZVKDS / eVRD), Natura 2000 in verjetni mnenjedajalci.",
+      "Poplavna in vodovarstvena območja, plazovitost, kulturna dediščina, Natura 2000 ter verjetni mnenjedajalci.",
   },
   {
     id: 5,
@@ -70,7 +70,7 @@ export const XRAY_LAYERS: readonly XrayLayerDef[] = [
     title: "Trg (ETN) in legalizacija",
     source: "GURS ETN · GURS REN · GZ-1 / GZ-1B",
     summary:
-      "Okvirne tržne primerjave iz uradne evidence prodajnih cen (ETN, kjer je vzorec dovolj velik), referenčna vrednost ter osnovna triaža pred legalizacijo.",
+      "Primerljive prodajne cene (ETN, kjer je dovolj poslov), referenčna vrednost in osnovna triaža za legalizacijo.",
   },
 ] as const
 
@@ -194,6 +194,9 @@ export function InteractiveParcelXray() {
               opacity: 1 !important;
               transform: none !important;
             }
+            .gp-xray-layer {
+              transition: none !important;
+            }
           }
         `}</style>
 
@@ -219,7 +222,7 @@ export function InteractiveParcelXray() {
                     intent: intent.id,
                   })
                 }}
-                className={`relative rounded-full border px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+                className={`relative min-h-[44px] rounded-full border px-4 py-2 text-xs font-semibold transition sm:text-sm ${
                   selected
                     ? "border-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
                     : "border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)] hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
@@ -239,15 +242,16 @@ export function InteractiveParcelXray() {
         </div>
 
         {/* Main X-Ray Grid: Architectural Isometric Stack + 5 Interactive Layer Rows */}
-        <div className="grid gap-6 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6 lg:grid-cols-12 lg:items-center">
+        <div className="grid gap-5 overflow-hidden rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 sm:gap-6 sm:p-6 lg:grid-cols-12 lg:items-center">
           {/* Left: Isometric 5-Layer Architectural SVG */}
-          <div className="lg:col-span-6">
-            <div className="h-[340px] w-full overflow-hidden rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] sm:h-[380px]">
+          <div className="min-w-0 lg:col-span-6">
+            <div className="aspect-[360/320] max-h-[300px] w-full overflow-hidden rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] sm:aspect-auto sm:h-[380px] sm:max-h-none">
               <svg
                 viewBox="0 0 360 320"
+                preserveAspectRatio="xMidYMid meet"
                 role="img"
                 aria-label="Petplastni izometrični prerez zemljišča: kataster, LiDAR teren, OPN, varovanja ter trg in legalizacija"
-                className="h-full w-full"
+                className="block h-full w-full max-w-full"
               >
                 <defs>
                   <pattern
@@ -297,23 +301,25 @@ export function InteractiveParcelXray() {
 
                 {/* Layer 1: Kataster in stavbe */}
                 <g
+                  className="gp-xray-layer"
                   onClick={() => {
                     setFocusedLayerId((prev) => (prev === 1 ? null : 1))
                   }}
                   style={{
                     opacity: getLayerOpacity(1),
                     transform: `translateY(${String(getLayerShiftY(1))}px)`,
-                    transition: "transform 280ms ease, opacity 220ms ease",
+                    transition:
+                      "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease",
                     cursor: "pointer",
                   }}
                 >
                   <polygon
                     points="180,104 282,142 204,186 84,146"
-                    fill="var(--gp-surface-muted)"
-                    fillOpacity="0.92"
+                    fill="var(--gp-accent-soft)"
+                    fillOpacity={isLayerHighlighted(1) ? "0.45" : "0.2"}
                     stroke={
                       isLayerHighlighted(1)
-                        ? "var(--gp-status-ok)"
+                        ? "var(--gp-accent)"
                         : "var(--gp-line-control)"
                     }
                     strokeWidth={isLayerHighlighted(1) ? "2" : "1.2"}
@@ -329,7 +335,7 @@ export function InteractiveParcelXray() {
                       cx={cx}
                       cy={cy}
                       r="3.2"
-                      fill="var(--gp-status-ok)"
+                      fill="var(--gp-accent)"
                       stroke="var(--gp-surface)"
                       strokeWidth="1.2"
                     />
@@ -337,22 +343,24 @@ export function InteractiveParcelXray() {
                   {/* Building footprint hint */}
                   <polygon
                     points="164,128 212,146 184,162 136,144"
-                    fill="var(--gp-ink-muted)"
-                    fillOpacity="0.18"
-                    stroke="var(--gp-ink-muted)"
+                    fill="var(--gp-accent)"
+                    fillOpacity="0.16"
+                    stroke="var(--gp-accent-strong)"
                     strokeWidth="1.1"
                   />
                 </g>
 
                 {/* Layer 2: LiDAR teren in osončenost */}
                 <g
+                  className="gp-xray-layer"
                   onClick={() => {
                     setFocusedLayerId((prev) => (prev === 2 ? null : 2))
                   }}
                   style={{
                     opacity: getLayerOpacity(2),
                     transform: `translateY(${String(getLayerShiftY(2))}px)`,
-                    transition: "transform 280ms ease, opacity 220ms ease",
+                    transition:
+                      "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease",
                     cursor: "pointer",
                   }}
                 >
@@ -394,13 +402,15 @@ export function InteractiveParcelXray() {
 
                 {/* Layer 3: OPN in namenska raba */}
                 <g
+                  className="gp-xray-layer"
                   onClick={() => {
                     setFocusedLayerId((prev) => (prev === 3 ? null : 3))
                   }}
                   style={{
                     opacity: getLayerOpacity(3),
                     transform: `translateY(${String(getLayerShiftY(3))}px)`,
-                    transition: "transform 280ms ease, opacity 220ms ease",
+                    transition:
+                      "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease",
                     cursor: "pointer",
                   }}
                 >
@@ -427,13 +437,15 @@ export function InteractiveParcelXray() {
 
                 {/* Layer 4: Varovanja in mnenjedajalci */}
                 <g
+                  className="gp-xray-layer"
                   onClick={() => {
                     setFocusedLayerId((prev) => (prev === 4 ? null : 4))
                   }}
                   style={{
                     opacity: getLayerOpacity(4),
                     transform: `translateY(${String(getLayerShiftY(4))}px)`,
-                    transition: "transform 280ms ease, opacity 220ms ease",
+                    transition:
+                      "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease",
                     cursor: "pointer",
                   }}
                 >
@@ -443,7 +455,7 @@ export function InteractiveParcelXray() {
                     fillOpacity="0.6"
                     stroke={
                       isLayerHighlighted(4)
-                        ? "var(--gp-status-warn)"
+                        ? "var(--gp-accent-strong)"
                         : "var(--gp-line-control)"
                     }
                     strokeWidth={isLayerHighlighted(4) ? "1.8" : "1.1"}
@@ -452,7 +464,7 @@ export function InteractiveParcelXray() {
                   <path
                     d="M 110 132 L 180 154 L 260 132"
                     fill="none"
-                    stroke="var(--gp-status-warn)"
+                    stroke="var(--gp-accent)"
                     strokeWidth="1.4"
                     strokeDasharray="4 3"
                     className="gp-xray-flow"
@@ -461,13 +473,15 @@ export function InteractiveParcelXray() {
 
                 {/* Layer 5: Trg (ETN) in legalizacija */}
                 <g
+                  className="gp-xray-layer"
                   onClick={() => {
                     setFocusedLayerId((prev) => (prev === 5 ? null : 5))
                   }}
                   style={{
                     opacity: getLayerOpacity(5),
                     transform: `translateY(${String(getLayerShiftY(5))}px)`,
-                    transition: "transform 280ms ease, opacity 220ms ease",
+                    transition:
+                      "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease",
                     cursor: "pointer",
                   }}
                 >
@@ -542,7 +556,7 @@ export function InteractiveParcelXray() {
           </div>
 
           {/* Right: 5 Interactive Layer Cards (ordered top-to-bottom to match isometric stack) */}
-          <div className="space-y-2.5 lg:col-span-6">
+          <div className="min-w-0 space-y-2.5 lg:col-span-6">
             {[...XRAY_LAYERS].reverse().map((layer) => {
               const highlighted = isLayerHighlighted(layer.id)
               const focused = focusedLayerId === layer.id
@@ -557,13 +571,15 @@ export function InteractiveParcelXray() {
                     )
                   }}
                   aria-pressed={focused}
-                  className={`w-full rounded-xl border p-3.5 text-left transition ${
+                  className={`min-h-[44px] w-full rounded-xl border p-3.5 text-left transition duration-200 ${
                     highlighted
-                      ? "border-[var(--gp-accent)] bg-[var(--gp-accent-soft)]/50"
+                      ? focused
+                        ? "border-[var(--gp-accent)] bg-[var(--gp-accent-soft)]/65 ring-1 ring-[var(--gp-accent)]/35"
+                        : "border-[var(--gp-accent)] bg-[var(--gp-accent-soft)]/50"
                       : "border-[var(--gp-line)] bg-[var(--gp-bg)] opacity-75 hover:opacity-100"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-[var(--gp-ink)]">
                         {layer.title}
@@ -577,7 +593,7 @@ export function InteractiveParcelXray() {
                         </p>
                       ) : null}
                     </div>
-                    <span className="shrink-0 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--gp-ink-muted)]">
+                    <span className="w-fit shrink-0 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--gp-ink-muted)]">
                       {layer.source}
                     </span>
                   </div>

@@ -27,7 +27,7 @@ import {
   getMergedFreeParcelSummary,
 } from "@/lib/geo-summary"
 import { formatUtilityOperatorLabel } from "@/lib/gurs-wfs"
-import { GZ1C_LEGISLATIVE_STATUS_NOTICE_SL } from "@/lib/gz1c-notice"
+import { GZ1C_LEGISLATIVE_STATUS_BULLETS_SL } from "@/lib/gz1c-notice"
 import { Link } from "@/lib/navigation"
 import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import { signSummaryPdfToken } from "@/lib/pdf-token"
@@ -898,9 +898,19 @@ export default async function FreeParcelSummaryPage({
 
         <ReportTrustBox />
 
-        <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-4 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
-          {GZ1C_LEGISLATIVE_STATUS_NOTICE_SL}
-        </p>
+        <div className="space-y-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-4 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+          <p className="font-semibold text-[var(--gp-ink)]">
+            Stanje zakonodaje (22. 12. 2026)
+          </p>
+          <ul className="list-disc space-y-1.5 pl-4">
+            {GZ1C_LEGISLATIVE_STATUS_BULLETS_SL.map((item) => (
+              <li key={item.label}>
+                <strong className="text-[var(--gp-ink)]">{item.label}</strong>{" "}
+                {item.text}
+              </li>
+            ))}
+          </ul>
+        </div>
 
         <PreemptionRightsCard
           preemption={evaluatePreemptionRights({

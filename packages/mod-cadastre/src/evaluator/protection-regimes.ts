@@ -61,9 +61,18 @@ export function resolveRegimesAndMnenjedajalci(
 ): UnifiedRegimesResult {
   const deduped = new Map<string, ProtectionRegimeRecord>()
   for (const r of records) {
-    const key = `${r.source}:${r.esdId ?? ""}:${r.kind}:${r.nameSl}`
+    const cleanName = r.nameSl?.trim() ?? ""
+    if (!cleanName && !r.esdId?.trim()) {
+      continue
+    }
+    const normalizedRecord: ProtectionRegimeRecord = {
+      ...r,
+      nameSl: cleanName,
+      esdId: r.esdId?.trim() || null,
+    }
+    const key = `${normalizedRecord.source}:${normalizedRecord.esdId ?? ""}:${normalizedRecord.kind}:${normalizedRecord.nameSl}`
     if (!deduped.has(key)) {
-      deduped.set(key, r)
+      deduped.set(key, normalizedRecord)
     }
   }
 
@@ -102,7 +111,16 @@ export function resolveRegimesAndMnenjedajalci(
 
       const topNames = items
         .slice(0, 2)
-        .map((i) => (i.esdId ? `${i.nameSl} (EŠD ${i.esdId})` : i.nameSl))
+        .map((i) => {
+          const name = i.nameSl.trim()
+          const esd = i.esdId?.trim()
+          if (name && esd) return `${name} (EŠD ${esd})`
+          if (name) return name
+          if (esd) return `EŠD ${esd}`
+
+          return ""
+        })
+        .filter((s) => s.length > 0)
         .join("; ")
 
       return {
@@ -112,7 +130,9 @@ export function resolveRegimesAndMnenjedajalci(
         highestSeverity: highest,
         esdIds,
         reasonSl:
-          items.length > 2 ? `${topNames} (+${items.length - 2})` : topNames,
+          items.length > 2 && topNames.length > 0
+            ? `${topNames} (+${items.length - 2})`
+            : topNames,
       }
     }
   ).sort(

@@ -182,6 +182,14 @@ export function LegalizacijaWizard() {
     }
   }
 
+  const visibleMnenjedajalci = result
+    ? result.mnenjedajalci.filter(
+        (m) =>
+          typeof m.authorityNameSl === "string" &&
+          m.authorityNameSl.trim().length > 0
+      )
+    : []
+
   const analizaHref = result
     ? `/analiza/${result.parcelRef.koId}/${result.parcelRef.parcelNumber.replaceAll("/", "-")}`
     : "/iskalnik"
@@ -574,7 +582,7 @@ export function LegalizacijaWizard() {
                 />
                 Verjetni mnenjedajalci in režimi
               </h4>
-              {result.mnenjedajalci.length === 0 ? (
+              {visibleMnenjedajalci.length === 0 ? (
                 <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
                   V trenutno povezanih prostorskih slojih za to zemljišče ni
                   zaznanih posebnih varovalnih režimov. Pred oddajo vloge naj
@@ -583,21 +591,27 @@ export function LegalizacijaWizard() {
                   prostorski načrt) in lokacijsko informacijo.
                 </p>
               ) : (
-                <ul className="space-y-2">
-                  {result.mnenjedajalci.map((m) => (
-                    <li
-                      key={m.authorityCode}
-                      className={`rounded-lg border px-3 py-2 text-xs ${
-                        SEVERITY_STYLES[m.highestSeverity] ??
-                        SEVERITY_STYLES.info
-                      }`}
-                    >
-                      <span className="block font-bold">
-                        {m.authorityNameSl}
-                      </span>
-                      <span className="block opacity-90">{m.reasonSl}</span>
-                    </li>
-                  ))}
+                <ul className="list-none space-y-2 pl-0">
+                  {visibleMnenjedajalci.map((m) => {
+                    const reasonText = m.reasonSl?.trim() ?? ""
+
+                    return (
+                      <li
+                        key={m.authorityCode}
+                        className={`rounded-lg border px-3 py-2 text-xs ${
+                          SEVERITY_STYLES[m.highestSeverity] ??
+                          SEVERITY_STYLES.info
+                        }`}
+                      >
+                        <span className="block font-bold">
+                          {m.authorityNameSl.trim()}
+                        </span>
+                        {reasonText.length > 0 ? (
+                          <span className="block opacity-90">{reasonText}</span>
+                        ) : null}
+                      </li>
+                    )
+                  })}
                 </ul>
               )}
               {result.hazardFlags.labelsSl.length > 0 && (
@@ -662,7 +676,7 @@ export function LegalizacijaWizard() {
               </p>
               <p className="mt-0.5 text-xs text-[var(--gp-ink-muted)]">
                 Paket{" "}
-                <strong>PDF + DXF za projektanta in geodeta (€19,90)</strong>{" "}
+                <strong>PDF + DXF za projektanta in geodeta (19,90 €)</strong>{" "}
                 vključuje podrobne prostorske parametre, mnenjedajalce in{" "}
                 <abbr title="CAD datoteka za projektanta ali geodeta">DXF</abbr>{" "}
                 izvoz (CAD datoteka za projektanta ali geodeta, EPSG:3794).
@@ -674,7 +688,7 @@ export function LegalizacijaWizard() {
                 className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[var(--gp-accent)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
               >
                 <FileDown className="h-4 w-4" aria-hidden="true" />
-                PDF + DXF (€19,90)
+                PDF + DXF (19,90 €)
               </Link>
               <Link
                 href="/povzetek/1723/699"

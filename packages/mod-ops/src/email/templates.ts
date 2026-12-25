@@ -36,6 +36,7 @@ export type EmailTemplateKind =
   | "feedback_suggestion_receipt"
   | "partner_application_receipt"
   | "account_deleted_gdpr"
+  | "gz1c_decree_alert_confirmation"
   | "admin_ops_alert"
 
 export interface RenderedEmailTemplate {
@@ -231,6 +232,14 @@ export type EmailTemplatePayload =
       template: "account_deleted_gdpr"
       email: string
       deletedAtSl: string
+    }
+  | {
+      template: "gz1c_decree_alert_confirmation"
+      consentAuditId: string
+      consentDateSl: string
+      parcelRef?: string | null
+      privacyUrl: string
+      unsubscribeUrl: string
     }
   | {
       template: "admin_ops_alert"
@@ -998,6 +1007,42 @@ export function renderEmailTemplate(
           "Spoštovani,",
           `Potrjujemo, da smo dne <strong>${escapeHtml(payload.deletedAtSl)}</strong> trajno izbrisali vaš uporabniški račun (${escapeHtml(payload.email)}) ter povezane osebne podatke v skladu s 17. členom GDPR.`,
           "Računovodske listine se hranijo skladno z zakonskimi roki.",
+        ],
+        undefined
+      )
+
+      return { subject, text, html }
+    }
+
+    case "gz1c_decree_alert_confirmation": {
+      const subject =
+        "Potrdilo prijave na enkratno obvestilo GZ-1C — geopodatki.si"
+      const parcelLine = payload.parcelRef
+        ? `Referenca zemljišča: ${payload.parcelRef}`
+        : null
+      const text = [
+        "Spoštovani,",
+        "potrjujemo vašo prijavo na enkratno obvestilo ob objavi novele Gradbenega zakona (GZ-1C) v Uradnem listu RS in sprejemu uredbe o nadomestilu.",
+        ...(parcelLine ? [parcelLine] : []),
+        "To ni redno marketinško obvestilo (e-novice), temveč izključno enkratno informativno obvestilo na podlagi vašega soglasja.",
+        `Upravljavec: ECO-VIVO d.o.o., Krakovska ulica 35, 1000 Ljubljana (geopodatki.si). Referenca soglasja: ${payload.consentAuditId} (${payload.consentDateSl}).`,
+        `Politika zasebnosti: ${payload.privacyUrl}`,
+        `Odjava z enim klikom: ${payload.unsubscribeUrl}`,
+      ].join("\n\n")
+      const html = wrapHtmlEmail(
+        subject,
+        [
+          "Spoštovani,",
+          "Potrjujemo vašo prijavo na <strong>enkratno obvestilo</strong> ob objavi novele Gradbenega zakona (GZ-1C) v Uradnem listu RS in sprejemu uredbe o nadomestilu.",
+          ...(parcelLine
+            ? [
+                `Referenca zemljišča: <strong>${escapeHtml(payload.parcelRef ?? "")}</strong>`,
+              ]
+            : []),
+          "To <strong>ni</strong> redno marketinško obvestilo (e-novice), temveč izključno enkratno informativno obvestilo na podlagi vašega izrecnega soglasja.",
+          `Upravljavec: <strong>ECO-VIVO d.o.o.</strong>, Krakovska ulica 35, 1000 Ljubljana (geopodatki.si).<br />Referenca soglasja: <code>${escapeHtml(payload.consentAuditId)}</code> · Datum: ${escapeHtml(payload.consentDateSl)}.`,
+          `Več o obdelavi podatkov najdete v <a href="${escapeHtml(payload.privacyUrl)}" style="color:${EMAIL_PALETTE.primary};">politiki zasebnosti</a>.`,
+          `Če obvestila ne želite več prejeti: <a href="${escapeHtml(payload.unsubscribeUrl)}" style="color:${EMAIL_PALETTE.primary};font-weight:600;">Odjava z enim klikom</a>.`,
         ],
         undefined
       )

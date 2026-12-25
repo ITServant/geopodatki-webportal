@@ -43,11 +43,20 @@ export type {
   MinimalPgQueryClient,
 } from "./enqueue.js"
 export {
+  clearEmailSuppressionForReason,
   enqueueEmailJob,
   isEmailSuppressed,
   recordEmailSuppression,
   resolveResendSenderAddress,
 } from "./enqueue.js"
+export {
+  UNSUBSCRIBE_REASON_GZ1C,
+  UNSUBSCRIBE_SCOPE_GZ1C,
+  signUnsubscribeToken,
+  verifyUnsubscribeToken,
+  type UnsubscribeScope,
+  type UnsubscribeTokenPayload,
+} from "./unsubscribe.js"
 
 export interface SmtpSendResult {
   sent: boolean
@@ -201,6 +210,9 @@ export async function sendTransactionalEmail(
           from,
           to: [job.to],
           ...(job.replyTo ? { reply_to: job.replyTo } : undefined),
+          ...(job.headers && Object.keys(job.headers).length > 0
+            ? { headers: job.headers }
+            : undefined),
           subject: rendered.subject,
           html: rendered.html,
           text: rendered.text,
@@ -339,6 +351,9 @@ export async function sendTransactionalEmail(
     from,
     to: job.to,
     ...(job.replyTo && { replyTo: job.replyTo }),
+    ...(job.headers && Object.keys(job.headers).length > 0
+      ? { headers: job.headers }
+      : undefined),
     subject: rendered.subject,
     text: rendered.text,
     html: rendered.html,

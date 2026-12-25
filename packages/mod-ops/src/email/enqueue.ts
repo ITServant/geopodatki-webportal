@@ -19,6 +19,7 @@ export interface EmailAttachment {
 export interface EmailSendJobPayload {
   to: string
   replyTo?: string
+  headers?: Record<string, string>
   templatePayload: EmailTemplatePayload
   attachments?: EmailAttachment[]
 }
@@ -64,6 +65,26 @@ export async function recordEmailSuppression(
     )
   } catch {
     // Non-fatal if ops.email_suppressions is not migrated yet
+  }
+}
+
+export async function clearEmailSuppressionForReason(
+  client: MinimalPgQueryClient | null | undefined,
+  email: string,
+  reason: string
+): Promise<boolean> {
+  if (!client || !email || !reason) return false
+  try {
+    const res = await client.query(
+      `DELETE FROM ops.email_suppressions
+       WHERE lower(email) = lower($1) AND reason = $2
+       RETURNING email`,
+      [email.trim(), reason]
+    )
+
+    return res.rows.length > 0
+  } catch {
+    return false
   }
 }
 

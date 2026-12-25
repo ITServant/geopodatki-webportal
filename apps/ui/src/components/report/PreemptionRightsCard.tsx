@@ -71,9 +71,34 @@ export function PreemptionRightsCard({
         </p>
       )}
 
-      <p className="mt-3 text-xs text-[var(--gp-ink-muted)]">
-        {preemption.advisoryNoteSl}
-      </p>
+      <div className="mt-3 space-y-1.5 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+        <p className="font-semibold text-[var(--gp-ink)]">Opozorilo</p>
+        <ul className="list-disc space-y-1 pl-4">
+          {preemption.advisoryNoteSl
+            .split(/(?<=\.)\s+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .map((sentence, idx) => (
+              <li key={sentence}>
+                {idx === 0 ? (
+                  <>
+                    <strong className="text-[var(--gp-ink)]">
+                      Informativna preverba:
+                    </strong>{" "}
+                    {sentence}
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-[var(--gp-ink)]">
+                      Pred sklenitvijo pogodbe:
+                    </strong>{" "}
+                    {sentence}
+                  </>
+                )}
+              </li>
+            ))}
+        </ul>
+      </div>
 
       {subjectKey ? (
         <p className="mt-3 border-t border-[var(--gp-border)] pt-2.5 text-xs text-[var(--gp-ink-muted)]">

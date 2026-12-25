@@ -186,15 +186,15 @@ export function buildLegalizationPrecheck(
   const regimes = input.regimes ?? DEFAULT_LEGALIZATION_REGIMES
   const unified = resolveRegimesAndMnenjedajalci(input.protectionRegimes)
 
-  const mnenjedajalci: PrecheckMnenjedajalec[] = unified.mnenjedajalci.map(
-    (m) => ({
+  const mnenjedajalci: PrecheckMnenjedajalec[] = unified.mnenjedajalci
+    .map((m) => ({
       authorityCode: m.authorityCode,
-      authorityNameSl: AUTHORITY_LABELS[m.authorityCode],
+      authorityNameSl: (AUTHORITY_LABELS[m.authorityCode] ?? "").trim(),
       highestSeverity: m.highestSeverity,
       regimeCount: m.regimeCount,
-      reasonSl: m.reasonSl,
-    })
-  )
+      reasonSl: m.reasonSl.trim(),
+    }))
+    .filter((m) => m.authorityNameSl.length > 0)
 
   const hasFloodOrWater = unified.regimes.some((r) => r.source === "DRSV")
   const hasHeritageSpomenik = unified.hasZvkdSpomenik
