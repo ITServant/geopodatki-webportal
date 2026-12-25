@@ -12,6 +12,7 @@
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
+import { createRequire } from "node:module"
 import os from "node:os"
 import path from "node:path"
 import readline from "node:readline"
@@ -656,7 +657,9 @@ async function main() {
     throw new Error("DATABASE_URL_GEO is required for live ingest (or pass --dry-run)")
   }
 
-  const pg = !args.dryRun ? (await import("pg")).default : null
+  const pg = !args.dryRun
+    ? createRequire(path.join(process.cwd(), "packages/db/package.json"))("pg")
+    : null
   const geoClient = !args.dryRun ? new pg.Client({ connectionString: geoUrl }) : null
   if (geoClient) await geoClient.connect()
 
