@@ -12,12 +12,14 @@ import { setRequestLocale } from "next-intl/server"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import { VerifiedRegisterProvenanceStrip } from "@/components/elementary/VerifiedRegisterProvenanceStrip"
 import { MunicipalityParcelSearch } from "@/components/obcine/MunicipalityParcelSearch"
 import { resolveMunicipalityPreemptionDecree } from "@/lib/canonical-subject"
 import { formatAreaM2, formatParcelUrlSlug } from "@/lib/format-si"
 import { getGeoPool } from "@/lib/geo-db"
 import { Link } from "@/lib/navigation"
 import {
+  ETN_MIN_NATIONAL_ROWS,
   KRSKO_PENDING_VERIFICATION_NOTICE_SL,
   RELATED_VODNIK_LINKS,
   UNVERIFIED_MUNICIPALITY_PREEMPTION_NOTICE_SL,
@@ -518,6 +520,11 @@ export default async function ObcineDetailPage({
             ))}
           </div>
         </section>
+
+        <VerifiedRegisterProvenanceStrip
+          etnAsOf={stats.etnDatasetAsOf}
+          etnIsFull={stats.etnNationalPricedCount >= ETN_MIN_NATIONAL_ROWS}
+        />
 
         <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
           Vir podatkov: geopodatki.si je neodvisni agregator nespremenjenih

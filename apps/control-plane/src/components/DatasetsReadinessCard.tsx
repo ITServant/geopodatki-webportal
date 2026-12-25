@@ -30,6 +30,7 @@ interface DatasetsReadinessPayload {
     etnMunicipalitiesWith5Plus: number
   }
   cronState: CronStateItem[]
+  ingestConfigured?: boolean
   thresholds: {
     etnFullMinRows: number
     defaultFullMinRows: number
@@ -48,6 +49,32 @@ function fmtInt(value: number): string {
 export function DatasetsReadinessCard() {
   const [data, setData] = useState<DatasetsReadinessPayload | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [triggering, setTriggering] = useState(false)
+  const [triggerMessage, setTriggerMessage] = useState<string | null>(null)
+
+  async function handleTriggerEtnIngest() {
+    setTriggering(true)
+    setTriggerMessage(null)
+    setError(null)
+    try {
+      const res = await fetch("/api/ops/datasets/ingest-etn", {
+        method: "POST",
+      })
+      const json = (await res.json()) as { message?: string; error?: string }
+      if (!res.ok) {
+        setError(json.error ?? "Sprožitev uvoza ETN ni uspela.")
+
+        return
+      }
+      setTriggerMessage(
+        json.message ?? "Uvoz GURS ETN je bil dodan v čakalno vrsto."
+      )
+    } catch {
+      setError("Omrežna napaka pri sprožitvi uvoza ETN.")
+    } finally {
+      setTriggering(false)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -78,13 +105,34 @@ export function DatasetsReadinessCard() {
         <h3 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
           Stanje registrov in pokritost (GURS / ETN / OPN)
         </h3>
-        {data ? (
-          <span className="font-mono text-[var(--gp-ink-muted)]">
-            Prag ETN: {fmtInt(data.thresholds.etnFullMinRows)} · Privzeti prag:{" "}
-            {fmtInt(data.thresholds.defaultFullMinRows)}
-          </span>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {data ? (
+            <span className="font-mono text-[var(--gp-ink-muted)]">
+              Prag ETN: {fmtInt(data.thresholds.etnFullMinRows)} · Privzeti
+              prag: {fmtInt(data.thresholds.defaultFullMinRows)}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            disabled={!data?.ingestConfigured || triggering}
+            title={
+              data?.ingestConfigured
+                ? "Dodaj nalogo s51.etn_transactions_ingest v čakalno vrsto"
+                : "Onemogočeno: okoljska spremenljivka GURS_ETN_ZIP_URL ni nastavljena"
+            }
+            onClick={() => void handleTriggerEtnIngest()}
+            className="rounded-md border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {triggering ? "Dodajam..." : "Sproži uvoz ETN"}
+          </button>
+        </div>
       </div>
+
+      {triggerMessage ? (
+        <p className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-emerald-900">
+          {triggerMessage}
+        </p>
+      ) : null}
 
       {error ? (
         <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-900">

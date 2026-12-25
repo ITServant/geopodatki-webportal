@@ -160,7 +160,7 @@ export function formatEtnDisplay(stats: {
   // 4. Full ETN dataset + sufficient local sample
   return {
     primary: `${formatIntSI(stats.etnMedianEurM2)} €/m²`,
-    detail: `n = ${formatIntSI(stats.etnSampleCount)} primerljivih poslov (GURS ETN${asOf ? `, stanje ${asOf}` : ""})`,
+    detail: `n = ${formatIntSI(stats.etnSampleCount)} primerljivih poslov (zadnjih 24 mesecev · tržni posli · GURS ETN${asOf ? `, stanje ${asOf}` : ""})`,
   }
 }
 
@@ -309,7 +309,12 @@ export async function loadMunicipalityCadastreStats(
         pool.query<{ cnt: number }>(
           `SELECT count(*)::int AS cnt
            FROM cadastre.etn_sales
-           WHERE price_eur_m2 IS NOT NULL`
+           WHERE is_market = true
+             AND is_single_unit = true
+             AND is_non_related_party = true
+             AND price_eur_m2 IS NOT NULL
+             AND price_eur_m2 > 0
+             AND contract_date >= CURRENT_DATE - INTERVAL '24 months'`
         )
       ),
     ])
@@ -401,28 +406,38 @@ export async function loadMunicipalityCadastreStats(
       stats.etnNationalPricedCount = etnNationalRes.value.rows[0]?.cnt ?? 0
     }
 
-    // Strict ko_id filter: ONLY query cadastre.etn_sales when municipality ko_ids exist.
+    // Municipality-scoped ETN query: matches ALL municipality rows via
+    // statistical_district (municipality name) OR any known ko_id from
+    // parcel_public_view, so all 212 municipalities unlock immediately once
+    // bulk GURS ETN is imported even if parcel_public_view has 0 rows.
+    // Never falls back to an unfiltered/nationwide ETN query.
     const koIds = stats.koList.map((k) => k.koId)
-    if (koIds.length > 0) {
-      const etnRes = await withQueryTimeout(
-        pool.query<{ cnt: number; med: string | null }>(
-          `SELECT
-             count(*)::int AS cnt,
-             percentile_cont(0.5) WITHIN GROUP (ORDER BY price_eur_m2)::numeric(10,0)::text AS med
-           FROM cadastre.etn_sales
-           WHERE ko_id = ANY($1::int[])
-             AND price_eur_m2 IS NOT NULL`,
-          [koIds]
-        )
+    const etnRes = await withQueryTimeout(
+      pool.query<{ cnt: number; med: string | null }>(
+        `SELECT
+           count(*)::int AS cnt,
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY price_eur_m2)::numeric(10,0)::text AS med
+         FROM cadastre.etn_sales
+         WHERE is_market = true
+           AND is_single_unit = true
+           AND is_non_related_party = true
+           AND price_eur_m2 IS NOT NULL
+           AND price_eur_m2 > 0
+           AND contract_date >= CURRENT_DATE - INTERVAL '24 months'
+           AND (
+             lower(trim(statistical_district)) = ANY($1::text[])
+             OR (cardinality($2::int[]) > 0 AND ko_id = ANY($2::int[]))
+           )`,
+        [muniKeys, koIds]
       )
-      const cnt = etnRes.rows[0]?.cnt ?? 0
-      const medRaw = etnRes.rows[0]?.med
-      stats.etnSampleCount = cnt
-      stats.etnMedianEurM2 =
-        cnt >= ETN_MIN_SAMPLE_COUNT && medRaw !== null && medRaw !== undefined
-          ? Number(medRaw)
-          : null
-    }
+    )
+    const cnt = etnRes.rows[0]?.cnt ?? 0
+    const medRaw = etnRes.rows[0]?.med
+    stats.etnSampleCount = cnt
+    stats.etnMedianEurM2 =
+      cnt >= ETN_MIN_SAMPLE_COUNT && medRaw !== null && medRaw !== undefined
+        ? Number(medRaw)
+        : null
   } catch (err) {
     console.error("[obcine-stats] unexpected failure loading stats", {
       obcinaSifra: muni.obcinaSifra,

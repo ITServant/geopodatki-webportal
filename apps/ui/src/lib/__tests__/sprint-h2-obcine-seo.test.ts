@@ -120,11 +120,14 @@ describe("Sprint H2 — /obcine/[slug] ETN scoping & real stats", () => {
     const etnQuery = queries.find(
       (q) =>
         q.text.includes("cadastre.etn_sales") &&
-        q.text.includes("ko_id = ANY($1::int[])")
+        q.text.includes("statistical_district")
     )
     expect(etnQuery).toBeDefined()
-    expect(etnQuery?.text).toContain("WHERE ko_id = ANY($1::int[])")
-    expect(etnQuery?.params).toEqual([[1736, 1728]])
+    expect(etnQuery?.text).toContain("ko_id = ANY($2::int[])")
+    expect(etnQuery?.params).toEqual([
+      ["ljubljana", "občina ljubljana", "mestna občina ljubljana"],
+      [1736, 1728],
+    ])
 
     expect(stats.dbAvailable).toBe(true)
     expect(stats.eupCount).toBe(42)
@@ -138,7 +141,8 @@ describe("Sprint H2 — /obcine/[slug] ETN scoping & real stats", () => {
     expect(stats.etnMedianEurM2).toBe(245)
     expect(formatEtnDisplay(stats)).toEqual({
       primary: "245 €/m²",
-      detail: "n = 12 primerljivih poslov (GURS ETN, stanje 2026-12-01)",
+      detail:
+        "n = 12 primerljivih poslov (zadnjih 24 mesecev · tržni posli · GURS ETN, stanje 2026-12-01)",
     })
   })
 
@@ -157,11 +161,12 @@ describe("Sprint H2 — /obcine/[slug] ETN scoping & real stats", () => {
       obcinaName: "Testna",
     })
 
-    expect(
-      queries.some(
-        (q) => q.includes("cadastre.etn_sales") && q.includes("ko_id = ANY")
-      )
-    ).toBe(false)
+    const scopedQueries = queries.filter(
+      (q) => q.includes("cadastre.etn_sales") && q.includes("percentile_cont")
+    )
+    expect(scopedQueries.length).toBe(1)
+    expect(scopedQueries[0]).toContain("statistical_district")
+    expect(scopedQueries[0]).toContain("cardinality($2::int[]) > 0")
     expect(stats.etnSampleCount).toBe(0)
     expect(stats.etnMedianEurM2).toBeNull()
   })

@@ -3,6 +3,9 @@ import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 import { Suspense } from "react"
 
+import { VerifiedRegisterProvenanceStrip } from "@/components/elementary/VerifiedRegisterProvenanceStrip"
+import { getGeoPool } from "@/lib/geo-db"
+import { ETN_MIN_NATIONAL_ROWS } from "@/lib/obcine-stats"
 import { loadActivePricingSegment } from "@/lib/pricing-loader"
 import { safeJsonLd } from "@/lib/safe-json-ld"
 
@@ -44,6 +47,33 @@ export default async function HomePage({
   const dxfPriceEur =
     consumerPricing.find((p) => p.sku === "dxf_only")?.amountEur ?? 9.9
 
+  const pool = getGeoPool()
+  let etnAsOf: string | null = null
+  let etnIsFull = false
+  if (pool) {
+    try {
+      const [snapRes, countRes] = await Promise.all([
+        pool.query<{ as_of: string | null }>(
+          `SELECT as_of::text AS as_of
+           FROM cadastre.dataset_snapshot
+           WHERE dataset_key = 'etn_sales'
+           ORDER BY updated_at DESC NULLS LAST
+           LIMIT 1`
+        ),
+        pool.query<{ cnt: number }>(
+          `SELECT count(*)::int AS cnt
+           FROM cadastre.etn_sales
+           WHERE price_eur_m2 IS NOT NULL AND price_eur_m2 > 0`
+        ),
+      ])
+      etnAsOf = snapRes.rows[0]?.as_of ?? null
+      etnIsFull = Number(countRes.rows[0]?.cnt ?? 0) >= ETN_MIN_NATIONAL_ROWS
+    } catch {
+      etnAsOf = null
+      etnIsFull = false
+    }
+  }
+
   const dataCatalogJsonLd = {
     "@context": "https://schema.org",
     "@type": "DataCatalog",
@@ -79,6 +109,14 @@ export default async function HomePage({
           dxfPriceEur={dxfPriceEur}
         />
       </Suspense>
+      <section className="border-t border-[var(--gp-line)] bg-[var(--gp-bg)] px-4 py-3 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-[1440px]">
+          <VerifiedRegisterProvenanceStrip
+            etnAsOf={etnAsOf}
+            etnIsFull={etnIsFull}
+          />
+        </div>
+      </section>
     </>
   )
 }

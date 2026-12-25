@@ -590,33 +590,122 @@ export interface EtnTransactionInput {
   d96Y: number
 }
 
+export const ETN_BATCH_SIZE = 1000
+
+export function parseSlovenianNumber(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null
+  let str = String(raw).trim().replaceAll(/\s+/g, "")
+  if (str.length === 0) return null
+  const hasComma = str.includes(",")
+  const hasDot = str.includes(".")
+  if (hasComma && hasDot) {
+    // Slovenian format: 1.234,56 vs US format: 1,234.56
+    str =
+      str.lastIndexOf(",") > str.lastIndexOf(".")
+        ? str.replaceAll(".", "").replace(",", ".")
+        : str.replaceAll(",", "")
+  } else if (hasComma) {
+    str = str.replace(",", ".")
+  }
+  const n = Number(str)
+
+  return Number.isFinite(n) ? n : null
+}
+
+export function normalizeEtnDate(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed)
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`
+  }
+  const slMatch = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(trimmed)
+  if (slMatch) {
+    const dd = slMatch[1]!.padStart(2, "0")
+    const mm = slMatch[2]!.padStart(2, "0")
+
+    return `${slMatch[3]}-${mm}-${dd}`
+  }
+
+  return null
+}
+
+export function splitCsvLine(line: string, sep: string): string[] {
+  const out: string[] = []
+  let cur = ""
+  let inQuotes = false
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]!
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"'
+        i += 1
+      } else {
+        inQuotes = !inQuotes
+      }
+    } else if (ch === sep && !inQuotes) {
+      out.push(cur.trim())
+      cur = ""
+    } else {
+      cur += ch
+    }
+  }
+  out.push(cur.trim())
+
+  return out
+}
+
 export function parseGursEtnCsv(
   csvText: string,
   txKind: "sale" | "rental"
 ): EtnTransactionInput[] {
-  const lines = csvText
+  const normalizedText = csvText.replace(/^\u{FEFF}/u, "")
+  const lines = normalizedText
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean)
   if (lines.length < 2) return []
 
   const sep = lines[0]!.includes(";") ? ";" : ","
-  const headers = lines[0]!.split(sep).map((h) => h.trim().toLowerCase())
+  const headers = splitCsvLine(lines[0]!, sep).map((h) =>
+    h.replaceAll(/^"|"$/g, "").trim().toLowerCase()
+  )
   const idx = (names: readonly string[]) =>
     headers.findIndex((h) => names.some((n) => h === n || h.includes(n)))
 
   const iId = idx(["id_posla", "external_tx_id", "tx_id"])
-  const iMarket = idx(["trzna_vrednost", "is_market", "trznost"])
+  const iMarket = idx([
+    "trznost_posla",
+    "trzna_vrednost",
+    "is_market",
+    "trznost",
+  ])
   const iSingle = idx(["en_del", "is_single_unit", "stevilo_delov"])
   const iRelated = idx(["nepovezani", "is_non_related_party", "povezane_osebe"])
-  const iPropType = idx(["vrsta_nepremicnine", "property_type"])
+  const iPropType = idx([
+    "vrsta_dela_stavbe",
+    "vrsta_nepremicnine",
+    "property_type",
+    "vrsta_posla",
+  ])
   const iBldType = idx(["vrsta_stavbe", "building_type"])
-  const iDistrict = idx(["statisticna_cetrt", "statistical_district", "obcina"])
-  const iKo = idx(["ko_id", "sifra_ko"])
-  const iYear = idx(["leto_izgradnje", "year_built"])
-  const iNet = idx(["neto_povrsina", "area_net_m2", "prodana_povrsina"])
+  const iDistrict = idx([
+    "ime_obcine",
+    "obcina",
+    "statisticna_cetrt",
+    "statistical_district",
+  ])
+  const iKo = idx(["sifra_ko", "ko_id"])
+  const iYear = idx(["leto_izgradnje_stavbe", "leto_izgradnje", "year_built"])
+  const iNet = idx([
+    "prodana_povrsina",
+    "povrsina_dela_stavbe",
+    "neto_povrsina",
+    "area_net_m2",
+  ])
   const iUsable = idx(["uporabna_povrsina", "area_usable_m2"])
   const iAmount = idx([
+    "pogodbena_cena_odskodnina",
     "pogodbena_cena",
     "price_eur",
     "najemnina",
@@ -624,18 +713,24 @@ export function parseGursEtnCsv(
   ])
   const iAncillary = idx(["pridruzeni_deli", "has_bundled_ancillary"])
   const iAncPrice = idx(["cena_pridruzenih", "ancillary_price_eur"])
-  const iDate = idx(["datum_sklenitve", "contract_date"])
-  const iX = idx(["centroid_x", "d96_x", "e_d96"])
-  const iY = idx(["centroid_y", "d96_y", "n_d96"])
+  const iDate = idx([
+    "datum_sklenitve_pogodbe",
+    "datum_sklenitve",
+    "contract_date",
+  ])
+  const iX = idx(["e_centroid", "centroid_x", "d96_x", "e_d96", "x_d96"])
+  const iY = idx(["n_centroid", "centroid_y", "d96_y", "n_d96", "y_d96"])
 
   const out: EtnTransactionInput[] = []
   for (let r = 1; r < lines.length; r += 1) {
-    const cols = lines[r]!.split(sep).map((c) => c.trim())
+    const cols = splitCsvLine(lines[r]!, sep)
     const externalTxId = cols[iId === -1 ? 0 : iId] ?? ""
-    const amountEur = parseOptionalNumber(cols[iAmount])
-    const contractDate = cols[iDate] ?? ""
-    const d96X = parseOptionalNumber(cols[iX])
-    const d96Y = parseOptionalNumber(cols[iY])
+    const amountEur =
+      iAmount !== -1 ? parseSlovenianNumber(cols[iAmount]) : null
+    const contractDateRaw = iDate !== -1 ? (cols[iDate] ?? "") : ""
+    const contractDate = normalizeEtnDate(contractDateRaw)
+    const d96X = iX !== -1 ? parseSlovenianNumber(cols[iX]) : null
+    const d96Y = iY !== -1 ? parseSlovenianNumber(cols[iY]) : null
     if (
       !externalTxId ||
       amountEur === null ||
@@ -666,24 +761,30 @@ export function parseGursEtnCsv(
         rawRelated !== "0" &&
         rawRelated !== "povezana")
 
+    const areaNetM2 = iNet !== -1 ? parseSlovenianNumber(cols[iNet]) : null
+    const areaUsableM2 =
+      iUsable !== -1 ? parseSlovenianNumber(cols[iUsable]) : null
+    const ancillaryPriceEur =
+      iAncPrice !== -1 ? parseSlovenianNumber(cols[iAncPrice]) : null
+
     out.push({
       externalTxId,
       txKind,
       isMarket,
       isSingleUnit,
       isNonRelatedParty,
-      propertyType: cols[iPropType] || "stanovanje",
+      propertyType: (iPropType !== -1 ? cols[iPropType] : "") || "stanovanje",
       buildingType: iBldType !== -1 ? cols[iBldType] || null : null,
       statisticalDistrict: iDistrict !== -1 ? cols[iDistrict] || null : null,
-      koId: parseOptionalInt(cols[iKo]),
-      yearBuilt: parseOptionalInt(cols[iYear]),
-      areaNetM2: parseOptionalNumber(cols[iNet]),
-      areaUsableM2: parseOptionalNumber(cols[iUsable]),
+      koId: iKo !== -1 ? parseOptionalInt(cols[iKo]) : null,
+      yearBuilt: iYear !== -1 ? parseOptionalInt(cols[iYear]) : null,
+      areaNetM2,
+      areaUsableM2,
       amountEur,
       hasBundledAncillary:
         iAncillary !== -1 &&
         ["1", "true", "da"].includes((cols[iAncillary] ?? "").toLowerCase()),
-      ancillaryPriceEur: parseOptionalNumber(cols[iAncPrice]),
+      ancillaryPriceEur,
       contractDate,
       d96X,
       d96Y,
@@ -693,14 +794,338 @@ export function parseGursEtnCsv(
   return out
 }
 
+export function classifyGursEtnCsvKind(
+  filename: string
+): "posli" | "delistavb" | "zemljisca" | "flat" {
+  const upper = filename.toUpperCase()
+  if (upper.includes("_POSLI_")) return "posli"
+  if (upper.includes("_DELISTAVB_")) return "delistavb"
+  if (upper.includes("_ZEMLJISCA_")) return "zemljisca"
+
+  return "flat"
+}
+
+/**
+ * Joins official multi-CSV GURS ETN KNP exports (`*_POSLI_*.csv` +
+ * `*_DELISTAVB_*.csv` + `*_ZEMLJISCA_*.csv`) on `ID_POSLA`.
+ * Marks `isSingleUnit = true` only when exactly 1 unit row matches the deal.
+ */
+export function parseGursEtnKnpBundle(opts: {
+  posliCsvText: string
+  delistavbCsvText?: string
+  zemljiscaCsvText?: string
+  txKind?: "sale" | "rental"
+}): EtnTransactionInput[] {
+  const txKind = opts.txKind ?? "sale"
+  const toRows = (text?: string) => {
+    if (!text) return null
+    const lines = text
+      .replace(/^\u{FEFF}/u, "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+    if (lines.length < 2) return null
+    const sep = lines[0]!.includes(";") ? ";" : ","
+    const headers = splitCsvLine(lines[0]!, sep).map((h) =>
+      h.replaceAll(/^"|"$/g, "").trim().toLowerCase()
+    )
+    const idx = (names: readonly string[]) =>
+      headers.findIndex((h) => names.some((n) => h === n || h.includes(n)))
+
+    return { sep, lines, idx }
+  }
+
+  const posli = toRows(opts.posliCsvText)
+  if (!posli) return []
+
+  const pId = posli.idx(["id_posla", "external_tx_id"])
+  const pMarket = posli.idx(["trznost_posla", "trzna_vrednost", "trznost"])
+  const pRelated = posli.idx(["nepovezani", "povezane_osebe"])
+  const pAmount = posli.idx([
+    "pogodbena_cena_odskodnina",
+    "pogodbena_cena",
+    "najemnina",
+  ])
+  const pDate = posli.idx(["datum_sklenitve_pogodbe", "datum_sklenitve"])
+  const pAncillary = posli.idx(["pridruzeni_deli", "has_bundled_ancillary"])
+  const pAncPrice = posli.idx(["cena_pridruzenih", "ancillary_price_eur"])
+
+  const deals = new Map<
+    string,
+    {
+      amountEur: number
+      contractDate: string
+      isMarket: boolean
+      isNonRelatedParty: boolean
+      hasBundledAncillary: boolean
+      ancillaryPriceEur: number | null
+    }
+  >()
+
+  for (let r = 1; r < posli.lines.length; r += 1) {
+    const cols = splitCsvLine(posli.lines[r]!, posli.sep)
+    const id = cols[pId === -1 ? 0 : pId] ?? ""
+    const amountEur =
+      pAmount !== -1 ? parseSlovenianNumber(cols[pAmount]) : null
+    const contractDate =
+      pDate !== -1 ? normalizeEtnDate(cols[pDate] ?? "") : null
+    if (!id || amountEur === null || amountEur <= 0 || !contractDate) {
+      continue
+    }
+    const rawMarket = (
+      pMarket !== -1 ? (cols[pMarket] ?? "1") : "1"
+    ).toLowerCase()
+    const rawRelated = (
+      pRelated !== -1 ? (cols[pRelated] ?? "true") : "true"
+    ).toLowerCase()
+    deals.set(id, {
+      amountEur,
+      contractDate,
+      isMarket:
+        pMarket === -1 ||
+        rawMarket === "1" ||
+        rawMarket === "true" ||
+        rawMarket === "da",
+      isNonRelatedParty:
+        pRelated === -1 ||
+        (rawRelated !== "false" &&
+          rawRelated !== "0" &&
+          rawRelated !== "povezana"),
+      hasBundledAncillary:
+        pAncillary !== -1 &&
+        ["1", "true", "da"].includes((cols[pAncillary] ?? "").toLowerCase()),
+      ancillaryPriceEur:
+        pAncPrice !== -1 ? parseSlovenianNumber(cols[pAncPrice]) : null,
+    })
+  }
+
+  interface UnitHit {
+    count: number
+    propertyType: string
+    buildingType: string | null
+    statisticalDistrict: string | null
+    koId: number | null
+    yearBuilt: number | null
+    areaNetM2: number | null
+    areaUsableM2: number | null
+    d96X: number | null
+    d96Y: number | null
+  }
+  const units = new Map<string, UnitHit>()
+
+  const ingestUnits = (text: string | undefined, defaultType: string) => {
+    const table = toRows(text)
+    if (!table) return
+    const uId = table.idx(["id_posla", "external_tx_id"])
+    const uType = table.idx([
+      "vrsta_dela_stavbe",
+      "vrsta_zemljisca",
+      "vrsta_nepremicnine",
+      "property_type",
+    ])
+    const uBld = table.idx(["vrsta_stavbe", "building_type"])
+    const uMuni = table.idx(["ime_obcine", "obcina", "statisticna_cetrt"])
+    const uKo = table.idx(["sifra_ko", "ko_id"])
+    const uYear = table.idx(["leto_izgradnje_stavbe", "leto_izgradnje"])
+    const uNet = table.idx([
+      "prodana_povrsina",
+      "povrsina_dela_stavbe",
+      "povrsina_parcele",
+      "neto_povrsina",
+    ])
+    const uUsable = table.idx(["uporabna_povrsina"])
+    const uX = table.idx([
+      "e_centroid",
+      "centroid_x",
+      "d96_x",
+      "e_d96",
+      "x_d96",
+    ])
+    const uY = table.idx([
+      "n_centroid",
+      "centroid_y",
+      "d96_y",
+      "n_d96",
+      "y_d96",
+    ])
+
+    for (let r = 1; r < table.lines.length; r += 1) {
+      const cols = splitCsvLine(table.lines[r]!, table.sep)
+      const id = cols[uId === -1 ? 0 : uId] ?? ""
+      if (!id || !deals.has(id)) continue
+      const existing = units.get(id)
+      if (existing) {
+        existing.count += 1
+        continue
+      }
+      units.set(id, {
+        count: 1,
+        propertyType: (uType !== -1 ? cols[uType] : "") || defaultType,
+        buildingType: uBld !== -1 ? cols[uBld] || null : null,
+        statisticalDistrict: uMuni !== -1 ? cols[uMuni] || null : null,
+        koId: uKo !== -1 ? parseOptionalInt(cols[uKo]) : null,
+        yearBuilt: uYear !== -1 ? parseOptionalInt(cols[uYear]) : null,
+        areaNetM2: uNet !== -1 ? parseSlovenianNumber(cols[uNet]) : null,
+        areaUsableM2:
+          uUsable !== -1 ? parseSlovenianNumber(cols[uUsable]) : null,
+        d96X: uX !== -1 ? parseSlovenianNumber(cols[uX]) : null,
+        d96Y: uY !== -1 ? parseSlovenianNumber(cols[uY]) : null,
+      })
+    }
+  }
+
+  ingestUnits(opts.delistavbCsvText, "stanovanje")
+  ingestUnits(opts.zemljiscaCsvText, "zemljisce")
+
+  const out: EtnTransactionInput[] = []
+  for (const [id, deal] of deals) {
+    const unit = units.get(id)
+    if (!unit || unit.d96X === null || unit.d96Y === null) continue
+    out.push({
+      externalTxId: id,
+      txKind,
+      isMarket: deal.isMarket,
+      isSingleUnit: unit.count === 1,
+      isNonRelatedParty: deal.isNonRelatedParty,
+      propertyType: unit.propertyType,
+      buildingType: unit.buildingType,
+      statisticalDistrict: unit.statisticalDistrict,
+      koId: unit.koId,
+      yearBuilt: unit.yearBuilt,
+      areaNetM2: unit.areaNetM2,
+      areaUsableM2: unit.areaUsableM2,
+      amountEur: deal.amountEur,
+      hasBundledAncillary: deal.hasBundledAncillary,
+      ancillaryPriceEur: deal.ancillaryPriceEur,
+      contractDate: deal.contractDate,
+      d96X: unit.d96X,
+      d96Y: unit.d96Y,
+    })
+  }
+
+  return out
+}
+
+function buildEtnSalesBatchInsert(
+  batch: readonly { tx: EtnTransactionInput; unitPrice: number }[],
+  snapshotId: string
+): { text: string; params: unknown[] } {
+  const placeholders: string[] = []
+  const params: unknown[] = []
+  for (const [i, item] of batch.entries()) {
+    const { tx, unitPrice } = item
+    const b = i * 16
+    placeholders.push(
+      `($${b + 1}, true, true, true, $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5}, $${b + 6}, $${b + 7}, $${b + 8}, $${b + 9}, $${b + 10}, $${b + 11}, $${b + 12}, $${b + 13}::date, ST_SetSRID(ST_MakePoint($${b + 14}, $${b + 15}), 3794), $${b + 16}::uuid, now())`
+    )
+    params.push(
+      tx.externalTxId,
+      tx.propertyType,
+      tx.buildingType ?? null,
+      tx.statisticalDistrict ?? null,
+      tx.koId ?? null,
+      tx.yearBuilt ?? null,
+      tx.areaNetM2 ?? null,
+      tx.areaUsableM2 ?? null,
+      tx.amountEur,
+      unitPrice,
+      Boolean(tx.hasBundledAncillary),
+      tx.ancillaryPriceEur ?? null,
+      tx.contractDate,
+      tx.d96X,
+      tx.d96Y,
+      snapshotId
+    )
+  }
+
+  return {
+    text: `INSERT INTO cadastre.etn_sales (
+       external_tx_id, is_market, is_single_unit, is_non_related_party,
+       property_type, building_type, statistical_district, ko_id, year_built,
+       area_net_m2, area_usable_m2, price_eur, price_eur_m2,
+       has_bundled_ancillary, ancillary_price_eur, contract_date, geom,
+       snapshot_id, updated_at
+     ) VALUES ${placeholders.join(",\n")}
+     ON CONFLICT (external_tx_id) DO UPDATE SET
+       property_type = EXCLUDED.property_type,
+       building_type = EXCLUDED.building_type,
+       statistical_district = EXCLUDED.statistical_district,
+       ko_id = EXCLUDED.ko_id,
+       area_net_m2 = EXCLUDED.area_net_m2,
+       area_usable_m2 = EXCLUDED.area_usable_m2,
+       price_eur = EXCLUDED.price_eur,
+       price_eur_m2 = EXCLUDED.price_eur_m2,
+       contract_date = EXCLUDED.contract_date,
+       geom = EXCLUDED.geom,
+       snapshot_id = EXCLUDED.snapshot_id,
+       updated_at = now()`,
+    params,
+  }
+}
+
+function buildEtnRentalsBatchInsert(
+  batch: readonly { tx: EtnTransactionInput; unitPrice: number | null }[],
+  snapshotId: string
+): { text: string; params: unknown[] } {
+  const placeholders: string[] = []
+  const params: unknown[] = []
+  for (const [i, item] of batch.entries()) {
+    const { tx, unitPrice } = item
+    const b = i * 15
+    placeholders.push(
+      `($${b + 1}, true, true, true, $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5}, $${b + 6}, $${b + 7}, $${b + 8}, $${b + 9}, $${b + 10}, $${b + 11}, $${b + 12}::date, ST_SetSRID(ST_MakePoint($${b + 13}, $${b + 14}), 3794), $${b + 15}::uuid, now())`
+    )
+    params.push(
+      tx.externalTxId,
+      tx.propertyType,
+      tx.buildingType ?? null,
+      tx.statisticalDistrict ?? null,
+      tx.koId ?? null,
+      tx.yearBuilt ?? null,
+      tx.areaNetM2 ?? null,
+      tx.areaUsableM2 ?? null,
+      tx.amountEur,
+      unitPrice,
+      Boolean(tx.hasBundledAncillary),
+      tx.contractDate,
+      tx.d96X,
+      tx.d96Y,
+      snapshotId
+    )
+  }
+
+  return {
+    text: `INSERT INTO cadastre.etn_rentals (
+       external_tx_id, is_market, is_single_unit, is_non_related_party,
+       property_type, building_type, statistical_district, ko_id, year_built,
+       area_net_m2, area_usable_m2, rent_eur_month, rent_eur_m2_month,
+       has_bundled_ancillary, contract_date, geom, snapshot_id, updated_at
+     ) VALUES ${placeholders.join(",\n")}
+     ON CONFLICT (external_tx_id) DO UPDATE SET
+       property_type = EXCLUDED.property_type,
+       building_type = EXCLUDED.building_type,
+       statistical_district = EXCLUDED.statistical_district,
+       ko_id = EXCLUDED.ko_id,
+       rent_eur_month = EXCLUDED.rent_eur_month,
+       rent_eur_m2_month = EXCLUDED.rent_eur_m2_month,
+       contract_date = EXCLUDED.contract_date,
+       geom = EXCLUDED.geom,
+       snapshot_id = EXCLUDED.snapshot_id,
+       updated_at = now()`,
+    params,
+  }
+}
+
 export async function ingestGursEtnTransactions(opts: {
   geoSql: SqlExecutor
+  opsSql?: SqlExecutor
   records?: readonly EtnTransactionInput[]
   salesCsvText?: string
   rentalsCsvText?: string
   salesUrl?: string
   rentalsUrl?: string
   maxAgeMonths?: number
+  batchSize?: number
   asOf?: string
   snapshotId?: string
   fetchFn?: typeof fetch
@@ -714,6 +1139,10 @@ export async function ingestGursEtnTransactions(opts: {
   const snapshotId = opts.snapshotId ?? randomUUID()
   const asOf = opts.asOf ?? todayIsoDate()
   const maxAgeMonths = opts.maxAgeMonths ?? 36
+  const batchSize = Math.max(
+    1,
+    Math.min(2000, opts.batchSize ?? ETN_BATCH_SIZE)
+  )
   const cutoffDate = new Date()
   cutoffDate.setMonth(cutoffDate.getMonth() - maxAgeMonths)
   const cutoffIso = cutoffDate.toISOString().slice(0, 10)
@@ -728,10 +1157,11 @@ export async function ingestGursEtnTransactions(opts: {
     records.push(...parseGursEtnCsv(opts.rentalsCsvText, "rental"))
   }
 
-  if (records.length === 0 && (opts.salesUrl || opts.rentalsUrl)) {
+  const effectiveSalesUrl = opts.salesUrl ?? process.env.GURS_ETN_ZIP_URL
+  if (records.length === 0 && (effectiveSalesUrl || opts.rentalsUrl)) {
     const fetchImpl = opts.fetchFn ?? fetch
     for (const [url, kind] of [
-      [opts.salesUrl, "sale"],
+      [effectiveSalesUrl, "sale"],
       [opts.rentalsUrl, "rental"],
     ] as const) {
       if (!url) continue
@@ -740,7 +1170,7 @@ export async function ingestGursEtnTransactions(opts: {
           headers: {
             "user-agent": "geopodatki.si/1.1 (+https://geopodatki.si)",
           },
-          signal: AbortSignal.timeout(15_000),
+          signal: AbortSignal.timeout(30_000),
         })
         if (res.ok) {
           records.push(...parseGursEtnCsv(await res.text(), kind))
@@ -754,8 +1184,9 @@ export async function ingestGursEtnTransactions(opts: {
     }
   }
 
-  let salesProcessed = 0
-  let rentalsProcessed = 0
+  const validSales: { tx: EtnTransactionInput; unitPrice: number }[] = []
+  const validRentals: { tx: EtnTransactionInput; unitPrice: number | null }[] =
+    []
   let filteredOut = 0
 
   for (const tx of records) {
@@ -763,7 +1194,8 @@ export async function ingestGursEtnTransactions(opts: {
       !tx.isMarket ||
       !tx.isSingleUnit ||
       !tx.isNonRelatedParty ||
-      tx.contractDate < cutoffIso
+      tx.contractDate < cutoffIso ||
+      tx.amountEur <= 0
     ) {
       filteredOut += 1
       continue
@@ -780,96 +1212,56 @@ export async function ingestGursEtnTransactions(opts: {
         : null
 
     if (tx.txKind === "sale") {
-      await opts.geoSql(
-        `INSERT INTO cadastre.etn_sales (
-           external_tx_id, is_market, is_single_unit, is_non_related_party,
-           property_type, building_type, statistical_district, ko_id, year_built,
-           area_net_m2, area_usable_m2, price_eur, price_eur_m2,
-           has_bundled_ancillary, ancillary_price_eur, contract_date, geom,
-           snapshot_id, updated_at
-         ) VALUES (
-           $1, true, true, true,
-           $2, $3, $4, $5, $6,
-           $7, $8, $9, $10,
-           $11, $12, $13::date, ST_SetSRID(ST_MakePoint($14, $15), 3794),
-           $16::uuid, now()
-         )
-         ON CONFLICT (external_tx_id) DO UPDATE SET
-           price_eur = EXCLUDED.price_eur,
-           price_eur_m2 = EXCLUDED.price_eur_m2,
-           contract_date = EXCLUDED.contract_date,
-           geom = EXCLUDED.geom,
-           snapshot_id = EXCLUDED.snapshot_id,
-           updated_at = now()`,
-        [
-          tx.externalTxId,
-          tx.propertyType,
-          tx.buildingType ?? null,
-          tx.statisticalDistrict ?? null,
-          tx.koId ?? null,
-          tx.yearBuilt ?? null,
-          tx.areaNetM2 ?? null,
-          tx.areaUsableM2 ?? null,
-          tx.amountEur,
-          unitPrice,
-          Boolean(tx.hasBundledAncillary),
-          tx.ancillaryPriceEur ?? null,
-          tx.contractDate,
-          tx.d96X,
-          tx.d96Y,
-          snapshotId,
-        ]
-      )
-      salesProcessed += 1
+      if (unitPrice === null || !Number.isFinite(unitPrice) || unitPrice <= 0) {
+        filteredOut += 1
+        continue
+      }
+      validSales.push({ tx, unitPrice })
     } else {
-      await opts.geoSql(
-        `INSERT INTO cadastre.etn_rentals (
-           external_tx_id, is_market, is_single_unit, is_non_related_party,
-           property_type, building_type, statistical_district, ko_id, year_built,
-           area_net_m2, area_usable_m2, rent_eur_month, rent_eur_m2_month,
-           has_bundled_ancillary, contract_date, geom, snapshot_id, updated_at
-         ) VALUES (
-           $1, true, true, true,
-           $2, $3, $4, $5, $6,
-           $7, $8, $9, $10,
-           $11, $12::date, ST_SetSRID(ST_MakePoint($13, $14), 3794),
-           $15::uuid, now()
-         )
-         ON CONFLICT (external_tx_id) DO UPDATE SET
-           rent_eur_month = EXCLUDED.rent_eur_month,
-           rent_eur_m2_month = EXCLUDED.rent_eur_m2_month,
-           contract_date = EXCLUDED.contract_date,
-           geom = EXCLUDED.geom,
-           snapshot_id = EXCLUDED.snapshot_id,
-           updated_at = now()`,
-        [
-          tx.externalTxId,
-          tx.propertyType,
-          tx.buildingType ?? null,
-          tx.statisticalDistrict ?? null,
-          tx.koId ?? null,
-          tx.yearBuilt ?? null,
-          tx.areaNetM2 ?? null,
-          tx.areaUsableM2 ?? null,
-          tx.amountEur,
-          unitPrice,
-          Boolean(tx.hasBundledAncillary),
-          tx.contractDate,
-          tx.d96X,
-          tx.d96Y,
-          snapshotId,
-        ]
-      )
-      rentalsProcessed += 1
+      if (
+        unitPrice !== null &&
+        (!Number.isFinite(unitPrice) || unitPrice <= 0)
+      ) {
+        filteredOut += 1
+        continue
+      }
+      validRentals.push({ tx, unitPrice })
     }
   }
+
+  let salesProcessed = 0
+  for (let i = 0; i < validSales.length; i += batchSize) {
+    const batch = validSales.slice(i, i + batchSize)
+    const stmt = buildEtnSalesBatchInsert(batch, snapshotId)
+    await opts.geoSql(stmt.text, stmt.params)
+    salesProcessed += batch.length
+  }
+
+  let rentalsProcessed = 0
+  for (let i = 0; i < validRentals.length; i += batchSize) {
+    const batch = validRentals.slice(i, i + batchSize)
+    const stmt = buildEtnRentalsBatchInsert(batch, snapshotId)
+    await opts.geoSql(stmt.text, stmt.params)
+    rentalsProcessed += batch.length
+  }
+
+  const salesCountRows = await opts.geoSql<{ cnt: number }>(
+    `SELECT count(*)::int AS cnt FROM cadastre.etn_sales`
+  )
+  const rentalsCountRows = await opts.geoSql<{ cnt: number }>(
+    `SELECT count(*)::int AS cnt FROM cadastre.etn_rentals`
+  )
+  const actualSalesCount = Number(salesCountRows[0]?.cnt ?? salesProcessed)
+  const actualRentalsCount = Number(
+    rentalsCountRows[0]?.cnt ?? rentalsProcessed
+  )
 
   await upsertDatasetSnapshot(opts.geoSql, {
     datasetKey: "etn_sales",
     source: "GURS ETN Prodaja (CC BY 4.0)",
     asOf,
     cadenceDays: 90,
-    rowCount: salesProcessed,
+    rowCount: actualSalesCount,
     snapshotId,
   })
   await upsertDatasetSnapshot(opts.geoSql, {
@@ -877,9 +1269,19 @@ export async function ingestGursEtnTransactions(opts: {
     source: "GURS ETN Najem (CC BY 4.0)",
     asOf,
     cadenceDays: 90,
-    rowCount: rentalsProcessed,
+    rowCount: actualRentalsCount,
     snapshotId,
   })
+
+  if (opts.opsSql) {
+    await opts.opsSql(
+      `INSERT INTO core.cron_state (name, next_run_at, last_run_at)
+       VALUES ('s51.etn_transactions_ingest', now() + interval '90 days', now())
+       ON CONFLICT (name) DO UPDATE SET
+         next_run_at = EXCLUDED.next_run_at,
+         last_run_at = EXCLUDED.last_run_at`
+    )
+  }
 
   return { salesProcessed, rentalsProcessed, filteredOut, offlineFallback }
 }

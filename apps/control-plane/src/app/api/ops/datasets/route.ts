@@ -175,6 +175,7 @@ export async function GET(req: NextRequest) {
     snapshots,
     liveCounts,
     cronState,
+    ingestConfigured: Boolean(process.env.GURS_ETN_ZIP_URL?.trim()),
     thresholds: {
       etnFullMinRows: 500,
       defaultFullMinRows: 100,

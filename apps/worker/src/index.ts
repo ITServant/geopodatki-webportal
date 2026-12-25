@@ -1530,6 +1530,7 @@ export function createWorkerRunner(
     ) => {
       await ingestGursEtnTransactions({
         geoSql,
+        opsSql: sql,
         records: payload?.records,
         salesCsvText: payload?.salesCsvText,
         rentalsCsvText: payload?.rentalsCsvText,

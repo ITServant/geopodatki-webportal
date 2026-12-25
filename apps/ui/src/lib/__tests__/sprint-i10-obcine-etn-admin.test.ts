@@ -88,7 +88,7 @@ describe("Sprint I10 — formatEtnDisplay 4-state seed-safe guard", () => {
     })
     expect(res.primary).toBe("3.820 €/m²")
     expect(res.detail).toBe(
-      "n = 10 primerljivih poslov (GURS ETN, stanje 2026-12-20)"
+      "n = 10 primerljivih poslov (zadnjih 24 mesecev · tržni posli · GURS ETN, stanje 2026-12-20)"
     )
   })
 })
