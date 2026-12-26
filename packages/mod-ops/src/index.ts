@@ -37,6 +37,21 @@ export {
   type PriceVersionDisplay,
 } from "./pricing/catalog.js"
 export {
+  FEATURE_ENTITLEMENT_SEED,
+  getFeatureLimit,
+  isFeatureEnabled,
+  resolveFeatureEntitlement,
+  resolveTierFromSku,
+  type FeatureEntitlementRow,
+  type FeatureEntitlementTier,
+  type FeatureKey,
+} from "./pricing/feature-entitlements.js"
+export {
+  ECO_VIVO_BENEFICIARY,
+  ECO_VIVO_SEPA_BIC,
+  ECO_VIVO_SEPA_IBAN,
+} from "./email/epc-qr.js"
+export {
   markOrderPaid,
   runInPaymentTransaction,
   type MarkedOrderRow,

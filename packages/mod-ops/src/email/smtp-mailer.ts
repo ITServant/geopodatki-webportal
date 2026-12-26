@@ -13,6 +13,9 @@ import { renderEmailTemplate } from "./templates.js"
 
 export type { EmailTemplatePayload } from "./templates.js"
 export {
+  ECO_VIVO_BENEFICIARY,
+  ECO_VIVO_SEPA_BIC,
+  ECO_VIVO_SEPA_IBAN,
   buildEpcQrPayload,
   buildEpcQrPng,
   type EpcQrInput,

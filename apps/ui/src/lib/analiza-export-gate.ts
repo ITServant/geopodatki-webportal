@@ -16,8 +16,13 @@ import {
 import {
   B2B_QUOTA_TIERS,
   consumeMonthlyReportQuota,
+  isFeatureEnabled,
   redeemVpogled,
+  resolveFeatureEntitlement,
+  resolveTierFromSku,
   type B2bQuotaSku,
+  type FeatureEntitlementRow,
+  type FeatureKey,
   type PaymentPoolLike,
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
@@ -147,6 +152,38 @@ export async function recordB2bParcelUnlock(
 }
 
 export type { EntitlementArtifact }
+
+/**
+ * Maps legacy `EntitlementArtifact` values to canonical `ops.feature_entitlement` keys.
+ */
+export function resolveArtifactFeatureKey(
+  artifact: EntitlementArtifact
+): FeatureKey {
+  if (artifact === "dxf" || artifact === "gpkg") {
+    return "dxf_gpkg_export"
+  }
+  if (artifact === "deep_opn") {
+    return "deep_opn_articles"
+  }
+  if (artifact === "pdf_report" || artifact === "pdf_report_investor") {
+    return "pdf_v4_audited"
+  }
+
+  return "summary_web"
+}
+
+/**
+ * Server-side canonical gate helper backed by `ops.feature_entitlement`.
+ */
+export function isSkuFeatureAllowed(
+  sku: string | null | undefined,
+  featureKey: FeatureKey,
+  overrides?: readonly FeatureEntitlementRow[]
+): boolean {
+  return isFeatureEnabled(featureKey, resolveTierFromSku(sku), overrides)
+}
+
+export { resolveFeatureEntitlement }
 
 export const SKU_ENTITLEMENTS: Record<string, readonly EntitlementArtifact[]> =
   Object.fromEntries(

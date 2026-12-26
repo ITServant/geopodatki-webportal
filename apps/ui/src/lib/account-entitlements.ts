@@ -1,17 +1,75 @@
-export type AccountPlanTier = "free" | "pro" | "pro_plus" | "studio"
+import {
+  getFeatureLimit,
+  isFeatureEnabled,
+  resolveFeatureEntitlement,
+  type FeatureEntitlementRow,
+  type FeatureEntitlementTier,
+  type FeatureKey,
+} from "@itservant/mod-ops"
 
-const API_KEY_ELIGIBLE_TIERS = new Set<string>(["pro", "pro_plus", "studio"])
+export type AccountPlanTier =
+  | "free"
+  | "pro"
+  | "pro_plus"
+  | "studio"
+  | "institutional"
+
+const KNOWN_FEATURE_TIERS = new Set<string>([
+  "pro",
+  "pro_plus",
+  "studio",
+  "institutional",
+  "one_off",
+])
+
+type TierInput =
+  | AccountPlanTier
+  | FeatureEntitlementTier
+  | string
+  | null
+  | undefined
+
+function normalizeFeatureTier(tier: TierInput): FeatureEntitlementTier {
+  if (tier && KNOWN_FEATURE_TIERS.has(tier)) {
+    return tier as FeatureEntitlementTier
+  }
+
+  return "free"
+}
+
+/**
+ * Resolves whether a canonical `feature_key` is enabled for the given account tier.
+ * Uses `ops.feature_entitlement` seed (with optional live DB overrides).
+ */
+export function isTierFeatureEnabled(
+  featureKey: FeatureKey,
+  tier: TierInput,
+  overrides?: readonly FeatureEntitlementRow[]
+): boolean {
+  return isFeatureEnabled(featureKey, normalizeFeatureTier(tier), overrides)
+}
+
+/**
+ * Resolves the numeric limit for a canonical `feature_key` on the given account tier.
+ */
+export function getTierFeatureLimit(
+  featureKey: FeatureKey,
+  tier: TierInput,
+  overrides?: readonly FeatureEntitlementRow[]
+): number {
+  return getFeatureLimit(featureKey, normalizeFeatureTier(tier), overrides)
+}
+
+export { resolveFeatureEntitlement }
 
 /**
  * Returns true if the given subscription tier unlocks `X-API-Key` creation.
- * Pro, Pro+, and Studio subscriptions all unlock API keys.
+ * Pro, Pro+, Studio, and Institutional subscriptions all unlock API keys.
  */
 export function canCreateApiKeys(
   tier: AccountPlanTier | string | null | undefined
 ): boolean {
-  if (!tier) return false
-
-  return API_KEY_ELIGIBLE_TIERS.has(tier)
+  return getTierFeatureLimit("api_req_per_month", tier) > 0
 }
 
 /**

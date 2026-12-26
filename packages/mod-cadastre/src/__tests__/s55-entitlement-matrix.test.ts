@@ -13,7 +13,7 @@ import {
 } from "../index.js"
 
 describe("S55 Single-Source Package Config & SKU × Archetype × Artifact Matrix", () => {
-  it("enforces canonical pricing & B2B credit quotas (Pro 49/7, Pro+ 99/25, Studio 189/70, -20% annual)", () => {
+  it("enforces canonical pricing & B2B credit quotas (Pro 49/7, Pro+ 99/25, Studio 199/70, -20% annual)", () => {
     expect(SKU_ARCHETYPE_MATRIX.summary_free.amountEur).toBe(0)
     expect(SKU_ARCHETYPE_MATRIX.dxf_only.amountEur).toBe(9.9)
     expect(SKU_ARCHETYPE_MATRIX.pdf_report.amountEur).toBe(14.9)
@@ -32,9 +32,9 @@ describe("S55 Single-Source Package Config & SKU × Archetype × Artifact Matrix
     expect(SKU_ARCHETYPE_MATRIX.b2b_pro_plus_monthly.monthlyCredits).toBe(25)
     expect(SKU_ARCHETYPE_MATRIX.b2b_pro_plus_annual.amountEur).toBe(950.4)
 
-    expect(SKU_ARCHETYPE_MATRIX.b2b_studio_monthly.amountEur).toBe(189)
+    expect(SKU_ARCHETYPE_MATRIX.b2b_studio_monthly.amountEur).toBe(199)
     expect(SKU_ARCHETYPE_MATRIX.b2b_studio_monthly.monthlyCredits).toBe(70)
-    expect(SKU_ARCHETYPE_MATRIX.b2b_studio_annual.amountEur).toBe(1814.4)
+    expect(SKU_ARCHETYPE_MATRIX.b2b_studio_annual.amountEur).toBe(1910.4)
   })
 
   it("validates all sku × archetype × artifact combinations (630 cases) and throws ForbiddenArchetype (403) on forbidden ones", () => {

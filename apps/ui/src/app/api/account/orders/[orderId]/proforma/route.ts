@@ -1,4 +1,7 @@
 import {
+  ECO_VIVO_BENEFICIARY,
+  ECO_VIVO_SEPA_BIC,
+  ECO_VIVO_SEPA_IBAN,
   buildEpcQrPng,
   buildInvoicePdf,
   buildProformaPdf,
@@ -16,10 +19,6 @@ import { getSessionSSR } from "@/lib/auth"
 interface DrizzleSessionClient {
   query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
 }
-
-const DEFAULT_SEPA_IBAN = "SI56020100253114441"
-const DEFAULT_SEPA_BIC = "LJBASI2X"
-const DEFAULT_RECIPIENT_NAME = "ECO-VIVO d.o.o."
 
 export async function GET(
   req: NextRequest,
@@ -155,10 +154,18 @@ export async function GET(
   const createdDate = new Date(order.created_at)
   const dueDate = new Date(createdDate.getTime() + 15 * 24 * 60 * 60 * 1000)
 
-  const iban = process.env.SEPA_IBAN?.trim() || DEFAULT_SEPA_IBAN
-  const bic = process.env.SEPA_BIC?.trim() || DEFAULT_SEPA_BIC
+  const configuredIban = process.env.SEPA_RECIPIENT_IBAN?.trim()
+  if (process.env.NODE_ENV === "production" && !configuredIban) {
+    return NextResponse.json(
+      { error: "SEPA podatki za plačilo niso konfigurirani." },
+      { status: 503 }
+    )
+  }
+  const configuredBic = process.env.SEPA_RECIPIENT_BIC?.trim()
+  const iban = configuredIban || ECO_VIVO_SEPA_IBAN
+  const bic = configuredBic || ECO_VIVO_SEPA_BIC
   const recipientName =
-    process.env.SEPA_RECIPIENT_NAME?.trim() || DEFAULT_RECIPIENT_NAME
+    process.env.SEPA_RECIPIENT_NAME?.trim() || ECO_VIVO_BENEFICIARY
 
   const skuLabel =
     order.name_sl?.trim() ||

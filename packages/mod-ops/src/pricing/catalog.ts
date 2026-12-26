@@ -1,3 +1,9 @@
+import {
+  getFeatureLimit,
+  isFeatureEnabled,
+  type FeatureEntitlementTier,
+} from "./feature-entitlements.js"
+
 export interface PriceVersionDisplay {
   sku: string
   segment: "consumer" | "business" | "credits"
@@ -290,65 +296,57 @@ export type EntitlementTier = keyof typeof ENTITLEMENT_MATRIX
 
 export const DXF_OVERAGE_UNIT_EUR = 0.6
 
+function tierEntitlementsFromSeed(
+  tier: Extract<FeatureEntitlementTier, "free" | "pro" | "pro_plus" | "studio">,
+  pricing: {
+    dxfOverageEur: number | null
+    overageEur: number | null
+    batchMaxPerJob: number
+  }
+) {
+  const monthlyDxfIncluded = getFeatureLimit("dxf_gpkg_export", tier)
+
+  return {
+    monthlyReports: getFeatureLimit("pdf_v4_audited", tier),
+    monthlyDxfIncluded,
+    dxfOverageEur: pricing.dxfOverageEur,
+    deepOpnIncluded: isFeatureEnabled("deep_opn_articles", tier),
+    overageEur: pricing.overageEur,
+    dxfFairUsePerDay: monthlyDxfIncluded,
+    batchMaxPerJob: pricing.batchMaxPerJob,
+    apiReqPerMonth: getFeatureLimit("api_req_per_month", tier),
+    seats: getFeatureLimit("seats", tier),
+    watchlistParcels: getFeatureLimit("j5_watchlist_alerts", tier),
+    coBrand: isFeatureEnabled("branding_co_brand", tier),
+    whiteLabel: isFeatureEnabled("branding_white_label", tier),
+    rollover: false,
+  } as const
+}
+
+/**
+ * @deprecated Derive gates and limits from `FEATURE_ENTITLEMENT_SEED` /
+ * `resolveFeatureEntitlement()` (mirrored in `ops.feature_entitlement`).
+ * Kept for 1-release backward compatibility.
+ */
 export const ENTITLEMENT_MATRIX = {
-  free: {
-    monthlyReports: 0,
-    monthlyDxfIncluded: 0,
+  free: tierEntitlementsFromSeed("free", {
     dxfOverageEur: null,
-    deepOpnIncluded: false,
     overageEur: null,
-    dxfFairUsePerDay: 0,
     batchMaxPerJob: 0,
-    apiReqPerMonth: 0,
-    seats: 1,
-    watchlistParcels: 0,
-    coBrand: false,
-    whiteLabel: false,
-    rollover: false,
-  },
-  pro: {
-    monthlyReports: 7,
-    monthlyDxfIncluded: 60,
+  }),
+  pro: tierEntitlementsFromSeed("pro", {
     dxfOverageEur: 0.6,
-    deepOpnIncluded: false,
     overageEur: 19,
-    dxfFairUsePerDay: 60,
     batchMaxPerJob: 0,
-    apiReqPerMonth: 1000,
-    seats: 1,
-    watchlistParcels: 10,
-    coBrand: false,
-    whiteLabel: false,
-    rollover: false,
-  },
-  pro_plus: {
-    monthlyReports: 25,
-    monthlyDxfIncluded: 200,
+  }),
+  pro_plus: tierEntitlementsFromSeed("pro_plus", {
     dxfOverageEur: 0.6,
-    deepOpnIncluded: true,
     overageEur: 14,
-    dxfFairUsePerDay: 200,
     batchMaxPerJob: 50,
-    apiReqPerMonth: 5000,
-    seats: 3,
-    watchlistParcels: 50,
-    coBrand: true,
-    whiteLabel: false,
-    rollover: false,
-  },
-  studio: {
-    monthlyReports: 70,
-    monthlyDxfIncluded: 500,
+  }),
+  studio: tierEntitlementsFromSeed("studio", {
     dxfOverageEur: 0.6,
-    deepOpnIncluded: true,
     overageEur: 9,
-    dxfFairUsePerDay: 500,
     batchMaxPerJob: 200,
-    apiReqPerMonth: 20_000,
-    seats: 5,
-    watchlistParcels: 250,
-    coBrand: true,
-    whiteLabel: true,
-    rollover: false,
-  },
+  }),
 } as const
