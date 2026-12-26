@@ -78,7 +78,8 @@ describe("Sprint I8 — /obcine legal citations, deadlines & formatting", () => 
       "utf8"
     )
     expect(detailSrc).toContain("formatIntSI(stats.eupCount)")
-    expect(detailSrc).toContain("trenutno indeksirano v bazi")
+    expect(detailSrc).toContain("Primeri parcel za hiter vpogled")
+    expect(detailSrc).not.toContain("trenutno indeksirano v bazi")
   })
 })
 

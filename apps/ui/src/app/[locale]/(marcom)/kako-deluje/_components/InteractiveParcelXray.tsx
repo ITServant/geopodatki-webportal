@@ -68,7 +68,7 @@ export const XRAY_LAYERS: readonly XrayLayerDef[] = [
     id: 5,
     code: "05",
     title: "Trg (ETN) in legalizacija",
-    source: "GURS ETN · GURS REN · GZ-1 / GZ-1B",
+    source: "GURS ETN · GURS KN / EV · GZ-1 / GZ-1B",
     summary:
       "Primerljive prodajne cene (ETN, kjer je dovolj poslov), referenčna vrednost in osnovna triaža za legalizacijo.",
   },

@@ -1673,8 +1673,8 @@ export async function renderReportPdfV4(
   const totalBodyPages = Math.max(0, totalPages - frontMatterCount)
   assertDigitsPreEncoded(regular, bold)
   const legalAttribution = activeBranding
-    ? `${brandHeaderName}${activeBranding.contactLine ? ` · ${activeBranding.contactLine}` : ""} · Podatkovna podlaga: geopodatki.si (CC BY 4.0)`
-    : "Podatkovna podlaga: GURS / MNVP / DRSV / ZVKD (CC BY 4.0)"
+    ? `${brandHeaderName}${activeBranding.contactLine ? ` · ${activeBranding.contactLine}` : ""} · Podatkovna podlaga: geopodatki.si (GURS — Splošni pogoji / ZMVN-1)`
+    : "Podatkovna podlaga: GURS (Splošni pogoji / ZMVN-1) / MNVP / DRSV / ZVKD"
 
   for (let idx = 0; idx < totalPages; idx++) {
     const p = allPages[idx]!

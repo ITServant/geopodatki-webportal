@@ -527,10 +527,7 @@ async function processInputFile(filePath, opts, stats, client) {
   if (lower.endsWith(".zip")) {
     const entries = await listZipCsvEntries(filePath)
     const posliEntries = entries.filter((e) => classifyEtnCsvKind(e) === "posli")
-    const unitEntries = entries.filter((e) => {
-      const k = classifyEtnCsvKind(e)
-      return k === "delistavb" || k === "zemljisca"
-    })
+    const unitEntries = entries.filter((e) => classifyEtnCsvKind(e) === "delistavb")
     if (posliEntries.length > 0 && unitEntries.length > 0) {
       const dealsMap = new Map()
       const unitsMap = new Map()
@@ -686,7 +683,7 @@ async function main() {
       await geoClient.query(
         `INSERT INTO cadastre.dataset_snapshot (
            dataset_key, source, as_of, cadence_days, row_count, snapshot_id, updated_at
-         ) VALUES ('etn_sales', 'GURS ETN Prodaja (CC BY 4.0)', $1::date, 90, $2, $3::uuid, now())
+         ) VALUES ('etn_sales', 'GURS ETN Prodaja (GURS — Splošni pogoji)', $1::date, 90, $2, $3::uuid, now())
          ON CONFLICT (dataset_key) DO UPDATE SET
            source = EXCLUDED.source,
            as_of = EXCLUDED.as_of,

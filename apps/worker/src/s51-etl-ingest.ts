@@ -547,7 +547,7 @@ export async function ingestDeliStavbAndProstori(opts: {
 
   await upsertDatasetSnapshot(opts.geoSql, {
     datasetKey: "deli_stavb",
-    source: "GURS KN DELI_STAVB (CC BY 4.0)",
+    source: "GURS KN DELI_STAVB (GURS — Splošni pogoji)",
     asOf,
     cadenceDays: 30,
     rowCount: unitsProcessed,
@@ -555,7 +555,7 @@ export async function ingestDeliStavbAndProstori(opts: {
   })
   await upsertDatasetSnapshot(opts.geoSql, {
     datasetKey: "prostori",
-    source: "GURS KN PROSTORI (CC BY 4.0)",
+    source: "GURS KN PROSTORI (GURS — Splošni pogoji)",
     asOf,
     cadenceDays: 30,
     rowCount: roomsProcessed,
@@ -1258,7 +1258,7 @@ export async function ingestGursEtnTransactions(opts: {
 
   await upsertDatasetSnapshot(opts.geoSql, {
     datasetKey: "etn_sales",
-    source: "GURS ETN Prodaja (CC BY 4.0)",
+    source: "GURS ETN Prodaja (GURS — Splošni pogoji)",
     asOf,
     cadenceDays: 90,
     rowCount: actualSalesCount,
@@ -1266,7 +1266,7 @@ export async function ingestGursEtnTransactions(opts: {
   })
   await upsertDatasetSnapshot(opts.geoSql, {
     datasetKey: "etn_rentals",
-    source: "GURS ETN Najem (CC BY 4.0)",
+    source: "GURS ETN Najem (GURS — Splošni pogoji)",
     asOf,
     cadenceDays: 90,
     rowCount: actualRentalsCount,
@@ -1359,7 +1359,7 @@ export async function precomputeGursDmrUrbanTerrain(opts: {
 
   await upsertDatasetSnapshot(opts.geoSql, {
     datasetKey: "gurs_dmr",
-    source: "GURS DMR1 (CC BY 4.0)",
+    source: "GURS DMR1 (GURS — Splošni pogoji)",
     asOf,
     cadenceDays: 180,
     rowCount: processed,
@@ -1460,9 +1460,23 @@ export async function guardOpnEupGeometryHashes(opts: {
   // polygons instead of reading the stale 24h rows.
   await opts.geoSql(`DELETE FROM opn.parcel_eligibility`)
 
+  const totalRes = await opts.geoSql<{ cnt: number }>(
+    `SELECT count(*)::int AS cnt FROM cadastre.opn_eup_zones`
+  )
+  const totalZoneCount = Number(totalRes[0]?.cnt ?? rows.length)
+
   await upsertDatasetSnapshot(opts.geoSql, {
     datasetKey: "opn_eup",
-    source: "MOL + 12 Mestnih občin OPN EUP",
+    source: "MOL + OPN EUP (celotna tabela)",
+    asOf,
+    cadenceDays: 30,
+    rowCount: totalZoneCount,
+    snapshotId,
+  })
+
+  await upsertDatasetSnapshot(opts.geoSql, {
+    datasetKey: "opn_eup_urban_12",
+    source: "12 Mestnih občin OPN EUP (hash guard)",
     asOf,
     cadenceDays: 30,
     rowCount: rows.length,

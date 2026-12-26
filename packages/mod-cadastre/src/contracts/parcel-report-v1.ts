@@ -124,7 +124,7 @@ export const ParcelReportEtnMedianSchema = z.object({
   p25EurM2: z.number().nullable(),
   p75EurM2: z.number().nullable(),
   suppressedDueToSmallSample: z.boolean(),
-  sourceLicense: z.string().default("CC BY 4.0"),
+  sourceLicense: z.string().default("GURS — Splošni pogoji / ZMVN-1"),
 })
 
 export const ParcelReportAccessibilitySchema = z.object({
@@ -147,7 +147,9 @@ export const ParcelReportValuationRenSchema = z.object({
   generalizedValueEur: z.number().nullable(),
   valueEurM2: z.number().nullable(),
   referenceYear: z.number().int().nullable(),
-  sourceAttribution: z.string().default("GURS REN (CC BY 4.0)"),
+  sourceAttribution: z
+    .string()
+    .default("GURS EV/REN (GURS — Splošni pogoji, ZMVN-1)"),
   labelSl: z
     .string()
     .default("Informativna posplošena vrednost GURS (ni tržna cenitev)"),

@@ -89,15 +89,17 @@ export async function GET(req: NextRequest) {
           geoSql.query<{ cnt: number }>(
             `SELECT count(*)::int AS cnt
              FROM (
-               SELECT p.municipality
-               FROM cadastre.etn_sales e
-               INNER JOIN (
-                 SELECT DISTINCT ko_id, municipality
-                 FROM cadastre.parcel_public_view
-                 WHERE municipality IS NOT NULL
-               ) p ON p.ko_id = e.ko_id
-               WHERE e.price_eur_m2 IS NOT NULL
-               GROUP BY p.municipality
+               SELECT lower(trim(statistical_district)) AS municipality
+               FROM cadastre.etn_sales
+               WHERE is_market = true
+                 AND is_single_unit = true
+                 AND is_non_related_party = true
+                 AND price_eur_m2 IS NOT NULL
+                 AND price_eur_m2 > 0
+                 AND contract_date >= CURRENT_DATE - INTERVAL '24 months'
+                 AND statistical_district IS NOT NULL
+                 AND trim(statistical_district) <> ''
+               GROUP BY lower(trim(statistical_district))
                HAVING count(*) >= 5
              ) t`
           ),

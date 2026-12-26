@@ -328,7 +328,12 @@ export async function buildUnicodeSummaryPdf(
   const doc = await PDFDocument.create()
   doc.setTitle(`Povzetek parcele ${input.parcelNumber}`)
   doc.setSubject("informativni povzetek")
-  doc.setKeywords(["informativni povzetek", "CC BY 4.0", "GURS KN"])
+  doc.setKeywords([
+    "informativni povzetek",
+    "GURS — Splošni pogoji",
+    "GURS KN",
+    "ZMVN-1",
+  ])
   doc.registerFontkit(fontkit)
   const regular = await doc.embedFont(fonts.regular, { subset: false })
   const bold = await doc.embedFont(fonts.bold, { subset: false })
@@ -854,8 +859,8 @@ export async function buildUnicodeSummaryPdf(
 
   // Footer
   const footerText = activeBranding
-    ? `Datum priprave: ${input.generatedDateSl} · Podatkovna podlaga: geopodatki.si (CC BY 4.0)${activeBranding.contactLine ? ` · ${activeBranding.contactLine}` : ""}`
-    : `Datum priprave: ${input.generatedDateSl} · Vir: GURS KN, RPE, MNVP PIS (CC BY 4.0) · Ta dokument je informativni povzetek.`
+    ? `Datum priprave: ${input.generatedDateSl} · Podatkovna podlaga: geopodatki.si (GURS — Splošni pogoji / ZMVN-1)${activeBranding.contactLine ? ` · ${activeBranding.contactLine}` : ""}`
+    : `Datum priprave: ${input.generatedDateSl} · Vir: GURS KN, RPE, MNVP PIS (GURS — Splošni pogoji / ZMVN-1) · Ta dokument je informativni povzetek.`
   page1.drawText(
     wrapTextToWidth(footerText, regular, 7.2, contentW)[0] ?? footerText,
     {
@@ -869,7 +874,7 @@ export async function buildUnicodeSummaryPdf(
 
   doc.catalog.set(
     PDFName.of("Notice"),
-    PDFString.of("informativni povzetek · CC BY 4.0")
+    PDFString.of("informativni povzetek · GURS — Splošni pogoji / ZMVN-1")
   )
 
   return doc.save({ useObjectStreams: false })

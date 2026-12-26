@@ -45,7 +45,7 @@ export class FeatureFlaggedDofEpochProvider implements DofEpochProvider {
         label: "DOF025 (2021–2023)",
         year: 2023,
         available: true,
-        note: "GURS javni WMS DOF025 (CC BY 4.0)",
+        note: "GURS javni WMS DOF025 (GURS — Splošni pogoji)",
         source: "GURS DOF025",
       },
     ]

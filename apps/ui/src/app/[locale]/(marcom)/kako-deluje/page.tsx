@@ -26,7 +26,7 @@ const INCLUDED_ITEMS = [
   "Namenska raba prostora (NRP), enota urejanja prostora (EUP) in dobesedni citati OPN (občinski prostorski načrt), kjer so digitalizirani.",
   "Zaznani varstveni režimi (poplave, vodovarstveno območje — VVO, plazovitost, varstvo kulturne dediščine — eVRD/ZVKDS, Natura 2000) in seznam verjetnih mnenjedajalcev.",
   "Podporni LiDAR podatki o naklonu terena in okvirnem sončnem potencialu streh, kjer je pokritost na voljo.",
-  "Tržni kontekst (ETN — uradna evidenca prodajnih cen, ob zadostnem vzorcu ali REN) ter predpreverjanje pred legalizacijo po GZ-1 / GZ-1B.",
+  "Tržni kontekst (ETN — uradna evidenca prodajnih cen, ob zadostnem vzorcu ali GURS KN / EV) ter predpreverjanje pred legalizacijo po GZ-1 / GZ-1B.",
 ] as const
 
 const NOT_REPLACED_ITEMS = [

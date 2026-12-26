@@ -2,7 +2,7 @@ import type { SqlExecutor } from "@itservant/core/worker"
 
 import type { LatLonPoint, WorkerLoggerLike } from "./wave-b-ingest.js"
 
-const GURS_REN_ATTRIBUTION = "GURS REN (CC BY 4.0)"
+const GURS_REN_ATTRIBUTION = "GURS EV/REN (GURS — Splošni pogoji, ZMVN-1)"
 
 function round1(v: number): number {
   return Math.round(v * 10) / 10

@@ -31,7 +31,9 @@ describe("S50 Open Datasets Worker Ingests", () => {
     expect(calls[0]?.text).toContain(
       "INSERT INTO cadastre.parcel_valuation_ren"
     )
-    expect(calls[0]?.params?.[7]).toBe("GURS REN (CC BY 4.0)")
+    expect(calls[0]?.params?.[7]).toBe(
+      "GURS EV/REN (GURS — Splošni pogoji, ZMVN-1)"
+    )
 
     const offlineRes = await ingestGursValuationRen({
       geoSql,

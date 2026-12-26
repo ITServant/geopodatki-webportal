@@ -164,9 +164,11 @@ describe("Sprint H2 — /obcine/[slug] ETN scoping & real stats", () => {
     const scopedQueries = queries.filter(
       (q) => q.includes("cadastre.etn_sales") && q.includes("percentile_cont")
     )
-    expect(scopedQueries.length).toBe(1)
-    expect(scopedQueries[0]).toContain("statistical_district")
-    expect(scopedQueries[0]).toContain("cardinality($2::int[]) > 0")
+    expect(scopedQueries.length).toBeGreaterThanOrEqual(1)
+    for (const q of scopedQueries) {
+      expect(q).toContain("statistical_district")
+      expect(q).toContain("cardinality($2::int[]) > 0")
+    }
     expect(stats.etnSampleCount).toBe(0)
     expect(stats.etnMedianEurM2).toBeNull()
   })
@@ -202,7 +204,7 @@ describe("Sprint H2 — /obcine/[slug] ETN scoping & real stats", () => {
     expect(stats.etnMedianEurM2).toBeNull()
     expect(formatEtnDisplay(stats).primary).toBe(ETN_INSUFFICIENT_DATA_LABEL)
     expect(formatEtnDisplay(stats).detail).toContain(
-      "manj kot 5 primerljivih poslih"
+      "vsaj 5 primerljivih tržnih poslov"
     )
   })
 })

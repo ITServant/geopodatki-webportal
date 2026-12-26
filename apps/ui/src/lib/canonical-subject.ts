@@ -157,7 +157,7 @@ function buildDefaultProvenance(
   const base: DatasetProvenanceMap = {
     GURS_KN_PARCELE: buildDatasetProvenanceEntry(
       {
-        source: "GURS KN (CC BY 4.0)",
+        source: "GURS KN (GURS — Splošni pogoji)",
         as_of: now.toISOString().slice(0, 10),
         cadence_days: 30,
       },
@@ -165,7 +165,7 @@ function buildDefaultProvenance(
     ),
     GURS_KN_STAVBE: buildDatasetProvenanceEntry(
       {
-        source: "GURS KN (CC BY 4.0)",
+        source: "GURS KN (GURS — Splošni pogoji)",
         as_of: now.toISOString().slice(0, 10),
         cadence_days: 30,
       },
@@ -229,7 +229,7 @@ function buildDefaultProvenance(
     ),
     GURS_ETN_SALES: buildDatasetProvenanceEntry(
       {
-        source: "GURS ETN (CC BY 4.0)",
+        source: "GURS ETN (GURS — Splošni pogoji)",
         as_of: now.toISOString().slice(0, 10),
         cadence_days: 90,
       },
@@ -237,7 +237,7 @@ function buildDefaultProvenance(
     ),
     GURS_ETN_RENTALS: buildDatasetProvenanceEntry(
       {
-        source: "GURS ETN (CC BY 4.0)",
+        source: "GURS ETN (GURS — Splošni pogoji)",
         as_of: now.toISOString().slice(0, 10),
         cadence_days: 90,
       },

@@ -360,7 +360,9 @@ export const etnMarketMedians = cadastre.table("etn_market_medians", {
   medianEurM2: numeric("median_eur_m2", { precision: 10, scale: 2 }),
   p25EurM2: numeric("p25_eur_m2", { precision: 10, scale: 2 }),
   p75EurM2: numeric("p75_eur_m2", { precision: 10, scale: 2 }),
-  sourceLicense: text("source_license").notNull().default("CC BY 4.0"),
+  sourceLicense: text("source_license")
+    .notNull()
+    .default("GURS — Splošni pogoji"),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -429,7 +431,7 @@ export const parcelValuationRen = cadastre.table("parcel_valuation_ren", {
   referenceYear: integer("reference_year"),
   sourceAttribution: text("source_attribution")
     .notNull()
-    .default("GURS REN (CC BY 4.0)"),
+    .default("GURS EV/REN (GURS — Splošni pogoji, ZMVN-1)"),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

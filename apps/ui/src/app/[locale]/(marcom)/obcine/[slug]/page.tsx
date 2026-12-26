@@ -13,25 +13,44 @@ import { setRequestLocale } from "next-intl/server"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { VerifiedRegisterProvenanceStrip } from "@/components/elementary/VerifiedRegisterProvenanceStrip"
+import { EtnTrendSparkline } from "@/components/obcine/EtnTrendSparkline"
 import { MunicipalityParcelSearch } from "@/components/obcine/MunicipalityParcelSearch"
+import { RealityCheckWidget } from "@/components/obcine/RealityCheckWidget"
 import { resolveMunicipalityPreemptionDecree } from "@/lib/canonical-subject"
 import { formatAreaM2, formatParcelUrlSlug } from "@/lib/format-si"
 import { getGeoPool } from "@/lib/geo-db"
 import { Link } from "@/lib/navigation"
 import {
   ETN_MIN_NATIONAL_ROWS,
+  ETN_MIN_SAMPLE_COUNT,
   KRSKO_PENDING_VERIFICATION_NOTICE_SL,
   RELATED_VODNIK_LINKS,
   UNVERIFIED_MUNICIPALITY_PREEMPTION_NOTICE_SL,
   buildMunicipalityFaqItems,
   formatEtnDisplay,
   formatIntSI,
+  formatVerifiedPeriodSl,
   loadMunicipalityCadastreStats,
 } from "@/lib/obcine-stats"
 import { safeJsonLd } from "@/lib/safe-json-ld"
 
 export const revalidate = 3600
 export const dynamicParams = true
+
+const ETN_INT_FORMAT = new Intl.NumberFormat("sl-SI", {
+  maximumFractionDigits: 0,
+})
+const ETN_ONE_DECIMAL_FORMAT = new Intl.NumberFormat("sl-SI", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+})
+const ETN_UP_TO_ONE_DECIMAL_FORMAT = new Intl.NumberFormat("sl-SI", {
+  maximumFractionDigits: 1,
+})
+const ETN_TWO_DECIMAL_FORMAT = new Intl.NumberFormat("sl-SI", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
 
 export function generateStaticParams() {
   return []
@@ -161,6 +180,18 @@ export default async function ObcineDetailPage({
 
   const isPendingVerification = muni.reviewedBy === "pending_verification"
   const etnDisplay = formatEtnDisplay(stats)
+  const etnPeriodLabel = formatVerifiedPeriodSl(
+    stats.etnWindowStart,
+    stats.etnWindowEnd
+  )
+  const landPeriodLabel = formatVerifiedPeriodSl(
+    stats.etnLandWindowStart,
+    stats.etnLandWindowEnd
+  )
+  const rentalPeriodLabel = formatVerifiedPeriodSl(
+    stats.etnRentalWindowStart,
+    stats.etnRentalWindowEnd
+  )
   const faqItems = buildMunicipalityFaqItems(muni, stats)
 
   const titlePrefix = muni.isMestna ? "Mestna občina" : "Občina"
@@ -241,27 +272,27 @@ export default async function ObcineDetailPage({
         dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
       />
       <MarcomHeader />
-      <main className="mx-auto w-full max-w-[1440px] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-[1440px] space-y-8 px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
         <div className="flex items-center justify-between text-xs text-[var(--gp-ink-muted)]">
           <Link
             href="/obcine"
-            className="font-medium text-[var(--gp-accent-strong)] hover:underline"
+            className="font-semibold text-[var(--gp-accent)] hover:underline"
           >
             ← Vse občine (212)
           </Link>
           <span className="font-mono">Šifra občine: {muni.obcinaSifra}</span>
         </div>
 
-        <section className="rounded-2xl border border-l-2 border-[var(--gp-line)] border-l-[var(--gp-accent)] bg-[var(--gp-surface)] p-6 shadow-sm">
-          <p className="text-xs font-semibold tracking-wider text-[var(--gp-accent-strong)] uppercase">
+        <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 sm:p-8">
+          <p className="text-xs font-bold tracking-widest text-[var(--gp-accent)] uppercase">
             {muni.isMestna
-              ? "Mestna občina (globinski OPN)"
-              : "Slovenska občina"}
+              ? "Mestna občina · podrobni prostorski pogoji"
+              : "Slovenska občina · prostorski in tržni pregled"}
           </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+          <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-[var(--gp-ink)] sm:text-4xl">
             {titlePrefix} {muni.obcinaName}
           </h1>
-          <p className="mt-2 max-w-2xl text-sm text-[var(--gp-ink-muted)]">
+          <p className="mt-3 max-w-3xl text-base leading-relaxed text-[var(--gp-ink-muted)]">
             {muni.scopeSummarySl}
           </p>
 
@@ -270,25 +301,25 @@ export default async function ObcineDetailPage({
           <div className="mt-5 flex flex-wrap gap-3">
             <Link
               href={`/zemljevid?q=${encodeURIComponent(muni.obcinaName)}`}
-              className="rounded-full bg-[var(--gp-accent-strong)] px-5 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
+              className="inline-flex items-center justify-center rounded-full bg-[var(--gp-accent)] px-5 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent-strong)]"
             >
               Odpri na zemljevidu
             </Link>
             <Link
               href="/iskalnik"
-              className="rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-5 py-2 text-sm font-semibold hover:bg-black/5"
+              className="inline-flex items-center justify-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-5 py-2.5 text-sm font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
             >
               Iskanje parcel in stavb
             </Link>
           </div>
         </section>
 
-        <section className="grid gap-6 md:grid-cols-3">
-          <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
-            <h2 className="text-sm font-semibold text-[var(--gp-ink-muted)]">
-              Občinska predkupna pravica (ZUreP-3)
-            </h2>
-            <p className="mt-2 flex items-center gap-2 text-base font-bold">
+        <section className="grid gap-4 md:grid-cols-3">
+          <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6">
+            <p className="text-xs font-semibold tracking-wider text-[var(--gp-ink-muted)] uppercase">
+              Občinska predkupna pravica
+            </p>
+            <p className="mt-2 flex items-center gap-2 text-lg font-bold text-[var(--gp-ink)]">
               <span
                 aria-hidden="true"
                 className={`h-2 w-2 shrink-0 rounded-full ${
@@ -299,99 +330,189 @@ export default async function ObcineDetailPage({
               />
               <span>
                 {isPendingVerification
-                  ? "Preverba odloka v teku"
+                  ? "Preverba veljavnosti na občini"
                   : muni.hasDecree
                     ? "Veljaven občinski odlok"
-                    : "Odlok še ni verificiran"}
+                    : "Preverba veljavnosti na občini"}
               </span>
             </p>
-            <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
               {isPendingVerification
                 ? KRSKO_PENDING_VERIFICATION_NOTICE_SL
                 : muni.hasDecree && muni.uradniListRef
-                  ? `${muni.uradniListRef} · odzivni rok ${String(muni.responseDays)} dni`
+                  ? `${muni.uradniListRef} · zakonski rok odgovora: ${String(muni.responseDays)} dni`
                   : UNVERIFIED_MUNICIPALITY_PREEMPTION_NOTICE_SL}
             </p>
           </div>
 
-          <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
-            <h2 className="text-sm font-semibold text-[var(--gp-ink-muted)]">
-              Enote urejanja prostora (OPN EUP)
-            </h2>
-            <p className="gp-num mt-2 text-base font-bold">
-              {stats.eupCount > 0
-                ? `${formatIntSI(stats.eupCount)} EUP poligonov`
-                : "PIS MNVP sloj"}
+          <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6">
+            <p className="text-xs font-semibold tracking-wider text-[var(--gp-ink-muted)] uppercase">
+              Občinski prostorski načrt (OPN)
             </p>
-            <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-              NRP skupine: {muni.appliesToNrpGroups.join(", ")}
+            <p className="gp-num mt-2 text-lg font-bold text-[var(--gp-ink)]">
+              {stats.eupCount > 0
+                ? `${formatIntSI(stats.eupCount)} enot urejanja prostora`
+                : "Podatki iz prostorskega načrta"}
+            </p>
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+              Zajema stavbna, mešana in posebna območja po občinskih določilih.
+              <span className="mt-0.5 block font-mono text-[11px]">
+                Uradne kode NRP: {muni.appliesToNrpGroups.join(", ")}
+              </span>
             </p>
           </div>
 
-          <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
-            <h2 className="text-sm font-semibold text-[var(--gp-ink-muted)]">
+          <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6">
+            <p className="text-xs font-semibold tracking-wider text-[var(--gp-ink-muted)] uppercase">
               Tržna mediana (GURS ETN)
-            </h2>
-            <p className="gp-num mt-2 text-base font-bold">
+            </p>
+            <p className="gp-num mt-2 text-lg font-bold text-[var(--gp-ink)]">
               {etnDisplay.primary}
             </p>
-            <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
               {etnDisplay.detail}
             </p>
           </div>
         </section>
 
-        {stats.parcelCount > 0 && (
-          <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5">
-            <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
-              Vzorčni primeri parcel v občini {muni.obcinaName}
-            </p>
-            <p className="mt-1 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
-              Spodaj so prikazani izbrani vzorčni primeri parcel (
-              <span>trenutno indeksirano v bazi</span>:{" "}
-              <span className="gp-num">{formatIntSI(stats.koList.length)}</span>{" "}
-              k.o.
-              {stats.avgAreaM2 !== null
-                ? ` · povprečna površina vzorca ${formatAreaM2(stats.avgAreaM2)}`
-                : ""}
-              {stats.medianAreaM2 !== null
-                ? ` · mediana površine vzorca ${formatAreaM2(stats.medianAreaM2)}`
-                : ""}
-              {stats.nrpShares
-                ? ` · NRP vzorca: stavbna ${String(stats.nrpShares.buildablePct)} %, kmetijska in gozdna ${String(stats.nrpShares.agroForestPct)} %`
-                : ""}
-              ). Celoten kataster preverite prek iskalnika ali zemljevida.
-            </p>
+        <RealityCheckWidget
+          municipalityName={muni.obcinaName}
+          p25EurM2={stats.etnP25EurM2}
+          medianEurM2={stats.etnMedianEurM2}
+          p75EurM2={stats.etnP75EurM2}
+          sampleCount={stats.etnSampleCount}
+          asOf={stats.etnDatasetAsOf}
+          periodLabel={etnPeriodLabel}
+        />
+
+        {(stats.etnLandBenchmarks.length > 0 ||
+          (stats.etnGrossYieldPct !== null &&
+            stats.etnRentalSampleCount >= ETN_MIN_SAMPLE_COUNT)) && (
+          <section className="grid gap-4 lg:grid-cols-2">
+            {stats.etnLandBenchmarks.length > 0 && (
+              <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6">
+                <p className="text-xs font-bold tracking-widest text-[var(--gp-accent)] uppercase">
+                  Trg zemljišč · GURS ETN
+                </p>
+                <h2 className="mt-1 text-base font-bold tracking-tight text-[var(--gp-ink)]">
+                  Referenčne cene zemljišč — {muni.obcinaName}
+                </h2>
+                <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+                  Mediana realiziranih prodajnih cen na m²
+                  {landPeriodLabel
+                    ? ` (zadnjih 24 mesecev preverjenih poslov: ${landPeriodLabel})`
+                    : ""}
+                  .
+                </p>
+                <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                  {stats.etnLandBenchmarks.map((item) => (
+                    <div
+                      key={item.category}
+                      className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5"
+                    >
+                      <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
+                        {item.labelSl}
+                      </p>
+                      <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
+                        {(item.medianEurM2 < 20
+                          ? ETN_UP_TO_ONE_DECIMAL_FORMAT
+                          : ETN_INT_FORMAT
+                        ).format(item.medianEurM2)}{" "}
+                        €/m²
+                      </p>
+                      <p className="gp-num mt-0.5 text-[11px] text-[var(--gp-ink-muted)]">
+                        n = {formatIntSI(item.sampleCount)} poslov
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {stats.etnGrossYieldPct !== null &&
+              stats.etnRentalMedianEurM2Month !== null &&
+              stats.etnRentalSampleCount >= ETN_MIN_SAMPLE_COUNT && (
+                <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6">
+                  <p className="text-xs font-bold tracking-widest text-[var(--gp-accent)] uppercase">
+                    Najemni trg · GURS ETN
+                  </p>
+                  <h2 className="mt-1 text-base font-bold tracking-tight text-[var(--gp-ink)]">
+                    Bruto najemna donosnost — {muni.obcinaName}
+                  </h2>
+                  <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
+                    Okvirni letni bruto donos iz razmerja med preverjenimi
+                    najemninami in prodajnimi cenami
+                    {rentalPeriodLabel ? ` (${rentalPeriodLabel})` : ""}.
+                  </p>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                    <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5">
+                      <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
+                        Bruto donosnost
+                      </p>
+                      <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
+                        {ETN_ONE_DECIMAL_FORMAT.format(stats.etnGrossYieldPct)}{" "}
+                        % / leto
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5">
+                      <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
+                        Mediana najemnine
+                      </p>
+                      <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
+                        {ETN_TWO_DECIMAL_FORMAT.format(
+                          stats.etnRentalMedianEurM2Month
+                        )}{" "}
+                        €/m²
+                      </p>
+                      <p className="gp-num mt-0.5 text-[11px] text-[var(--gp-ink-muted)]">
+                        n = {formatIntSI(stats.etnRentalSampleCount)} najemov
+                      </p>
+                    </div>
+                    {stats.etnPaybackYears !== null && (
+                      <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5">
+                        <p className="text-xs font-medium text-[var(--gp-ink-muted)]">
+                          Doba vračila
+                        </p>
+                        <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
+                          {ETN_ONE_DECIMAL_FORMAT.format(stats.etnPaybackYears)}{" "}
+                          let
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
           </section>
         )}
+
+        <EtnTrendSparkline
+          municipalityName={muni.obcinaName}
+          points={stats.etnYearlyTrend}
+        />
 
         {stats.koList.length > 0 && (
           <section
             aria-labelledby="ko-list-heading"
-            className="rounded-2xl border border-l-2 border-[var(--gp-line)] border-l-[var(--gp-accent)] bg-[var(--gp-surface-muted)] p-5 sm:p-6"
+            className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 sm:p-6"
           >
             <h2
               id="ko-list-heading"
-              className="text-base font-semibold tracking-tight"
+              className="text-base font-bold tracking-tight text-[var(--gp-ink)]"
             >
-              Katastrske občine ({formatIntSI(stats.koList.length)} · trenutno
-              indeksirano v bazi)
+              Katastrske občine ({formatIntSI(stats.koList.length)})
             </h2>
             <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-              Kliknite katastrsko občino (k.o.) za javni pregled parcel.
+              Izberite katastrsko občino (k.o.) za hiter javni pregled parcel.
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {stats.koList.map((ko) => (
                 <Link
                   key={ko.koId}
                   href={`/k.o./${String(ko.koId)}`}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium transition hover:border-[var(--gp-accent)]"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs font-medium transition hover:border-[var(--gp-accent)]"
                 >
                   <span>
                     {ko.koName} ({String(ko.koId)})
-                  </span>
-                  <span className="gp-num text-[var(--gp-ink-muted)]">
-                    · {formatIntSI(ko.parcelCount)}
                   </span>
                 </Link>
               ))}
@@ -406,13 +527,14 @@ export default async function ObcineDetailPage({
           >
             <h2
               id="sample-parcels-heading"
-              className="text-base font-semibold tracking-tight"
+              className="text-base font-bold tracking-tight text-[var(--gp-ink)]"
             >
-              Primeri parcel v občini {muni.obcinaName}
+              Primeri parcel za hiter vpogled
             </h2>
             <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-              Brezplačni informativni povzetki izbranih parcel iz javnega
-              katastra.
+              Brezplačni informativni povzetki izbranih parcel v občini{" "}
+              {muni.obcinaName}. Celoten kataster preverite prek iskalnika ali
+              zemljevida.
             </p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {stats.sampleParcels.map((p) => (
@@ -424,7 +546,7 @@ export default async function ObcineDetailPage({
                   <p className="font-mono text-xs text-[var(--gp-ink-muted)]">
                     k.o. {p.koName} ({String(p.koId)})
                   </p>
-                  <p className="mt-1 text-sm font-bold">
+                  <p className="mt-1 text-sm font-bold text-[var(--gp-ink)]">
                     Parcela <span className="gp-num">{p.parcelNumber}</span>
                   </p>
                   <p className="gp-num text-xs text-[var(--gp-ink-muted)]">

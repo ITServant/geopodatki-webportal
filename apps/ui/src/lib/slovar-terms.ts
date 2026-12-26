@@ -345,7 +345,7 @@ export const SLOVAR_TERMS: readonly SlovarTerm[] = [
     title: "Indikativna tržna vrednost (ETN)",
     category: "Poslovanje in plačila",
     summary:
-      "Informativni razpon vrednosti (P25 / mediana / P75 × površina parcele) iz 3-letnih realiziranih poslov GURS ETN (CC BY 4.0), izračunan le za stavbna zemljišča pri vzorcu n ≥ 5 in prilagojen za poplavne ter naklonske omejitve. Ni uradna cenitev po ZUPPS.",
+      "Informativni razpon vrednosti (P25 / mediana / P75 × površina parcele) iz potrjenih realiziranih tržnih poslov GURS ETN (TRZNOST_POSLA = 1; GURS — Splošni pogoji), izračunan le za stavbna zemljišča pri vzorcu n ≥ 5 in prilagojen za poplavne ter naklonske omejitve. GURS najnovejše posle (2025/2026) najprej označi kot 'V preverjanju' (TRZNOST_POSLA = 5), ki v medianah niso vključeni. Ni uradna cenitev po ZUPPS.",
   },
   {
     id: "komunalni-prikljucni-pasovi",
@@ -369,7 +369,7 @@ export const SLOVAR_TERMS: readonly SlovarTerm[] = [
     title: "Množično vrednotenje nepremičnin (GURS REN)",
     category: "Poslovanje in plačila",
     summary:
-      "Informativna posplošena vrednost nepremičnine po modelu množičnega vrednotenja GURS (CC BY 4.0). Uporablja se kot referenca kadar v katastrski občini ali občini ni dovolj realiziranih poslov ETN (n < 5) in ni tržna cenitev po ZUPPS.",
+      "Informativna posplošena vrednost nepremičnine po modelu množičnega vrednotenja GURS (ZMVN-1; GURS — Splošni pogoji). Gre za modelno državno oceno, ki pogosto odstopa od dejanskih tržnih cen (ETN) in ni individualna cenitev po ZUPPS.",
   },
   {
     id: "dpn",
@@ -417,7 +417,7 @@ export const SLOVAR_TERMS: readonly SlovarTerm[] = [
     title: "Evidenca trga nepremičnin (ETN)",
     category: "Poslovanje in plačila",
     summary:
-      "Javna evidenca realiziranih kupoprodajnih in najemnih poslov pri GURS (CC BY 4.0). Uporablja se za informativne cenovne in najemne razpone (mediana in IQR €/m²) ob strogem vzorčnem pragu.",
+      "Javna evidenca dejanskih realiziranih kupoprodajnih in najemnih poslov pri GURS (GURS — Splošni pogoji). Mediane računamo izključno iz potrjenih tržnih poslov (TRZNOST_POSLA = 1) pri pragu n ≥ 5; najnovejši posli s statusom 'V preverjanju' (TRZNOST_POSLA = 5) so izločeni.",
   },
   {
     id: "energetska-izkaznica-ei",

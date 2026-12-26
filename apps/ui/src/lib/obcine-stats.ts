@@ -59,13 +59,44 @@ export interface MunicipalityNrpShares {
   agroForestPct: number
 }
 
+export interface EtnYearlyTrendPoint {
+  year: number
+  medianEurM2: number
+  sampleCount: number
+}
+
+export type LandUseCategory = "stavbno" | "kmetijsko" | "gozdno" | "drugo"
+
+export interface MunicipalityLandBenchmark {
+  category: LandUseCategory
+  labelSl: string
+  medianEurM2: number
+  p25EurM2: number | null
+  p75EurM2: number | null
+  sampleCount: number
+}
+
 export interface MunicipalityCadastreStats {
   dbAvailable: boolean
   eupCount: number
   etnMedianEurM2: number | null
+  etnP25EurM2: number | null
+  etnP75EurM2: number | null
   etnSampleCount: number
   etnNationalPricedCount: number
   etnDatasetAsOf: string | null
+  etnWindowStart: string | null
+  etnWindowEnd: string | null
+  etnYearlyTrend: EtnYearlyTrendPoint[]
+  etnRentalMedianEurM2Month: number | null
+  etnRentalSampleCount: number
+  etnRentalWindowStart: string | null
+  etnRentalWindowEnd: string | null
+  etnGrossYieldPct: number | null
+  etnPaybackYears: number | null
+  etnLandBenchmarks: MunicipalityLandBenchmark[]
+  etnLandWindowStart: string | null
+  etnLandWindowEnd: string | null
   parcelCount: number
   avgAreaM2: number | null
   medianAreaM2: number | null
@@ -79,6 +110,72 @@ export interface MunicipalityFaqItem {
   answer: string
 }
 
+const SL_MONTHS_SHORT = [
+  "jan.",
+  "feb.",
+  "mar.",
+  "apr.",
+  "maj",
+  "jun.",
+  "jul.",
+  "avg.",
+  "sep.",
+  "okt.",
+  "nov.",
+  "dec.",
+] as const
+
+const LAND_CATEGORY_LABELS_SL: Record<LandUseCategory, string> = {
+  stavbno: "Stavbna zemljišča",
+  kmetijsko: "Kmetijska zemljišča",
+  gozdno: "Gozdna zemljišča",
+  drugo: "Ostala zemljišča",
+}
+
+export function formatIsoMonthYearSl(
+  isoDate: string | null | undefined
+): string | null {
+  if (!isoDate) return null
+  const m = /^(\d{4})-(\d{2})/.exec(isoDate.trim())
+  if (!m) return null
+  const year = m[1]
+  const monthIdx = Number(m[2]) - 1
+  const monthLabel = SL_MONTHS_SHORT[monthIdx]
+  if (!year || !monthLabel) return null
+
+  return `${monthLabel} ${year}`
+}
+
+export function formatVerifiedPeriodSl(
+  windowStart: string | null | undefined,
+  windowEnd: string | null | undefined
+): string | null {
+  const start = formatIsoMonthYearSl(windowStart)
+  const end = formatIsoMonthYearSl(windowEnd)
+  if (!start || !end) return null
+
+  return `${start}–${end}`
+}
+
+export function shiftIsoDateMonths(
+  isoDate: string,
+  monthsDelta: number
+): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate.trim())
+  if (!m) return isoDate
+  const year = Number(m[1])
+  const monthIndex = Number(m[2]) - 1
+  const day = Number(m[3])
+  const target = new Date(Date.UTC(year, monthIndex + monthsDelta, 1))
+  const lastDayOfMonth = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)
+  )
+  const maxDay = lastDayOfMonth.getUTCDate()
+  target.setUTCDate(Math.min(day, maxDay))
+
+  return target.toISOString().slice(0, 10)
+}
+
 export function createEmptyMunicipalityStats(
   dbAvailable = false
 ): MunicipalityCadastreStats {
@@ -86,9 +183,23 @@ export function createEmptyMunicipalityStats(
     dbAvailable,
     eupCount: 0,
     etnMedianEurM2: null,
+    etnP25EurM2: null,
+    etnP75EurM2: null,
     etnSampleCount: 0,
     etnNationalPricedCount: 0,
     etnDatasetAsOf: null,
+    etnWindowStart: null,
+    etnWindowEnd: null,
+    etnYearlyTrend: [],
+    etnRentalMedianEurM2Month: null,
+    etnRentalSampleCount: 0,
+    etnRentalWindowStart: null,
+    etnRentalWindowEnd: null,
+    etnGrossYieldPct: null,
+    etnPaybackYears: null,
+    etnLandBenchmarks: [],
+    etnLandWindowStart: null,
+    etnLandWindowEnd: null,
     parcelCount: 0,
     avgAreaM2: null,
     medianAreaM2: null,
@@ -119,6 +230,8 @@ export function formatEtnDisplay(stats: {
   etnSampleCount: number
   etnNationalPricedCount?: number
   etnDatasetAsOf?: string | null
+  etnWindowStart?: string | null
+  etnWindowEnd?: string | null
 }): { primary: string; detail: string } {
   const dbAvailable = stats.dbAvailable ?? true
   // 1. Transient DB outage
@@ -130,37 +243,32 @@ export function formatEtnDisplay(stats: {
     }
   }
 
-  const nationalPricedCount = stats.etnNationalPricedCount ?? 0
-  // 2. Bulk ETN dataset not yet imported or municipality has no ETN slice
-  if (
-    nationalPricedCount < ETN_MIN_NATIONAL_ROWS ||
-    stats.etnSampleCount === 0
-  ) {
-    return {
-      primary: "Podatki ETN v pripravi",
-      detail:
-        "Celotna evidenca trga nepremičnin (GURS ETN) se pripravlja za polni uvoz. Informativne cene preverite na ravni posamezne parcele ali v javnem vpogledu GURS.",
-    }
-  }
-
-  // 3. Statistical privacy suppression (n < 5)
+  // 2. Statistical privacy suppression & low sample (n < 5)
   if (
     stats.etnSampleCount < ETN_MIN_SAMPLE_COUNT ||
-    stats.etnMedianEurM2 === null
+    stats.etnMedianEurM2 === null ||
+    (stats.etnNationalPricedCount !== undefined &&
+      stats.etnNationalPricedCount < ETN_MIN_NATIONAL_ROWS)
   ) {
     return {
       primary: ETN_INSUFFICIENT_DATA_LABEL,
       detail:
-        "Zaradi statistične zanesljivosti se mediana pri manj kot 5 primerljivih poslih ne prikazuje (brez vsedržavnega povprečja).",
+        "Za zanesljiv prikaz mediane je potrebnih vsaj 5 primerljivih tržnih poslov. Preverite sosednje občine ali posamezne parcele.",
     }
   }
 
+  const period = formatVerifiedPeriodSl(
+    stats.etnWindowStart,
+    stats.etnWindowEnd
+  )
   const asOf = stats.etnDatasetAsOf ?? null
 
-  // 4. Full ETN dataset + sufficient local sample
+  // 3. Full ETN dataset + sufficient local sample
   return {
     primary: `${formatIntSI(stats.etnMedianEurM2)} €/m²`,
-    detail: `n = ${formatIntSI(stats.etnSampleCount)} primerljivih poslov (zadnjih 24 mesecev · tržni posli · GURS ETN${asOf ? `, stanje ${asOf}` : ""})`,
+    detail: period
+      ? `n = ${formatIntSI(stats.etnSampleCount)} primerljivih poslov (zadnjih 24 mesecev preverjenih poslov: ${period} · GURS ETN)`
+      : `n = ${formatIntSI(stats.etnSampleCount)} primerljivih poslov (zadnjih 24 mesecev · tržni posli · GURS ETN${asOf ? `, stanje ${asOf}` : ""})`,
   }
 }
 
@@ -306,15 +414,27 @@ export async function loadMunicipalityCadastreStats(
         )
       ),
       withQueryTimeout(
-        pool.query<{ cnt: number }>(
-          `SELECT count(*)::int AS cnt
-           FROM cadastre.etn_sales
+        pool.query<{ cnt: number; max_date?: string | null }>(
+          `WITH bounds AS (
+             SELECT max(contract_date) AS max_date
+             FROM cadastre.etn_sales
+             WHERE is_market = true
+               AND is_single_unit = true
+               AND is_non_related_party = true
+               AND price_eur_m2 IS NOT NULL
+               AND price_eur_m2 > 0
+           )
+           SELECT
+             count(*)::int AS cnt,
+             bounds.max_date::text AS max_date
+           FROM cadastre.etn_sales, bounds
            WHERE is_market = true
              AND is_single_unit = true
              AND is_non_related_party = true
              AND price_eur_m2 IS NOT NULL
              AND price_eur_m2 > 0
-             AND contract_date >= CURRENT_DATE - INTERVAL '24 months'`
+             AND contract_date >= (bounds.max_date - INTERVAL '24 months')
+           GROUP BY bounds.max_date`
         )
       ),
     ])
@@ -403,27 +523,50 @@ export async function loadMunicipalityCadastreStats(
     }
 
     if (etnNationalRes.status === "fulfilled") {
-      stats.etnNationalPricedCount = etnNationalRes.value.rows[0]?.cnt ?? 0
+      const natRow = etnNationalRes.value.rows[0]
+      stats.etnNationalPricedCount = natRow?.cnt ?? 0
+      if (natRow?.max_date) {
+        stats.etnWindowEnd = natRow.max_date
+        stats.etnWindowStart = shiftIsoDateMonths(natRow.max_date, -24)
+      }
     }
 
     // Municipality-scoped ETN query: matches ALL municipality rows via
     // statistical_district (municipality name) OR any known ko_id from
-    // parcel_public_view, so all 212 municipalities unlock immediately once
-    // bulk GURS ETN is imported even if parcel_public_view has 0 rows.
+    // parcel_public_view, anchored to MAX(contract_date) so GURS lag never
+    // starves the 24-month verified window.
     // Never falls back to an unfiltered/nationwide ETN query.
     const koIds = stats.koList.map((k) => k.koId)
     const etnRes = await withQueryTimeout(
-      pool.query<{ cnt: number; med: string | null }>(
-        `SELECT
+      pool.query<{
+        cnt: number
+        med: string | null
+        p25?: string | null
+        p75?: string | null
+        max_date?: string | null
+      }>(
+        `WITH bounds AS (
+           SELECT max(contract_date) AS max_date
+           FROM cadastre.etn_sales
+           WHERE is_market = true
+             AND is_single_unit = true
+             AND is_non_related_party = true
+             AND price_eur_m2 IS NOT NULL
+             AND price_eur_m2 > 0
+         )
+         SELECT
            count(*)::int AS cnt,
-           percentile_cont(0.5) WITHIN GROUP (ORDER BY price_eur_m2)::numeric(10,0)::text AS med
-         FROM cadastre.etn_sales
+           percentile_cont(0.25) WITHIN GROUP (ORDER BY price_eur_m2)::numeric(10,0)::text AS p25,
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY price_eur_m2)::numeric(10,0)::text AS med,
+           percentile_cont(0.75) WITHIN GROUP (ORDER BY price_eur_m2)::numeric(10,0)::text AS p75,
+           (SELECT max_date::text FROM bounds) AS max_date
+         FROM cadastre.etn_sales, bounds
          WHERE is_market = true
            AND is_single_unit = true
            AND is_non_related_party = true
            AND price_eur_m2 IS NOT NULL
            AND price_eur_m2 > 0
-           AND contract_date >= CURRENT_DATE - INTERVAL '24 months'
+           AND contract_date >= (bounds.max_date - INTERVAL '24 months')
            AND (
              lower(trim(statistical_district)) = ANY($1::text[])
              OR (cardinality($2::int[]) > 0 AND ko_id = ANY($2::int[]))
@@ -431,13 +574,212 @@ export async function loadMunicipalityCadastreStats(
         [muniKeys, koIds]
       )
     )
-    const cnt = etnRes.rows[0]?.cnt ?? 0
-    const medRaw = etnRes.rows[0]?.med
+    const etnRow = etnRes.rows[0]
+    const cnt = etnRow?.cnt ?? 0
+    const medRaw = etnRow?.med
+    const p25Raw = etnRow?.p25
+    const p75Raw = etnRow?.p75
+    if (etnRow?.max_date && !stats.etnWindowEnd) {
+      stats.etnWindowEnd = etnRow.max_date
+      stats.etnWindowStart = shiftIsoDateMonths(etnRow.max_date, -24)
+    }
     stats.etnSampleCount = cnt
     stats.etnMedianEurM2 =
       cnt >= ETN_MIN_SAMPLE_COUNT && medRaw !== null && medRaw !== undefined
         ? Number(medRaw)
         : null
+    stats.etnP25EurM2 =
+      cnt >= ETN_MIN_SAMPLE_COUNT && p25Raw !== null && p25Raw !== undefined
+        ? Number(p25Raw)
+        : null
+    stats.etnP75EurM2 =
+      cnt >= ETN_MIN_SAMPLE_COUNT && p75Raw !== null && p75Raw !== undefined
+        ? Number(p75Raw)
+        : null
+
+    // Optional J1 queries: 60m yearly trend, rental median/gross yield, and land €/m² benchmarks.
+    // All anchored to MAX(contract_date) and gated on n >= ETN_MIN_SAMPLE_COUNT.
+    const [trendSettled, rentalSettled, landSettled] = await Promise.allSettled(
+      [
+        withQueryTimeout(
+          pool.query<{ yr: number; cnt: number; med: string | null }>(
+            `WITH bounds AS (
+             SELECT max(contract_date) AS max_date
+             FROM cadastre.etn_sales
+             WHERE is_market = true
+               AND is_single_unit = true
+               AND is_non_related_party = true
+               AND price_eur_m2 IS NOT NULL
+               AND price_eur_m2 > 0
+           )
+           SELECT
+             EXTRACT(YEAR FROM contract_date)::int AS yr,
+             count(*)::int AS cnt,
+             percentile_cont(0.5) WITHIN GROUP (ORDER BY price_eur_m2)::numeric(10,0)::text AS med
+           FROM cadastre.etn_sales, bounds
+           WHERE is_market = true
+             AND is_single_unit = true
+             AND is_non_related_party = true
+             AND price_eur_m2 IS NOT NULL
+             AND price_eur_m2 > 0
+             AND contract_date >= (bounds.max_date - INTERVAL '60 months')
+             AND (
+               lower(trim(statistical_district)) = ANY($1::text[])
+               OR (cardinality($2::int[]) > 0 AND ko_id = ANY($2::int[]))
+             )
+           GROUP BY 1
+           HAVING count(*) >= $3
+           ORDER BY 1 ASC`,
+            [muniKeys, koIds, ETN_MIN_SAMPLE_COUNT]
+          )
+        ),
+        withQueryTimeout(
+          pool.query<{
+            cnt: number
+            med: string | null
+            max_date?: string | null
+          }>(
+            `WITH bounds AS (
+             SELECT max(contract_date) AS max_date
+             FROM cadastre.etn_rentals
+             WHERE rent_eur_m2_month IS NOT NULL
+               AND rent_eur_m2_month > 0
+           )
+           SELECT
+             count(*)::int AS cnt,
+             percentile_cont(0.5) WITHIN GROUP (ORDER BY rent_eur_m2_month)::numeric(10,2)::text AS med,
+             (SELECT max_date::text FROM bounds) AS max_date
+           FROM cadastre.etn_rentals, bounds
+           WHERE rent_eur_m2_month IS NOT NULL
+             AND rent_eur_m2_month > 0
+             AND contract_date >= (bounds.max_date - INTERVAL '24 months')
+             AND (
+               lower(trim(statistical_district)) = ANY($1::text[])
+               OR (cardinality($2::int[]) > 0 AND ko_id = ANY($2::int[]))
+             )`,
+            [muniKeys, koIds]
+          )
+        ),
+        withQueryTimeout(
+          pool.query<{
+            land_use_category: string
+            cnt: number
+            p25: string | null
+            med: string | null
+            p75: string | null
+            max_date?: string | null
+          }>(
+            `WITH bounds AS (
+             SELECT max(contract_date) AS max_date
+             FROM cadastre.etn_land_sales
+             WHERE is_market = true
+               AND price_eur_m2 IS NOT NULL
+               AND price_eur_m2 > 0
+           )
+           SELECT
+             land_use_category,
+             count(*)::int AS cnt,
+             percentile_cont(0.25) WITHIN GROUP (ORDER BY price_eur_m2)::numeric(10,1)::text AS p25,
+             percentile_cont(0.5) WITHIN GROUP (ORDER BY price_eur_m2)::numeric(10,1)::text AS med,
+             percentile_cont(0.75) WITHIN GROUP (ORDER BY price_eur_m2)::numeric(10,1)::text AS p75,
+             (SELECT max_date::text FROM bounds) AS max_date
+           FROM cadastre.etn_land_sales, bounds
+           WHERE is_market = true
+             AND price_eur_m2 IS NOT NULL
+             AND price_eur_m2 > 0
+             AND contract_date >= (bounds.max_date - INTERVAL '24 months')
+             AND (
+               lower(trim(statistical_district)) = ANY($1::text[])
+               OR (cardinality($2::int[]) > 0 AND ko_id = ANY($2::int[]))
+             )
+           GROUP BY land_use_category
+           HAVING count(*) >= $3
+           ORDER BY
+             CASE land_use_category
+               WHEN 'stavbno' THEN 1
+               WHEN 'kmetijsko' THEN 2
+               WHEN 'gozdno' THEN 3
+               ELSE 4
+             END`,
+            [muniKeys, koIds, ETN_MIN_SAMPLE_COUNT]
+          )
+        ),
+      ]
+    )
+
+    if (trendSettled.status === "fulfilled") {
+      stats.etnYearlyTrend = trendSettled.value.rows
+        .filter(
+          (r) =>
+            typeof r.yr === "number" &&
+            r.med !== null &&
+            r.cnt >= ETN_MIN_SAMPLE_COUNT
+        )
+        .map((r) => ({
+          year: r.yr,
+          sampleCount: r.cnt,
+          medianEurM2: Number(r.med),
+        }))
+    }
+
+    if (rentalSettled.status === "fulfilled") {
+      const rRow = rentalSettled.value.rows[0]
+      const rCnt = rRow?.cnt ?? 0
+      const rMed =
+        rCnt >= ETN_MIN_SAMPLE_COUNT &&
+        rRow?.med !== null &&
+        rRow?.med !== undefined
+          ? Number(rRow.med)
+          : null
+      stats.etnRentalSampleCount = rCnt
+      stats.etnRentalMedianEurM2Month = rMed
+      if (rRow?.max_date) {
+        stats.etnRentalWindowEnd = rRow.max_date
+        stats.etnRentalWindowStart = shiftIsoDateMonths(rRow.max_date, -24)
+      }
+      if (
+        rMed !== null &&
+        rMed > 0 &&
+        stats.etnMedianEurM2 !== null &&
+        stats.etnMedianEurM2 > 0
+      ) {
+        stats.etnGrossYieldPct = Number(
+          (((rMed * 12) / stats.etnMedianEurM2) * 100).toFixed(1)
+        )
+        stats.etnPaybackYears = Number(
+          (stats.etnMedianEurM2 / (rMed * 12)).toFixed(1)
+        )
+      }
+    }
+
+    if (landSettled.status === "fulfilled") {
+      const landRows = landSettled.value.rows
+      const firstMaxDate = landRows[0]?.max_date
+      if (firstMaxDate) {
+        stats.etnLandWindowEnd = firstMaxDate
+        stats.etnLandWindowStart = shiftIsoDateMonths(firstMaxDate, -24)
+      }
+      stats.etnLandBenchmarks = landRows
+        .filter((r) => r.med !== null && r.cnt >= ETN_MIN_SAMPLE_COUNT)
+        .map((r) => {
+          const category: LandUseCategory = [
+            "stavbno",
+            "kmetijsko",
+            "gozdno",
+          ].includes(r.land_use_category)
+            ? (r.land_use_category as LandUseCategory)
+            : "drugo"
+
+          return {
+            category,
+            labelSl: LAND_CATEGORY_LABELS_SL[category],
+            medianEurM2: Number(r.med),
+            p25EurM2: r.p25 !== null ? Number(r.p25) : null,
+            p75EurM2: r.p75 !== null ? Number(r.p75) : null,
+            sampleCount: r.cnt,
+          }
+        })
+    }
   } catch (err) {
     console.error("[obcine-stats] unexpected failure loading stats", {
       obcinaSifra: muni.obcinaSifra,
@@ -449,10 +791,10 @@ export async function loadMunicipalityCadastreStats(
 }
 
 export const UNVERIFIED_MUNICIPALITY_PREEMPTION_NOTICE_SL =
-  "Občinski odlok še ni individualno verificiran v našem registru. Za zavezujoč podatek preverite na spletni strani občine ali v PISRS (zakonski rok 30 dni po ZUreP-3C)."
+  "Preverba veljavnosti na občini ali v PISRS · zakonski rok odgovora: 30 dni (ZUreP-3C)."
 
 export const KRSKO_PENDING_VERIFICATION_NOTICE_SL =
-  "Preverite veljavni odlok na krsko.si ali v PISRS; zakonski rok občine po ZUreP-3C znaša 30 dni."
+  "Preverba veljavnosti na občini (krsko.si) ali v PISRS · zakonski rok odgovora: 30 dni (ZUreP-3C)."
 
 export function buildMunicipalityFaqItems(
   muni: Pick<
@@ -466,21 +808,22 @@ export function buildMunicipalityFaqItems(
     dbAvailable?: boolean
     etnNationalPricedCount?: number
     etnDatasetAsOf?: string | null
+    etnWindowStart?: string | null
+    etnWindowEnd?: string | null
   }
 ): MunicipalityFaqItem[] {
   const titlePrefix = muni.isMestna ? "mestno občino" : "občino"
   const etnDisplay = formatEtnDisplay(stats)
   const dbAvailable = stats.dbAvailable ?? true
-  const nationalCount = stats.etnNationalPricedCount ?? 0
+  const nationalCount = stats.etnNationalPricedCount ?? ETN_MIN_NATIONAL_ROWS
 
   const etnAnswer = !dbAvailable
     ? `Podatki tržne evidence (GURS ETN) za občino ${muni.obcinaName} se trenutno osvežujejo. Informativne cene preverite na ravni posamezne parcele ali v javnem vpogledu GURS.`
-    : nationalCount < ETN_MIN_NATIONAL_ROWS || stats.etnSampleCount === 0
-      ? `Za občino ${muni.obcinaName} velja: ${etnDisplay.primary}. ${etnDisplay.detail}`
-      : stats.etnSampleCount >= ETN_MIN_SAMPLE_COUNT &&
-          stats.etnMedianEurM2 !== null
-        ? `Po evidenci trga nepremičnin (GURS ETN) za katastrske občine v občini ${muni.obcinaName} znaša mediana ${etnDisplay.primary} (${etnDisplay.detail}). Podatek je informativni statistični kazalnik in ne nadomešča cenitve.`
-        : `Za občino ${muni.obcinaName} velja: ${ETN_INSUFFICIENT_DATA_LABEL}. ${etnDisplay.detail}`
+    : nationalCount >= ETN_MIN_NATIONAL_ROWS &&
+        stats.etnSampleCount >= ETN_MIN_SAMPLE_COUNT &&
+        stats.etnMedianEurM2 !== null
+      ? `Po evidenci trga nepremičnin (GURS ETN) za katastrske občine v občini ${muni.obcinaName} znaša mediana ${etnDisplay.primary} (${etnDisplay.detail}). Podatek je informativni statistični kazalnik in ne nadomešča cenitve.`
+      : `Za občino ${muni.obcinaName} velja: ${ETN_INSUFFICIENT_DATA_LABEL}. ${etnDisplay.detail}`
 
   const preemptionAnswer =
     muni.reviewedBy === "pending_verification"

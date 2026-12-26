@@ -5,7 +5,10 @@ import { setRequestLocale } from "next-intl/server"
 
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
-import { Link } from "@/lib/navigation"
+import {
+  ObcineDirectoryClient,
+  type ObcineDirectoryItem,
+} from "@/components/obcine/ObcineDirectoryClient"
 
 export const revalidate = 3600
 
@@ -13,7 +16,7 @@ export const metadata: Metadata = {
   title:
     "Vseh 212 slovenskih občin — OPN, predkupna pravica in cene ETN | geopodatki.si",
   description:
-    "Neodvisni agregator nespremenjenih javnih prostorskih registrov (GURS, eProstor/OPN, DRSV, ARSO, MKGP, ZGS, ZKGJI) za vseh 212 občin v Sloveniji.",
+    "Pregled prostorskih načrtov (OPN), občinske predkupne pravice in preverjenih tržnih cen nepremičnin (GURS ETN) za vseh 212 občin v Sloveniji.",
   alternates: {
     canonical: "https://geopodatki.si/obcine",
   },
@@ -27,61 +30,37 @@ export default async function ObcineIndexPage({
   const { locale } = await params
   setRequestLocale(locale)
 
-  const mestne = SLOVENIAN_MUNICIPALITIES_212.filter((m) => m.isMestna)
-  const ostale = SLOVENIAN_MUNICIPALITIES_212.filter((m) => !m.isMestna)
+  const items: ObcineDirectoryItem[] = SLOVENIAN_MUNICIPALITIES_212.map(
+    (m) => ({
+      obcinaSifra: m.obcinaSifra,
+      obcinaName: m.obcinaName,
+      slug: m.slug,
+      isMestna: m.isMestna,
+      uradniListRef: m.uradniListRef,
+      responseDays: m.responseDays,
+    })
+  )
 
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">
       <MarcomHeader />
-      <main className="mx-auto w-full max-w-[1440px] space-y-8 px-4 py-8 sm:px-6 lg:px-8">
-        <div className="space-y-2">
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+      <main className="mx-auto w-full max-w-[1440px] space-y-8 px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
+        <header className="space-y-4">
+          <p className="text-xs font-bold tracking-widest text-[var(--gp-accent)] uppercase">
+            Imenik prostorskih in tržnih podatkov · Slovenija
+          </p>
+          <h1 className="text-3xl font-extrabold tracking-tight text-[var(--gp-ink)] sm:text-4xl">
             Slovenske občine ({String(SLOVENIAN_MUNICIPALITIES_212.length)})
           </h1>
-          <p className="max-w-2xl text-sm text-[var(--gp-ink-muted)]">
-            Preglejte občinske odloke o zakoniti predkupni pravici (ZUreP-3),
-            enote urejanja prostora (OPN/EUP) in tržne mediane za vsako
-            slovensko občino.
+          <p className="max-w-3xl text-base leading-relaxed text-[var(--gp-ink-muted)]">
+            Na enem mestu preverite prostorske pogoje iz občinskih načrtov
+            (OPN), veljavnost zakonite občinske predkupne pravice ter preverjene
+            tržne cene nepremičnin iz uradne evidence GURS ETN za vsako občino v
+            Sloveniji.
           </p>
-        </div>
+        </header>
 
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold">
-            12 mestnih občin (globinski OPN in odloki)
-          </h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {mestne.map((m) => (
-              <Link
-                key={m.obcinaSifra}
-                href={`/obcine/${m.slug}`}
-                className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-4 transition hover:border-[var(--gp-accent)]"
-              >
-                <p className="font-semibold">Mestna občina {m.obcinaName}</p>
-                <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                  {m.uradniListRef ?? "Odlok ZUreP-3"} · rok{" "}
-                  {String(m.responseDays)} dni
-                </p>
-              </Link>
-            ))}
-          </div>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold">
-            Ostale občine ({String(ostale.length)})
-          </h2>
-          <div className="grid gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-            {ostale.map((m) => (
-              <Link
-                key={m.obcinaSifra}
-                href={`/obcine/${m.slug}`}
-                className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-2 text-xs font-medium transition hover:border-[var(--gp-accent)]"
-              >
-                {m.obcinaName}
-              </Link>
-            ))}
-          </div>
-        </section>
+        <ObcineDirectoryClient municipalities={items} />
       </main>
       <MarcomFooter />
     </div>

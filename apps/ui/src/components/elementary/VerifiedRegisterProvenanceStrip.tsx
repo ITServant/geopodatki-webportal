@@ -1,5 +1,5 @@
 export const VERIFIED_REGISTER_PROVENANCE_COPY_SL =
-  "Neposredno iz 8+ uradnih registrov (GURS, MNVP, DRSV, GeoZS, eVRD, PISRS) — preverjeni citati in datumi stanja brez AI ugibanja."
+  "Neposredno iz 8+ uradnih registrov (GURS — Splošni pogoji / ZMVN-1, MNVP, DRSV, GeoZS, eVRD, PISRS) — preverjeni citati in datumi stanja brez AI ugibanja. GURS ETN = dejanski potrjeni tržni posli (TRZNOST_POSLA = 1; novejši posli 'V preverjanju' = 5 so izločeni); GURS EV = modelna posplošena vrednost po ZMVN-1."
 
 export function buildVerifiedRegisterMetaLabel(opts?: {
   etnAsOf?: string | null

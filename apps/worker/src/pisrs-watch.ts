@@ -2,7 +2,8 @@ import { createHash } from "node:crypto"
 
 import type { SqlExecutor } from "@itservant/core/worker"
 
-const DEFAULT_PISRS_API_URL = "https://pisrs.si/api/predpis/ZAKO8244"
+const DEFAULT_PISRS_API_URL =
+  "https://pisrs.si/extapi/predpis/register-predpisov/seznam"
 
 export interface PisrsWatchResult {
   rulesSha256: string
@@ -57,38 +58,49 @@ export async function runPisrsWatchdog(input: {
     .update(JSON.stringify(regimeRows), "utf8")
     .digest("hex")
 
+  const apiToken = process.env.PISRS_API_TOKEN?.trim() || ""
+
   let remoteVersionTag = "unknown"
   let remoteTitle = "Gradbeni zakon (GZ-1)"
   let fetchError: string | null = null
+  let skippedNoToken = false
 
-  try {
-    const res = await fetchImpl(apiUrl, {
-      headers: {
+  if (!apiToken && !input.fetchFn) {
+    skippedNoToken = true
+  } else {
+    try {
+      const headers: Record<string, string> = {
         accept: "application/json",
         "user-agent": "geopodatki.si/1.0 (+https://geopodatki.si)",
-      },
-      signal: AbortSignal.timeout(10_000),
-    })
-    if (!res.ok) {
-      fetchError = `PISRS HTTP ${String(res.status)}`
-    } else {
-      const payload = (await res.json()) as {
-        id?: string
-        naziv?: string
-        datumSpremembe?: string
-        datumZadnjeSpremembe?: string
-        veljavnost?: string
-        status?: string
       }
-      remoteTitle = payload.naziv?.trim() || remoteTitle
-      const remoteUpdatedAt =
-        payload.datumZadnjeSpremembe?.trim() ||
-        payload.datumSpremembe?.trim() ||
-        ""
-      remoteVersionTag = `${payload.id ?? "ZAKO8244"}:${remoteUpdatedAt || "none"}:${payload.veljavnost ?? payload.status ?? "active"}`
+      if (apiToken) {
+        headers.authorization = `Bearer ${apiToken}`
+      }
+      const res = await fetchImpl(apiUrl, {
+        headers,
+        signal: AbortSignal.timeout(10_000),
+      })
+      if (!res.ok) {
+        fetchError = `PISRS HTTP ${String(res.status)}`
+      } else {
+        const payload = (await res.json()) as {
+          id?: string
+          naziv?: string
+          datumSpremembe?: string
+          datumZadnjeSpremembe?: string
+          veljavnost?: string
+          status?: string
+        }
+        remoteTitle = payload.naziv?.trim() || remoteTitle
+        const remoteUpdatedAt =
+          payload.datumZadnjeSpremembe?.trim() ||
+          payload.datumSpremembe?.trim() ||
+          ""
+        remoteVersionTag = `${payload.id ?? "ZAKO8244"}:${remoteUpdatedAt || "none"}:${payload.veljavnost ?? payload.status ?? "active"}`
+      }
+    } catch (err) {
+      fetchError = err instanceof Error ? err.message : String(err)
     }
-  } catch (err) {
-    fetchError = err instanceof Error ? err.message : String(err)
   }
 
   const prevLogs = await input.geoSql<VerificationLogRow>(
@@ -103,12 +115,16 @@ export async function runPisrsWatchdog(input: {
   let diffDetected = false
   let diffSummary: string
 
-  if (fetchError) {
+  if (skippedNoToken) {
+    diffSummary =
+      "PISRS extapi preskočen: PISRS_API_TOKEN še ni nastavljen (zahtevek pri SVZ: https://pisrs.si/swagger)"
+  } else if (fetchError) {
     diffSummary = `PISRS check failed: ${fetchError}`
   } else if (
     prevSummary &&
     !prevSummary.includes(remoteVersionTag) &&
-    !prevSummary.startsWith("PISRS check failed")
+    !prevSummary.startsWith("PISRS check failed") &&
+    !prevSummary.startsWith("PISRS extapi preskočen")
   ) {
     diffDetected = true
     diffSummary = `SPREMEMBA ZAKONODAJE: ${remoteTitle} (${remoteVersionTag})`

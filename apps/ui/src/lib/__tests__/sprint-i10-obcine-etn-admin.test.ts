@@ -26,7 +26,7 @@ describe("Sprint I10 — formatEtnDisplay 4-state seed-safe guard", () => {
     expect(res.primary).not.toContain("3.820")
   })
 
-  it("state 2 (seed guard): hides 10-row dev seed and never prints (n = 0 transakcij)", () => {
+  it("state 2 (low sample / seed guard): suppresses median and shows plain low-sample guidance", () => {
     expect(ETN_MIN_NATIONAL_ROWS).toBe(500)
 
     const seedRes = formatEtnDisplay({
@@ -35,9 +35,10 @@ describe("Sprint I10 — formatEtnDisplay 4-state seed-safe guard", () => {
       etnSampleCount: 10,
       etnNationalPricedCount: 10,
     })
-    expect(seedRes.primary).toBe("Podatki ETN v pripravi")
+    expect(seedRes.primary).toBe(ETN_INSUFFICIENT_DATA_LABEL)
     expect(seedRes.primary).not.toContain("3.820 €/m²")
     expect(seedRes.detail).not.toContain("n = 0 transakcij")
+    expect(seedRes.detail).not.toContain("v pripravi")
 
     const zeroSliceRes = formatEtnDisplay({
       dbAvailable: true,
@@ -45,8 +46,9 @@ describe("Sprint I10 — formatEtnDisplay 4-state seed-safe guard", () => {
       etnSampleCount: 0,
       etnNationalPricedCount: 1200,
     })
-    expect(zeroSliceRes.primary).toBe("Podatki ETN v pripravi")
+    expect(zeroSliceRes.primary).toBe(ETN_INSUFFICIENT_DATA_LABEL)
     expect(zeroSliceRes.detail).not.toContain("n = 0 transakcij")
+    expect(zeroSliceRes.detail).not.toContain("v pripravi")
 
     const faq = buildMunicipalityFaqItems(
       {
@@ -63,7 +65,7 @@ describe("Sprint I10 — formatEtnDisplay 4-state seed-safe guard", () => {
         etnNationalPricedCount: 10,
       }
     )
-    expect(faq[1]?.answer).toContain("Podatki ETN v pripravi")
+    expect(faq[1]?.answer).toContain(ETN_INSUFFICIENT_DATA_LABEL)
     expect(faq[1]?.answer).not.toContain("3.820 €/m²")
   })
 
@@ -75,20 +77,22 @@ describe("Sprint I10 — formatEtnDisplay 4-state seed-safe guard", () => {
       etnNationalPricedCount: 500,
     })
     expect(res.primary).toBe(ETN_INSUFFICIENT_DATA_LABEL)
-    expect(res.detail).toContain("manj kot 5 primerljivih poslih")
+    expect(res.detail).toContain("vsaj 5 primerljivih tržnih poslov")
   })
 
-  it("state 4 (unlock): renders formatted median once national >= 500 and local n >= 5", () => {
+  it("state 4 (unlock): renders formatted median with verified period once national >= 500 and local n >= 5", () => {
     const res = formatEtnDisplay({
       dbAvailable: true,
       etnMedianEurM2: 3820,
       etnSampleCount: 10,
       etnNationalPricedCount: 500,
       etnDatasetAsOf: "2026-12-20",
+      etnWindowStart: "2023-02-26",
+      etnWindowEnd: "2025-02-26",
     })
     expect(res.primary).toBe("3.820 €/m²")
     expect(res.detail).toBe(
-      "n = 10 primerljivih poslov (zadnjih 24 mesecev · tržni posli · GURS ETN, stanje 2026-12-20)"
+      "n = 10 primerljivih poslov (zadnjih 24 mesecev preverjenih poslov: feb. 2023–feb. 2025 · GURS ETN)"
     )
   })
 })

@@ -4,7 +4,7 @@ import type { SqlExecutor } from "@itservant/core/worker"
 import { enqueueEmailJob } from "@itservant/mod-ops/email"
 
 const BRAND_ID = "geopodatki"
-const DEFAULT_PISRS_API_BASE = "https://pisrs.si/api"
+const DEFAULT_PISRS_API_BASE = "https://pisrs.si/extapi"
 const DEFAULT_STALE_DAYS = 90
 
 export interface WatchdogLogger {

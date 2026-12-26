@@ -390,7 +390,7 @@ export async function GET(
         : null
     const etnWave = parcelReport.waveB?.etnMarketMedian
     const etnDisclaimer =
-      "Informativni podatek iz Evidence trga nepremičnin (GURS ETN, CC BY 4.0); ne predstavlja uradne cenitve po ZUPPS."
+      "Informativni podatek iz Evidence trga nepremičnin (GURS ETN — potrjeni tržni posli, TRZNOST_POSLA = 1; Splošni pogoji uporabe geodetskih podatkov). GURS najnovejše posle (2025/2026) najprej označi kot 'V preverjanju' (TRZNOST_POSLA = 5). Ne predstavlja uradne cenitve po ZUPPS."
     const etnSales = etnWave
       ? {
           pipeline: "sales" as const,
