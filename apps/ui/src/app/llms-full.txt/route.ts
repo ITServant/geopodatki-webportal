@@ -47,7 +47,7 @@ const LLMS_FULL_TXT = [
   "- Poročilo o nepremičnini (PARCELA, HIŠA, STANOVANJE): 14,90 € / predmet",
   "- Celoten paket (Poročilo + DXF + GPKG): 19,90 € / parcelo (za STANOVANJE velja Poročilo 14,90 €)",
   "- Globinski OPN (12 mestnih občin): 39,90 €",
-  "- Podjetja: Pro (49 € / mes), Pro+ (99 € / mes), Studio (189 € / mes), letni zakup -20 %.",
+  "- Podjetja: Pro (49 € / mes), Pro+ (99 € / mes), Studio (199 € / mes), letni zakup -20 %.",
   "- Podrobnosti: [Cenik](https://geopodatki.si/cenik) · [Vodniki](https://geopodatki.si/vodnik) · [Slovar](https://geopodatki.si/slovar)",
 ].join("\n")
 

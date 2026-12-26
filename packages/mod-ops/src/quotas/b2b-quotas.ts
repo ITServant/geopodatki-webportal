@@ -1,5 +1,13 @@
 import type { OpsSqlExecutor } from "../commands/command-bus.js"
-import { ENTITLEMENT_MATRIX, type EntitlementTier } from "../pricing/catalog.js"
+import {
+  DXF_OVERAGE_UNIT_EUR,
+  type EntitlementTier,
+} from "../pricing/catalog.js"
+import {
+  getFeatureLimit,
+  isFeatureEnabled,
+  resolveTierFromSku,
+} from "../pricing/feature-entitlements.js"
 
 export type B2bQuotaSku =
   | "b2b_pro_monthly"
@@ -40,16 +48,16 @@ const TIER_BY_SKU: Record<B2bQuotaSku, "pro" | "pro_plus" | "studio"> = {
 export function quotaLimitsForTier(
   tier: "pro" | "pro_plus" | "studio"
 ): B2bQuotaLimits {
-  const m = ENTITLEMENT_MATRIX[tier]
+  const monthlyDxfIncluded = getFeatureLimit("dxf_gpkg_export", tier)
 
   return {
-    monthlyReports: m.monthlyReports,
-    monthlyDxfIncluded: m.monthlyDxfIncluded,
-    dxfOverageUnitEur: m.dxfOverageEur ?? 0,
-    deepOpnIncluded: m.deepOpnIncluded,
-    dailyDxfHardBlock: m.dxfFairUsePerDay,
-    monthlyApiRequests: m.apiReqPerMonth,
-    seats: m.seats,
+    monthlyReports: getFeatureLimit("pdf_v4_audited", tier),
+    monthlyDxfIncluded,
+    dxfOverageUnitEur: DXF_OVERAGE_UNIT_EUR,
+    deepOpnIncluded: isFeatureEnabled("deep_opn_articles", tier),
+    dailyDxfHardBlock: monthlyDxfIncluded,
+    monthlyApiRequests: getFeatureLimit("api_req_per_month", tier),
+    seats: getFeatureLimit("seats", tier),
     rolloverAllowed: false,
   }
 }
@@ -63,8 +71,10 @@ export const B2B_QUOTA_TIERS: Record<B2bQuotaSku, B2bQuotaLimits> =
   ) as Record<B2bQuotaSku, B2bQuotaLimits>
 
 export function entitlementTierForSku(sku: string): EntitlementTier {
-  if (sku.startsWith("b2b_studio")) return "studio"
-  if (sku.startsWith("b2b_pro_plus")) return "pro_plus"
+  const tier = resolveTierFromSku(sku)
+  if (["studio", "pro_plus", "pro"].includes(tier)) {
+    return tier as EntitlementTier
+  }
 
   return "pro"
 }

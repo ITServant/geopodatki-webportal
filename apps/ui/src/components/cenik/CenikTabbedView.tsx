@@ -504,6 +504,41 @@ export function CenikTabbedView({
               </div>
             ) : null}
 
+            <section className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
+              <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-mono text-xs font-semibold tracking-wide text-[var(--gp-accent)] uppercase">
+                      Letna licenca · Javni sektor
+                    </p>
+                    <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gp-ink)]">
+                      &lt; 10.000 € / leto
+                    </span>
+                  </div>
+                  <h2 className="text-lg font-bold text-[var(--gp-ink)]">
+                    Občina / Organizacija
+                  </h2>
+                  <p className="text-sm text-[var(--gp-ink-muted)]">
+                    Letna licenca za občine, javne agencije in večje ekipe z
+                    možnostjo plačila prek naročilnice ali e-Računa (UJP) v
+                    okviru evidenčnega naročila (ZJN-3). Končni znesek brez DDV,
+                    dokler nismo zavezanci za DDV.
+                  </p>
+                  <p className="text-xs text-[var(--gp-ink-muted)]">
+                    V pripravi (J-Alpha — še ni na voljo): pregled registrskih
+                    ovire KN 155/156/124 ter podatkov množičnega vrednotenja EV
+                    361 / EMV 128 (referenčni datum 1. 1. 2025).
+                  </p>
+                </div>
+                <Link
+                  href="/kontakt"
+                  className="inline-flex shrink-0 justify-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-5 py-2 text-sm font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+                >
+                  Povpraševanje po ponudbi
+                </Link>
+              </div>
+            </section>
+
             <section className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-5 text-sm text-[var(--gp-ink-muted)] sm:flex-row sm:items-center">
               <div className="space-y-1">
                 <p className="font-semibold text-[var(--gp-ink)]">

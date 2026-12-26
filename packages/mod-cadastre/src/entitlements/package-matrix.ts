@@ -95,6 +95,11 @@ export interface SkuMatrixEntry {
   requiresCityMunicipality?: boolean
 }
 
+/**
+ * @deprecated Canonical gates and limits live in `ops.feature_entitlement`
+ * (`@itservant/mod-ops` `FEATURE_ENTITLEMENT_SEED`). Prices live in
+ * `pricing.price_version`. Kept for 1-release backward compatibility.
+ */
 export const SKU_ARCHETYPE_MATRIX: Record<CanonicalSku, SkuMatrixEntry> = {
   summary_free: {
     sku: "summary_free",
@@ -310,8 +315,8 @@ export const SKU_ARCHETYPE_MATRIX: Record<CanonicalSku, SkuMatrixEntry> = {
     sku: "b2b_studio_monthly",
     segment: "business",
     nameSl: "Studio",
-    amountEur: 189,
-    annualMonthlyEur: 151.2,
+    amountEur: 199,
+    annualMonthlyEur: 159.2,
     billingPeriod: "monthly",
     monthlyCredits: 70,
     priceLookupSku: "b2b_studio_monthly",
@@ -369,8 +374,8 @@ export const SKU_ARCHETYPE_MATRIX: Record<CanonicalSku, SkuMatrixEntry> = {
     sku: "b2b_studio_annual",
     segment: "business",
     nameSl: "Studio (letna naročnina, -20 %)",
-    amountEur: 1814.4,
-    annualMonthlyEur: 151.2,
+    amountEur: 1910.4,
+    annualMonthlyEur: 159.2,
     billingPeriod: "annual",
     monthlyCredits: 70,
     priceLookupSku: "b2b_studio_annual",

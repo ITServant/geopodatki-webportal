@@ -127,7 +127,7 @@ export async function loadOfferByToken(
             sku: "b2b_studio_monthly",
             nameSl: "Studio (mesečno)",
             quantity: 1,
-            unitAmountEur: 189,
+            unitAmountEur: 199,
             customNote: "Vključena predloga za poročilo in .docx izvoz",
           },
         ],
