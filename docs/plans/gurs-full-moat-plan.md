@@ -1,5 +1,7 @@
 # Geopodatki — Full GURS Data Moat Plan (Tiers 1–3 + Public-Sector Readiness)
 
+> **Executive Summary, ROI Matrix & Live Sprint Tracker:** [gurs-moat-executive-tracker.md](./gurs-moat-executive-tracker.md) _(single source of truth for architect review & sprint progress)_
+
 > **Status:** Draft for Architect Review (READ-ONLY audit complete; zero code, schema, `.env`, or production DB changes made)
 > **Audit Date:** 2026-12-26
 > **Target Environment:** `coolify-db` (`192.168.200.238`) · `geopodatki-geo-db` (`geopodatki_geo`, PostGIS) · `geopodatki-worker` · `apps/ui` · `apps/control-plane`
