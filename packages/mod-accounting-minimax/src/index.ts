@@ -20,10 +20,12 @@ export {
 } from "./client/minimax-auth.js"
 export {
   acquireMinimaxTokenSingleFlight,
+  assertNonVatInvoicePayload,
   assertZdavprEorGate,
   buildMinimaxOrderCallPlan,
   evaluateMinimaxRouting,
   evaluateMinimaxTier,
+  formatMinimaxInvoiceNotes,
   GENERIC_B2C_CUSTOMER_CODE,
   MINIMAX_ADVISORY_LOCK_KEY,
   MINIMAX_MONTHLY_CALL_CAP,
@@ -36,6 +38,7 @@ export {
   type MinimaxCreditNoteResult,
   type MinimaxDraftInvoiceResult,
   type MinimaxIssuePdfResult,
+  type MinimaxLookupInvoiceResult,
   type MinimaxOrderCallPlan,
   type MinimaxRoutingDecision,
   type MinimaxSyncResult,

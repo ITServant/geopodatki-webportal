@@ -40,6 +40,8 @@ export type ErpRoutingTier = "tier_a_direct" | "tier_b_aggregate_posting"
 export interface ErpBuyerSnapshot {
   legalName?: string | null
   taxNumber?: string | null
+  /** Whether the BUYER is a VAT payer (defaults to inferred if omitted). Does NOT affect seller ECO-VIVO d.o.o. non-VAT invoice lines. */
+  subjectToVat?: boolean | null
   address?: string | null
   postalCode?: string | null
   city?: string | null
@@ -108,6 +110,10 @@ export interface AccountingErpAdapter {
   issueCreditNote: (
     input: CanonicalCreditNoteRequest
   ) => Promise<ErpIssuedDocument>
+  /** Looks up an already-created document by externalRef to prevent double-issuance on retries/webhooks. */
+  lookupByExternalRef?: (
+    externalRef: string
+  ) => Promise<ErpIssuedDocument | null>
   /** Returns the PDF captured at issuance (live `issueAndGeneratepdf` / seeded store). */
   getInvoicePdf: (
     externalDocumentId: string
@@ -290,10 +296,17 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
       })
 
       // Keep resolveCustomer active for test orgs (Locked Product Decision 3)
+      const buyerSubjectToVat: "D" | "N" | undefined =
+        input.buyer?.subjectToVat === false
+          ? "N"
+          : input.buyer?.subjectToVat === true
+            ? "D"
+            : undefined
       const customer =
         taxNumber && input.buyer
           ? await this.client.resolveCustomer({
               taxNumber,
+              subjectToVat: buyerSubjectToVat,
               customerName: buyerName,
               address: input.buyer.address?.trim() || null,
               postalCode: input.buyer.postalCode?.trim() || null,
@@ -308,6 +321,7 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
       const draft = await this.client.addDraftIssuedInvoice({
         payload,
         customerId: customer.customerId,
+        externalRef: input.externalRef,
       })
 
       const plan = buildMinimaxOrderCallPlan(payload, {
@@ -352,10 +366,17 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
 
     // B2B tax-number customers are resolved/created inside the ERP; B2C uses the
     // generic non-VAT code — never the hardcoded name for B2B buyers.
+    const buyerSubjectToVat: "D" | "N" | undefined =
+      input.buyer?.subjectToVat === false
+        ? "N"
+        : input.buyer?.subjectToVat === true
+          ? "D"
+          : undefined
     const customer =
       taxNumber && input.buyer
         ? await this.client.resolveCustomer({
             taxNumber,
+            subjectToVat: buyerSubjectToVat,
             customerName: buyerName,
             address: input.buyer.address?.trim() || null,
             postalCode: input.buyer.postalCode?.trim() || null,
@@ -372,6 +393,7 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
       paymentMethod: input.paymentMethod,
       isTestMode: false,
       customerId: customer.customerId,
+      externalRef: input.externalRef,
     })
 
     const plan = buildMinimaxOrderCallPlan(
@@ -475,6 +497,38 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
       eor: null,
       pdfBase64: null,
       issuedAt: issuedAtDate.toISOString(),
+    }
+  }
+
+  async lookupByExternalRef(
+    externalRef: string
+  ): Promise<ErpIssuedDocument | null> {
+    if (this.sandboxMode || !externalRef.trim()) {
+      return null
+    }
+    const found = await this.client.findIssuedInvoiceByExternalRef(externalRef)
+    if (!found) {
+      return null
+    }
+    const externalDocumentId = String(found.invoiceId)
+    if (found.pdfBase64) {
+      this.pdfStore.set(externalDocumentId, base64ToBytes(found.pdfBase64))
+    }
+    const mode: ErpMode = this.config.draftOnly ? "draft" : "live"
+
+    const issuedAtDate = new Date()
+
+    return {
+      providerId: this.providerId,
+      mode,
+      externalDocumentId,
+      documentNumber: found.invoiceNumber,
+      zoi: found.zoi,
+      eor: found.eor,
+      pdfBase64: found.pdfBase64,
+      issuedAt: issuedAtDate.toISOString(),
+      minimaxOrgId: this.config.orgId || null,
+      documentStage: mode === "draft" ? "draft" : "issued",
     }
   }
 
