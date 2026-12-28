@@ -3,10 +3,7 @@ import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
-import {
-  StatusBadge,
-  TierPill,
-} from "@/components/elementary/GeoSpecPrimitives"
+import { TierPill } from "@/components/elementary/GeoSpecPrimitives"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { Link } from "@/lib/navigation"
@@ -227,10 +224,14 @@ export default async function KakoDelujePage({
                     GURS KN (parcele, meje, stavbe, KN 155/156/124)
                   </td>
                   <td className="py-2.5 pr-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge variant="active">Aktivno</StatusBadge>
-                      <span>mesečno (30 dni)</span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[var(--gp-ink)]">
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--gp-positive-accent-border)]"
+                      />
+                      Aktivno
+                    </span>
+                    <span className="ml-2">mesečno (30 dni)</span>
                   </td>
                   <td className="py-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -246,10 +247,14 @@ export default async function KakoDelujePage({
                     GURS EV 361 in EMV 128 (zemljišče in stavbe ločeno)
                   </td>
                   <td className="py-2.5 pr-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge variant="active">Aktivno</StatusBadge>
-                      <span>ref. datum 1. 1. 2025</span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[var(--gp-ink)]">
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--gp-positive-accent-border)]"
+                      />
+                      Aktivno
+                    </span>
+                    <span className="ml-2">ref. datum 1. 1. 2025</span>
                   </td>
                   <td className="py-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -263,17 +268,22 @@ export default async function KakoDelujePage({
                     GURS ETN (realizirani prodajni in najemni posli)
                   </td>
                   <td className="py-2.5 pr-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge variant="active">Aktivno</StatusBadge>
-                      <span>četrtletno (90 dni)</span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[var(--gp-ink)]">
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--gp-positive-accent-border)]"
+                      />
+                      Aktivno
+                    </span>
+                    <span className="ml-2">četrtletno (90 dni)</span>
                   </td>
                   <td className="py-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span>Poročilo</span>
                       <TierPill>14,90 €</TierPill>
-                      <span>· najemni donos</span>
+                      <span>· Najemni donos</span>
                       <TierPill>19,90 €</TierPill>
+                      <span>(STANOVANJE)</span>
                     </div>
                   </td>
                 </tr>
@@ -282,10 +292,14 @@ export default async function KakoDelujePage({
                     DRSV, GeoZS, ARSO narava/potresi, ZVKDS eVRD
                   </td>
                   <td className="py-2.5 pr-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge variant="active">Aktivno</StatusBadge>
-                      <span>mesečno do četrtletno</span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[var(--gp-ink)]">
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--gp-positive-accent-border)]"
+                      />
+                      Aktivno
+                    </span>
+                    <span className="ml-2">mesečno do četrtletno</span>
                   </td>
                   <td className="py-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -301,10 +315,14 @@ export default async function KakoDelujePage({
                     ZKGJI, ZCes-2, PVGIS v5.3, predkupne pravice (212 občin)
                   </td>
                   <td className="py-2.5 pr-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge variant="active">Aktivno</StatusBadge>
-                      <span>mesečno (30 dni)</span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[var(--gp-ink)]">
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--gp-positive-accent-border)]"
+                      />
+                      Aktivno
+                    </span>
+                    <span className="ml-2">mesečno (30 dni)</span>
                   </td>
                   <td className="py-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -318,10 +336,9 @@ export default async function KakoDelujePage({
                     MOPE EIz (energetske izkaznice)
                   </td>
                   <td className="py-2.5 pr-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge variant="active">Aktivno</StatusBadge>
-                      <span>kadar je vnos v zbirki</span>
-                    </div>
+                    <span className="font-medium text-[var(--gp-status-warn)]">
+                      V pripravi / ob uvozu
+                    </span>
                   </td>
                   <td className="py-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -335,10 +352,10 @@ export default async function KakoDelujePage({
                     CAD izvozi (AutoCAD R2018 DXF + GPKG, 100 m kontekst)
                   </td>
                   <td className="py-2.5 pr-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge variant="on-demand">Na zahtevo</StatusBadge>
-                      <span>EPSG:3794</span>
-                    </div>
+                    <span className="font-medium text-[var(--gp-ink)]">
+                      Na zahtevo
+                    </span>
+                    <span className="ml-2">EPSG:3794</span>
                   </td>
                   <td className="py-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -354,10 +371,14 @@ export default async function KakoDelujePage({
                     Globinski OPN (EUP in dobesedni členi, 12 mestnih občin)
                   </td>
                   <td className="py-2.5 pr-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge variant="active">Aktivno</StatusBadge>
-                      <span>četrtletno (90 dni)</span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[var(--gp-ink)]">
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--gp-positive-accent-border)]"
+                      />
+                      Aktivno
+                    </span>
+                    <span className="ml-2">četrtletno (90 dni)</span>
                   </td>
                   <td className="py-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
