@@ -79,6 +79,26 @@ const GUIDES_LIST = [
     description:
       "Razlika med kulturnim spomenikom in vplivnim območjem (EŠD), obvezni mnenjedajalci ZVKD ter zakonita predkupna pravica po ZVKD-1, ZUreP-3, ZKZ in ZG.",
   },
+  {
+    slug: "primer-nakup-hise-parcele-poplave-vvo-ev361-eiz",
+    title:
+      "Primer uporabe: nakup hiše ali parcele (poplave, VVO, EV 361 in EIz)",
+    description:
+      "Praktični vodnik, kako kupec pred podpisom are na enem mestu preveri poplavno nevarnost, VVO, ločeni vrednosti EV 361 za zemljišče in stavbo ter energetsko izkaznico MOPE EIz.",
+  },
+  {
+    slug: "primer-predpreverjanje-legalizacije-gz1-gz1b-gz1c",
+    title:
+      "Primer uporabe: predpreverjanje legalizacije po GZ-1, GZ-1B in GZ-1C",
+    description:
+      "Kako lastnik starejše stavbe ali prizidka pred naročilom geodeta preveri evidentiranost v GURS KN, varstvene režime in verjetne mnenjedajalce.",
+  },
+  {
+    slug: "primer-arhitekt-geodet-agencija-dxf-gpkg-pro-plus",
+    title: "Primer uporabe: arhitekt, geodet ali agencija (DXF, GPKG in Pro+)",
+    description:
+      "Kako projektantski biro ali nepremičninska agencija uporabi DXF/GPKG v EPSG:3794, globinski OPN in belo oznako (Pro+ / Studio) za hitrejšo pripravo ponudb.",
+  },
 ] as const
 
 const GUIDES = new Map(GUIDES_LIST.map((g) => [g.slug, g]))

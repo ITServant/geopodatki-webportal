@@ -16,7 +16,7 @@ const LLMS_TXT = [
   "- [Povzetek parcele](https://geopodatki.si/povzetek/{ko}/{st}) — free parcel summary (`{ko}` = cadastral municipality ID, `{st}` = parcel number, use `-` for `/`).",
   "- [Občine (212)](https://geopodatki.si/obcine/) — municipal land & OPN profiles.",
   "- [Vodniki](https://geopodatki.si/vodnik/) — guides on building legalization, OPN, zoning, and property due diligence.",
-  "- [Cenik](https://geopodatki.si/cenik) — final prices: Free summary (€0), CAD DXF+GPKG (€9.90), Report (€14.90), Apartment Investor Report (€19.90, `STANOVANJE` only: gross rental yield, payback, €/m² percentile, IQR/median, 3 ETN comparables), Bundle Report+DXF+GPKG (€19.90), Deep OPN (€39.90), Project packs 5× €79 / 10× €139 (€19.90 equivalent without municipal OPN).",
+  "- [Cenik](https://geopodatki.si/cenik) — final prices: Free summary (€0), CAD DXF+GPKG (€9.90), Report (€14.90), Apartment Investor Report `pdf_report_investor` (€19.90, `STANOVANJE` only: gross rental yield, payback, €/m² percentile, IQR/median, 3 ETN comparables), Bundle Report+DXF+GPKG (€19.90), Deep OPN (€39.90), Project packs 5× €79 / 10× €139 (€19.90 equivalent without municipal OPN).",
   "- [Ponudba po meri](https://geopodatki.si/ponudba-po-meri) — annual custom licenses for teams/companies (>5 seats, higher report/API limits, custom exports) and public sector (ZJN-3 < €10,000/yr, UJP B2G e-Račun), from €3,600/yr (non-VAT).",
   "- [Slovar](https://geopodatki.si/slovar) — glossary of Slovenian spatial and cadastral terms.",
   "",
