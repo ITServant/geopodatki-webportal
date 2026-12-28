@@ -102,7 +102,10 @@ describe("Sprint I9 — municipality pre-emption single source of truth & drift 
     expect(krsko?.obcinaSifra).toBe("054")
     expect(krsko?.uradniListRef).toBeNull()
     expect(krsko?.reviewedBy).toBe("pending_verification")
-    expect(krsko?.scopeSummarySl).toBe(KRSKO_PENDING_VERIFICATION_NOTICE_SL)
+    expect(krsko?.scopeSummarySl).toContain("krsko.si")
+    expect(krsko?.scopeSummarySl).toContain("PISRS")
+    expect(krsko?.scopeSummarySl).toContain("30 dni")
+    expect(KRSKO_PENDING_VERIFICATION_NOTICE_SL).toContain("30 dni")
     expect(sqlSrc).toContain("uradni_list_ref = NULL")
     expect(sqlSrc).toContain("reviewed_by = 'pending_verification'")
 

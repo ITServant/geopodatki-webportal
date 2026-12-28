@@ -462,7 +462,9 @@ export class MinimaxClient {
     name: string
     unitOfMeasurement?: string
     priceEur: number
+    currencyCode?: string
     vatRateId?: number
+    vatRateCode?: string
   }): Promise<{ itemId: number; code: string }> {
     const code = input.code.trim()
     try {
@@ -480,6 +482,8 @@ export class MinimaxClient {
       // Create service item only when GET returned 404 Not Found
     }
 
+    const currencyCode = input.currencyCode?.trim().toUpperCase() || "EUR"
+    const vatRateCode = input.vatRateCode?.trim() || "N"
     const payload: Record<string, unknown> = {
       Code: code,
       Name: input.name,
@@ -487,9 +491,11 @@ export class MinimaxClient {
       ItemType: "S",
       UnitOfMeasurement: input.unitOfMeasurement ?? "kos",
       Price: Math.abs(input.priceEur),
-    }
-    if (typeof input.vatRateId === "number") {
-      payload.VatRate = { ID: input.vatRateId }
+      Currency: { Code: currencyCode },
+      VatRate:
+        typeof input.vatRateId === "number"
+          ? { ID: input.vatRateId }
+          : { Code: vatRateCode },
     }
 
     const created = await this.requestJson<{ ItemId?: number }>(
@@ -582,6 +588,24 @@ export class MinimaxClient {
   }
 
   /**
+   * Read-only fetch of an existing issued invoice to retrieve `PdfBytesBase64`
+   * when a list lookup omitted the PDF bytes (safe on retry; never re-issues).
+   */
+  async fetchIssuedInvoicePdfBase64(invoiceId: number): Promise<string | null> {
+    if (!this.enabled || !Number.isSafeInteger(invoiceId) || invoiceId <= 0) {
+      return null
+    }
+    const detail = await this.requestJson<{
+      PdfBytesBase64?: string | null
+    }>("GET", `/issuedinvoices/${String(invoiceId)}`)
+
+    return typeof detail.PdfBytesBase64 === "string" &&
+      detail.PdfBytesBase64.trim().length > 0
+      ? detail.PdfBytesBase64
+      : null
+  }
+
+  /**
    * Creates an unissued draft invoice (`Osnutek`) via `POST /issuedinvoices` ONLY.
    * Never calls `issueAndGeneratepdf`, never attaches FURS premises/registers,
    * and never runs `assertZdavprEorGate`. Safe for test orgs (e.g. `246370`).
@@ -618,6 +642,8 @@ export class MinimaxClient {
         code: line.sku,
         name: line.description,
         priceEur: normalized.price,
+        currencyCode: "EUR",
+        vatRateCode: "N",
       })
 
       resolvedRows.push({
@@ -718,6 +744,8 @@ export class MinimaxClient {
         code: line.sku,
         name: line.description,
         priceEur: normalized.price,
+        currencyCode: "EUR",
+        vatRateCode: "N",
       })
 
       resolvedRows.push({

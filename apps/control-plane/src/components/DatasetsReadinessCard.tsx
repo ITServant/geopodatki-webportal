@@ -15,6 +15,7 @@ interface DatasetSnapshotItem {
 interface CronStateItem {
   job_key: string
   last_run_at: string | null
+  next_run_at?: string | null
   last_status: string | null
   last_error: string | null
   updated_at: string | null
@@ -257,6 +258,7 @@ export function DatasetsReadinessCard() {
                   <tr className="border-b border-[var(--gp-border)]">
                     <th className="py-1 pr-2 font-mono">job_key</th>
                     <th className="py-1 pr-2 font-mono">Zadnji zagon</th>
+                    <th className="py-1 pr-2 font-mono">Naslednji zagon</th>
                     <th className="py-1 pr-2 font-mono">Status</th>
                     <th className="py-1">Napaka</th>
                   </tr>
@@ -269,6 +271,9 @@ export function DatasetsReadinessCard() {
                       </td>
                       <td className="py-1 pr-2 font-mono text-[var(--gp-ink-muted)]">
                         {c.last_run_at ?? c.updated_at ?? "—"}
+                      </td>
+                      <td className="py-1 pr-2 font-mono text-[var(--gp-ink-muted)]">
+                        {c.next_run_at ?? "—"}
                       </td>
                       <td className="py-1 pr-2 font-mono">
                         {c.last_status ?? "—"}

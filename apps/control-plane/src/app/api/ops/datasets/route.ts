@@ -31,6 +31,7 @@ export interface DatasetSnapshotRow {
 export interface CronStateRow {
   job_key: string
   last_run_at: string | null
+  next_run_at: string | null
   last_status: string | null
   last_error: string | null
   updated_at: string | null
@@ -193,19 +194,28 @@ export async function GET(req: NextRequest) {
 
   if (opsSql) {
     try {
-      const cronRes = await opsSql.query<CronStateRow>(
+      const cronRes = await opsSql.query<{
+        job_key: string
+        last_run_at: string | null
+        next_run_at: string | null
+      }>(
         `SELECT
-           job_key,
+           name AS job_key,
            last_run_at::text AS last_run_at,
-           last_status,
-           last_error,
-           updated_at::text AS updated_at
+           next_run_at::text AS next_run_at
          FROM core.cron_state
-         ORDER BY updated_at DESC NULLS LAST
+         ORDER BY last_run_at DESC NULLS LAST, name ASC
          LIMIT 25`
       )
       for (const row of cronRes.rows) {
-        cronState.push(row)
+        cronState.push({
+          job_key: row.job_key,
+          last_run_at: row.last_run_at,
+          next_run_at: row.next_run_at,
+          last_status: row.last_run_at ? "scheduled" : "pending",
+          last_error: null,
+          updated_at: row.last_run_at ?? row.next_run_at,
+        })
       }
     } catch (err) {
       console.error("[ops/datasets] cron_state query failed:", err)

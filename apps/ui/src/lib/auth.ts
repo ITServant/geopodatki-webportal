@@ -446,10 +446,15 @@ export const auth = betterAuth({
   baseURL: authBaseUrl,
   secret: getEnvVar("BETTER_AUTH_SECRET"),
   trustedOrigins: parseEnvOriginList(process.env.APP_TRUSTED_ORIGINS),
-  advanced: getHostOnlyCookieConfig(
-    process.env.NODE_ENV === "production",
-    process.env.NEXT_PUBLIC_APP_SLUG ?? "app"
-  ),
+  advanced: {
+    ...getHostOnlyCookieConfig(
+      process.env.NODE_ENV === "production",
+      process.env.NEXT_PUBLIC_APP_SLUG ?? "app"
+    ),
+    ipAddress: {
+      ipAddressHeaders: ["cf-connecting-ip", "x-real-ip", "x-forwarded-for"],
+    },
+  },
 
   // Cookie cache (paired with PostgreSQL adapter when DATABASE_URL_APP is set)
   session: {

@@ -317,8 +317,33 @@ export async function processMinimaxAccountingOutbox(input: {
       }
 
       if (issued.mode === "live") {
+        let pdfBase64 = issued.pdfBase64
+
+        if (!pdfBase64 && existingIssued && issued.externalDocumentId) {
+          const existingRows = (await input.sql(
+            `SELECT pdf_object_key
+             FROM accounting.issued_invoice
+             WHERE invoice_number = $1
+             LIMIT 1`,
+            [issued.documentNumber]
+          )) as { pdf_object_key?: string | null }[] | undefined
+          const alreadyArchived = Boolean(existingRows?.[0]?.pdf_object_key)
+
+          const maybeFetchPdf = (
+            adapter as unknown as {
+              fetchInvoicePdfBase64?: (id: string) => Promise<string | null>
+            }
+          ).fetchInvoicePdfBase64
+          if (!alreadyArchived && typeof maybeFetchPdf === "function") {
+            pdfBase64 = await maybeFetchPdf.call(
+              adapter,
+              issued.externalDocumentId
+            )
+          }
+        }
+
         let archivedObjectKey: string | null = null
-        if (issued.pdfBase64) {
+        if (pdfBase64) {
           const targetKey = `invoices/${String(currentYear)}/${issued.documentNumber}.pdf`
           const archiveFn =
             input.archivePdf ??
@@ -327,7 +352,7 @@ export async function processMinimaxAccountingOutbox(input: {
           const archiveRes = await archiveFn({
             objectKey: targetKey,
             // eslint-disable-next-line unicorn/prefer-uint8array-base64 -- TS lib target lacks Uint8Array.fromBase64
-            pdfBytes: Buffer.from(issued.pdfBase64, "base64"),
+            pdfBytes: Buffer.from(pdfBase64, "base64"),
             invoiceNumber: issued.documentNumber,
             orderId: row.order_id,
           })
