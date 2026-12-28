@@ -1,3 +1,6 @@
+import fs from "node:fs"
+import path from "node:path"
+
 import type { SqlExecutor } from "@itservant/core/worker"
 
 import {
@@ -5,6 +8,8 @@ import {
   type PipelineRunResult,
 } from "./s51-etl-ingest.js"
 import type { WorkerLoggerLike } from "./wave-b-ingest.js"
+
+export const UPSERT_BATCH_SIZE = 500
 
 export const JGP_API_BASE = "https://ipi.eprostor.gov.si/jgp-service-api"
 export const JGP_REFERER = "https://ipi.eprostor.gov.si/jgp/data"
@@ -292,14 +297,549 @@ export interface Emv128Record {
   geomWkt: string
 }
 
+export interface DbfFieldDescriptor {
+  name: string
+  type: string
+  length: number
+  offset: number
+}
+
+export interface DbfHeader {
+  numRecords: number
+  headerLength: number
+  recordLength: number
+  fields: DbfFieldDescriptor[]
+}
+
+/**
+ * Parses a dBase III+ (`.dbf`) file header buffer into field descriptors.
+ */
+export function parseDbfHeader(headerBuf: Buffer): DbfHeader {
+  const numRecords = headerBuf.readUInt32LE(4)
+  const headerLength = headerBuf.readUInt16LE(8)
+  const recordLength = headerBuf.readUInt16LE(10)
+  const fields: DbfFieldDescriptor[] = []
+  let offset = 1 // Byte 0 of each record is the deletion flag.
+
+  for (let pos = 32; pos + 32 <= headerLength; pos += 32) {
+    if (headerBuf[pos] === 0x0d) break
+    const rawName = headerBuf.subarray(pos, pos + 11).toString("ascii")
+    const nulIdx = rawName.indexOf("\0")
+    const name = (nulIdx === -1 ? rawName : rawName.slice(0, nulIdx)).trim()
+    const type = String.fromCodePoint(headerBuf[pos + 11] ?? 0x43)
+    const length = headerBuf[pos + 16] ?? 0
+    if (name.length > 0 && length > 0) {
+      fields.push({ name, type, length, offset })
+    }
+    offset += length
+  }
+
+  return { numRecords, headerLength, recordLength, fields }
+}
+
+function signedRingArea(ring: readonly [number, number][]): number {
+  let sum = 0
+  for (let i = 0; i < ring.length - 1; i += 1) {
+    const a = ring[i]
+    const b = ring[i + 1]
+    if (!a || !b) continue
+    sum += (b[0] - a[0]) * (b[1] + a[1])
+  }
+
+  // Positive sum corresponds to clockwise (exterior ring in SHP spec).
+  return sum
+}
+
+function formatRing(ring: readonly [number, number][]): string {
+  return ring.map(([x, y]) => `${String(x)} ${String(y)}`).join(", ")
+}
+
+function extractShpRing(
+  buf: Buffer,
+  pointsOffset: number,
+  start: number,
+  end: number
+): [number, number][] | null {
+  const ring: [number, number][] = []
+  for (let idx = start; idx < end; idx += 1) {
+    const off = pointsOffset + idx * 16
+    const x = buf.readDoubleLE(off)
+    const y = buf.readDoubleLE(off + 8)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+    ring.push([x, y])
+  }
+  if (ring.length < 3) return null
+  const first = ring[0]
+  const last = ring.at(-1)
+  if (first && last && (first[0] !== last[0] || first[1] !== last[1])) {
+    ring.push([first[0], first[1]])
+  }
+
+  return ring.length >= 4 ? ring : null
+}
+
+/**
+ * Converts a single ESRI Shapefile polygon record payload (shape types
+ * 5 = Polygon, 15 = PolygonZ, 25 = PolygonM) into a `MULTIPOLYGON` WKT string.
+ */
+export function parseShpPolygonToWkt(buf: Buffer): string | null {
+  if (buf.length < 44) return null
+  const shapeType = buf.readInt32LE(0)
+  if (shapeType !== 5 && shapeType !== 15 && shapeType !== 25) return null
+
+  const numParts = buf.readInt32LE(36)
+  const numPoints = buf.readInt32LE(40)
+  if (numParts <= 0 || numPoints < 4) return null
+
+  const partsOffset = 44
+  const pointsOffset = partsOffset + numParts * 4
+  if (pointsOffset + numPoints * 16 > buf.length) return null
+
+  const partStarts: number[] = []
+  for (let i = 0; i < numParts; i += 1) {
+    partStarts.push(buf.readInt32LE(partsOffset + i * 4))
+  }
+
+  const rings: [number, number][][] = []
+  for (let p = 0; p < numParts; p += 1) {
+    const start = partStarts[p] ?? 0
+    const end = p + 1 < numParts ? (partStarts[p + 1] ?? numPoints) : numPoints
+    const ring = extractShpRing(buf, pointsOffset, start, end)
+    if (ring) rings.push(ring)
+  }
+
+  if (rings.length === 0) return null
+
+  const polygons: [number, number][][][] = []
+  for (const ring of rings) {
+    const area = signedRingArea(ring)
+    if (area >= 0 || polygons.length === 0) {
+      polygons.push([ring])
+    } else {
+      const current = polygons.at(-1)
+      if (current) current.push(ring)
+    }
+  }
+
+  const polyWkts = polygons.map(
+    (poly) => `(${poly.map((r) => `(${formatRing(r)})`).join(", ")})`
+  )
+
+  return `MULTIPOLYGON(${polyWkts.join(", ")})`
+}
+
+function createDbfTextDecoder(shpPath: string): TextDecoder {
+  const cpgPath = shpPath.replace(/\.shp$/i, ".cpg")
+  if (fs.existsSync(cpgPath)) {
+    const enc = fs.readFileSync(cpgPath, "utf8").trim().toLowerCase()
+    if (
+      enc.includes("1250") ||
+      enc.includes("latin-2") ||
+      enc.includes("8859-2")
+    ) {
+      return new TextDecoder("windows-1250")
+    }
+  }
+
+  return new TextDecoder("utf-8")
+}
+
+/**
+ * Streams `.shp` + `.dbf` records pair-by-pair from disk without loading the
+ * entire shapefile into memory.
+ */
+export async function readShapefileRecords(
+  shpPath: string,
+  dbfPath: string,
+  onRecord: (
+    props: Record<string, string>,
+    geomWkt: string
+  ) => void | Promise<void>
+): Promise<number> {
+  const decoder = createDbfTextDecoder(shpPath)
+  const shpFd = fs.openSync(shpPath, "r")
+  const dbfFd = fs.openSync(dbfPath, "r")
+  let yielded = 0
+
+  try {
+    const dbfPrefix = Buffer.alloc(12)
+    fs.readSync(dbfFd, dbfPrefix, 0, 12, 0)
+    const headerLength = dbfPrefix.readUInt16LE(8)
+    const dbfHeaderBuf = Buffer.alloc(headerLength)
+    fs.readSync(dbfFd, dbfHeaderBuf, 0, headerLength, 0)
+    const dbfHeader = parseDbfHeader(dbfHeaderBuf)
+
+    const dbfRecBuf = Buffer.alloc(dbfHeader.recordLength)
+    const recHeaderBuf = Buffer.alloc(8)
+    let shpPos = 100 // Skip 100-byte SHP main file header.
+    const shpSize = fs.fstatSync(shpFd).size
+
+    for (let i = 0; i < dbfHeader.numRecords; i += 1) {
+      if (shpPos + 8 > shpSize) break
+      const hdrRead = fs.readSync(shpFd, recHeaderBuf, 0, 8, shpPos)
+      if (hdrRead < 8) break
+      const contentBytes = recHeaderBuf.readInt32BE(4) * 2
+      shpPos += 8
+      if (contentBytes <= 0 || shpPos + contentBytes > shpSize) break
+
+      const dbfPos = dbfHeader.headerLength + i * dbfHeader.recordLength
+      const dbfRead = fs.readSync(
+        dbfFd,
+        dbfRecBuf,
+        0,
+        dbfHeader.recordLength,
+        dbfPos
+      )
+      if (dbfRead < dbfHeader.recordLength) break
+
+      const deleted = dbfRecBuf[0] === 0x2a
+      const shpContent = Buffer.alloc(contentBytes)
+      fs.readSync(shpFd, shpContent, 0, contentBytes, shpPos)
+      shpPos += contentBytes
+
+      if (deleted) continue
+      const geomWkt = parseShpPolygonToWkt(shpContent)
+      if (!geomWkt) continue
+
+      const props: Record<string, string> = {}
+      for (const field of dbfHeader.fields) {
+        const rawSlice = dbfRecBuf.subarray(
+          field.offset,
+          field.offset + field.length
+        )
+        props[field.name] = decoder.decode(rawSlice)
+      }
+
+      await onRecord(props, geomWkt)
+      yielded += 1
+    }
+  } finally {
+    fs.closeSync(shpFd)
+    fs.closeSync(dbfFd)
+  }
+
+  return yielded
+}
+
+/**
+ * Parses a localized numeric string (accepts both `.` and Slovenian `,`).
+ */
+export function parseLocaleNumber(
+  raw: string | null | undefined
+): number | null {
+  const cleaned = sanitizeDbfString(raw)
+  if (!cleaned || /^\*+$/.test(cleaned)) return null
+  const normalized = cleaned.includes(",")
+    ? cleaned.replaceAll(".", "").replace(",", ".")
+    : cleaned
+  const num = Number(normalized)
+
+  return Number.isFinite(num) ? num : null
+}
+
+/**
+ * Normalizes a CSV header token by stripping UTF-8 BOM, trimming, uppercasing.
+ */
+export function normalizeEvHeader(raw: string): string {
+  return raw
+    .replace(/^\u{FEFF}/u, "")
+    .trim()
+    .toUpperCase()
+}
+
+/**
+ * Detects CSV delimiter (`;`, `,`, or `\t`) from the header line.
+ */
+export function detectCsvDelimiter(headerLine: string): string {
+  const clean = headerLine.replace(/^\u{FEFF}/u, "")
+  const semicolons = (clean.match(/;/g) ?? []).length
+  const commas = (clean.match(/,/g) ?? []).length
+  const tabs = (clean.match(/\t/g) ?? []).length
+  if (semicolons >= commas && semicolons >= tabs && semicolons > 0) return ";"
+  if (tabs > commas && tabs > 0) return "\t"
+
+  return ","
+}
+
+/**
+ * Quote-aware single-line RFC 4180 CSV parser.
+ */
+export function parseCsvLine(line: string, delimiter: string): string[] {
+  const out: string[] = []
+  let current = ""
+  let inQuotes = false
+
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          current += '"'
+          i += 1
+        } else {
+          inQuotes = false
+        }
+      } else {
+        current += ch
+      }
+    } else if (ch === '"') {
+      inQuotes = true
+    } else if (ch === delimiter) {
+      out.push(current)
+      current = ""
+    } else if (ch !== "\r") {
+      current += ch
+    }
+  }
+  out.push(current)
+
+  return out
+}
+
+function getHeaderField(
+  indexMap: ReadonlyMap<string, number>,
+  values: readonly string[],
+  candidates: readonly string[]
+): string | null {
+  for (const name of candidates) {
+    const idx = indexMap.get(name)
+    if (idx !== undefined && idx < values.length) {
+      const val = values[idx]
+      if (val !== undefined) return val
+    }
+  }
+
+  return null
+}
+
+/**
+ * Builds a case-insensitive header index map from a raw CSV header row.
+ */
+export function buildCsvHeaderIndex(
+  headerValues: readonly string[]
+): Map<string, number> {
+  const map = new Map<string, number>()
+  for (const [idx, raw] of headerValues.entries()) {
+    const key = normalizeEvHeader(raw)
+    if (key) map.set(key, idx)
+  }
+
+  return map
+}
+
+export function mapEv361ParcelCsvRow(
+  headerIndex: ReadonlyMap<string, number>,
+  values: readonly string[]
+): Ev361ParcelRow | null {
+  const eid = sanitizeDbfString(
+    getHeaderField(headerIndex, values, ["EID_PARCELA", "EID"])
+  )
+  if (!eid) return null
+
+  return {
+    eidParcela: eid,
+    koSifko: parseDbfNullableInt(
+      getHeaderField(headerIndex, values, ["KO_SIFKO", "KO_ID", "SIFRA_KO"])
+    ),
+    parcela: sanitizeDbfString(
+      getHeaderField(headerIndex, values, [
+        "PARCELA",
+        "ST_PARCELE",
+        "PARCELNA_ST",
+      ])
+    ),
+    povrsinaM2: parseLocaleNumber(
+      getHeaderField(headerIndex, values, ["POVRSINA", "POVRSINA_M2"])
+    ),
+  }
+}
+
+export function mapEv361ParcEnotaCsvRow(
+  headerIndex: ReadonlyMap<string, number>,
+  values: readonly string[]
+): Ev361ParcEnotaRow | null {
+  const eid = sanitizeDbfString(
+    getHeaderField(headerIndex, values, ["EID_PARCELA", "EID"])
+  )
+  const idParcEnota = sanitizeDbfString(
+    getHeaderField(headerIndex, values, ["ID_PARC_ENOTA", "ID_ENOTE", "ID"])
+  )
+  if (!eid || !idParcEnota) return null
+
+  return {
+    idParcEnota,
+    eidParcela: eid,
+    idModel:
+      sanitizeDbfString(
+        getHeaderField(headerIndex, values, [
+          "ID_MODEL",
+          "MODEL",
+          "MODEL_CODE",
+          "OZNAKA_MODEL",
+        ])
+      ) ?? "UNKNOWN",
+    delezPovrsine: parseLocaleNumber(
+      getHeaderField(headerIndex, values, [
+        "DELEZ_POVRSINE",
+        "DELEZ",
+        "DELEZ_POV",
+      ])
+    ),
+    raven: sanitizeDbfString(
+      getHeaderField(headerIndex, values, ["RAVEN", "VREDNOSTNA_RAVEN", "VR"])
+    ),
+    posplosenaVrednost: parseLocaleNumber(
+      getHeaderField(headerIndex, values, [
+        "POSPLOSENA_VREDNOST",
+        "VREDNOST",
+        "POSP_VREDNOST",
+      ])
+    ),
+  }
+}
+
+export function mapKn155Feature(
+  props: Record<string, string>,
+  geomWkt: string
+): Kn155Record | null {
+  const eidOmejit = sanitizeDbfString(props.EID_OMEJIT ?? props.EID)
+  if (!eidOmejit) return null
+  // Explicitly sanitize OPOMBA (may contain embedded NUL bytes) and coerce PA_ID stars.
+  void sanitizeDbfString(props.OPOMBA)
+  void parseDbfNullableInt(props.PA_ID)
+
+  return {
+    eidOmejit,
+    vrstaId: parseDbfNullableInt(props.VRSTA_ID),
+    virOmejit: parseDbfNullableInt(props.VIR_OMEJIT),
+    obId: parseDbfNullableBigIntString(props.OB_ID ?? props.OB_MID),
+    stAkta: sanitizeDbfString(props.ST_AKTA),
+    opisUrl: sanitizeDbfString(props.OPIS_URL),
+    veljavnostOd: parseDbfDate(props.VELJAVNOST ?? props.VELJA_OD),
+    veljavnostDo: parseDbfDate(props.VELJAVNOS1 ?? props.VELJA_DO),
+    datumSpre: parseDbfDate(props.DATUM_SPRE),
+    datumObja: parseDbfDate(props.DATUM_OBJA),
+    datumZkn: parseDbfDate(props.DATUM_ZKN),
+    datumSys: parseDbfDate(props.DATUM_SYS),
+    naslovObc: sanitizeDbfString(props.NASLOV_OBC),
+    geomWkt,
+  }
+}
+
+export function mapKn156Feature(
+  props: Record<string, string>,
+  geomWkt: string
+): Kn156Record | null {
+  const posebniReId = parseDbfNullableBigIntString(
+    props.POSEBNI_RE ?? props.POSEBNI_RE_ID ?? props.ID
+  )
+  if (!posebniReId) return null
+  // Preserve MASKA_OOM verbatim (only strip NUL bytes and trailing DBF space padding).
+  const maskaOom = (props.MASKA_OOM ?? "").replaceAll("\0", "").trimEnd()
+
+  return {
+    posebniReId,
+    vodovarstvId: parseDbfNullableBigIntString(props.VODOVARSTV),
+    gozdniRezId: parseDbfNullableBigIntString(props.GOZDNI_REZ),
+    varovalniId: parseDbfNullableBigIntString(props.VAROVALNI_),
+    zaprtiGozId: parseDbfNullableBigIntString(props.ZAPRTI_GOZ),
+    maskaOom,
+    datumSys: parseDbfDate(props.DATUM_SYS),
+    geomWkt,
+  }
+}
+
+export function mapKn124Feature(
+  props: Record<string, string>,
+  geomWkt: string
+): Kn124Record | null {
+  const eidBonite = sanitizeDbfString(props.EID_BONITE ?? props.EID)
+  const boniteta = parseDbfNullableInt(props.BONITETA)
+  if (!eidBonite || boniteta === null) return null
+
+  return {
+    eidBonite,
+    boniteta,
+    povrsinaM2: parseLocaleNumber(props.POVRSINA ?? props.POVRSINA_M),
+    tockeKlim: parseDbfNullableInt(props.TOCKE_KLIM),
+    tockePose: parseDbfNullableInt(props.TOCKE_POSE),
+    tockeReli: parseDbfNullableInt(props.TOCKE_RELI),
+    tockeTla: parseDbfNullableInt(props.TOCKE_TLA),
+    datumSys: parseDbfDate(props.DATUM_SYS),
+    geomWkt,
+  }
+}
+
+/**
+ * Extracts the EMV 128 model code (e.g. `STA`, `HIS`, `PPL`) from a shapefile path.
+ */
+export function extractEmv128ModelCode(shpPath: string): string {
+  const base = path.basename(shpPath, path.extname(shpPath)).toUpperCase()
+  const match =
+    /_([A-Z]{2,4})(?:_\d{8})?$/.exec(base) ?? /([A-Z]{2,4})/.exec(base)
+
+  return match?.[1] ?? base.slice(0, 10)
+}
+
+export function mapEmv128Feature(
+  props: Record<string, string>,
+  geomWkt: string,
+  modelCodeFromFile: string,
+  refDate: string = EMV_128_REF_DATE
+): Emv128Record | null {
+  const modelCode =
+    sanitizeDbfString(props.MODEL ?? props.OZNAKA_MOD ?? props.ID_MODEL) ??
+    modelCodeFromFile
+  const zoneId = parseDbfNullableBigIntString(
+    props.ID_OBMOCJA ?? props.OBMOCJE_ID ?? props.EID_OBMOCJ ?? props.ID
+  )
+  if (!zoneId) return null
+
+  const zoneName =
+    sanitizeDbfString(props.IME_OBMOCJ ?? props.NAZIV ?? props.IME) ?? zoneId
+  const valueLevel =
+    parseDbfNullableInt(
+      props.VREDNOSTNA ?? props.RAVEN ?? props.VRED_RAVEN ?? props.LEVEL
+    ) ?? 0
+  const validFrom = parseDbfDate(
+    props.VELJAVNOST ?? props.VELJA_OD ?? props.DATUM_OD
+  )
+
+  return {
+    modelCode,
+    zoneId,
+    zoneName,
+    valueLevel,
+    validFrom,
+    refDate,
+    geomWkt,
+  }
+}
+
+async function runBatchedUpsert<T>(
+  items: readonly T[],
+  batchSize: number,
+  runBatch: (slice: readonly T[]) => Promise<void>
+): Promise<void> {
+  for (let i = 0; i < items.length; i += batchSize) {
+    const slice = items.slice(i, i + batchSize)
+    if (slice.length > 0) {
+      await runBatch(slice)
+    }
+  }
+}
+
 export async function ingestKn155SubdivisionConsentZones(
   geoSql: SqlExecutor,
   opts: {
     records: readonly Kn155Record[]
     datumStanja?: string | null
     logger?: WorkerLoggerLike
+    batchSize?: number
   }
 ): Promise<PipelineRunResult> {
+  const batchSize = opts.batchSize ?? UPSERT_BATCH_SIZE
+
   return executeFailClosedPipelineRun(geoSql, {
     datasetKey: "KN_155_OMEJITVE",
     sourceRegister: "GURS_KN_155",
@@ -309,17 +849,40 @@ export async function ingestKn155SubdivisionConsentZones(
       datumStanja: opts.datumStanja ?? null,
     }),
     swap: async (runId) => {
-      for (const r of opts.records) {
+      await runBatchedUpsert(opts.records, batchSize, async (batch) => {
+        const params: unknown[] = []
+        const valuesSql = batch
+          .map((r) => {
+            const base = params.length
+            params.push(
+              r.eidOmejit,
+              r.vrstaId,
+              r.virOmejit,
+              r.obId,
+              r.stAkta,
+              r.opisUrl,
+              r.veljavnostOd,
+              r.veljavnostDo,
+              r.datumSpre,
+              r.datumObja,
+              r.datumZkn,
+              r.datumSys,
+              r.naslovObc,
+              r.geomWkt,
+              opts.datumStanja ?? null,
+              runId
+            )
+
+            return `($${String(base + 1)}, $${String(base + 2)}, $${String(base + 3)}, $${String(base + 4)}::bigint, $${String(base + 5)}, $${String(base + 6)}, $${String(base + 7)}::date, $${String(base + 8)}::date, $${String(base + 9)}::date, $${String(base + 10)}::date, $${String(base + 11)}::date, $${String(base + 12)}::date, $${String(base + 13)}, ST_Multi(ST_GeomFromText($${String(base + 14)}, 3794)), $${String(base + 15)}::date, $${String(base + 16)}::uuid)`
+          })
+          .join(", ")
+
         await geoSql(
           `INSERT INTO cadastre.kn_subdivision_consent_zones (
              eid_omejit, vrsta_id, vir_omejit, ob_id, st_akta, opis_url,
              veljavnost_od, veljavnost_do, datum_spre, datum_obja, datum_zkn,
              datum_sys, naslov_obc, geom, datum_stanja, pipeline_run_id
-           ) VALUES (
-             $1, $2, $3, $4::bigint, $5, $6,
-             $7::date, $8::date, $9::date, $10::date, $11::date,
-             $12::date, $13, ST_Multi(ST_GeomFromText($14, 3794)), $15::date, $16::uuid
-           )
+           ) VALUES ${valuesSql}
            ON CONFLICT (eid_omejit) DO UPDATE SET
              vrsta_id = EXCLUDED.vrsta_id,
              vir_omejit = EXCLUDED.vir_omejit,
@@ -336,26 +899,9 @@ export async function ingestKn155SubdivisionConsentZones(
              geom = EXCLUDED.geom,
              datum_stanja = EXCLUDED.datum_stanja,
              pipeline_run_id = EXCLUDED.pipeline_run_id`,
-          [
-            r.eidOmejit,
-            r.vrstaId,
-            r.virOmejit,
-            r.obId,
-            r.stAkta,
-            r.opisUrl,
-            r.veljavnostOd,
-            r.veljavnostDo,
-            r.datumSpre,
-            r.datumObja,
-            r.datumZkn,
-            r.datumSys,
-            r.naslovObc,
-            r.geomWkt,
-            opts.datumStanja ?? null,
-            runId,
-          ]
+          params
         )
-      }
+      })
       opts.logger?.info("Swapped KN 155 subdivision consent zones", {
         runId,
         count: opts.records.length,
@@ -370,8 +916,11 @@ export async function ingestKn156RegimeZones(
     records: readonly Kn156Record[]
     datumStanja?: string | null
     logger?: WorkerLoggerLike
+    batchSize?: number
   }
 ): Promise<PipelineRunResult> {
+  const batchSize = opts.batchSize ?? UPSERT_BATCH_SIZE
+
   return executeFailClosedPipelineRun(geoSql, {
     datasetKey: "KN_156_POS_REZIMI",
     sourceRegister: "GURS_KN_156",
@@ -381,15 +930,33 @@ export async function ingestKn156RegimeZones(
       datumStanja: opts.datumStanja ?? null,
     }),
     swap: async (runId) => {
-      for (const r of opts.records) {
+      await runBatchedUpsert(opts.records, batchSize, async (batch) => {
+        const params: unknown[] = []
+        const valuesSql = batch
+          .map((r) => {
+            const base = params.length
+            params.push(
+              r.posebniReId,
+              r.vodovarstvId,
+              r.gozdniRezId,
+              r.varovalniId,
+              r.zaprtiGozId,
+              r.maskaOom,
+              r.datumSys,
+              r.geomWkt,
+              opts.datumStanja ?? null,
+              runId
+            )
+
+            return `($${String(base + 1)}::bigint, $${String(base + 2)}::bigint, $${String(base + 3)}::bigint, $${String(base + 4)}::bigint, $${String(base + 5)}::bigint, $${String(base + 6)}, $${String(base + 7)}::date, ST_Multi(ST_GeomFromText($${String(base + 8)}, 3794)), $${String(base + 9)}::date, $${String(base + 10)}::uuid)`
+          })
+          .join(", ")
+
         await geoSql(
           `INSERT INTO cadastre.kn_regime_zones (
              posebni_re_id, vodovarstv_id, gozdni_rez_id, varovalni_id,
              zaprti_goz_id, maska_oom, datum_sys, geom, datum_stanja, pipeline_run_id
-           ) VALUES (
-             $1::bigint, $2::bigint, $3::bigint, $4::bigint,
-             $5::bigint, $6, $7::date, ST_Multi(ST_GeomFromText($8, 3794)), $9::date, $10::uuid
-           )
+           ) VALUES ${valuesSql}
            ON CONFLICT (posebni_re_id) DO UPDATE SET
              vodovarstv_id = EXCLUDED.vodovarstv_id,
              gozdni_rez_id = EXCLUDED.gozdni_rez_id,
@@ -400,20 +967,9 @@ export async function ingestKn156RegimeZones(
              geom = EXCLUDED.geom,
              datum_stanja = EXCLUDED.datum_stanja,
              pipeline_run_id = EXCLUDED.pipeline_run_id`,
-          [
-            r.posebniReId,
-            r.vodovarstvId,
-            r.gozdniRezId,
-            r.varovalniId,
-            r.zaprtiGozId,
-            r.maskaOom,
-            r.datumSys,
-            r.geomWkt,
-            opts.datumStanja ?? null,
-            runId,
-          ]
+          params
         )
-      }
+      })
       opts.logger?.info("Swapped KN 156 special regime zones", {
         runId,
         count: opts.records.length,
@@ -428,8 +984,11 @@ export async function ingestKn124Boniteta(
     records: readonly Kn124Record[]
     datumStanja?: string | null
     logger?: WorkerLoggerLike
+    batchSize?: number
   }
 ): Promise<PipelineRunResult> {
+  const batchSize = opts.batchSize ?? UPSERT_BATCH_SIZE
+
   return executeFailClosedPipelineRun(geoSql, {
     datasetKey: "KN_124_BONITETE",
     sourceRegister: "GURS_KN_124",
@@ -439,15 +998,34 @@ export async function ingestKn124Boniteta(
       datumStanja: opts.datumStanja ?? null,
     }),
     swap: async (runId) => {
-      for (const r of opts.records) {
+      await runBatchedUpsert(opts.records, batchSize, async (batch) => {
+        const params: unknown[] = []
+        const valuesSql = batch
+          .map((r) => {
+            const base = params.length
+            params.push(
+              r.eidBonite,
+              r.boniteta,
+              r.povrsinaM2,
+              r.tockeKlim,
+              r.tockePose,
+              r.tockeReli,
+              r.tockeTla,
+              r.datumSys,
+              r.geomWkt,
+              opts.datumStanja ?? null,
+              runId
+            )
+
+            return `($${String(base + 1)}, $${String(base + 2)}, $${String(base + 3)}, $${String(base + 4)}, $${String(base + 5)}, $${String(base + 6)}, $${String(base + 7)}, $${String(base + 8)}::date, ST_Multi(ST_GeomFromText($${String(base + 9)}, 3794)), $${String(base + 10)}::date, $${String(base + 11)}::uuid)`
+          })
+          .join(", ")
+
         await geoSql(
           `INSERT INTO cadastre.kn_boniteta (
              eid_bonite, boniteta, povrsina_m2, tocke_klim, tocke_pose,
              tocke_reli, tocke_tla, datum_sys, geom, datum_stanja, pipeline_run_id
-           ) VALUES (
-             $1, $2, $3, $4, $5,
-             $6, $7, $8::date, ST_Multi(ST_GeomFromText($9, 3794)), $10::date, $11::uuid
-           )
+           ) VALUES ${valuesSql}
            ON CONFLICT (eid_bonite) DO UPDATE SET
              boniteta = EXCLUDED.boniteta,
              povrsina_m2 = EXCLUDED.povrsina_m2,
@@ -459,21 +1037,9 @@ export async function ingestKn124Boniteta(
              geom = EXCLUDED.geom,
              datum_stanja = EXCLUDED.datum_stanja,
              pipeline_run_id = EXCLUDED.pipeline_run_id`,
-          [
-            r.eidBonite,
-            r.boniteta,
-            r.povrsinaM2,
-            r.tockeKlim,
-            r.tockePose,
-            r.tockeReli,
-            r.tockeTla,
-            r.datumSys,
-            r.geomWkt,
-            opts.datumStanja ?? null,
-            runId,
-          ]
+          params
         )
-      }
+      })
       opts.logger?.info("Swapped KN 124 boniteta polygons", {
         runId,
         count: opts.records.length,
@@ -488,8 +1054,11 @@ export async function ingestEmv128Zones(
     records: readonly Emv128Record[]
     datumStanja?: string | null
     logger?: WorkerLoggerLike
+    batchSize?: number
   }
 ): Promise<PipelineRunResult> {
+  const batchSize = opts.batchSize ?? UPSERT_BATCH_SIZE
+
   return executeFailClosedPipelineRun(geoSql, {
     datasetKey: "EMV_128_ZONES",
     sourceRegister: "GURS_EMV_128",
@@ -499,15 +1068,32 @@ export async function ingestEmv128Zones(
       datumStanja: opts.datumStanja ?? EMV_128_REF_DATE,
     }),
     swap: async (runId) => {
-      for (const r of opts.records) {
+      await runBatchedUpsert(opts.records, batchSize, async (batch) => {
+        const params: unknown[] = []
+        const valuesSql = batch
+          .map((r) => {
+            const base = params.length
+            params.push(
+              r.modelCode,
+              r.zoneId,
+              r.zoneName,
+              r.valueLevel,
+              r.validFrom,
+              r.refDate,
+              r.geomWkt,
+              opts.datumStanja ?? EMV_128_REF_DATE,
+              runId
+            )
+
+            return `($${String(base + 1)}, $${String(base + 2)}::bigint, $${String(base + 3)}, $${String(base + 4)}, $${String(base + 5)}::date, $${String(base + 6)}::date, ST_Multi(ST_GeomFromText($${String(base + 7)}, 3794)), $${String(base + 8)}::date, $${String(base + 9)}::uuid)`
+          })
+          .join(", ")
+
         await geoSql(
           `INSERT INTO cadastre.emv_zones (
              model_code, zone_id, zone_name, value_level, valid_from, ref_date,
              geom, datum_stanja, pipeline_run_id
-           ) VALUES (
-             $1, $2::bigint, $3, $4, $5::date, $6::date,
-             ST_Multi(ST_GeomFromText($7, 3794)), $8::date, $9::uuid
-           )
+           ) VALUES ${valuesSql}
            ON CONFLICT (model_code, zone_id, ref_date) DO UPDATE SET
              zone_name = EXCLUDED.zone_name,
              value_level = EXCLUDED.value_level,
@@ -515,19 +1101,9 @@ export async function ingestEmv128Zones(
              geom = EXCLUDED.geom,
              datum_stanja = EXCLUDED.datum_stanja,
              pipeline_run_id = EXCLUDED.pipeline_run_id`,
-          [
-            r.modelCode,
-            r.zoneId,
-            r.zoneName,
-            r.valueLevel,
-            r.validFrom,
-            r.refDate,
-            r.geomWkt,
-            opts.datumStanja ?? EMV_128_REF_DATE,
-            runId,
-          ]
+          params
         )
-      }
+      })
       opts.logger?.info("Swapped EMV 128 valuation zones", {
         runId,
         count: opts.records.length,
@@ -542,8 +1118,11 @@ export async function ingestEv361Valuations(
     rows: readonly Ev361AggregatedParcelValuation[]
     datumStanja?: string | null
     logger?: WorkerLoggerLike
+    batchSize?: number
   }
 ): Promise<PipelineRunResult> {
+  const batchSize = opts.batchSize ?? UPSERT_BATCH_SIZE
+
   return executeFailClosedPipelineRun(geoSql, {
     datasetKey: "EV_361_VALUATIONS",
     sourceRegister: "GURS_EV_361",
@@ -553,19 +1132,38 @@ export async function ingestEv361Valuations(
       datumStanja: opts.datumStanja ?? EV_361_REF_DATE,
     }),
     swap: async (runId) => {
-      for (const r of opts.rows) {
+      await runBatchedUpsert(opts.rows, batchSize, async (batch) => {
+        const params: unknown[] = []
+        const valuesSql = batch
+          .map((r) => {
+            const base = params.length
+            params.push(
+              r.eid,
+              r.koId,
+              r.parcelNo,
+              r.modelCode,
+              r.valueLevel,
+              r.generalizedValueEur,
+              r.valueEurM2,
+              r.refDate,
+              opts.datumStanja ?? EV_361_REF_DATE,
+              runId,
+              r.subjectType,
+              r.matchMethod,
+              JSON.stringify(r.modelBreakdown)
+            )
+
+            return `($${String(base + 1)}, $${String(base + 2)}, $${String(base + 3)}, $${String(base + 4)}, $${String(base + 5)}, $${String(base + 6)}, $${String(base + 7)}, $${String(base + 8)}::date, $${String(base + 9)}::date, $${String(base + 10)}::uuid, $${String(base + 11)}, $${String(base + 12)}, $${String(base + 13)}::jsonb, 'GURS EV 361 (ZMVN-1)', now())`
+          })
+          .join(", ")
+
         await geoSql(
           `INSERT INTO cadastre.parcel_valuation_ren (
              eid, ko_id, parcel_no, model_code, value_level,
              generalized_value_eur, value_eur_m2, ref_date, datum_stanja,
              pipeline_run_id, subject_type, match_method, model_breakdown,
              source_attribution, updated_at
-           ) VALUES (
-             $1, $2, $3, $4, $5,
-             $6, $7, $8::date, $9::date,
-             $10::uuid, $11, $12, $13::jsonb,
-             'GURS EV 361 (ZMVN-1)', now()
-           )
+           ) VALUES ${valuesSql}
            ON CONFLICT (eid) DO UPDATE SET
              ko_id = EXCLUDED.ko_id,
              parcel_no = EXCLUDED.parcel_no,
@@ -581,23 +1179,9 @@ export async function ingestEv361Valuations(
              model_breakdown = EXCLUDED.model_breakdown,
              source_attribution = EXCLUDED.source_attribution,
              updated_at = now()`,
-          [
-            r.eid,
-            r.koId,
-            r.parcelNo,
-            r.modelCode,
-            r.valueLevel,
-            r.generalizedValueEur,
-            r.valueEurM2,
-            r.refDate,
-            opts.datumStanja ?? EV_361_REF_DATE,
-            runId,
-            r.subjectType,
-            r.matchMethod,
-            JSON.stringify(r.modelBreakdown),
-          ]
+          params
         )
-      }
+      })
       opts.logger?.info("Swapped EV 361 valuations", {
         runId,
         count: opts.rows.length,
