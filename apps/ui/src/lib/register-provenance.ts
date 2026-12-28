@@ -1,6 +1,7 @@
 import {
   PROVENANCE_MISSING,
   buildDatasetProvenanceEntry,
+  type DatasetKey,
   type DatasetProvenanceMap,
 } from "@itservant/mod-cadastre"
 
@@ -12,6 +13,102 @@ export interface RegisterSnapshotRow {
   source: string
   as_of: string | null
   cadence_days: number
+}
+
+export interface PipelineRunProvenanceRow {
+  id: string
+  dataset_key: string
+  source_register: string
+  datum_stanja: string | null
+  finished_at: string | null
+  started_at: string
+  status: string
+}
+
+const PIPELINE_KEY_TO_DATASET_KEY: Record<
+  string,
+  { key: DatasetKey; cadenceDays: number; fallbackSource: string }
+> = {
+  GURS_KN_PARCELE: {
+    key: "GURS_KN_PARCELE",
+    cadenceDays: 30,
+    fallbackSource: "GURS KN",
+  },
+  deli_stavb: {
+    key: "GURS_KN_DELI_STAVB",
+    cadenceDays: 30,
+    fallbackSource: "GURS KN — deli stavb",
+  },
+  prostori: {
+    key: "GURS_KN_PROSTORI",
+    cadenceDays: 30,
+    fallbackSource: "GURS KN — prostori",
+  },
+  KN_155_OMEJITVE: {
+    key: "GURS_KN_155" as DatasetKey,
+    cadenceDays: 30,
+    fallbackSource: "GURS_KN_155",
+  },
+  KN_156_POS_REZIMI: {
+    key: "GURS_KN_156" as DatasetKey,
+    cadenceDays: 30,
+    fallbackSource: "GURS_KN_156",
+  },
+  KN_124_BONITETE: {
+    key: "GURS_KN_124" as DatasetKey,
+    cadenceDays: 30,
+    fallbackSource: "GURS_KN_124",
+  },
+  EV_361_VALUATIONS: {
+    key: "GURS_EV_361" as DatasetKey,
+    cadenceDays: 365,
+    fallbackSource: "GURS_EV_361",
+  },
+  EMV_128_ZONES: {
+    key: "GURS_EMV_128" as DatasetKey,
+    cadenceDays: 365,
+    fallbackSource: "GURS_EMV_128",
+  },
+  etn_sales: {
+    key: "GURS_ETN_SALES",
+    cadenceDays: 90,
+    fallbackSource: "GURS ETN",
+  },
+  etn_rentals: {
+    key: "GURS_ETN_RENTALS",
+    cadenceDays: 90,
+    fallbackSource: "GURS ETN",
+  },
+  opn_eup: {
+    key: "MNVP_OPN_NRP",
+    cadenceDays: 90,
+    fallbackSource: "MNVP OPN",
+  },
+  opn_eup_urban_12: {
+    key: "MNVP_OPN_NRP",
+    cadenceDays: 90,
+    fallbackSource: "MNVP OPN",
+  },
+  evrd_rnpd: {
+    key: "ZVKD_EVRD_RNPD",
+    cadenceDays: 30,
+    fallbackSource: "MK / ZVKD — eVRD",
+  },
+  gurs_dmr: {
+    key: "GURS_DMR",
+    cadenceDays: 365,
+    fallbackSource: "GURS DMR",
+  },
+  mope_eiz: {
+    key: "GURS_EI" as DatasetKey,
+    cadenceDays: 90,
+    fallbackSource: "MOPE EIz",
+  },
+  arso_noise_maps: {
+    key: "ARSO_POTRES_NARAVA",
+    cadenceDays: 180,
+    fallbackSource: "ARSO",
+  },
 }
 
 const DISPLAY_REGISTER_GROUPS: readonly {
@@ -26,31 +123,37 @@ const DISPLAY_REGISTER_GROUPS: readonly {
   { label: "ZVKD", keys: ["ZVKD_EVRD_RNPD"] },
 ]
 
-/**
- * Fetches real register `as_of` dates from `cadastre.dataset_snapshot`.
- * Returns an empty map on DB error or missing pool — never fakes `new Date()`.
- */
-export async function fetchRegisterProvenanceMap(): Promise<
-  Partial<DatasetProvenanceMap>
-> {
-  const pool = getGeoPool()
-  if (!pool) return {}
+function normalizeIsoDate(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const clean = raw.slice(0, 10)
 
-  try {
-    const res = await pool.query<RegisterSnapshotRow>(
-      `SELECT dataset_key, source, as_of::text AS as_of, cadence_days
-       FROM cadastre.dataset_snapshot`
-    )
-    const now = new Date()
-    const map: Record<
-      string,
-      ReturnType<typeof buildDatasetProvenanceEntry>
-    > = {}
-    for (const row of res.rows) {
-      if (!row.dataset_key || !row.as_of) continue
-      const cleanDate = row.as_of.slice(0, 10)
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) continue
-      map[row.dataset_key] = buildDatasetProvenanceEntry(
+  return /^\d{4}-\d{2}-\d{2}$/.test(clean) ? clean : null
+}
+
+/**
+ * Merges `dataset_snapshot` rows and latest `swapped` `cadastre.pipeline_run`
+ * rows into a provenance map. Never fabricates `new Date()` for missing dates.
+ */
+export function buildRegisterProvenanceFromRows(
+  snapshotRows: readonly RegisterSnapshotRow[],
+  pipelineRuns: readonly PipelineRunProvenanceRow[],
+  now: Date = new Date()
+): Partial<DatasetProvenanceMap> {
+  const map: Record<
+    string,
+    ReturnType<typeof buildDatasetProvenanceEntry> & {
+      source_register?: string
+      datum_stanja?: string
+      pipeline_run_id?: string | null
+    }
+  > = {}
+
+  for (const row of snapshotRows) {
+    if (!row.dataset_key) continue
+    const cleanDate = normalizeIsoDate(row.as_of)
+    if (!cleanDate) continue
+    map[row.dataset_key] = {
+      ...buildDatasetProvenanceEntry(
         {
           source: row.source,
           as_of: cleanDate,
@@ -60,13 +163,80 @@ export async function fetchRegisterProvenanceMap(): Promise<
               : 90,
         },
         now
-      )
+      ),
+      source_register: row.source,
+      datum_stanja: cleanDate,
     }
+  }
 
-    return map as Partial<DatasetProvenanceMap>
-  } catch {
+  for (const run of pipelineRuns) {
+    if (run.status !== "swapped") continue
+    const mapping = PIPELINE_KEY_TO_DATASET_KEY[run.dataset_key]
+    if (!mapping) continue
+    const existing = map[mapping.key]
+    const runDate = normalizeIsoDate(run.datum_stanja)
+    const effectiveDate = runDate ?? existing?.as_of ?? PROVENANCE_MISSING
+    const sourceLabel =
+      run.source_register?.trim() || existing?.source || mapping.fallbackSource
+
+    if (effectiveDate !== PROVENANCE_MISSING || !existing) {
+      map[mapping.key] = {
+        ...buildDatasetProvenanceEntry(
+          {
+            source: sourceLabel,
+            as_of: effectiveDate,
+            cadence_days: existing?.cadence_days ?? mapping.cadenceDays,
+          },
+          now
+        ),
+        source_register: sourceLabel,
+        datum_stanja: effectiveDate,
+        pipeline_run_id: run.id,
+      }
+    }
+  }
+
+  return map as Partial<DatasetProvenanceMap>
+}
+
+/**
+ * Fetches real register `as_of` dates from `cadastre.dataset_snapshot` and
+ * latest `swapped` runs from `cadastre.pipeline_run`.
+ * Returns an empty map on DB error or missing pool — never fakes `new Date()`.
+ */
+export async function fetchRegisterProvenanceMap(): Promise<
+  Partial<DatasetProvenanceMap>
+> {
+  const pool = getGeoPool()
+  if (!pool) return {}
+
+  const [snapRes, runRes] = await Promise.allSettled([
+    pool.query<RegisterSnapshotRow>(
+      `SELECT dataset_key, source, as_of::text AS as_of, cadence_days
+       FROM cadastre.dataset_snapshot`
+    ),
+    pool.query<PipelineRunProvenanceRow>(
+      `SELECT DISTINCT ON (dataset_key)
+              id::text AS id,
+              dataset_key,
+              source_register,
+              datum_stanja::text AS datum_stanja,
+              finished_at::text AS finished_at,
+              started_at::text AS started_at,
+              status
+       FROM cadastre.pipeline_run
+       WHERE status = 'swapped'
+       ORDER BY dataset_key, finished_at DESC NULLS LAST, started_at DESC`
+    ),
+  ])
+
+  const snapshotRows = snapRes.status === "fulfilled" ? snapRes.value.rows : []
+  const pipelineRuns = runRes.status === "fulfilled" ? runRes.value.rows : []
+  if (snapshotRows.length === 0 && pipelineRuns.length === 0) {
     return {}
   }
+
+  return buildRegisterProvenanceFromRows(snapshotRows, pipelineRuns)
 }
 
 /**

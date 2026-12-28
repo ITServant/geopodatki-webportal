@@ -211,6 +211,26 @@ describe("J3A/J2 SHP/DBF & EV 361 CSV parsers and mappers", () => {
       valueLevel: 15,
       refDate: "2025-01-01",
     })
+
+    const emvRealDbf = mapEmv128Feature(
+      {
+        IME: "DRZ_1550943",
+        MODEL: "DRZ",
+        ID: "1550943",
+        ST_RAVNI: "14",
+        DAT_VELJ: "2025-05-13",
+      },
+      wkt,
+      "DRZ"
+    )
+    expect(emvRealDbf).toMatchObject({
+      modelCode: "DRZ",
+      zoneId: "1550943",
+      zoneName: "DRZ_1550943",
+      valueLevel: 14,
+      validFrom: "2025-05-13",
+      refDate: "2025-01-01",
+    })
   })
 
   it("handles EV 361 CSV headers with BOM, semicolon delimiters, quotes, and decimal commas", () => {

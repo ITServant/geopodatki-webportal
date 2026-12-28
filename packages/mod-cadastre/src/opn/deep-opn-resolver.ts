@@ -235,12 +235,16 @@ export function cleanOpnArticleBody(rawText: string, maxLen = 900): string {
         .trim()
     )
     .replaceAll("$", "")
+    .replaceAll(/<{2,}|>{2,}|<\/>/g, "")
+    .replaceAll(/\s*(?:Tabela\s+\d+\s*:?\s*)+$/gi, "")
+    .replaceAll(/\bTabela\s+\d+\s*(?=[.,;:]|\s|$)/gi, "")
     .replace(
       /\s+[a-zčšž]{1,3}\s+in\s+Prilogi\s+\d+\s+tega\s+odloka\.?\s*$/i,
       ""
     )
     .replace(/\s+(?:\d{1,3}\.\s*člen\.?(?:\s*\([^)]{1,80}\))?)\s*$/i, "")
     .replace(/\s+\d{1,3}\s*$/, "")
+    .replaceAll(/\s+/g, " ")
     .trim()
 
   if (cleaned.length <= maxLen) return cleaned

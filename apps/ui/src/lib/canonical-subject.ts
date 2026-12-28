@@ -1265,6 +1265,7 @@ export interface ParcelV4RenderExtras {
   compositeIndices?: ReportV4Input["compositeIndices"]
   j3a?: ReportV4Input["j3a"]
   j2?: ReportV4Input["j2"]
+  registerProvenance?: Partial<DatasetProvenanceMap>
 }
 
 export function resolveArchetypeLabelOverrideSl(
@@ -1531,7 +1532,7 @@ export function buildReportV4InputFromParcelSummary(
     eid: summary.eid,
     generatedAtIso: isoToday,
     heroKpis,
-    provenance: buildDefaultProvenance(),
+    provenance: buildDefaultProvenance(extras?.registerProvenance),
     regimes: unified.regimes,
     mnenjedajalci: unified.mnenjedajalci,
     maps: [

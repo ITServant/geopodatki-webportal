@@ -775,6 +775,7 @@ export async function GET(
             provenance: j2Extras.provenance,
           }
         : null,
+      registerProvenance,
     })
 
     let timer: ReturnType<typeof setTimeout> | null = null

@@ -703,6 +703,7 @@ export function buildReportV4Sections(
         const lv = input.legalizationVerdict
         if (lv.classLabelSl) {
           const classClean = safeStr(lv.classLabelSl)
+            .replace(/^Razred\s+([A-D])rok\b/i, "Razred $1 — rok")
             .replace(/^([A-D])\s*rok\b/i, "Razred $1 — rok")
             .replace(/^([A-D])\s*·\s*rok\b/i, "Razred $1 — rok")
             .replace(/^([A-D])$/i, "Razred $1")
@@ -712,6 +713,7 @@ export function buildReportV4Sections(
             .join(
               cutoffFormatted?.toLowerCase().startsWith("rok") ? " — " : " · "
             )
+            .replaceAll(/\bRazred\s+([A-D])rok\b/gi, "Razred $1 — rok")
             .replaceAll(/\b([A-D])\s*rok\b/gi, "Razred $1 — rok")
           legBlocks.push({
             id: "leg-class",
@@ -835,6 +837,7 @@ export function buildReportV4Sections(
   }
 
   if (input.drsvHazards && input.drsvHazards.length > 0) {
+    const seenHazardKeys = new Set<string>()
     for (const [i, hz] of input.drsvHazards.slice(0, 8).entries()) {
       const stats: string[] = []
       if (
@@ -861,6 +864,13 @@ export function buildReportV4Sections(
       const detail = [safeStr(hz.detailSl), stats.join(", ")]
         .filter(Boolean)
         .join(" · ")
+      const normLabel = safeStr(hz.labelSl).toLowerCase().trim()
+      const normDetail = detail.toLowerCase().trim()
+      const dedupeKey = `${normLabel}|${normDetail}`
+      if (seenHazardKeys.has(dedupeKey)) {
+        continue
+      }
+      seenHazardKeys.add(dedupeKey)
       const sevLabel =
         hz.severityRank >= 3
           ? "Visoka"
@@ -1034,10 +1044,21 @@ export function buildReportV4Sections(
 
       if (hasEv) {
         const ev = input.j2.ev
+        const isMerged = (input.joinedParcels?.length ?? 0) > 1
+        const scopeLabel =
+          ev.subjectType === "parcel"
+            ? "samo zemljišče / parcela (brez stavb in delov stavb)"
+            : "del stavbe"
+        const parcelIdentity =
+          ev.parcelNo || ev.eid
+            ? `${isMerged ? "Povezana parcela" : "Parcela"}: ${ev.parcelNo ? safeStr(ev.parcelNo) : "—"}${ev.eid ? ` (EID ${safeStr(ev.eid)})` : ""}`
+            : null
         const evDetails = [
           ev.generalizedValueEur !== null
             ? `Posplošena vrednost: ${fmtEurInt(ev.generalizedValueEur)}`
             : "Posplošena vrednost: ni podatka",
+          `Obseg: ${scopeLabel}`,
+          parcelIdentity,
           ev.modelCode ? `Model: ${safeStr(ev.modelCode)}` : null,
           ev.valueLevel ? `Raven: ${safeStr(ev.valueLevel)}` : null,
           `Povezava: ${ev.matchMethod}`,
@@ -1051,7 +1072,7 @@ export function buildReportV4Sections(
           kind: "table_row",
           datasetKey: "GURS_REN",
           tableCells: [
-            "Evidenca vrednotenja (EV 361)",
+            "Evidenca vrednotenja (EV 361 · parcela)",
             evDetails,
             formatProvSidecar(ev.provenance),
           ],
@@ -1271,13 +1292,27 @@ export function buildReportV4Sections(
         ],
       })
       for (const [j, inp] of idx.inputs.filter((i) => i.available).entries()) {
+        const rawFormatted = safeStr(translateRadonSl(inp.rawValue))
+        const labelLower = inp.labelSl.toLowerCase()
+        const isUtilityDist =
+          (labelLower.includes("vodovod") ||
+            labelLower.includes("kanalizacij") ||
+            labelLower.includes("elektrik") ||
+            labelLower.includes("cestni dostop") ||
+            labelLower.includes("plin") ||
+            labelLower.includes("opti")) &&
+          /\d+(?:[.,]\d+)?\s*m\b/i.test(rawFormatted) &&
+          !rawFormatted.toLowerCase().includes("od meje")
+        const rawWithContext = isUtilityDist
+          ? `${rawFormatted} od meje parcele (ZKGJI)`
+          : rawFormatted
         idxBlocks.push({
           id: `idx-${idx.key}-inp-${String(j)}`,
           kind: "table_row",
           datasetKey: "GURS_KN_PARCELE",
           tableCells: [
             `  · ${inp.labelSl}`,
-            `${safeStr(translateRadonSl(inp.rawValue))} (${fmtDecimal(inp.earnedPts, 1)}/${String(inp.weightPts)})`,
+            `${rawWithContext} (${fmtDecimal(inp.earnedPts, 1)}/${String(inp.weightPts)})`,
           ],
         })
       }
