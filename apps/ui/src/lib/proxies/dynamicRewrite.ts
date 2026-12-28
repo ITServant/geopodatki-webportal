@@ -20,6 +20,7 @@ const ignoredPaths = [
   "/predlogi",
   "/iskalnik",
   "/cenik",
+  "/ponudba-po-meri",
   "/izracun",
   "/moje",
   "/racun",

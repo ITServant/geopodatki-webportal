@@ -12,6 +12,7 @@ const ALLOW_ROUTES = [
   "/legalizacija",
   "/kako-deluje",
   "/cenik",
+  "/ponudba-po-meri",
   "/pravno",
   "/povzetek/*",
   "/stavba/*",

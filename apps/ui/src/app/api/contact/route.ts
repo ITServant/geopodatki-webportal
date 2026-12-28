@@ -20,6 +20,7 @@ export const CONTACT_CATEGORIES = [
   "pravno_gdpr",
   "tehnicno",
   "predlog",
+  "custom_offer",
 ] as const
 
 const ContactSchema = z

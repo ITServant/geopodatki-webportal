@@ -46,6 +46,16 @@ export default async function KontaktPage({
               Oddajte predlog v razdelku Predlogi in pripombe →
             </Link>
           </p>
+          <p className="text-xs text-[var(--gp-ink-muted)]">
+            Potrebujete več uporabniških sedežev, API kvote ali letno licenco za
+            podjetje oziroma občino?{" "}
+            <Link
+              href="/ponudba-po-meri"
+              className="font-semibold text-[var(--gp-accent)] underline-offset-4 hover:underline"
+            >
+              Spoznajte ponudbo po meri →
+            </Link>
+          </p>
         </div>
 
         <KontaktFormClient

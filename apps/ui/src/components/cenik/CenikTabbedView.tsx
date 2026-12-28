@@ -178,7 +178,7 @@ export function CenikTabbedView({
                 const isPdfReport = item.sku === "pdf_report"
                 const featuresToShow = isPdfReport
                   ? [
-                      "EIz, ZCes-2 cestni varovalni pasovi, PVGIS sončni potencial in ARSO hrup",
+                      "EIz, ZCes-2 cestni varovalni pasovi in PVGIS sončni potencial",
                       "eVRD kulturna dediščina, ETN primerljivi posli in predkupne pravice 212 občin",
                       ...item.featuresSl,
                     ]
@@ -501,6 +501,26 @@ export function CenikTabbedView({
                     </div>
                   ))}
                 </div>
+
+                <p className="text-xs text-[var(--gp-ink-muted)]">
+                  Potrebujete občinski OPN (globinska določila EUP) na vseh
+                  paketih ali letno licenco? Izberite posamični paket{" "}
+                  <strong className="font-semibold text-[var(--gp-ink)]">
+                    39,90 €
+                  </strong>
+                  , naročniški paket za ekipe (
+                  <strong className="font-semibold text-[var(--gp-ink)]">
+                    Pro+ / Studio
+                  </strong>
+                  ) ali{" "}
+                  <Link
+                    href="/ponudba-po-meri"
+                    className="font-semibold text-[var(--gp-accent)] underline underline-offset-4 hover:opacity-90"
+                  >
+                    ponudbo po meri
+                  </Link>
+                  .
+                </p>
               </div>
             ) : null}
 
@@ -509,32 +529,34 @@ export function CenikTabbedView({
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-mono text-xs font-semibold tracking-wide text-[var(--gp-accent)] uppercase">
-                      Letna licenca · Javni sektor
+                      Ponudba po meri · Podjetja in javni sektor
                     </p>
                     <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gp-ink)]">
-                      Po ponudbi
+                      Letna licenca
                     </span>
                   </div>
                   <h2 className="text-lg font-bold text-[var(--gp-ink)]">
-                    Občina / Organizacija
+                    Občina in Organizacija
                   </h2>
                   <p className="text-sm text-[var(--gp-ink-muted)]">
-                    Letna licenca za občine, upravne enote, javne agencije in
-                    večje ekipe z možnostjo plačila prek naročilnice ali
-                    e-Računa (UJP) v okviru evidenčnega naročila (ZJN-3). Končni
-                    znesek brez DDV, dokler nismo zavezanci za DDV.
+                    Za podjetja in strokovne ekipe (banke, geodetski in
+                    arhitekturni biroji, večje agencije, investitorji,
+                    odvetniške pisarne) ter občine, upravne enote in javni
+                    sektor. Možnost evidenčnega naročila (ZJN-3 &lt; 10.000
+                    €/leto) in UJP B2G e-Računa.
                   </p>
                   <p className="text-xs text-[var(--gp-ink-muted)]">
-                    V pripravi: pregled registrskih ovir KN 155/156/124 ter
-                    podatkov množičnega vrednotenja EV 361 / EMV 128 (referenčni
-                    datum 1. 1. 2025).
+                    Vključuje preverjene javne registre KN 155/156/124, EV 361
+                    (izključno parcelna raven), EMV 128, ETN, OPN/NRP,
+                    DRSV/GeoZS/ARSO/ZVKD in ZKGJI z navedbo vira in datuma
+                    stanja.
                   </p>
                 </div>
                 <Link
-                  href="/kontakt"
-                  className="inline-flex shrink-0 justify-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-5 py-2 text-sm font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+                  href="/ponudba-po-meri"
+                  className="inline-flex shrink-0 justify-center rounded-full bg-[var(--gp-accent-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
                 >
-                  Povpraševanje po ponudbi
+                  Spoznajte ponudbo po meri
                 </Link>
               </div>
             </section>

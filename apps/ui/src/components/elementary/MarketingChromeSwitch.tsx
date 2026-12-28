@@ -16,6 +16,7 @@ const SELF_CONTAINED_PREFIXES = [
   "/obcina",
   "/k.o.",
   "/ponudba",
+  "/ponudba-po-meri",
   "/moje",
   "/partnerji",
   "/vodnik",

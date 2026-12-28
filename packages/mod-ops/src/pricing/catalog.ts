@@ -110,9 +110,9 @@ export const CONSUMER_RATE_CARD: readonly PriceVersionDisplay[] = [
     vatRate: null,
     billingPeriod: "one_off",
     featuresSl: [
-      "Verificirana določila 12 mestnih občin po EUP z dobesednimi členi odloka",
-      "Natančni parametri FZ, FI, odmikov in preostali dovoljeni tloris / BTP",
-      "Celoten paket PDF, kompozitni indeksi, odprti prostorski podatki, DXF in GPKG",
+      "Vse iz Celotnega paketa (19,90 €: PDF, kompozitni indeksi, odprti prostorski podatki, DXF in GPKG)",
+      "Dodatek globinskega OPN: EUP referenca in do 8 vsebinskih dobesednih členov odloka",
+      "Pokritost velja za 12 mestnih občin (kjer so digitalizirana določila EUP)",
     ],
   },
 ]
@@ -129,8 +129,8 @@ export const CREDIT_PACK_RATE_CARD: readonly PriceVersionDisplay[] = [
     creditsTotal: 5,
     validityMonths: 12,
     featuresSl: [
-      "5× Celoten paket (Poročilo PDF, DXF in GPKG)",
-      "Prihranek 20,50 € glede na posamezne nakupe",
+      "5× Celoten paket (Poročilo PDF, DXF in GPKG, brez občinskega OPN)",
+      "79,00 € namesto 99,50 € (5× 19,90 €) · prihranek 20,50 €",
       "Veljavnost 12 mesecev od plačila",
       "Enkraten nakup brez naročnine · enoten račun",
     ],
@@ -148,8 +148,8 @@ export const CREDIT_PACK_RATE_CARD: readonly PriceVersionDisplay[] = [
     creditsTotal: 10,
     validityMonths: 12,
     featuresSl: [
-      "10× Celoten paket (Poročilo PDF, DXF in GPKG)",
-      "Prihranek 60,00 € glede na posamezne nakupe",
+      "10× Celoten paket (Poročilo PDF, DXF in GPKG, brez občinskega OPN)",
+      "139,00 € namesto 199,00 € (10× 19,90 €) · prihranek 60,00 €",
       "Veljavnost 12 mesecev od plačila · enoten račun",
     ],
   },

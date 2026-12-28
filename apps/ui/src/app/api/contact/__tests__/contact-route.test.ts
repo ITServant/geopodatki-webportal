@@ -170,4 +170,31 @@ describe("POST /api/contact", () => {
     )
     expect(blocked.status).toBe(429)
   })
+
+  it("accepts category=custom_offer without koId or parcelNumber", async () => {
+    const res = await POST(
+      new NextRequest("http://localhost/api/contact", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "198.51.100.55",
+        },
+        body: JSON.stringify({
+          category: "custom_offer",
+          fullName: "Miha Horvat",
+          email: "miha.horvat@obcina.si",
+          companyName: "Občina Test",
+          subject: "Ponudba po meri: Občina Test (Občina / javni sektor)",
+          message:
+            "Tip organizacije: Občina / javni sektor\nOrganizacija: Občina Test",
+          sourcePath: "/ponudba-po-meri",
+          consentAccepted: true,
+        }),
+      })
+    )
+
+    expect(res.status).toBe(201)
+    const json = (await res.json()) as { ok: boolean; id: string }
+    expect(json.ok).toBe(true)
+  })
 })
