@@ -72,12 +72,17 @@ const PIPELINE_KEY_TO_DATASET_KEY: Record<
   etn_sales: {
     key: "GURS_ETN_SALES",
     cadenceDays: 90,
-    fallbackSource: "GURS ETN",
+    fallbackSource: "GURS ETN — prodaje",
+  },
+  etn_land_sales: {
+    key: "GURS_ETN_SALES",
+    cadenceDays: 90,
+    fallbackSource: "GURS ETN — prodaje zemljišč",
   },
   etn_rentals: {
     key: "GURS_ETN_RENTALS",
     cadenceDays: 90,
-    fallbackSource: "GURS ETN",
+    fallbackSource: "GURS ETN — najemi",
   },
   opn_eup: {
     key: "MNVP_OPN_NRP",
@@ -98,6 +103,11 @@ const PIPELINE_KEY_TO_DATASET_KEY: Record<
     key: "GURS_DMR",
     cadenceDays: 365,
     fallbackSource: "GURS DMR",
+  },
+  zces2_road_corridors: {
+    key: "ZCES2_ROAD_CORRIDORS" as DatasetKey,
+    cadenceDays: 90,
+    fallbackSource: "DRSI / ZCes-2",
   },
   mope_eiz: {
     key: "GURS_EI" as DatasetKey,
@@ -148,23 +158,43 @@ export function buildRegisterProvenanceFromRows(
     }
   > = {}
 
+  const isNewerIso = (
+    incoming: string,
+    existing: string | undefined
+  ): boolean => {
+    if (!existing || existing === PROVENANCE_MISSING) return true
+    if (incoming === PROVENANCE_MISSING) return false
+
+    return incoming >= existing
+  }
+
   for (const row of snapshotRows) {
     if (!row.dataset_key) continue
     const cleanDate = normalizeIsoDate(row.as_of)
     if (!cleanDate) continue
-    map[row.dataset_key] = {
+    const mapping = PIPELINE_KEY_TO_DATASET_KEY[row.dataset_key]
+    const targetKey = mapping?.key ?? row.dataset_key
+    const existing = map[targetKey]
+    if (!isNewerIso(cleanDate, existing?.as_of)) continue
+    const rawSource = row.source?.trim()
+    const sourceLabel =
+      rawSource && rawSource !== row.dataset_key
+        ? rawSource
+        : (mapping?.fallbackSource ?? rawSource ?? targetKey)
+
+    map[targetKey] = {
       ...buildDatasetProvenanceEntry(
         {
-          source: row.source,
+          source: sourceLabel,
           as_of: cleanDate,
           cadence_days:
             Number.isFinite(row.cadence_days) && row.cadence_days > 0
               ? row.cadence_days
-              : 90,
+              : (mapping?.cadenceDays ?? 90),
         },
         now
       ),
-      source_register: row.source,
+      source_register: sourceLabel,
       datum_stanja: cleanDate,
     }
   }
@@ -175,6 +205,7 @@ export function buildRegisterProvenanceFromRows(
     if (!mapping) continue
     const existing = map[mapping.key]
     const runDate = normalizeIsoDate(run.datum_stanja)
+    if (runDate && existing && !isNewerIso(runDate, existing.as_of)) continue
     const effectiveDate = runDate ?? existing?.as_of ?? PROVENANCE_MISSING
     const sourceLabel =
       run.source_register?.trim() || existing?.source || mapping.fallbackSource

@@ -128,7 +128,7 @@ describe("STAR-107 J3 data & PDF integrity", () => {
     expect(sanitizePdfV4Text("Brok 31. 12. 2030")).toBe(
       "Razred B — rok 31. 12. 2030"
     )
-    expect(REPORT_V4_RENDERER_VERSION).toBe("pdf-v4-3pass-2.8.0")
+    expect(REPORT_V4_RENDERER_VERSION).toBe("pdf-v4-3pass-2.8.1")
 
     const { sections } = buildReportV4Sections(
       makeMinimalInput({
@@ -187,11 +187,144 @@ describe("STAR-107 J3 data & PDF integrity", () => {
     expect(waterRow?.tableCells?.[1]).toContain("od meje parcele (ZKGJI)")
   })
 
-  it("cleans raw << and Tabela 6 artifacts from OPN excerpts", () => {
+  it("cleans raw <<, <<<, and Tabela 6 artifacts from OPN excerpts", () => {
     expect(
       cleanOpnArticleBody(
         "<<Dopustni pogoji gradnje Tabela 6>> FZ = 0,4 Tabela 6"
       )
     ).toBe("Dopustni pogoji gradnje FZ = 0,4")
+    expect(cleanOpnArticleBody("SS - stanovanjske površine<<<")).toBe(
+      "SS - stanovanjske površine"
+    )
+  })
+
+  it("maps snapshot snake_case keys onto canonical provenance rows without duplicates", () => {
+    const prov = buildRegisterProvenanceFromRows(
+      [
+        {
+          dataset_key: "evrd_rnpd",
+          source: "evrd_rnpd",
+          as_of: "2026-12-26",
+          cadence_days: 30,
+        },
+        {
+          dataset_key: "opn_eup",
+          source: "MNVP OPN",
+          as_of: "2026-12-20",
+          cadence_days: 90,
+        },
+        {
+          dataset_key: "etn_sales",
+          source: "GURS ETN",
+          as_of: "2026-12-01",
+          cadence_days: 90,
+        },
+        {
+          dataset_key: "etn_land_sales",
+          source: "GURS ETN",
+          as_of: "2026-12-22",
+          cadence_days: 90,
+        },
+        {
+          dataset_key: "zces2_road_corridors",
+          source: "zces2_road_corridors",
+          as_of: "2026-12-26",
+          cadence_days: 90,
+        },
+      ],
+      [],
+      new Date("2026-12-28T10:00:00Z")
+    ) as Record<string, { as_of: string; source: string }>
+
+    expect(prov.ZVKD_EVRD_RNPD?.as_of).toBe("2026-12-26")
+    expect(prov.MNVP_OPN_NRP?.as_of).toBe("2026-12-20")
+    expect(prov.GURS_ETN_SALES?.as_of).toBe("2026-12-22")
+    expect(prov.ZCES2_ROAD_CORRIDORS?.as_of).toBe("2026-12-26")
+    expect(prov.evrd_rnpd).toBeUndefined()
+    expect(prov.opn_eup).toBeUndefined()
+    expect(prov.etn_sales).toBeUndefined()
+    expect(prov.etn_land_sales).toBeUndefined()
+    expect(prov.zces2_road_corridors).toBeUndefined()
+  })
+
+  it("falls back to registerProvenance dates for empty KN 155/156 inline Viri line and dedupes landslide label/value", () => {
+    const { sections } = buildReportV4Sections(
+      makeMinimalInput({
+        provenance: {
+          GURS_KN_155: {
+            source: "GURS_KN_155",
+            as_of: "2026-12-26",
+            cadence_days: 30,
+            is_stale: false,
+            confidence: "high",
+          },
+          GURS_KN_156: {
+            source: "GURS_KN_156",
+            as_of: "2026-12-26",
+            cadence_days: 30,
+            is_stale: false,
+            confidence: "high",
+          },
+        } as ReportV4Input["provenance"],
+        j3a: {
+          consentZones: [],
+          regimeZones: [],
+          bonitete: [
+            {
+              eidBonite: "b1",
+              boniteta: 45,
+              povrsinaM2: null,
+              statementSl: "Boniteta 45 točk.",
+            },
+          ],
+          provenance: {
+            kn155: {
+              sourceRegister: "GURS_KN_155",
+              datumStanja: PROVENANCE_MISSING,
+              pipelineRunId: null,
+            },
+            kn156: {
+              sourceRegister: "GURS_KN_156",
+              datumStanja: PROVENANCE_MISSING,
+              pipelineRunId: null,
+            },
+            kn124: {
+              sourceRegister: "GURS_KN_124",
+              datumStanja: "2026-12-26",
+              pipelineRunId: null,
+            },
+          },
+        },
+        drsvHazards: [
+          {
+            domain: "landslide",
+            serviceLayerKey: "geozs_landslide",
+            labelSl:
+              "Opozorilna karta plazovitosti - srednja verjetnost (GeoZS/DRSV)",
+            detailSl:
+              "Opozorilna karta plazovitosti - srednja verjetnost (GeoZS/DRSV)",
+            severityRank: 2,
+          },
+        ],
+      })
+    )
+
+    const j3aSection = sections.find((s) => s.id === "j3a_register_facts")
+    const viriNote = j3aSection?.blocks.find(
+      (b) => b.id === "j3a-provenance-note"
+    )
+    expect(viriNote?.textLines?.[0]).toContain("26. 12. 2026")
+    expect(viriNote?.textLines?.[0]).not.toContain(PROVENANCE_MISSING)
+
+    const regSection = sections.find(
+      (s) => s.id === "protection_regimes_unified"
+    )
+    const landslideRow = regSection?.blocks.find(
+      (b) => b.id === "regime-drsv-hz-0"
+    )
+    expect(landslideRow?.tableCells?.[0]).toBe("Plazovitost (GeoZS / DRSV)")
+    expect(landslideRow?.tableCells?.[1]).toBe(
+      "Opozorilna karta — srednja verjetnost"
+    )
   })
 })
