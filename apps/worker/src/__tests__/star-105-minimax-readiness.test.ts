@@ -209,4 +209,108 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
       expect.objectContaining({ reason: "upload_failed", httpStatus: 500 })
     )
   })
+
+  it("processMinimaxAccountingOutbox fetches PDF bytes and backfills pdf_object_key on retry when lookup omits PdfBytesBase64", async () => {
+    process.env.PAYMENT_MODE = "live"
+    process.env.MINIMAX_ENABLED = "true"
+    process.env.MINIMAX_ENV = "live"
+    process.env.MINIMAX_DRAFT_ONLY = "false"
+    process.env.MINIMAX_SANDBOX_MODE = "false"
+    process.env.MINIMAX_CLIENT_ID = "cid"
+    process.env.MINIMAX_CLIENT_SECRET = "cs"
+    process.env.MINIMAX_ORG_ID = "org1"
+    process.env.MINIMAX_NUMBERING_ID_FISCAL = "10"
+    process.env.MINIMAX_NUMBERING_ID_SEPA = "20"
+    process.env.MINIMAX_NUMBERING_ID_CREDIT_FISCAL = "30"
+    process.env.MINIMAX_NUMBERING_ID_CREDIT_SEPA = "40"
+    process.env.MINIMAX_BUSINESS_PREMISE_ID = "5"
+    process.env.MINIMAX_CASH_REGISTER_ID = "6"
+
+    const orderId = "33333333-3333-4333-8333-333333333333"
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/oauth20/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 3600 })
+      }
+      if (init?.method === "GET" && url.includes("searchString=")) {
+        return jsonResponse({
+          Rows: [
+            {
+              IssuedInvoiceId: 99,
+              InvoiceNumber: "WEB1-2026-000099",
+              ZOI: "ZOI-99",
+              EOR: "EOR-99",
+              PdfBytesBase64: null,
+              Notes: `DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1. [ref:${orderId}]`,
+            },
+          ],
+        })
+      }
+      if (init?.method === "GET" && url.endsWith("/issuedinvoices/99")) {
+        return jsonResponse({
+          IssuedInvoiceId: 99,
+          InvoiceNumber: "WEB1-2026-000099",
+          PdfBytesBase64: VALID_PDF_BASE64,
+        })
+      }
+      throw new Error(
+        `Unexpected call (double-issue guard): ${init?.method} ${url}`
+      )
+    })
+
+    const queries: { sql: string; params: readonly unknown[] }[] = []
+    const sql = vi.fn(async (text: string, params: readonly unknown[] = []) => {
+      if (text.includes("SELECT ab.id")) {
+        return [
+          {
+            id: "outbox-retry-2",
+            order_id: orderId,
+            idempotency_key: "idem-retry-2",
+            invoice_number: null,
+            payment_method: "card",
+            tax_regime: "non_vat",
+            amount_eur: "19.90",
+            eor_code: "EOR-99",
+            zois_code: "ZOI-99",
+            attempts: 1,
+            is_test_mode: false,
+            external_ref: orderId,
+            external_request_started_at: "2026-12-28T09:00:00.000Z",
+            billing_snapshot_json: { legalName: "Kupec d.o.o." },
+            buyer_email: "kupec@example.com",
+          },
+        ]
+      }
+      if (text.includes("SELECT pdf_object_key")) {
+        return [{ pdf_object_key: null }]
+      }
+      queries.push({ sql: text, params })
+
+      return []
+    })
+
+    const archivePdf = vi.fn(async (req) => ({
+      archived: true,
+      objectKey: req.objectKey,
+      sha256: "abc123",
+    }))
+
+    const result = await processMinimaxAccountingOutbox({
+      sql: sql as unknown as Parameters<
+        typeof processMinimaxAccountingOutbox
+      >[0]["sql"],
+      fetchFn: fetchFn as unknown as typeof fetch,
+      archivePdf,
+      logger: { info: vi.fn(), warn: vi.fn() },
+    })
+
+    expect(result.synced).toBe(1)
+    expect(archivePdf).toHaveBeenCalledTimes(1)
+    const insert = queries.find((q) =>
+      q.sql.includes("INSERT INTO accounting.issued_invoice")
+    )
+    expect(insert).toBeDefined()
+    expect(insert?.params[6]).toMatch(
+      /^invoices\/\d{4}\/WEB1-2026-000099\.pdf$/
+    )
+  })
 })

@@ -46,6 +46,15 @@ const DISALLOW_ROUTES = [
   "/*?*order=*",
 ]
 
+const AI_TRAINING_BOTS = [
+  "GPTBot",
+  "CCBot",
+  "ClaudeBot",
+  "Bytespider",
+  "Google-Extended",
+  "Applebot-Extended",
+]
+
 export default function robots(): MetadataRoute.Robots {
   if (!isProduction()) {
     return { rules: { userAgent: "*", disallow: "/" } }
@@ -53,6 +62,10 @@ export default function robots(): MetadataRoute.Robots {
 
   const baseUrl = getEnvVar("APP_PUBLIC_URL")
   const rules: MetadataRoute.Robots["rules"] = [
+    {
+      userAgent: AI_TRAINING_BOTS,
+      disallow: "/",
+    },
     {
       userAgent: "*",
       allow: ALLOW_ROUTES,
@@ -62,12 +75,8 @@ export default function robots(): MetadataRoute.Robots {
       userAgent: [
         "Googlebot",
         "OAI-SearchBot",
-        "GPTBot",
         "PerplexityBot",
         "Claude-SearchBot",
-        "ClaudeBot",
-        "Applebot-Extended",
-        "Google-Extended",
       ],
       allow: ALLOW_ROUTES,
       disallow: DISALLOW_ROUTES,

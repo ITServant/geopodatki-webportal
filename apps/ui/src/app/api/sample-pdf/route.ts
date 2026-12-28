@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server"
+import { NextResponse, type NextRequest } from "next/server"
 
 import {
   buildParcelReportFromSummary,
@@ -10,7 +10,18 @@ import {
 } from "@/lib/atlas-snapshots"
 import { buildReportV4InputFromParcelSummary } from "@/lib/canonical-subject"
 import { fetchDofParcelSnapshot } from "@/lib/dof-parcel-snapshot"
+import { REPORT_V4_RENDERER_VERSION } from "@/lib/pdf-v4/report-cache"
+import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
 import { buildReportPdfV4 } from "@/lib/unicode-analiza-pdf"
+
+const samplePdfLimiter = new BoundedRateLimiter(20, 60_000)
+const SAMPLE_PDF_CACHE_TTL_MS = 60 * 60 * 1000
+
+let cachedSamplePdf: null | {
+  rendererVersion: string
+  expiresAt: number
+  bytes: Buffer
+} = null
 
 const SAMPLE_SUMMARY: GeoParcelFound = {
   kind: "found",
@@ -188,7 +199,33 @@ const SAMPLE_ZKGJI_FEATURES: ZkgjiVectorFeature[] = [
   },
 ]
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const clientIp = getTrustedClientIp(req.headers)
+  if (!samplePdfLimiter.check(clientIp).allowed) {
+    return NextResponse.json(
+      { error: "Preveč zahtev. Počakajte trenutek." },
+      { status: 429 }
+    )
+  }
+
+  const now = Date.now()
+  if (
+    cachedSamplePdf &&
+    cachedSamplePdf.rendererVersion === REPORT_V4_RENDERER_VERSION &&
+    cachedSamplePdf.expiresAt > now
+  ) {
+    return new NextResponse(new Uint8Array(cachedSamplePdf.bytes), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition":
+          'inline; filename="primer-porocila-1723-699.pdf"',
+        "Cache-Control": "public, max-age=3600",
+        "X-Sample-Pdf-Cache": "HIT",
+      },
+    })
+  }
+
   const [parcelReport, dofSnapshot, atlasSnapshots] = await Promise.all([
     buildParcelReportFromSummary(SAMPLE_SUMMARY),
     safeFetchDof(),
@@ -280,13 +317,20 @@ export async function GET() {
     }
   )
   const { pdfBytes } = await buildReportPdfV4(v4Input)
+  const pdfBuffer = Buffer.from(pdfBytes)
+  cachedSamplePdf = {
+    rendererVersion: REPORT_V4_RENDERER_VERSION,
+    expiresAt: now + SAMPLE_PDF_CACHE_TTL_MS,
+    bytes: pdfBuffer,
+  }
 
-  return new NextResponse(Buffer.from(pdfBytes), {
+  return new NextResponse(new Uint8Array(pdfBuffer), {
     status: 200,
     headers: {
       "Content-Type": "application/pdf",
       "Content-Disposition": 'inline; filename="primer-porocila-1723-699.pdf"',
       "Cache-Control": "public, max-age=3600",
+      "X-Sample-Pdf-Cache": "MISS",
     },
   })
 }

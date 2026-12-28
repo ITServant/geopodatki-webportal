@@ -326,6 +326,47 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
     expect(postBody.Name).toBe("Geopodatki – PDF analiza")
     expect(postBody.Title).toBeUndefined()
     expect(postBody.ItemType).toBe("S")
+    expect(postBody.Currency).toEqual({ Code: "EUR" })
+    expect(postBody.VatRate).toEqual({ ID: 36 })
+  })
+
+  it("resolveItem defaults Currency to EUR and VatRate to non-VAT Code 'N' when vatRateId is omitted", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ access_token: "tok", expires_in: 3600 }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        text: async () => "not found",
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ ItemId: 556 }),
+      } as Response)
+
+    const client = new MinimaxClient({
+      enabled: true,
+      config: assertMinimaxLiveConfig(FULL_LIVE_ENV),
+      fetchFn: fetchMock as unknown as typeof fetch,
+    })
+
+    const item = await client.resolveItem({
+      code: "geopodatki_order",
+      name: "geopodatki.si digitalna storitev",
+      priceEur: 19.9,
+    })
+    expect(item).toEqual({ itemId: 556, code: "geopodatki_order" })
+
+    const postCall = fetchMock.mock.calls[2] as [string, RequestInit]
+    const postBody = JSON.parse(String(postCall[1].body)) as Record<
+      string,
+      unknown
+    >
+    expect(postBody.Currency).toEqual({ Code: "EUR" })
+    expect(postBody.VatRate).toEqual({ Code: "N" })
   })
 
   it("normalizes negative proration lines to negative Quantity + positive Price and includes InvoiceType/ReportTemplate/Item", async () => {

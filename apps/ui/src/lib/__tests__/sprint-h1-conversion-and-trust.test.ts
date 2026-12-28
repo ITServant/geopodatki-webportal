@@ -119,7 +119,7 @@ describe("Sprint H1: paywall hierarchy, real as_of provenance & GZ-1C notice", (
     expect(GZ1C_LEGISLATIVE_STATUS_NOTICE_SL).toContain("22. 12. 2026")
     expect(GZ1C_LEGISLATIVE_STATUS_NOTICE_SL).toContain("GZ-1C")
     expect(GZ1C_LEGISLATIVE_STATUS_NOTICE_SL).toContain(
-      "Do objave v Uradnem listu RS"
+      "Novela še čaka na objavo v Uradnem listu RS"
     )
     expect(GZ1C_LEGISLATIVE_STATUS_NOTICE_SL).toContain(
       "veljajo pravila GZ-1 / GZ-1B (rok 31. 12. 2030)"

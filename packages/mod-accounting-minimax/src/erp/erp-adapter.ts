@@ -114,6 +114,8 @@ export interface AccountingErpAdapter {
   lookupByExternalRef?: (
     externalRef: string
   ) => Promise<ErpIssuedDocument | null>
+  /** Read-only fallback to fetch PDF bytes for an already-issued document when lookup omitted them. */
+  fetchInvoicePdfBase64?: (externalDocumentId: string) => Promise<string | null>
   /** Returns the PDF captured at issuance (live `issueAndGeneratepdf` / seeded store). */
   getInvoicePdf: (
     externalDocumentId: string
@@ -530,6 +532,24 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
       minimaxOrgId: this.config.orgId || null,
       documentStage: mode === "draft" ? "draft" : "issued",
     }
+  }
+
+  async fetchInvoicePdfBase64(
+    externalDocumentId: string
+  ): Promise<string | null> {
+    if (this.sandboxMode) {
+      return null
+    }
+    const numericId = Number(externalDocumentId)
+    if (!Number.isSafeInteger(numericId) || numericId <= 0) {
+      return null
+    }
+    const pdfBase64 = await this.client.fetchIssuedInvoicePdfBase64(numericId)
+    if (pdfBase64) {
+      this.pdfStore.set(externalDocumentId, base64ToBytes(pdfBase64))
+    }
+
+    return pdfBase64
   }
 
   async getInvoicePdf(
