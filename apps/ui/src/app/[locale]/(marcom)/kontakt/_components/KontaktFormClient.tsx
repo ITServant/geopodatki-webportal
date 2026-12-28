@@ -163,7 +163,7 @@ export function KontaktFormClient({
                   Delovni čas podpore
                 </dt>
                 <dd className="text-[var(--gp-ink-muted)]">
-                  Ponedeljek–petek, 08:00–16:00 (CET)
+                  Ponedeljek–petek, 09:00–16:00
                 </dd>
               </div>
             </div>

@@ -146,9 +146,9 @@ function RealityCheckWidgetContent({
 
       <p className="mt-3 text-[11px] leading-relaxed text-[var(--gp-ink-muted)]">
         Neposredni uradni državni podatki brez AI ugibanja — informativni
-        pregled preteklih potrjenih pogodb GURS ETN (neposodobljene pogodbe
-        2025/2026 s statusom »V preverjanju«, <code>TRZNOST_POSLA = 5</code>, so
-        izločene). Ni uradna individualna cenitev ali pravno mnenje.
+        pregled preteklih potrjenih tržnih pravnih poslov GURS ETN (novejši
+        posli 2025/2026 v preverjanju so izločeni). Ni uradna individualna
+        cenitev ali pravno mnenje.
       </p>
     </section>
   )

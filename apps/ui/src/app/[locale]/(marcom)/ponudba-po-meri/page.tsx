@@ -1,11 +1,10 @@
 import { BUSINESS_RATE_CARD, NON_VAT_PRICE_LABEL } from "@itservant/mod-ops"
-import { Database, ShieldCheck } from "lucide-react"
+import { Check, Database, ShieldCheck } from "lucide-react"
 import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
 import {
-  CoordinateGridSurface,
   RegisterTag,
   StatusBadge,
 } from "@/components/elementary/GeoSpecPrimitives"
@@ -49,23 +48,11 @@ export const metadata: Metadata = {
   },
 }
 
-const SPEC_ROWS = [
-  {
-    label: "Sedeži in ekipa",
-    value: "> 5 uporabnikov · skupna kvota · vloge",
-  },
-  {
-    label: "Izvozi in integracije",
-    value: "PDF v4 · AutoCAD DXF · GPKG (EPSG:3794) · REST API",
-  },
-  {
-    label: "Nacionalno pokritje",
-    value: "5,83M parcel · 1,17M stavb · 1,93M enot · 212 občin",
-  },
-  {
-    label: "Pogodba in obračun",
-    value: "SEPA letna pogodba · UJP B2G e-Račun (ZJN-3 < 10.000 €)",
-  },
+const PACKAGE_HIGHLIGHTS = [
+  "> 5 uporabnikov",
+  "PDF v4, DXF/GPKG in API po meri",
+  "Celotna Slovenija (5,83 mil. parcel, 212 občin)",
+  "SEPA letna pogodba ali UJP B2G e-Račun (ZJN-3)",
 ] as const
 
 const COMPARISON_ROWS = [
@@ -127,7 +114,7 @@ const VERIFIED_REGISTERS = [
   },
   {
     code: "MOPE EIz, CAD/GIS in API",
-    desc: "Energetske izkaznice stavb (kadar je vnos v zbirki), AutoCAD R2018 DXF, GPKG (EPSG:3794) in programski REST API.",
+    desc: "Energetske izkaznice stavb (v pripravi / ob uvozu), AutoCAD R2018 DXF, GPKG (EPSG:3794) in programski REST API.",
   },
 ] as const
 
@@ -140,7 +127,7 @@ const PROCESS_STEPS = [
   {
     step: "2",
     title: "Odziv in predlog obsega",
-    desc: "V enem delovnem dnevu pripravimo pregleden predlog letne licence, potrditev pokritosti registrov in končno ceno brez DDV.",
+    desc: "V enem delovnem dnevu pripravimo pregleden predlog letne licence, potrditev pokritosti registrov in končno ceno.",
   },
   {
     step: "3",
@@ -258,47 +245,39 @@ export default async function PonudbaPoMeriPage({
               </p>
             </div>
 
-            {/* Right: Coordinate-Grid Technical Spec Card */}
+            {/* Right: Calm /cenik-style Package Summary Card */}
             <div className="lg:col-span-5">
-              <CoordinateGridSurface className="p-5 sm:p-6">
-                <div className="space-y-4 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)]/95 p-5 shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--gp-line)] pb-3">
-                    <span className="font-mono text-xs font-semibold tracking-wider text-[var(--gp-ink)] uppercase">
-                      Tehnična specifikacija
+              <div className="flex flex-col justify-between rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-6 shadow-sm sm:p-7">
+                <div>
+                  <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+                    Letna licenca po meri
+                  </h2>
+                  <p className="gp-num mt-2 text-2xl font-bold text-[var(--gp-ink)]">
+                    od {annualStartFormatted} €{" "}
+                    <span className="text-sm font-normal text-[var(--gp-ink-muted)]">
+                      / leto
                     </span>
-                    <StatusBadge variant="active">Aktivno</StatusBadge>
-                  </div>
-
-                  <dl className="divide-y divide-[var(--gp-line)] text-xs">
-                    {SPEC_ROWS.map((row) => (
-                      <div key={row.label} className="py-2.5 first:pt-0">
-                        <dt className="font-mono text-[11px] font-medium text-[var(--gp-ink-muted)] uppercase">
-                          {row.label}
-                        </dt>
-                        <dd className="gp-num mt-0.5 font-mono text-xs font-semibold text-[var(--gp-ink)]">
-                          {row.value}
-                        </dd>
-                      </div>
+                  </p>
+                  <ul className="mt-5 list-none space-y-2.5 text-sm text-[var(--gp-ink-muted)]">
+                    {PACKAGE_HIGHLIGHTS.map((item) => (
+                      <li key={item} className="flex items-start gap-2">
+                        <Check
+                          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-positive-soft-fg)]"
+                          aria-hidden="true"
+                        />
+                        <span>{item}</span>
+                      </li>
                     ))}
-                  </dl>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-3.5 py-2.5">
-                    <span className="text-xs font-medium text-[var(--gp-ink-muted)]">
-                      Letni okvir
-                    </span>
-                    <span className="gp-num font-mono text-xs font-bold text-[var(--gp-ink)]">
-                      od {annualStartFormatted} €/leto (brez DDV · 94. čl.
-                      ZDDV-1)
-                    </span>
-                  </div>
+                  </ul>
                 </div>
-              </CoordinateGridSurface>
+
+                <p className="mt-6 border-t border-[var(--gp-line)] pt-4 text-xs text-[var(--gp-ink-muted)]">
+                  Odziv z okvirnim predlogom v 1 delovnem dnevu.
+                </p>
+              </div>
             </div>
           </div>
         </section>
-
-        {/* Interactive 2-Tab Segment Switcher + Form */}
-        <CustomOfferSegmentClient />
 
         {/* Comparison */}
         <section id="primerjava-obsega" className="scroll-mt-24 space-y-4">
@@ -358,7 +337,7 @@ export default async function PonudbaPoMeriPage({
               <div className="flex items-center gap-2 text-[var(--gp-accent-strong)] dark:text-[var(--gp-accent)]">
                 <Database className="h-5 w-5" aria-hidden="true" />
                 <p className="font-mono text-xs font-semibold tracking-wide uppercase">
-                  Živi preverjeni javni registri
+                  Preverjeni javni registri (MOPE EIz: v pripravi / ob uvozu)
                 </p>
               </div>
               <h2 className="text-2xl font-bold tracking-tight text-[var(--gp-ink)]">
@@ -417,6 +396,9 @@ export default async function PonudbaPoMeriPage({
             </div>
           </div>
         </section>
+
+        {/* Interactive 2-Tab Segment Switcher + Form */}
+        <CustomOfferSegmentClient />
 
         {/* 3-step Kako poteka */}
         <section className="space-y-4">

@@ -5,14 +5,10 @@ import type { Metadata } from "next"
 import { MarcomBreadcrumbs } from "@/components/elementary/MarcomBreadcrumbs"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
-import { formatDecimalSI } from "@/lib/format-si"
+import { formatDecimalSI, formatIntSI } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
 
 import { CopySnippetButton } from "./_components/CopySnippetButton"
-
-function formatIntSI(n: number): string {
-  return String(Math.round(n)).replaceAll(/\B(?=(\d{3})+(?!\d))/g, " ")
-}
 
 export const metadata: Metadata = {
   title: "API dokumentacija | geopodatki.si",

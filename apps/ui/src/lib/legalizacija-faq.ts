@@ -23,9 +23,9 @@ export const LEGALIZACIJA_FAQ_ITEMS: readonly LegalizacijaFaqItem[] = [
   },
   {
     question:
-      "Kaj dobim v paketu PDF + DXF za projektanta in geodeta (19,90 €)?",
+      "Kaj dobim v paketu PDF + DXF + GPKG za projektanta in geodeta (19,90 €)?",
     answer:
-      "Celovito poročilo PDF in georeferencirano datoteko DXF (EPSG:3794) za izbrano zemljišče, ki projektantu in geodetu olajšata pripravo elaborata, pregled prostorskih omejitev, mnenjedajalcev in podlag za vlogo.",
+      "Celovito poročilo PDF in georeferencirani datoteki DXF ter GPKG (EPSG:3794) za izbrano zemljišče, ki projektantu in geodetu olajšata pripravo elaborata, pregled prostorskih omejitev, mnenjedajalcev in podlag za vlogo.",
   },
   {
     question:
