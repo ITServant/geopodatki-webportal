@@ -5,8 +5,10 @@ import {
   aggregateEv361ParcelUnits,
   buildCsvHeaderIndex,
   classifyEv361Entry,
+  createAsyncBatchFlusher,
   detectCsvDelimiter,
   extractEmv128ModelCode,
+  ingestEv361FromStaging,
   ingestEv361Valuations,
   ingestKn155SubdivisionConsentZones,
   J3A_J2_ENDPOINTS,
@@ -59,6 +61,14 @@ describe("J3A/J2 ingest sanitizers & allowlist", () => {
     ).toBeNull()
     expect(
       classifyEv361Entry("EV_SLO_EVIDENCA_VREDNOTENJA_OSEBA_20261226.csv")
+    ).toBeNull()
+    expect(
+      classifyEv361Entry(
+        "EV_SLO_EVIDENCA_VREDNOTENJA_po_parc_enota_20261226.csv"
+      )
+    ).toBeNull()
+    expect(
+      classifyEv361Entry("EV_SLO_EVIDENCA_VREDNOTENJA_po_parcela_20261226.csv")
     ).toBeNull()
     expect(
       classifyEv361Entry("EV_SLO_EVIDENCA_VREDNOTENJA_PARCELA_20261226.csv")
@@ -359,5 +369,53 @@ describe("J3A/J2 SHP/DBF & EV 361 CSV parsers and mappers", () => {
     expect(dropRes.swapped).toBe(false)
     expect(dropRes.prevRowCount).toBe(100)
     expect(dropRes.rowCount).toBe(1)
+  })
+
+  it("flushes EV 361 batches eagerly without unbounded accumulation and aggregates in SQL", async () => {
+    const flushedSizes: number[] = []
+    const flusher = createAsyncBatchFlusher<number>(2, async (batch) => {
+      flushedSizes.push(batch.length)
+    })
+    await flusher.push(1)
+    await flusher.push(2)
+    await flusher.push(3)
+    await flusher.push(4)
+    await flusher.push(5)
+    await flusher.flush()
+
+    expect(flushedSizes).toEqual([2, 2, 1])
+    expect(flusher.totalFlushed()).toBe(5)
+
+    const executed: string[] = []
+    const mockStageSql: SqlExecutor = async (text) => {
+      executed.push(text)
+      if (text.includes("SELECT COUNT(DISTINCT eid_parcela)")) {
+        return [{ cnt: 500 }] as never
+      }
+
+      return []
+    }
+
+    const res = await ingestEv361FromStaging(mockStageSql, {
+      datumStanja: "2025-01-01",
+      stageData: async () => {
+        // Simulated streaming inserts already flushed to staging tables.
+      },
+    })
+
+    expect(res.status).toBe("swapped")
+    expect(res.rowCount).toBe(500)
+    expect(
+      executed.some((q) =>
+        q.includes("CREATE TABLE IF NOT EXISTS cadastre.stg_ev361_parcela")
+      )
+    ).toBe(true)
+    expect(
+      executed.some(
+        (q) =>
+          q.includes("INSERT INTO cadastre.parcel_valuation_ren") &&
+          q.includes("jsonb_agg")
+      )
+    ).toBe(true)
   })
 })

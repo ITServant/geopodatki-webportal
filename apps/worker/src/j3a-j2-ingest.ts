@@ -109,20 +109,34 @@ export function shouldSkipKn124Shapefile(entryName: string): boolean {
 
 /**
  * Strict allowlist classifier for EV 361 CSV entries.
- * Returns the matched table name or `null` if the file must be skipped.
+ * Matches only the exact table names (`PARCELA`, `PARC_ENOTA`,
+ * `DEL_STAVBE_ENOTA`, `SIF_MODEL`) with optional `EV_SLO_EVIDENCA_VREDNOTENJA_`
+ * prefix and trailing `_YYYYMMDD` date suffix. Explicitly rejects `po_*`
+ * (e.g. `po_parc_enota`) and personal/ownership CSVs.
  */
 export function classifyEv361Entry(fileName: string): Ev361AllowedTable | null {
   const base = fileName.replace(/^.*\//, "").replace(/\.csv$/i, "")
   if (EV361_FORBIDDEN_TABLES_RE.test(base)) {
     return null
   }
-  // Match longest/most specific token first so DEL_STAVBE_ENOTA != PARC_ENOTA.
-  if (/(?:^|_)DEL_STAVBE_ENOTA(?:_|$)/i.test(base)) return "DEL_STAVBE_ENOTA"
-  if (/(?:^|_)PARC_ENOTA(?:_|$)/i.test(base)) return "PARC_ENOTA"
-  if (/(?:^|_)SIF_MODEL(?:_|$)/i.test(base)) return "SIF_MODEL"
-  if (/(?:^|_)PARCELA(?:_|$)/i.test(base)) return "PARCELA"
+  const normalized = base.replace(/^EV_SLO_EVIDENCA_VREDNOTENJA_/i, "")
+  const tablePart = normalized.replace(/_\d{8}$/, "").toUpperCase()
+  if (tablePart.startsWith("PO_")) {
+    return null
+  }
+  switch (tablePart) {
+    case "DEL_STAVBE_ENOTA":
+      return "DEL_STAVBE_ENOTA"
+    case "PARC_ENOTA":
+      return "PARC_ENOTA"
+    case "SIF_MODEL":
+      return "SIF_MODEL"
+    case "PARCELA":
+      return "PARCELA"
 
-  return null
+    default:
+      return null
+  }
 }
 
 export interface Ev361ParcelRow {
@@ -1107,6 +1121,254 @@ export async function ingestEmv128Zones(
       opts.logger?.info("Swapped EMV 128 valuation zones", {
         runId,
         count: opts.records.length,
+      })
+    },
+  })
+}
+
+export const EV361_STAGE_BATCH_SIZE = 2000
+
+/**
+ * Bounded async batch accumulator: pushes items and flushes/clears the buffer
+ * immediately whenever `batchSize` is reached so JS heap usage stays flat even
+ * for multi-million-row CSV streams.
+ */
+export interface AsyncBatchFlusher<T> {
+  push: (item: T) => Promise<void>
+  flush: () => Promise<void>
+  totalFlushed: () => number
+}
+
+export function createAsyncBatchFlusher<T>(
+  batchSize: number,
+  onFlush: (batch: readonly T[]) => Promise<void>
+): AsyncBatchFlusher<T> {
+  let buffer: T[] = []
+  let flushed = 0
+
+  const flush = async (): Promise<void> => {
+    if (buffer.length === 0) return
+    const batch = buffer
+    buffer = []
+    await onFlush(batch)
+    flushed += batch.length
+  }
+
+  return {
+    push: async (item: T) => {
+      buffer.push(item)
+      if (buffer.length >= batchSize) {
+        await flush()
+      }
+    },
+    flush,
+    totalFlushed: () => flushed,
+  }
+}
+
+export async function prepareEv361StagingTables(
+  geoSql: SqlExecutor
+): Promise<void> {
+  await geoSql(
+    `CREATE TABLE IF NOT EXISTS cadastre.stg_ev361_parcela (
+       eid_parcela  text,
+       ko_sifko     integer,
+       parcela      text,
+       povrsina_m2  numeric
+     )`
+  )
+  await geoSql(
+    `CREATE TABLE IF NOT EXISTS cadastre.stg_ev361_parc_enota (
+       id_parc_enota        text,
+       eid_parcela          text,
+       id_model             text,
+       delez_povrsine       numeric,
+       raven                text,
+       posplosena_vrednost  numeric
+     )`
+  )
+  await geoSql(
+    `TRUNCATE TABLE cadastre.stg_ev361_parcela, cadastre.stg_ev361_parc_enota`
+  )
+}
+
+export async function insertEv361ParcelaBatch(
+  geoSql: SqlExecutor,
+  batch: readonly Ev361ParcelRow[]
+): Promise<void> {
+  if (batch.length === 0) return
+  const params: unknown[] = []
+  const valuesSql = batch
+    .map((r) => {
+      const base = params.length
+      params.push(r.eidParcela, r.koSifko, r.parcela, r.povrsinaM2 ?? null)
+
+      return `($${String(base + 1)}, $${String(base + 2)}::integer, $${String(base + 3)}, $${String(base + 4)}::numeric)`
+    })
+    .join(", ")
+
+  await geoSql(
+    `INSERT INTO cadastre.stg_ev361_parcela (
+       eid_parcela, ko_sifko, parcela, povrsina_m2
+     ) VALUES ${valuesSql}`,
+    params
+  )
+}
+
+export async function insertEv361ParcEnotaBatch(
+  geoSql: SqlExecutor,
+  batch: readonly Ev361ParcEnotaRow[]
+): Promise<void> {
+  if (batch.length === 0) return
+  const params: unknown[] = []
+  const valuesSql = batch
+    .map((r) => {
+      const base = params.length
+      params.push(
+        r.idParcEnota,
+        r.eidParcela,
+        r.idModel,
+        r.delezPovrsine,
+        r.raven,
+        r.posplosenaVrednost
+      )
+
+      return `($${String(base + 1)}, $${String(base + 2)}, $${String(base + 3)}, $${String(base + 4)}::numeric, $${String(base + 5)}, $${String(base + 6)}::numeric)`
+    })
+    .join(", ")
+
+  await geoSql(
+    `INSERT INTO cadastre.stg_ev361_parc_enota (
+       id_parc_enota, eid_parcela, id_model, delez_povrsine, raven, posplosena_vrednost
+     ) VALUES ${valuesSql}`,
+    params
+  )
+}
+
+/**
+ * Runs EV 361 mass-valuation ingestion via PostgreSQL staging tables and
+ * in-database aggregation (`SUM`, `jsonb_agg`, join to `PARCELA` on
+ * `EID_PARCELA`) inside `executeFailClosedPipelineRun()` so Node memory stays
+ * flat regardless of the 16M+ input rows.
+ */
+export async function ingestEv361FromStaging(
+  geoSql: SqlExecutor,
+  opts: {
+    refDate?: string
+    datumStanja?: string | null
+    logger?: WorkerLoggerLike
+    stageData: (runId: string) => Promise<void>
+  }
+): Promise<PipelineRunResult> {
+  const refDate = opts.refDate ?? EV_361_REF_DATE
+  const datumStanja = opts.datumStanja ?? refDate
+
+  return executeFailClosedPipelineRun(geoSql, {
+    datasetKey: "EV_361_VALUATIONS",
+    sourceRegister: "GURS_EV_361",
+    datumStanja,
+    stage: async (runId) => {
+      await prepareEv361StagingTables(geoSql)
+      await opts.stageData(runId)
+      const countRows = await geoSql<{ cnt: number | string }>(
+        `SELECT COUNT(DISTINCT eid_parcela)::bigint AS cnt
+         FROM cadastre.stg_ev361_parc_enota
+         WHERE eid_parcela IS NOT NULL AND eid_parcela <> ''`
+      )
+      const rowCount = Number(countRows[0]?.cnt ?? 0)
+
+      return {
+        rowCount: Number.isFinite(rowCount) ? Math.trunc(rowCount) : 0,
+        datumStanja,
+      }
+    },
+    swap: async (runId, rowCount) => {
+      await geoSql(
+        `CREATE INDEX IF NOT EXISTS idx_stg_ev361_parcela_eid
+         ON cadastre.stg_ev361_parcela (eid_parcela)`
+      )
+      await geoSql(
+        `WITH agg AS (
+           SELECT
+             u.eid_parcela AS eid,
+             SUM(COALESCE(u.posplosena_vrednost, 0))::numeric(16, 2) AS generalized_value_eur,
+             (ARRAY_AGG(u.id_model ORDER BY COALESCE(u.delez_povrsine, -1) DESC, u.id_parc_enota ASC))[1] AS model_code,
+             (ARRAY_AGG(u.raven ORDER BY COALESCE(u.delez_povrsine, -1) DESC, u.id_parc_enota ASC))[1] AS value_level,
+             jsonb_agg(
+               jsonb_build_object(
+                 'id_parc_enota', u.id_parc_enota,
+                 'id_model', u.id_model,
+                 'raven', u.raven,
+                 'delez_povrsine', u.delez_povrsine,
+                 'posplosena_vrednost', u.posplosena_vrednost
+               )
+               ORDER BY u.id_parc_enota
+             ) AS model_breakdown
+           FROM cadastre.stg_ev361_parc_enota u
+           WHERE u.eid_parcela IS NOT NULL AND u.eid_parcela <> ''
+           GROUP BY u.eid_parcela
+         ),
+         parc AS (
+           SELECT DISTINCT ON (p.eid_parcela)
+             p.eid_parcela,
+             p.ko_sifko,
+             p.parcela,
+             p.povrsina_m2
+           FROM cadastre.stg_ev361_parcela p
+           WHERE p.eid_parcela IS NOT NULL AND p.eid_parcela <> ''
+           ORDER BY p.eid_parcela
+         )
+         INSERT INTO cadastre.parcel_valuation_ren (
+           eid, ko_id, parcel_no, model_code, value_level,
+           generalized_value_eur, value_eur_m2, ref_date, datum_stanja,
+           pipeline_run_id, subject_type, match_method, model_breakdown,
+           source_attribution, updated_at
+         )
+         SELECT
+           a.eid,
+           p.ko_sifko,
+           p.parcela,
+           a.model_code,
+           a.value_level,
+           a.generalized_value_eur,
+           CASE
+             WHEN p.povrsina_m2 IS NOT NULL AND p.povrsina_m2 > 0
+               THEN ROUND((a.generalized_value_eur / p.povrsina_m2)::numeric, 2)
+             ELSE NULL
+           END AS value_eur_m2,
+           $1::date,
+           $2::date,
+           $3::uuid,
+           'parcel',
+           'eid',
+           a.model_breakdown,
+           'GURS EV 361 (ZMVN-1)',
+           now()
+         FROM agg a
+         LEFT JOIN parc p ON p.eid_parcela = a.eid
+         ON CONFLICT (eid) DO UPDATE SET
+           ko_id = EXCLUDED.ko_id,
+           parcel_no = EXCLUDED.parcel_no,
+           model_code = EXCLUDED.model_code,
+           value_level = EXCLUDED.value_level,
+           generalized_value_eur = EXCLUDED.generalized_value_eur,
+           value_eur_m2 = EXCLUDED.value_eur_m2,
+           ref_date = EXCLUDED.ref_date,
+           datum_stanja = EXCLUDED.datum_stanja,
+           pipeline_run_id = EXCLUDED.pipeline_run_id,
+           subject_type = EXCLUDED.subject_type,
+           match_method = EXCLUDED.match_method,
+           model_breakdown = EXCLUDED.model_breakdown,
+           source_attribution = EXCLUDED.source_attribution,
+           updated_at = now()`,
+        [refDate, datumStanja, runId]
+      )
+      await geoSql(
+        `TRUNCATE TABLE cadastre.stg_ev361_parcela, cadastre.stg_ev361_parc_enota`
+      )
+      opts.logger?.info("Swapped EV 361 valuations from staging", {
+        runId,
+        count: rowCount,
       })
     },
   })

@@ -3,9 +3,9 @@
  * GURS JGP dataset ingestion.
  *
  * Usage:
- *   node --experimental-strip-types scripts/geo/ingest-j3a-j2.ts --dry-run --only=kn155,kn156,kn124,emv128
- *   node --experimental-strip-types scripts/geo/ingest-j3a-j2.ts --only=kn155,kn156,kn124,emv128 --cache-dir=/var/tmp/gurs-j3a-j2
- *   node --experimental-strip-types scripts/geo/ingest-j3a-j2.ts --only=ev361 --cache-dir=/var/tmp/gurs-j3a-j2
+ *   pnpm --filter @repo/worker exec tsx ../../scripts/geo/ingest-j3a-j2.mts --dry-run --only=kn155,kn156,kn124,emv128,ev361
+ *   pnpm --filter @repo/worker exec tsx ../../scripts/geo/ingest-j3a-j2.mts --only=kn155,kn156,kn124,emv128 --cache-dir=/var/tmp/gurs-j3a-j2
+ *   pnpm --filter @repo/worker exec tsx ../../scripts/geo/ingest-j3a-j2.mts --only=ev361 --cache-dir=/var/tmp/gurs-j3a-j2
  *
  * Safety:
  *   - Wrapped in executeFailClosedPipelineRun() (aborts before swap on >20% row drop).
@@ -23,22 +23,24 @@ import { pipeline } from "node:stream/promises"
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web"
 
 import type { SqlExecutor } from "@itservant/core/worker"
-import { closeAllAppDbs, getAppDb } from "@repo/db"
 
 import {
-  aggregateEv361ParcelUnits,
   buildCsvHeaderIndex,
   classifyEv361Entry,
+  createAsyncBatchFlusher,
   detectCsvDelimiter,
   EMV_128_REF_DATE,
   EV361_ALLOWED_TABLES,
+  EV361_STAGE_BATCH_SIZE,
   EV_361_REF_DATE,
   extractEmv128ModelCode,
   ingestEmv128Zones,
-  ingestEv361Valuations,
+  ingestEv361FromStaging,
   ingestKn124Boniteta,
   ingestKn155SubdivisionConsentZones,
   ingestKn156RegimeZones,
+  insertEv361ParcEnotaBatch,
+  insertEv361ParcelaBatch,
   J3A_J2_ENDPOINTS,
   JGP_REFERER,
   mapEmv128Feature,
@@ -59,6 +61,7 @@ import {
   type Kn156Record,
 } from "../../apps/worker/src/j3a-j2-ingest.js"
 import type { PipelineRunResult } from "../../apps/worker/src/s51-etl-ingest.js"
+import { closeAllAppDbs, getAppDb } from "../../packages/db/src/index.js"
 
 interface PgPoolLike {
   query: <T = Record<string, unknown>>(
@@ -144,6 +147,8 @@ async function ensureArchiveDownloaded(
   archivePath: string
 ): Promise<void> {
   if (fs.existsSync(archivePath) && fs.statSync(archivePath).size > 0) {
+    console.log(`[live] ${key}: reusing cached archive -> ${archivePath}`)
+
     return
   }
   const signedUrl = await resolveSignedUrl(J3A_J2_ENDPOINTS[key])
@@ -244,7 +249,7 @@ async function streamZipCsvEntry(
   onRow: (
     headerIndex: ReadonlyMap<string, number>,
     values: readonly string[]
-  ) => void
+  ) => void | Promise<void>
 ): Promise<number> {
   const child = spawn(UNZIP_BIN, ["-p", zipPath, entryName], {
     stdio: ["ignore", "pipe", "pipe"],
@@ -271,7 +276,7 @@ async function streamZipCsvEntry(
       continue
     }
     const values = parseCsvLine(line, delimiter)
-    onRow(headerIndex, values)
+    await onRow(headerIndex, values)
     rowCount += 1
   }
 
@@ -422,40 +427,88 @@ async function runEmv128(
 }
 
 async function streamEv361TableEntry(
+  geoSql: SqlExecutor,
   archivePath: string,
   entry: string,
-  table: (typeof EV361_ALLOWED_TABLES)[number],
-  parcels: Ev361ParcelRow[],
-  parcUnits: Ev361ParcEnotaRow[]
-): Promise<{ delStavbeDelta: number; sifModelDelta: number }> {
+  table: (typeof EV361_ALLOWED_TABLES)[number]
+): Promise<{
+  parcelaDelta: number
+  parcEnotaDelta: number
+  delStavbeDelta: number
+  sifModelDelta: number
+}> {
   switch (table) {
-    case "PARCELA":
-      await streamZipCsvEntry(archivePath, entry, (headerIndex, values) => {
-        const row = mapEv361ParcelCsvRow(headerIndex, values)
-        if (row) parcels.push(row)
-      })
+    case "PARCELA": {
+      const flusher = createAsyncBatchFlusher<Ev361ParcelRow>(
+        EV361_STAGE_BATCH_SIZE,
+        async (batch) => {
+          await insertEv361ParcelaBatch(geoSql, batch)
+        }
+      )
+      await streamZipCsvEntry(
+        archivePath,
+        entry,
+        async (headerIndex, values) => {
+          const row = mapEv361ParcelCsvRow(headerIndex, values)
+          if (row) await flusher.push(row)
+        }
+      )
+      await flusher.flush()
 
-      return { delStavbeDelta: 0, sifModelDelta: 0 }
-    case "PARC_ENOTA":
-      await streamZipCsvEntry(archivePath, entry, (headerIndex, values) => {
-        const row = mapEv361ParcEnotaCsvRow(headerIndex, values)
-        if (row) parcUnits.push(row)
-      })
+      return {
+        parcelaDelta: flusher.totalFlushed(),
+        parcEnotaDelta: 0,
+        delStavbeDelta: 0,
+        sifModelDelta: 0,
+      }
+    }
+    case "PARC_ENOTA": {
+      const flusher = createAsyncBatchFlusher<Ev361ParcEnotaRow>(
+        EV361_STAGE_BATCH_SIZE,
+        async (batch) => {
+          await insertEv361ParcEnotaBatch(geoSql, batch)
+        }
+      )
+      await streamZipCsvEntry(
+        archivePath,
+        entry,
+        async (headerIndex, values) => {
+          const row = mapEv361ParcEnotaCsvRow(headerIndex, values)
+          if (row) await flusher.push(row)
+        }
+      )
+      await flusher.flush()
 
-      return { delStavbeDelta: 0, sifModelDelta: 0 }
+      return {
+        parcelaDelta: 0,
+        parcEnotaDelta: flusher.totalFlushed(),
+        delStavbeDelta: 0,
+        sifModelDelta: 0,
+      }
+    }
     case "DEL_STAVBE_ENOTA": {
       const count = await streamZipCsvEntry(archivePath, entry, () => {
         // Streamed for count verification; building-part table ingest is separate.
       })
 
-      return { delStavbeDelta: count, sifModelDelta: 0 }
+      return {
+        parcelaDelta: 0,
+        parcEnotaDelta: 0,
+        delStavbeDelta: count,
+        sifModelDelta: 0,
+      }
     }
     case "SIF_MODEL": {
       const count = await streamZipCsvEntry(archivePath, entry, () => {
         // Reference model code list validated via stream.
       })
 
-      return { delStavbeDelta: 0, sifModelDelta: count }
+      return {
+        parcelaDelta: 0,
+        parcEnotaDelta: 0,
+        delStavbeDelta: 0,
+        sifModelDelta: count,
+      }
     }
   }
 }
@@ -513,40 +566,33 @@ async function runEv361(
     console.log(`[live] ev361 SKIP (ZKN 126 / allowlist): ${name}`)
   }
 
-  const parcels: Ev361ParcelRow[] = []
-  const parcUnits: Ev361ParcEnotaRow[] = []
-  let delStavbeCount = 0
-  let sifModelCount = 0
-
-  for (const { entry, table } of allowed) {
-    const deltas = await streamEv361TableEntry(
-      archivePath,
-      entry,
-      table,
-      parcels,
-      parcUnits
-    )
-    delStavbeCount += deltas.delStavbeDelta
-    sifModelCount += deltas.sifModelDelta
-  }
-
-  console.log(
-    `[live] ev361: streamed PARCELA=${String(parcels.length)} PARC_ENOTA=${String(parcUnits.length)} DEL_STAVBE_ENOTA=${String(delStavbeCount)} SIF_MODEL=${String(sifModelCount)}`
-  )
-
-  const aggregated = aggregateEv361ParcelUnits(
-    parcels,
-    parcUnits,
-    EV_361_REF_DATE
-  )
-  console.log(
-    `[live] ev361: aggregated ${String(aggregated.length)} parcel valuations (ref_date=${EV_361_REF_DATE})`
-  )
-
-  return ingestEv361Valuations(geoSql, {
-    rows: aggregated,
+  return ingestEv361FromStaging(geoSql, {
+    refDate: EV_361_REF_DATE,
     datumStanja: datumStanja ?? EV_361_REF_DATE,
     logger,
+    stageData: async () => {
+      let parcelaCount = 0
+      let parcEnotaCount = 0
+      let delStavbeCount = 0
+      let sifModelCount = 0
+
+      for (const { entry, table } of allowed) {
+        const deltas = await streamEv361TableEntry(
+          geoSql,
+          archivePath,
+          entry,
+          table
+        )
+        parcelaCount += deltas.parcelaDelta
+        parcEnotaCount += deltas.parcEnotaDelta
+        delStavbeCount += deltas.delStavbeDelta
+        sifModelCount += deltas.sifModelDelta
+      }
+
+      console.log(
+        `[live] ev361: staged PARCELA=${String(parcelaCount)} PARC_ENOTA=${String(parcEnotaCount)} DEL_STAVBE_ENOTA=${String(delStavbeCount)} SIF_MODEL=${String(sifModelCount)} (batchSize=${String(EV361_STAGE_BATCH_SIZE)})`
+      )
+    },
   })
 }
 
@@ -589,7 +635,7 @@ async function main(): Promise<void> {
     throw new Error("Failed to initialize PostgreSQL pool for ingest.")
   }
 
-  const geoSql: SqlExecutor = async <T = Record<string, unknown>>(
+  const geoSql: SqlExecutor = async <T = Record<string, unknown>,>(
     text: string,
     params?: readonly unknown[]
   ) => {
