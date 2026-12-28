@@ -1,4 +1,5 @@
 import {
+  PROVENANCE_MISSING,
   STALE_DATASET_NOTICE_SL,
   USER_BUNDLE_SCOPE_BANNER_SL,
   cleanOpnArticleBody,
@@ -1281,7 +1282,9 @@ export function buildReportV4Sections(
 
   for (const [key, entry] of Object.entries(input.provenance)) {
     if (!entry) continue
-    const staleTag = entry.is_stale ? ` · ${STALE_DATASET_NOTICE_SL}` : ""
+    const isMissing = entry.as_of === PROVENANCE_MISSING
+    const staleTag =
+      entry.is_stale && !isMissing ? ` · ${STALE_DATASET_NOTICE_SL}` : ""
     const datasetLabel = DATASET_LABEL_SL[key] ?? key.replaceAll("_", " ")
     const confLabel = CONFIDENCE_LABEL_SL[entry.confidence] ?? entry.confidence
     provBlocks.push({

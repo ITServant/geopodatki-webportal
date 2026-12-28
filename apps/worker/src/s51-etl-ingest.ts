@@ -48,6 +48,187 @@ function parseOptionalInt(raw: unknown): number | null {
   return n !== null ? Math.trunc(n) : null
 }
 
+export const PIPELINE_MAX_ROW_DROP_RATIO = 0.2
+
+export type PipelineRunStatus =
+  | "running"
+  | "swapped"
+  | "aborted_drop"
+  | "failed"
+
+export interface PipelineRunResult {
+  runId: string
+  status: Exclude<PipelineRunStatus, "running">
+  prevRowCount: number | null
+  rowCount: number | null
+  swapped: boolean
+  errorText?: string
+}
+
+/**
+ * Fail-closed row-count guard: returns true when `nextRowCount` drops by
+ * strictly more than `maxDropRatio` (default 20%) relative to `prevRowCount`.
+ */
+export function isRowCountDropTooLarge(
+  prevRowCount: number | null,
+  nextRowCount: number,
+  maxDropRatio: number = PIPELINE_MAX_ROW_DROP_RATIO
+): boolean {
+  if (prevRowCount === null || prevRowCount <= 0) return false
+
+  return (prevRowCount - nextRowCount) / prevRowCount > maxDropRatio
+}
+
+/**
+ * Records a pipeline execution in `cadastre.pipeline_run` (`running` ->
+ * `swapped` | `aborted_drop` | `failed`). Aborts before `swap()` (and without
+ * advancing `cadastre.dataset_snapshot`) when row count drops > 20%.
+ * Invokes `onAlert` only on abort or failure.
+ */
+export async function executeFailClosedPipelineRun(
+  geoSql: SqlExecutor,
+  opts: {
+    datasetKey: string
+    sourceRegister: string
+    datumStanja?: string | null
+    maxDropRatio?: number
+    stage: (runId: string) => Promise<{
+      rowCount: number
+      datumStanja?: string | null
+    }>
+    swap: (runId: string, rowCount: number) => Promise<void>
+    onAlert?: (event: {
+      runId: string
+      datasetKey: string
+      status: "aborted_drop" | "failed"
+      prevRowCount: number | null
+      rowCount: number | null
+      errorText: string
+    }) => void
+  }
+): Promise<PipelineRunResult> {
+  const runId = randomUUID()
+  const maxDropRatio = opts.maxDropRatio ?? PIPELINE_MAX_ROW_DROP_RATIO
+
+  let prevRowCount: number | null = null
+  try {
+    const prevRows = await geoSql<{ row_count: number | string | null }>(
+      `SELECT row_count FROM cadastre.dataset_snapshot WHERE dataset_key = $1 LIMIT 1`,
+      [opts.datasetKey]
+    )
+    const rawPrev = prevRows[0]?.row_count
+    if (rawPrev !== null && rawPrev !== undefined) {
+      const parsed = Number(rawPrev)
+      prevRowCount = Number.isFinite(parsed) ? Math.trunc(parsed) : null
+    }
+  } catch {
+    prevRowCount = null
+  }
+
+  await geoSql(
+    `INSERT INTO cadastre.pipeline_run (
+       id, dataset_key, source_register, datum_stanja, started_at, prev_row_count, status
+     ) VALUES ($1::uuid, $2, $3, $4::date, now(), $5, 'running')`,
+    [
+      runId,
+      opts.datasetKey,
+      opts.sourceRegister,
+      opts.datumStanja ?? null,
+      prevRowCount,
+    ]
+  )
+
+  try {
+    const staged = await opts.stage(runId)
+    const nextRowCount = Math.trunc(staged.rowCount)
+    const datumStanja = staged.datumStanja ?? opts.datumStanja ?? null
+
+    if (isRowCountDropTooLarge(prevRowCount, nextRowCount, maxDropRatio)) {
+      const dropPct =
+        prevRowCount && prevRowCount > 0
+          ? (((prevRowCount - nextRowCount) / prevRowCount) * 100).toFixed(1)
+          : "0.0"
+      const errorText = `aborted_drop: ${opts.datasetKey} row_count dropped ${dropPct}% (${String(prevRowCount)} -> ${String(nextRowCount)}, threshold ${String(Math.round(maxDropRatio * 100))}%)`
+
+      await geoSql(
+        `UPDATE cadastre.pipeline_run
+         SET status = 'aborted_drop',
+             finished_at = now(),
+             datum_stanja = $2::date,
+             row_count = $3,
+             error_text = $4
+         WHERE id = $1::uuid`,
+        [runId, datumStanja, nextRowCount, errorText]
+      )
+
+      opts.onAlert?.({
+        runId,
+        datasetKey: opts.datasetKey,
+        status: "aborted_drop",
+        prevRowCount,
+        rowCount: nextRowCount,
+        errorText,
+      })
+
+      return {
+        runId,
+        status: "aborted_drop",
+        prevRowCount,
+        rowCount: nextRowCount,
+        swapped: false,
+        errorText,
+      }
+    }
+
+    await opts.swap(runId, nextRowCount)
+
+    await geoSql(
+      `UPDATE cadastre.pipeline_run
+       SET status = 'swapped',
+           finished_at = now(),
+           datum_stanja = $2::date,
+           row_count = $3
+       WHERE id = $1::uuid`,
+      [runId, datumStanja, nextRowCount]
+    )
+
+    return {
+      runId,
+      status: "swapped",
+      prevRowCount,
+      rowCount: nextRowCount,
+      swapped: true,
+    }
+  } catch (err) {
+    const errorText = err instanceof Error ? err.message : String(err)
+    await geoSql(
+      `UPDATE cadastre.pipeline_run
+       SET status = 'failed',
+           finished_at = now(),
+           error_text = $2
+       WHERE id = $1::uuid`,
+      [runId, errorText]
+    )
+    opts.onAlert?.({
+      runId,
+      datasetKey: opts.datasetKey,
+      status: "failed",
+      prevRowCount,
+      rowCount: null,
+      errorText,
+    })
+
+    return {
+      runId,
+      status: "failed",
+      prevRowCount,
+      rowCount: null,
+      swapped: false,
+      errorText,
+    }
+  }
+}
+
 async function upsertDatasetSnapshot(
   geoSql: SqlExecutor,
   opts: {

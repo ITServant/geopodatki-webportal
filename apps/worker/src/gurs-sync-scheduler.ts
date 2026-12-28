@@ -1,5 +1,7 @@
 import type { SqlExecutor } from "@itservant/core/worker"
 
+import { executeFailClosedPipelineRun } from "./s51-etl-ingest.js"
+
 const GURS_WFS_URL = "https://ipi.eprostor.gov.si/wfs-si-gurs-kn/wfs"
 const DAILY_DELTA_LAYERS = [
   "SI.GURS.KN:PARCELE_H",
@@ -142,12 +144,31 @@ export function startGursSyncScheduler(
     ) {
       lastMonthlyMonth = monthKey
       const snapshotId = `gurs-kn-${dateKey}`
-      try {
-        await sql("SELECT cadastre_meta.activate_snapshot($1)", [snapshotId])
-        await sql("ANALYZE cadastre.parcels; ANALYZE cadastre.buildings;")
+      const runResult = await executeFailClosedPipelineRun(sql, {
+        datasetKey: "GURS_KN_PARCELE",
+        sourceRegister: "GURS KN",
+        datumStanja: dateKey,
+        stage: async () => {
+          const rows = await sql<{ cnt: number | string }>(
+            `SELECT count(*)::int AS cnt FROM cadastre.parcels`
+          )
+          const rowCount = Number(rows[0]?.cnt ?? 0)
+
+          return {
+            rowCount: Number.isFinite(rowCount) ? rowCount : 0,
+            datumStanja: dateKey,
+          }
+        },
+        swap: async () => {
+          await sql("SELECT cadastre_meta.activate_snapshot($1)", [snapshotId])
+          await sql("ANALYZE cadastre.parcels; ANALYZE cadastre.buildings;")
+        },
+        onAlert: (event) => {
+          opts?.onError?.(new Error(event.errorText))
+        },
+      })
+      if (runResult.swapped) {
         opts?.onMonthly?.(snapshotId)
-      } catch (err) {
-        opts?.onError?.(err)
       }
     }
   }

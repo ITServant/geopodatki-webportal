@@ -25,6 +25,95 @@ export function computeSectionSetHash(sectionIds: readonly string[]): string {
     .slice(0, 16)
 }
 
+export interface ReportProvenanceSidecar {
+  source_register?: string | null
+  datum_stanja?: string | null
+  pipeline_run_id?: string | null
+  cadence_days?: number | null
+}
+
+export interface ReportPayloadKeyInput {
+  subjectKey: string
+  archetype?: string | null
+  classifierVersion?: string | null
+  parcelBundleHash?: string | null
+  reportSchemaVersion?: string | null
+  sectionSetHash?: string | null
+  sectionPayloads?: Record<string, unknown> | null
+  regimeIds?: readonly string[]
+  provenance?: Record<string, ReportProvenanceSidecar | unknown> | null
+  mapHashes?: readonly string[]
+  branding?: Record<string, unknown> | string | null
+  featureSetHash?: string | null
+  rendererVersion?: string | null
+}
+
+/**
+ * RFC 8785-style canonical JSON serialization with recursively sorted object
+ * keys and `undefined` properties stripped (matching JSON.stringify semantics).
+ */
+export function canonicalizeJson(value: unknown): string {
+  if (value === null || value === undefined) return "null"
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? JSON.stringify(value) : "null"
+  }
+  if (typeof value !== "object") {
+    return JSON.stringify(value)
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalizeJson(item)).join(",")}]`
+  }
+  const obj = value as Record<string, unknown>
+  const keys = Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort((a, b) => a.localeCompare(b))
+  const pairs = keys.map(
+    (k) => `${JSON.stringify(k)}:${canonicalizeJson(obj[k])}`
+  )
+
+  return `{${pairs.join(",")}}`
+}
+
+/**
+ * Unified deterministic SHA-256 report payload key used by BOTH:
+ *   1. Route S3 cache (`dokument.pdf/route.ts`)
+ *   2. PostGIS `cadastre.report_cache` (`computeDataFingerprint`)
+ *
+ * Intentionally excludes `generatedAtIso` / render date so midnight rollovers
+ * do not cause spurious cache misses.
+ */
+export function computeReportPayloadKey(input: ReportPayloadKeyInput): string {
+  const regimeIds = Array.from(
+    new Set(
+      (input.regimeIds ?? [])
+        .map((id) => String(id).trim())
+        .filter((id) => id.length > 0)
+    )
+  ).sort((a, b) => a.localeCompare(b))
+
+  const mapHashes = (input.mapHashes ?? [])
+    .map((h) => String(h).trim())
+    .filter((h) => h.length > 0)
+
+  const canonicalPayload = canonicalizeJson({
+    subjectKey: input.subjectKey,
+    archetype: input.archetype ?? null,
+    classifierVersion: input.classifierVersion ?? null,
+    parcelBundleHash: input.parcelBundleHash ?? null,
+    reportSchemaVersion: input.reportSchemaVersion ?? REPORT_V4_SCHEMA_VERSION,
+    sectionSetHash: input.sectionSetHash ?? null,
+    sectionPayloads: input.sectionPayloads ?? null,
+    regimeIds,
+    provenance: input.provenance ?? null,
+    mapHashes,
+    branding: input.branding ?? null,
+    featureSetHash: input.featureSetHash ?? null,
+    rendererVersion: input.rendererVersion ?? REPORT_V4_RENDERER_VERSION,
+  })
+
+  return createHash("sha256").update(canonicalPayload).digest("hex")
+}
+
 export function computeDataFingerprint(
   input: ReportV4Input,
   sectionSetHash: string
@@ -50,22 +139,78 @@ export function computeDataFingerprint(
             : (input.branding.logoUrl ?? null),
       }
     : null
-  const payload = JSON.stringify({
+
+  const provenanceSidecars: Record<string, ReportProvenanceSidecar> = {}
+  for (const [datasetKey, entry] of Object.entries(input.provenance)) {
+    if (!entry) continue
+    const ext = entry as unknown as Record<string, unknown>
+    provenanceSidecars[datasetKey] = {
+      source_register:
+        typeof ext.source_register === "string"
+          ? ext.source_register
+          : (entry.source ?? null),
+      datum_stanja:
+        typeof ext.datum_stanja === "string"
+          ? ext.datum_stanja
+          : (entry.as_of ?? null),
+      pipeline_run_id:
+        typeof ext.pipeline_run_id === "string" ? ext.pipeline_run_id : null,
+      cadence_days: entry.cadence_days ?? null,
+    }
+  }
+
+  const regimeIds = input.regimes.map((r) => {
+    const rec = r as unknown as Record<string, unknown>
+    if (typeof rec.id === "string" && rec.id.trim().length > 0) return rec.id
+    if (
+      typeof rec.externalId === "string" &&
+      rec.externalId.trim().length > 0
+    ) {
+      return rec.externalId
+    }
+
+    return `${r.source}:${r.kind}:${r.nameSl}`
+  })
+
+  const featureSetHash = createHash("sha256")
+    .update(
+      canonicalizeJson({
+        deepOpnUnlocked: Boolean(input.deepOpn),
+        hasInvestorMetrics: Boolean(input.investorMetrics),
+        hasRenValuation: Boolean(input.renValuation),
+        hasEtnSales: Boolean(input.etnSales),
+        hasEtnRentals: Boolean(input.etnRentals),
+        hasS55Perks: Boolean(input.s55Perks),
+      })
+    )
+    .digest("hex")
+    .slice(0, 16)
+
+  return computeReportPayloadKey({
     subjectKey: input.subjectKey,
     archetype: input.archetype,
     classifierVersion: input.classifierVersion,
     parcelBundleHash: input.parcelBundleHash,
     reportSchemaVersion: REPORT_V4_SCHEMA_VERSION,
     sectionSetHash,
-    rendererVersion: REPORT_V4_RENDERER_VERSION,
-    provenance: input.provenance,
-    regimeCount: input.regimes.length,
-    maps: input.maps.map((m) => m.contentHash),
-    generatedAtIso: input.generatedAtIso,
+    sectionPayloads: {
+      areaM2: input.parcelAreaM2 ?? null,
+      drsvHazardsCount: input.drsvHazards?.length ?? 0,
+      opnParameters: input.opnParameters ?? null,
+      deepOpnArticles:
+        input.deepOpn?.articles?.map(
+          (a) => `${a.articleNo}:${a.paragraphNo}`
+        ) ?? null,
+      hasBuildableHeadroom: Boolean(input.buildableHeadroom),
+      knockoutCount: input.knockoutFlags?.length ?? 0,
+    },
+    regimeIds,
+    provenance: provenanceSidecars,
+    mapHashes: input.maps.map((m) => m.contentHash),
     branding: brandingFingerprint,
+    featureSetHash,
+    rendererVersion: REPORT_V4_RENDERER_VERSION,
   })
-
-  return createHash("sha256").update(payload).digest("hex")
 }
 
 export function buildReportV4CacheKey(

@@ -1,5 +1,6 @@
 import {
   CLASSIFIER_VERSION,
+  PROVENANCE_MISSING,
   USER_BUNDLE_ADJACENT_TITLE_SL,
   USER_BUNDLE_SCOPE_BANNER_SL,
   buildArchetypeHeroKpis,
@@ -158,7 +159,7 @@ function buildDefaultProvenance(
     GURS_KN_PARCELE: buildDatasetProvenanceEntry(
       {
         source: "GURS KN (GURS — Splošni pogoji)",
-        as_of: now.toISOString().slice(0, 10),
+        as_of: PROVENANCE_MISSING,
         cadence_days: 30,
       },
       now
@@ -166,7 +167,7 @@ function buildDefaultProvenance(
     GURS_KN_STAVBE: buildDatasetProvenanceEntry(
       {
         source: "GURS KN (GURS — Splošni pogoji)",
-        as_of: now.toISOString().slice(0, 10),
+        as_of: PROVENANCE_MISSING,
         cadence_days: 30,
       },
       now
@@ -174,7 +175,7 @@ function buildDefaultProvenance(
     GURS_KN_DELI_STAVB: buildDatasetProvenanceEntry(
       {
         source: "GURS KN — deli stavb",
-        as_of: now.toISOString().slice(0, 10),
+        as_of: PROVENANCE_MISSING,
         cadence_days: 30,
       },
       now
@@ -182,7 +183,7 @@ function buildDefaultProvenance(
     GURS_KN_PROSTORI: buildDatasetProvenanceEntry(
       {
         source: "GURS KN — prostori",
-        as_of: now.toISOString().slice(0, 10),
+        as_of: PROVENANCE_MISSING,
         cadence_days: 30,
       },
       now
@@ -190,7 +191,7 @@ function buildDefaultProvenance(
     MNVP_OPN_NRP: buildDatasetProvenanceEntry(
       {
         source: "MNVP OPN",
-        as_of: now.toISOString().slice(0, 10),
+        as_of: PROVENANCE_MISSING,
         cadence_days: 90,
       },
       now
@@ -198,7 +199,7 @@ function buildDefaultProvenance(
     ZVKD_EVRD_RNPD: buildDatasetProvenanceEntry(
       {
         source: "MK / ZVKD — kulturna dediščina (eVRD)",
-        as_of: now.toISOString().slice(0, 10),
+        as_of: PROVENANCE_MISSING,
         cadence_days: 30,
       },
       now
@@ -206,7 +207,7 @@ function buildDefaultProvenance(
     DRSV_POPLAVE_VODE: buildDatasetProvenanceEntry(
       {
         source: "DRSV",
-        as_of: now.toISOString().slice(0, 10),
+        as_of: PROVENANCE_MISSING,
         cadence_days: 90,
       },
       now
@@ -214,7 +215,7 @@ function buildDefaultProvenance(
     ARSO_POTRES_NARAVA: buildDatasetProvenanceEntry(
       {
         source: "ARSO",
-        as_of: now.toISOString().slice(0, 10),
+        as_of: PROVENANCE_MISSING,
         cadence_days: 180,
       },
       now
@@ -222,7 +223,7 @@ function buildDefaultProvenance(
     GURS_ZKGJI: buildDatasetProvenanceEntry(
       {
         source: "GURS ZKGJI",
-        as_of: now.toISOString().slice(0, 10),
+        as_of: PROVENANCE_MISSING,
         cadence_days: 30,
       },
       now
@@ -230,7 +231,7 @@ function buildDefaultProvenance(
     GURS_ETN_SALES: buildDatasetProvenanceEntry(
       {
         source: "GURS ETN (GURS — Splošni pogoji)",
-        as_of: now.toISOString().slice(0, 10),
+        as_of: PROVENANCE_MISSING,
         cadence_days: 90,
       },
       now
@@ -238,7 +239,7 @@ function buildDefaultProvenance(
     GURS_ETN_RENTALS: buildDatasetProvenanceEntry(
       {
         source: "GURS ETN (GURS — Splošni pogoji)",
-        as_of: now.toISOString().slice(0, 10),
+        as_of: PROVENANCE_MISSING,
         cadence_days: 90,
       },
       now
@@ -246,7 +247,7 @@ function buildDefaultProvenance(
     GURS_REN: buildDatasetProvenanceEntry(
       {
         source: "GURS REN",
-        as_of: now.toISOString().slice(0, 10),
+        as_of: PROVENANCE_MISSING,
         cadence_days: 365,
       },
       now

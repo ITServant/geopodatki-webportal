@@ -1,4 +1,5 @@
 import {
+  PROVENANCE_MISSING,
   buildDatasetProvenanceEntry,
   type DatasetProvenanceMap,
 } from "@itservant/mod-cadastre"
@@ -80,7 +81,11 @@ export function formatRegisterAsOfFooterSl(
     const entry = keys
       .map((k) => provenance?.[k as keyof DatasetProvenanceMap])
       .find((e) => e?.as_of)
-    const formatted = entry?.as_of ? formatDateSI(entry.as_of) : "ni podatka"
+    const formatted = entry?.as_of
+      ? entry.as_of === PROVENANCE_MISSING
+        ? PROVENANCE_MISSING
+        : formatDateSI(entry.as_of)
+      : PROVENANCE_MISSING
 
     return `${label}: ${formatted}`
   })

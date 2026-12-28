@@ -338,6 +338,7 @@ export {
   type ZvetlEvaluationResult,
 } from "./evaluator/prostori-and-zvetl.js"
 export {
+  PROVENANCE_MISSING,
   STALE_DATASET_NOTICE_SL,
   buildDatasetProvenanceEntry,
   computeIsStale,
