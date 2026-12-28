@@ -7,6 +7,7 @@ import {
 
 import type { GeoParcelFound } from "./analiza-export-gate"
 import { getGeoPool } from "./geo-db"
+import { loadParcelJ3aJ2Extras, type ParcelJ3aJ2Extras } from "./parcel-j3a-j2"
 
 type OpnParamScalar = string | number | null
 
@@ -32,6 +33,7 @@ export interface ParcelSpatialExtras {
     heightMax?: string | null
     setbackMinM?: OpnParamScalar
   }
+  j3aJ2?: ParcelJ3aJ2Extras
 }
 
 function readScalarParam(value: unknown): OpnParamScalar {
@@ -98,102 +100,107 @@ export async function loadParcelSpatialExtras(
       }
     : null
 
-  const [drsvResult, opnResult, seismicResult] = await Promise.all([
-    (async () => {
-      if (
-        !geoSql ||
-        !summary.parcelRingD96 ||
-        summary.parcelRingD96.length < 3
-      ) {
-        return null
-      }
-      try {
-        const rings =
-          summary.linkedParcels && summary.linkedParcels.length > 1
-            ? summary.linkedParcels
-                .map((lp) => lp.ringD96)
-                .filter(
-                  (r): r is [number, number][] =>
-                    Array.isArray(r) && r.length >= 3
-                )
-            : [summary.parcelRingD96]
-        const results = await Promise.all(
-          rings.map((ring) =>
-            resolveDrsvAndMkHazards({
-              geoSql,
-              parcelEid: summary.eid,
-              parcelAreaM2: summary.areaOfficialM2,
-              parcelRingD96: ring,
-              centroidD96TM,
-            })
+  const [drsvResult, opnResult, seismicResult, j3aJ2Result] = await Promise.all(
+    [
+      (async () => {
+        if (
+          !geoSql ||
+          !summary.parcelRingD96 ||
+          summary.parcelRingD96.length < 3
+        ) {
+          return null
+        }
+        try {
+          const rings =
+            summary.linkedParcels && summary.linkedParcels.length > 1
+              ? summary.linkedParcels
+                  .map((lp) => lp.ringD96)
+                  .filter(
+                    (r): r is [number, number][] =>
+                      Array.isArray(r) && r.length >= 3
+                  )
+              : [summary.parcelRingD96]
+          const results = await Promise.all(
+            rings.map((ring) =>
+              resolveDrsvAndMkHazards({
+                geoSql,
+                parcelEid: summary.eid,
+                parcelAreaM2: summary.areaOfficialM2,
+                parcelRingD96: ring,
+                centroidD96TM,
+              })
+            )
           )
-        )
-        const first = results[0]
-        if (!first) return null
-        const deduped = new Map<string, DrsvHazardItem>()
-        for (const res of results) {
-          for (const item of res.items) {
-            const key = `${item.domain}:${item.serviceLayerKey}:${item.labelSl}`
-            if (!deduped.has(key)) deduped.set(key, item)
+          const first = results[0]
+          if (!first) return null
+          const deduped = new Map<string, DrsvHazardItem>()
+          for (const res of results) {
+            for (const item of res.items) {
+              const key = `${item.domain}:${item.serviceLayerKey}:${item.labelSl}`
+              if (!deduped.has(key)) deduped.set(key, item)
+            }
           }
-        }
 
-        return {
-          ...first,
-          items: Array.from(deduped.values()),
+          return {
+            ...first,
+            items: Array.from(deduped.values()),
+          }
+        } catch {
+          return null
         }
-      } catch {
-        return null
-      }
-    })(),
-    (async () => {
-      try {
-        const parcelNumbers =
-          summary.linkedParcels && summary.linkedParcels.length > 0
-            ? summary.linkedParcels.map((lp) => lp.parcelNumber).filter(Boolean)
-            : [summary.parcelNumber]
+      })(),
+      (async () => {
+        try {
+          const parcelNumbers =
+            summary.linkedParcels && summary.linkedParcels.length > 0
+              ? summary.linkedParcels
+                  .map((lp) => lp.parcelNumber)
+                  .filter(Boolean)
+              : [summary.parcelNumber]
 
-        return await resolveDeepOpnForParcel({
-          geoSql,
-          municipality: summary.municipality,
-          centroidD96TM,
-          nrpCodes,
-          koId: summary.koId,
-          parcelEids: [summary.eid],
-          parcelNumbers,
-        })
-      } catch {
-        return null
-      }
-    })(),
-    (async () => {
-      if (!geoSql) return null
-      try {
-        const res = await geoSql.query<{
-          pga_g: number
-          label_sl: string
-          severity_rank: number
-        }>(
-          `SELECT pga_g, label_sl, severity_rank
+          return await resolveDeepOpnForParcel({
+            geoSql,
+            municipality: summary.municipality,
+            centroidD96TM,
+            nrpCodes,
+            koId: summary.koId,
+            parcelEids: [summary.eid],
+            parcelNumbers,
+          })
+        } catch {
+          return null
+        }
+      })(),
+      (async () => {
+        if (!geoSql) return null
+        try {
+          const res = await geoSql.query<{
+            pga_g: number
+            label_sl: string
+            severity_rank: number
+          }>(
+            `SELECT pga_g, label_sl, severity_rank
            FROM cadastre.arso_seismic
            WHERE ST_Intersects(geom, ST_SetSRID(ST_Point($1, $2), 3794))
            ORDER BY severity_rank DESC, pga_g DESC
            LIMIT 1`,
-          centroidD96TM
-        )
-        const row = res.rows[0]
-        if (!row || !Number.isFinite(Number(row.pga_g))) return null
+            centroidD96TM
+          )
+          const row = res.rows[0]
+          if (!row || !Number.isFinite(Number(row.pga_g))) return null
 
-        return {
-          pgaG: Number(row.pga_g),
-          labelSl: row.label_sl,
-          severityRank: Number(row.severity_rank) || 1,
+          return {
+            pgaG: Number(row.pga_g),
+            labelSl: row.label_sl,
+            severityRank: Number(row.severity_rank) || 1,
+          }
+        } catch {
+          return null
         }
-      } catch {
-        return null
-      }
-    })(),
-  ])
+      })(),
+      loadParcelJ3aJ2Extras(summary),
+    ]
+  )
 
   const opnArticles = opnResult?.decreeArticles ?? []
 
@@ -210,5 +217,6 @@ export async function loadParcelSpatialExtras(
     deepOpnUncoveredParcels: opnResult?.uncoveredParcelNumbers ?? [],
     seismicZone: seismicResult,
     opnParameters: extractOpnParameters(opnArticles),
+    j3aJ2: j3aJ2Result,
   }
 }

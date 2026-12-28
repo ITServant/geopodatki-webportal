@@ -25,6 +25,7 @@ import { ReportTrustBox } from "@/components/ReportTrustBox"
 import {
   assertEntitlement,
   buildParcelReportFromSummary,
+  isSkuFeatureAllowed,
 } from "@/lib/analiza-export-gate"
 import { getSessionSSR } from "@/lib/auth"
 import { findMunicipalityDecreeCanonical } from "@/lib/canonical-subject"
@@ -52,6 +53,7 @@ import {
 
 import { AnalizaUnlockClient } from "./_components/AnalizaUnlockClient"
 import { CheckoutPendingBanner } from "./_components/CheckoutPendingBanner"
+import { J3aJ2RegisterSection } from "./_components/J3aJ2RegisterSection"
 import { PromoTrackClient } from "./_components/PromoTrackClient"
 import { ResetBetaButton } from "./_components/ResetBetaButton"
 
@@ -357,6 +359,23 @@ export default async function AnalizaPage({
   const deepOpnUnlocked = deepOpnEntitlement.allowed
   const anyOrderUnlocked =
     unlocked || pdfUnlocked || cadUnlocked || deepOpnUnlocked
+
+  const activeEntitledSku = unlocked
+    ? "bundle_pdf_dxf"
+    : pdfUnlocked
+      ? "pdf_report"
+      : deepOpnUnlocked
+        ? "bundle_deep_opn"
+        : cadUnlocked
+          ? "dxf_only"
+          : null
+  const canViewJ3aFull =
+    anyOrderUnlocked &&
+    isSkuFeatureAllowed(activeEntitledSku, "j3a_blockers_preview")
+  const canViewJ2Full = isSkuFeatureAllowed(
+    activeEntitledSku,
+    "j2_ev_emv_register"
+  )
 
   const priceBySku = new Map(
     consumerSegment.map((item) => [item.sku, item.amountEur])
@@ -1949,6 +1968,14 @@ export default async function AnalizaPage({
             </p>
           </div>
         )}
+
+        {spatialExtras.j3aJ2 ? (
+          <J3aJ2RegisterSection
+            data={spatialExtras.j3aJ2}
+            canViewJ3aFull={canViewJ3aFull}
+            canViewJ2Full={canViewJ2Full}
+          />
+        ) : null}
 
         <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-4 text-xs text-[var(--gp-ink-muted)]">
           {analysis.legalizationReadiness.safeHarborNoticeSl}

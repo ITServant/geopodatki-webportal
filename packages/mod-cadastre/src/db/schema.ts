@@ -429,6 +429,17 @@ export const parcelValuationRen = cadastre.table("parcel_valuation_ren", {
   }),
   valueEurM2: numeric("value_eur_m2", { precision: 10, scale: 2 }),
   referenceYear: integer("reference_year"),
+  modelCode: text("model_code"),
+  valueLevel: text("value_level"),
+  refDate: date("ref_date"),
+  datumStanja: date("datum_stanja"),
+  pipelineRunId: uuid("pipeline_run_id"),
+  subjectType: text("subject_type")
+    .$type<"parcel" | "building_part">()
+    .notNull()
+    .default("parcel"),
+  matchMethod: text("match_method").$type<"eid" | "ko_parcel_no" | "none">(),
+  modelBreakdown: jsonb("model_breakdown"),
   sourceAttribution: text("source_attribution")
     .notNull()
     .default("GURS EV/REN (GURS — Splošni pogoji, ZMVN-1)"),
