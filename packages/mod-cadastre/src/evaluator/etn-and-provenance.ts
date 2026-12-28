@@ -33,6 +33,7 @@ export type DatasetProvenanceMap = Partial<
   Record<DatasetKey, DatasetProvenanceEntry>
 >
 
+export const PROVENANCE_MISSING = "ni podatka" as const
 export const STALE_DATASET_NOTICE_SL = "podatek morda ni aktualen"
 
 /**

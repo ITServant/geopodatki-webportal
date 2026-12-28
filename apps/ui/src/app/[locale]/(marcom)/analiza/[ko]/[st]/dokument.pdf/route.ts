@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto"
 
-import { d96tmToWgs84, fetchPvgisSolarYield } from "@itservant/mod-cadastre"
+import {
+  PROVENANCE_MISSING,
+  d96tmToWgs84,
+  fetchPvgisSolarYield,
+} from "@itservant/mod-cadastre"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 
@@ -15,8 +19,12 @@ import { fetchDofParcelSnapshot } from "@/lib/dof-parcel-snapshot"
 import { getGeoPool } from "@/lib/geo-db"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
-import { REPORT_V4_RENDERER_VERSION } from "@/lib/pdf-v4/report-cache"
+import {
+  REPORT_V4_RENDERER_VERSION,
+  computeReportPayloadKey,
+} from "@/lib/pdf-v4/report-cache"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
+import { fetchRegisterProvenanceMap } from "@/lib/register-provenance"
 import { getObjectBuffer, putObjectBuffer } from "@/lib/s3-storage"
 import {
   buildHonestS55Perks,
@@ -241,6 +249,7 @@ export async function GET(
     dofSnapshot,
     atlasSnapshots,
     spatialExtras,
+    registerProvenance,
   ] = await Promise.all([
     loadPartnerBrand(sessionUserId),
     assertEntitlement(
@@ -261,6 +270,7 @@ export async function GET(
     fetchDofParcelSnapshot(summary),
     fetchAtlasLayerSnapshots(summary),
     loadParcelSpatialExtras(summary),
+    fetchRegisterProvenanceMap(),
   ])
   const deepOpnUnlocked = deepOpnEntitlement.allowed
   const parcelReport = await buildParcelReportFromSummary(summary, {
@@ -268,27 +278,70 @@ export async function GET(
   })
   const elaborate = parcelReport.legacyReport
 
-  const contentSeed = createHash("sha256")
+  const routeFeatureSetHash = createHash("sha256")
     .update(
       JSON.stringify({
-        eid: summary.eid,
-        parcelNumber: summary.parcelNumber,
-        area: summary.areaOfficialM2,
-        drsvCount: spatialExtras.drsvHazards.length,
-        opnCount: spatialExtras.opnArticles.length,
         deepOpnUnlocked,
         brandMode: partnerInfo.brand.mode,
-        hasDof: Boolean(dofSnapshot),
-        zkgjiCount: atlasSnapshots.zkgjiFeatures?.length ?? 0,
       })
     )
     .digest("hex")
+    .slice(0, 16)
 
-  const cacheKey = createHash("sha256")
-    .update(
-      `${contentSeed}:${partnerInfo.brandHash}:${REPORT_V4_RENDERER_VERSION}`
-    )
-    .digest("hex")
+  const routeRegimeIds = [
+    ...spatialExtras.drsvHazards.map(
+      (h) => `drsv:${h.serviceLayerKey}:${h.domain}:${h.severityRank}`
+    ),
+    ...spatialExtras.opnArticles.map(
+      (a) => `opn:${a.articleNo}:${a.paragraphNo}:${a.topic}`
+    ),
+  ]
+
+  const routeMapHashes = [
+    dofSnapshot ? `dof:${dofSnapshot.pngBytes.byteLength}` : null,
+    atlasSnapshots.nrpPngBytes
+      ? `nrp:${atlasSnapshots.nrpPngBytes.byteLength}`
+      : null,
+    atlasSnapshots.drsvPngBytes
+      ? `drsv:${atlasSnapshots.drsvPngBytes.byteLength}`
+      : null,
+    atlasSnapshots.regimesPngBytes
+      ? `regimes:${atlasSnapshots.regimesPngBytes.byteLength}`
+      : null,
+    atlasSnapshots.zkgjiPngBytes
+      ? `zkgji:${atlasSnapshots.zkgjiPngBytes.byteLength}`
+      : null,
+  ].filter((h): h is string => Boolean(h))
+
+  const knDatumStanja =
+    registerProvenance.GURS_KN_PARCELE?.as_of ?? PROVENANCE_MISSING
+
+  const cacheKey = computeReportPayloadKey({
+    subjectKey: `parcel:${summary.eid}`,
+    parcelBundleHash: `${summary.eid}:${summary.parcelNumber}:${String(summary.areaOfficialM2)}`,
+    sectionPayloads: {
+      parcelNumber: summary.parcelNumber,
+      area: summary.areaOfficialM2,
+      datumStanja: knDatumStanja,
+      zkgjiCount: atlasSnapshots.zkgjiFeatures?.length ?? 0,
+      opnParameters: spatialExtras.opnParameters ?? null,
+    },
+    regimeIds: routeRegimeIds,
+    provenance: {
+      GURS_KN_PARCELE: {
+        source_register: "GURS KN",
+        datum_stanja: knDatumStanja,
+        pipeline_run_id: null,
+      },
+    },
+    mapHashes: routeMapHashes,
+    branding: {
+      mode: partnerInfo.brand.mode,
+      brandHash: partnerInfo.brandHash,
+    },
+    featureSetHash: routeFeatureSetHash,
+    rendererVersion: REPORT_V4_RENDERER_VERSION,
+  })
   const s3CacheKey = `pdf/v4/${REPORT_V4_RENDERER_VERSION}/${cacheKey}.pdf`
 
   let pdfBytes: Uint8Array | null = null

@@ -4,6 +4,19 @@ import { authorizeControlPlaneOperator } from "@/lib/operator-auth"
 import { getGeoSqlExecutor, getOpsSqlExecutor } from "@/lib/ops-db"
 import { authErrorResponse } from "@/lib/ops-request"
 
+export interface PipelineRunSummary {
+  id: string
+  dataset_key: string
+  source_register: string
+  datum_stanja: string | null
+  started_at: string
+  finished_at: string | null
+  row_count: number | null
+  prev_row_count: number | null
+  status: "running" | "swapped" | "aborted_drop" | "failed"
+  error_text: string | null
+}
+
 export interface DatasetSnapshotRow {
   dataset_key: string
   source: string | null
@@ -12,6 +25,7 @@ export interface DatasetSnapshotRow {
   row_count: number
   updated_at: string | null
   status: "full" | "sample"
+  latestRun: PipelineRunSummary | null
 }
 
 export interface CronStateRow {
@@ -43,6 +57,8 @@ export async function GET(req: NextRequest) {
   const opsSql = getOpsSqlExecutor()
 
   const snapshots: DatasetSnapshotRow[] = []
+  const latestRunsByDataset = new Map<string, PipelineRunSummary>()
+  const pipelineRuns: PipelineRunSummary[] = []
   let liveCounts = {
     opnEupZones: 0,
     parcelPublicView: 0,
@@ -54,7 +70,7 @@ export async function GET(req: NextRequest) {
 
   if (geoSql) {
     try {
-      const [snapRes, opnRes, parcelRes, etnRes, etnMuniRes] =
+      const [snapRes, opnRes, parcelRes, etnRes, etnMuniRes, runsRes] =
         await Promise.allSettled([
           geoSql.query<{
             dataset_key: string
@@ -103,7 +119,29 @@ export async function GET(req: NextRequest) {
                HAVING count(*) >= 5
              ) t`
           ),
+          geoSql.query<PipelineRunSummary>(
+            `SELECT DISTINCT ON (dataset_key)
+               id::text AS id,
+               dataset_key,
+               source_register,
+               datum_stanja::text AS datum_stanja,
+               started_at::text AS started_at,
+               finished_at::text AS finished_at,
+               row_count,
+               prev_row_count,
+               status,
+               error_text
+             FROM cadastre.pipeline_run
+             ORDER BY dataset_key ASC, started_at DESC`
+          ),
         ])
+
+      if (runsRes.status === "fulfilled") {
+        for (const run of runsRes.value.rows) {
+          latestRunsByDataset.set(run.dataset_key, run)
+          pipelineRuns.push(run)
+        }
+      }
 
       if (snapRes.status === "fulfilled") {
         for (const r of snapRes.value.rows) {
@@ -116,6 +154,7 @@ export async function GET(req: NextRequest) {
             row_count: rowCount,
             updated_at: r.updated_at,
             status: classifyDatasetStatus(r.dataset_key, rowCount),
+            latestRun: latestRunsByDataset.get(r.dataset_key) ?? null,
           })
         }
       }
@@ -175,6 +214,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     snapshots,
+    pipelineRuns,
     liveCounts,
     cronState,
     ingestConfigured: Boolean(process.env.GURS_ETN_ZIP_URL?.trim()),

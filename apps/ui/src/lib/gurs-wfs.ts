@@ -1,4 +1,5 @@
 import {
+  PROVENANCE_MISSING,
   computeAggregateBuildingFzPct,
   d96tmToWgs84,
   parseAddressLocality,
@@ -177,7 +178,7 @@ const CITY_MUNICIPALITY_NAMES = new Set([
   "slovenj gradec",
 ])
 
-export const ENRICHMENT_CACHE_SCHEMA_VERSION = 3
+export const ENRICHMENT_CACHE_SCHEMA_VERSION = 4
 
 export function isValidEnrichmentCachePayload(
   payload: ParcelLookupResult | null | undefined
@@ -672,8 +673,7 @@ function parseParcelFeature(
   const municipality = (p.RPE_OBCINE_NAZIV ?? koName) || "Slovenija"
   const eid = String(p.EID).trim()
   if (!eid) return null
-  const today = new Date()
-  const snapshotDate = today.toISOString().slice(0, 10)
+  const snapshotDate = PROVENANCE_MISSING
 
   const summary: ParcelSummaryV1 = {
     schemaVersion: "1.0",
@@ -2849,7 +2849,6 @@ export async function lookupParcelByKoSt(
               ? Math.round(row.existing_fz * 1000) / 10
               : null
 
-        const today = new Date()
         const fallbackResult: ParcelLookupResult = {
           source: "postgis",
           parcel: {
@@ -2865,7 +2864,7 @@ export async function lookupParcelByKoSt(
             hasUnregisteredExtension: false,
             extensionDeltaPct: 0,
             dofEpoch: "DOF025",
-            snapshotDate: today.toISOString().slice(0, 10),
+            snapshotDate: PROVENANCE_MISSING,
             nrpSplit: nrpRes.rows.map((n) => ({
               code: n.nrp_code,
               label: n.nrp_label,
