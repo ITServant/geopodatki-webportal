@@ -34,6 +34,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const sampleKoUrl = new URL("/k.o./1736", baseUrl)
   const cenikZasebnikiUrl = new URL("/cenik/zasebniki", baseUrl)
   const cenikPodjetjaUrl = new URL("/cenik/podjetja", baseUrl)
+  const ponudbaPoMeriUrl = new URL("/ponudba-po-meri", baseUrl)
   const partnerjiUrl = new URL("/partnerji", baseUrl)
   const apiDocsUrl = new URL("/api-docs", baseUrl)
   const vodnikIndexUrl = new URL("/vodnik", baseUrl)
@@ -79,6 +80,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     {
       url: cenikPodjetjaUrl.href,
       changeFrequency: "weekly",
+      priority: 0.8,
+    },
+    {
+      url: ponudbaPoMeriUrl.href,
+      changeFrequency: "monthly",
       priority: 0.8,
     },
     {

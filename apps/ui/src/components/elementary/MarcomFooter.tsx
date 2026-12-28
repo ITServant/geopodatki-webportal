@@ -31,6 +31,7 @@ const TOOL_LINKS = [
   { href: "/izracun", label: "Izračun donosnosti" },
   { href: "/cenik/zasebniki", label: "Cenik za zasebnike" },
   { href: "/cenik/podjetja", label: "Cenik za podjetja" },
+  { href: "/ponudba-po-meri", label: "Ponudba po meri" },
   { href: "/moje/parcele", label: "Moje parcele" },
   { href: "/partnerji", label: "Partnerji" },
 ] as const
