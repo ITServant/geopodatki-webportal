@@ -396,8 +396,16 @@ describe("J3A/J2 SHP/DBF & EV 361 CSV parsers and mappers", () => {
       return []
     }
 
+    const logs: string[] = []
     const res = await ingestEv361FromStaging(mockStageSql, {
       datumStanja: "2025-01-01",
+      logger: {
+        info: (msg) => {
+          logs.push(msg)
+        },
+        warn: () => {},
+        error: () => {},
+      },
       stageData: async () => {
         // Simulated streaming inserts already flushed to staging tables.
       },
@@ -405,6 +413,23 @@ describe("J3A/J2 SHP/DBF & EV 361 CSV parsers and mappers", () => {
 
     expect(res.status).toBe("swapped")
     expect(res.rowCount).toBe(500)
+    expect(logs).toEqual([
+      "Starting EV 361 PostgreSQL jsonb_agg swap",
+      "Swapped EV 361 valuations from staging",
+    ])
+    expect(
+      executed.some((q) => q.includes("SET LOCAL statement_timeout = 0"))
+    ).toBe(true)
+    expect(
+      executed.some((q) => q.includes("idx_stg_ev361_parc_enota_eid"))
+    ).toBe(true)
+    expect(
+      executed.some((q) =>
+        q.includes(
+          "ANALYZE cadastre.stg_ev361_parcela, cadastre.stg_ev361_parc_enota"
+        )
+      )
+    ).toBe(true)
     expect(
       executed.some((q) =>
         q.includes("CREATE TABLE IF NOT EXISTS cadastre.stg_ev361_parcela")
@@ -417,5 +442,30 @@ describe("J3A/J2 SHP/DBF & EV 361 CSV parsers and mappers", () => {
           q.includes("jsonb_agg")
       )
     ).toBe(true)
+
+    const swapOnlyQueries: string[] = []
+    let stageCalled = false
+    const mockSwapOnlySql: SqlExecutor = async (text) => {
+      swapOnlyQueries.push(text)
+      if (text.includes("SELECT COUNT(DISTINCT eid_parcela)")) {
+        return [{ cnt: 500 }] as never
+      }
+
+      return []
+    }
+    const swapOnlyRes = await ingestEv361FromStaging(mockSwapOnlySql, {
+      datumStanja: "2025-01-01",
+      swapOnly: true,
+      stageData: async () => {
+        stageCalled = true
+      },
+    })
+    expect(stageCalled).toBe(false)
+    expect(swapOnlyRes.status).toBe("swapped")
+    expect(
+      swapOnlyQueries.some((q) =>
+        q.includes("CREATE TABLE IF NOT EXISTS cadastre.stg_ev361_parcela")
+      )
+    ).toBe(false)
   })
 })

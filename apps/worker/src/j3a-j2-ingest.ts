@@ -1257,6 +1257,7 @@ export async function ingestEv361FromStaging(
     refDate?: string
     datumStanja?: string | null
     logger?: WorkerLoggerLike
+    swapOnly?: boolean
     stageData: (runId: string) => Promise<void>
   }
 ): Promise<PipelineRunResult> {
@@ -1268,8 +1269,10 @@ export async function ingestEv361FromStaging(
     sourceRegister: "GURS_EV_361",
     datumStanja,
     stage: async (runId) => {
-      await prepareEv361StagingTables(geoSql)
-      await opts.stageData(runId)
+      if (!opts.swapOnly) {
+        await prepareEv361StagingTables(geoSql)
+        await opts.stageData(runId)
+      }
       const countRows = await geoSql<{ cnt: number | string }>(
         `SELECT COUNT(DISTINCT eid_parcela)::bigint AS cnt
          FROM cadastre.stg_ev361_parc_enota
@@ -1283,9 +1286,23 @@ export async function ingestEv361FromStaging(
       }
     },
     swap: async (runId, rowCount) => {
+      const swapStartMs = Date.now()
+      opts.logger?.info("Starting EV 361 PostgreSQL jsonb_agg swap", {
+        runId,
+        rowCount,
+        swapOnly: Boolean(opts.swapOnly),
+      })
+      await geoSql(`SET LOCAL statement_timeout = 0`)
       await geoSql(
         `CREATE INDEX IF NOT EXISTS idx_stg_ev361_parcela_eid
          ON cadastre.stg_ev361_parcela (eid_parcela)`
+      )
+      await geoSql(
+        `CREATE INDEX IF NOT EXISTS idx_stg_ev361_parc_enota_eid
+         ON cadastre.stg_ev361_parc_enota (eid_parcela)`
+      )
+      await geoSql(
+        `ANALYZE cadastre.stg_ev361_parcela, cadastre.stg_ev361_parc_enota`
       )
       await geoSql(
         `WITH agg AS (
@@ -1369,6 +1386,7 @@ export async function ingestEv361FromStaging(
       opts.logger?.info("Swapped EV 361 valuations from staging", {
         runId,
         count: rowCount,
+        durationMs: Date.now() - swapStartMs,
       })
     },
   })

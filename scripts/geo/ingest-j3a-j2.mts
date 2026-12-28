@@ -15,6 +15,7 @@
  */
 import { execFileSync, spawn } from "node:child_process"
 import fs from "node:fs"
+import { createRequire } from "node:module"
 import os from "node:os"
 import path from "node:path"
 import readline from "node:readline"
@@ -61,13 +62,45 @@ import {
   type Kn156Record,
 } from "../../apps/worker/src/j3a-j2-ingest.js"
 import type { PipelineRunResult } from "../../apps/worker/src/s51-etl-ingest.js"
-import { closeAllAppDbs, getAppDb } from "../../packages/db/src/index.js"
 
-interface PgPoolLike {
+interface PgClientLike {
   query: <T = Record<string, unknown>>(
     text: string,
     params?: readonly unknown[]
   ) => Promise<{ rows: T[] }>
+  release: () => void
+}
+
+interface PgPoolLike {
+  connect: () => Promise<PgClientLike>
+  end: () => Promise<void>
+}
+
+interface PgModuleLike {
+  Pool: new (config: {
+    connectionString: string
+    connectionTimeoutMillis: number
+    query_timeout: number
+    statement_timeout: number
+    idle_in_transaction_session_timeout: number
+  }) => PgPoolLike
+}
+
+const requireFromHere = createRequire(import.meta.url)
+
+function createIngestPgPool(connectionString: string): PgPoolLike {
+  const resolved = requireFromHere.resolve("pg", {
+    paths: [path.resolve(import.meta.dirname, "../../packages/db")],
+  })
+  const pgMod = requireFromHere(resolved) as PgModuleLike
+
+  return new pgMod.Pool({
+    connectionString,
+    connectionTimeoutMillis: 30_000,
+    query_timeout: 0,
+    statement_timeout: 0,
+    idle_in_transaction_session_timeout: 0,
+  })
 }
 
 const UNZIP_BIN = fs.existsSync("/usr/bin/unzip")
@@ -84,11 +117,13 @@ const ALL_DATASETS: readonly J3aJ2DatasetKey[] = [
 
 function parseArgs(argv: readonly string[]): {
   dryRun: boolean
+  swapOnly: boolean
   only: J3aJ2DatasetKey[]
   cacheDir: string
   datumStanja: string | null
 } {
   let dryRun = false
+  let swapOnly = false
   let only: J3aJ2DatasetKey[] = [...ALL_DATASETS]
   let cacheDir = path.join(os.tmpdir(), "gurs-j3a-j2")
   let datumStanja: string | null = null
@@ -96,6 +131,8 @@ function parseArgs(argv: readonly string[]): {
   for (const arg of argv) {
     if (arg === "--dry-run") {
       dryRun = true
+    } else if (arg === "--swap-only") {
+      swapOnly = true
     } else if (arg.startsWith("--only=")) {
       const requested = arg
         .slice("--only=".length)
@@ -118,7 +155,7 @@ function parseArgs(argv: readonly string[]): {
     }
   }
 
-  return { dryRun, only, cacheDir, datumStanja }
+  return { dryRun, swapOnly, only, cacheDir, datumStanja }
 }
 
 async function resolveSignedUrl(metaUrl: string): Promise<string> {
@@ -243,6 +280,8 @@ function findSiblingDbf(shpPath: string): string {
   throw new Error(`Missing sibling .dbf for shapefile ${shpPath}`)
 }
 
+const EV361_PROGRESS_INTERVAL = 250_000
+
 async function streamZipCsvEntry(
   zipPath: string,
   entryName: string,
@@ -253,6 +292,14 @@ async function streamZipCsvEntry(
 ): Promise<number> {
   const child = spawn(UNZIP_BIN, ["-p", zipPath, entryName], {
     stdio: ["ignore", "pipe", "pipe"],
+  })
+  // Attach exit/error listeners immediately after spawn so we never miss a
+  // `close` event that fires before `for await (const line of rl)` finishes.
+  const exitPromise = new Promise<number | null>((resolve, reject) => {
+    child.once("error", reject)
+    child.once("close", (code) => {
+      resolve(code)
+    })
   })
   let stderr = ""
   child.stderr.on("data", (chunk: Buffer) => {
@@ -267,28 +314,50 @@ async function streamZipCsvEntry(
   let delimiter: string | null = null
   let headerIndex: Map<string, number> | null = null
   let rowCount = 0
+  let streamFailed = false
 
-  for await (const line of rl) {
-    if (line.length === 0) continue
-    if (delimiter === null || headerIndex === null) {
-      delimiter = detectCsvDelimiter(line)
-      headerIndex = buildCsvHeaderIndex(parseCsvLine(line, delimiter))
-      continue
+  console.log(`[live] ev361: streaming ${entryName} ...`)
+  try {
+    for await (const line of rl) {
+      if (line.length === 0) continue
+      if (delimiter === null || headerIndex === null) {
+        delimiter = detectCsvDelimiter(line)
+        headerIndex = buildCsvHeaderIndex(parseCsvLine(line, delimiter))
+        continue
+      }
+      const values = parseCsvLine(line, delimiter)
+      await onRow(headerIndex, values)
+      rowCount += 1
+      if (rowCount % EV361_PROGRESS_INTERVAL === 0) {
+        console.log(
+          `[live] ev361: ${entryName} processed ${String(rowCount)} rows...`
+        )
+      }
     }
-    const values = parseCsvLine(line, delimiter)
-    await onRow(headerIndex, values)
-    rowCount += 1
+  } catch (err) {
+    streamFailed = true
+    rl.close()
+    if (child.exitCode === null) {
+      child.kill("SIGTERM")
+    }
+    throw err
+  } finally {
+    if (streamFailed) {
+      try {
+        await exitPromise
+      } catch {
+        // Original stream error takes precedence.
+      }
+    }
   }
 
-  const exitCode = await new Promise<number | null>((resolve, reject) => {
-    child.on("error", reject)
-    child.on("close", resolve)
-  })
+  const exitCode = child.exitCode === null ? await exitPromise : child.exitCode
   if (exitCode !== 0) {
     throw new Error(
       `unzip -p failed for ${entryName} (code ${String(exitCode)}): ${stderr.trim()}`
     )
   }
+  console.log(`[live] ev361: finished ${entryName} (${String(rowCount)} rows)`)
 
   return rowCount
 }
@@ -518,7 +587,8 @@ async function runDataset(
   geoSql: SqlExecutor,
   archivePath: string,
   extractDir: string,
-  datumStanja: string | null
+  datumStanja: string | null,
+  swapOnly: boolean
 ): Promise<PipelineRunResult> {
   switch (key) {
     case "kn155":
@@ -530,15 +600,29 @@ async function runDataset(
     case "emv128":
       return runEmv128(geoSql, archivePath, extractDir, datumStanja)
     case "ev361":
-      return runEv361(geoSql, archivePath, datumStanja)
+      return runEv361(geoSql, archivePath, datumStanja, swapOnly)
   }
 }
 
 async function runEv361(
   geoSql: SqlExecutor,
   archivePath: string,
-  datumStanja: string | null
+  datumStanja: string | null,
+  swapOnly: boolean
 ): Promise<PipelineRunResult> {
+  if (swapOnly) {
+    console.log(
+      "[live] ev361: --swap-only enabled; skipping ZIP streaming and running PostgreSQL swap on existing staging tables"
+    )
+
+    return ingestEv361FromStaging(geoSql, {
+      refDate: EV_361_REF_DATE,
+      datumStanja: datumStanja ?? EV_361_REF_DATE,
+      logger,
+      swapOnly: true,
+      stageData: async () => {},
+    })
+  }
   const entries = listZipEntries(archivePath)
   const allowed: {
     entry: string
@@ -597,13 +681,13 @@ async function runEv361(
 }
 
 async function main(): Promise<void> {
-  const { dryRun, only, cacheDir, datumStanja } = parseArgs(
+  const { dryRun, swapOnly, only, cacheDir, datumStanja } = parseArgs(
     process.argv.slice(2)
   )
   fs.mkdirSync(cacheDir, { recursive: true })
 
   console.log(
-    `[j3a-j2-ingest] mode=${dryRun ? "DRY-RUN" : "LIVE"} only=${only.join(",")} cacheDir=${cacheDir}`
+    `[j3a-j2-ingest] mode=${dryRun ? "DRY-RUN" : swapOnly ? "SWAP-ONLY" : "LIVE"} only=${only.join(",")} cacheDir=${cacheDir}`
   )
   console.log(
     `[j3a-j2-ingest] EV 361 strict allowlist: ${EV361_ALLOWED_TABLES.join(", ")}`
@@ -629,17 +713,14 @@ async function main(): Promise<void> {
     )
   }
 
-  const geoDb = getAppDb(dbUrl) as unknown as { $client?: PgPoolLike }
-  const geoPool = geoDb.$client
-  if (!geoPool) {
-    throw new Error("Failed to initialize PostgreSQL pool for ingest.")
-  }
+  const geoPool = createIngestPgPool(dbUrl)
+  const geoClient = await geoPool.connect()
 
   const geoSql: SqlExecutor = async <T = Record<string, unknown>,>(
     text: string,
     params?: readonly unknown[]
   ) => {
-    const res = await geoPool.query<T>(text, params)
+    const res = await geoClient.query<T>(text, params)
 
     return res.rows
   }
@@ -649,14 +730,17 @@ async function main(): Promise<void> {
     for (const key of only) {
       const archivePath = path.join(cacheDir, `${key}.zip`)
       const extractDir = path.join(cacheDir, "extracted", key)
-      await ensureArchiveDownloaded(key, archivePath)
+      if (!(swapOnly && key === "ev361")) {
+        await ensureArchiveDownloaded(key, archivePath)
+      }
 
       const result = await runDataset(
         key,
         geoSql,
         archivePath,
         extractDir,
-        datumStanja
+        datumStanja,
+        swapOnly
       )
 
       logPipelineResult(key, result)
@@ -665,7 +749,8 @@ async function main(): Promise<void> {
       }
     }
   } finally {
-    await closeAllAppDbs()
+    geoClient.release()
+    await geoPool.end()
   }
 
   if (hasFailure) {
