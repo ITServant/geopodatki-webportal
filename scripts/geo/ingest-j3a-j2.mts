@@ -40,13 +40,21 @@ import {
   ingestKn124Boniteta,
   ingestKn155SubdivisionConsentZones,
   ingestKn156RegimeZones,
+  insertEv361DelStavbeBatch,
+  insertEv361DelStavbeEnotaBatch,
   insertEv361ParcEnotaBatch,
   insertEv361ParcelaBatch,
+  insertEv361StaParBatch,
+  insertEv361StavbaBatch,
   J3A_J2_ENDPOINTS,
   JGP_REFERER,
   mapEmv128Feature,
+  mapEv361DelStavbeCsvRow,
+  mapEv361DelStavbeEnotaCsvRow,
   mapEv361ParcEnotaCsvRow,
   mapEv361ParcelCsvRow,
+  mapEv361StaParCsvRow,
+  mapEv361StavbaCsvRow,
   mapKn124Feature,
   mapKn155Feature,
   mapKn156Feature,
@@ -54,8 +62,12 @@ import {
   readShapefileRecords,
   shouldSkipKn124Shapefile,
   type Emv128Record,
+  type Ev361DelStavbeEnotaRow,
+  type Ev361DelStavbeRow,
   type Ev361ParcEnotaRow,
   type Ev361ParcelRow,
+  type Ev361StaParRow,
+  type Ev361StavbaRow,
   type J3aJ2DatasetKey,
   type Kn124Record,
   type Kn155Record,
@@ -607,15 +619,99 @@ async function streamEv361TableEntry(
         sifModelDelta: 0,
       }
     }
-    case "DEL_STAVBE_ENOTA": {
-      const count = await streamZipCsvEntry(archivePath, entry, () => {
-        // Streamed for count verification; building-part table ingest is separate.
-      })
+    case "STAVBA": {
+      const flusher = createAsyncBatchFlusher<Ev361StavbaRow>(
+        EV361_STAGE_BATCH_SIZE,
+        async (batch) => {
+          await insertEv361StavbaBatch(geoSql, batch)
+        }
+      )
+      await streamZipCsvEntry(
+        archivePath,
+        entry,
+        async (headerIndex, values) => {
+          const row = mapEv361StavbaCsvRow(headerIndex, values)
+          if (row) await flusher.push(row)
+        }
+      )
+      await flusher.flush()
 
       return {
         parcelaDelta: 0,
         parcEnotaDelta: 0,
-        delStavbeDelta: count,
+        delStavbeDelta: 0,
+        sifModelDelta: 0,
+      }
+    }
+    case "DEL_STAVBE": {
+      const flusher = createAsyncBatchFlusher<Ev361DelStavbeRow>(
+        EV361_STAGE_BATCH_SIZE,
+        async (batch) => {
+          await insertEv361DelStavbeBatch(geoSql, batch)
+        }
+      )
+      await streamZipCsvEntry(
+        archivePath,
+        entry,
+        async (headerIndex, values) => {
+          const row = mapEv361DelStavbeCsvRow(headerIndex, values)
+          if (row) await flusher.push(row)
+        }
+      )
+      await flusher.flush()
+
+      return {
+        parcelaDelta: 0,
+        parcEnotaDelta: 0,
+        delStavbeDelta: 0,
+        sifModelDelta: 0,
+      }
+    }
+    case "STA_PAR": {
+      const flusher = createAsyncBatchFlusher<Ev361StaParRow>(
+        EV361_STAGE_BATCH_SIZE,
+        async (batch) => {
+          await insertEv361StaParBatch(geoSql, batch)
+        }
+      )
+      await streamZipCsvEntry(
+        archivePath,
+        entry,
+        async (headerIndex, values) => {
+          const row = mapEv361StaParCsvRow(headerIndex, values)
+          if (row) await flusher.push(row)
+        }
+      )
+      await flusher.flush()
+
+      return {
+        parcelaDelta: 0,
+        parcEnotaDelta: 0,
+        delStavbeDelta: 0,
+        sifModelDelta: 0,
+      }
+    }
+    case "DEL_STAVBE_ENOTA": {
+      const flusher = createAsyncBatchFlusher<Ev361DelStavbeEnotaRow>(
+        EV361_STAGE_BATCH_SIZE,
+        async (batch) => {
+          await insertEv361DelStavbeEnotaBatch(geoSql, batch)
+        }
+      )
+      await streamZipCsvEntry(
+        archivePath,
+        entry,
+        async (headerIndex, values) => {
+          const row = mapEv361DelStavbeEnotaCsvRow(headerIndex, values)
+          if (row) await flusher.push(row)
+        }
+      )
+      await flusher.flush()
+
+      return {
+        parcelaDelta: 0,
+        parcEnotaDelta: 0,
+        delStavbeDelta: flusher.totalFlushed(),
         sifModelDelta: 0,
       }
     }

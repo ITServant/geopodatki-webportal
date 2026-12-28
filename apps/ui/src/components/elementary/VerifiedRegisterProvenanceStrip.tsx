@@ -10,7 +10,7 @@ export function buildVerifiedRegisterMetaLabel(opts?: {
     return `GURS ETN stanje: ${opts.etnAsOf}`
   }
 
-  return "GURS ETN: v pripravi"
+  return null
 }
 
 export function VerifiedRegisterProvenanceStrip({

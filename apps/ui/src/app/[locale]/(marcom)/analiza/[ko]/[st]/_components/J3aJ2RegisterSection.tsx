@@ -140,6 +140,40 @@ export function J3aJ2RegisterSection({
                 </div>
               ) : null}
 
+              {j2.evBuildings && j2.evBuildings.length > 0 ? (
+                <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+                  <p className="font-semibold text-[var(--gp-ink)]">
+                    Stavbe / deli stavb (EV 361 — DEL_STAVBE_ENOTA)
+                  </p>
+                  <ul className="mt-1.5 space-y-1">
+                    {j2.evBuildings.map((b) => (
+                      <li key={b.stavbaEid} className="gp-num">
+                        Stavba št.{" "}
+                        <strong className="text-[var(--gp-ink)]">
+                          {b.buildingNumber ?? b.stavbaEid}
+                        </strong>
+                        {b.unitsCount > 0
+                          ? ` (${String(b.unitsCount)} ${b.unitsCount === 1 ? "del" : "deli"})`
+                          : ""}
+                        :{" "}
+                        <strong className="text-[var(--gp-ink)]">
+                          {b.generalizedValueEur !== null
+                            ? formatEur(b.generalizedValueEur)
+                            : "—"}
+                        </strong>
+                        {b.yearBuilt
+                          ? ` · zgrajena ${String(b.yearBuilt)}`
+                          : ""}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 text-[11px]">
+                    Prikazano ločeno od vrednosti zemljišča / parcele (ZMVN-1:
+                    brez seštevanja v ocenjeno skupno tržno vrednost).
+                  </p>
+                </div>
+              ) : null}
+
               {j2.emvZones.length > 0 ? (
                 <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
                   <p className="font-semibold text-[var(--gp-ink)]">

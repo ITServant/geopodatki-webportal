@@ -1158,6 +1158,32 @@ export function buildReportV4Sections(
         })
       }
 
+      if (input.j2.evBuildings && input.j2.evBuildings.length > 0) {
+        for (const b of input.j2.evBuildings.slice(0, 5)) {
+          const bldgDetails = [
+            b.generalizedValueEur !== null
+              ? `Posplošena vrednost: ${fmtEurInt(b.generalizedValueEur)}`
+              : "Posplošena vrednost: ni podatka",
+            `Deli stavbe: ${String(b.unitsCount)}`,
+            b.yearBuilt ? `Leto izgradnje: ${String(b.yearBuilt)}` : null,
+            "Prikazano ločeno od zemljišča / parcele (brez seštevanja)",
+            `Ref. datum: ${fmtDateSlPravopis(b.refDate || "2025-01-01")}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+          j2Blocks.push({
+            id: `j2-ev-bldg-${b.stavbaEid}`,
+            kind: "table_row",
+            datasetKey: "GURS_REN",
+            tableCells: [
+              `Stavba št. ${b.buildingNumber ?? b.stavbaEid} (EV 361)`,
+              bldgDetails,
+              formatProvSidecar(b.provenance),
+            ],
+          })
+        }
+      }
+
       if (hasEmv) {
         const zoneSummary = input.j2.emvZones
           .map(
@@ -1305,25 +1331,24 @@ export function buildReportV4Sections(
       })
     }
 
-    if (input.s55Perks.arsoNoise) {
-      if (isSyncPlaceholder(input.s55Perks.arsoNoise.summarySl)) {
-        syncFootnoteLabels.push("ARSO hrup")
-      } else {
-        perksBlocks.push({
-          id: "s55-perk-arso-noise",
-          kind: "table_row",
-          datasetKey: "ARSO_POTRES_NARAVA",
-          tableCells: [
-            "Strateška karta hrupa (ARSO L_den / L_night)",
-            input.s55Perks.arsoNoise.inCoverage
-              ? safeStr(input.s55Perks.arsoNoise.summarySl)
-              : safeStr(
-                  input.s55Perks.arsoNoise.summarySl,
-                  "Izven kartiranega območja strateških kart hrupa ARSO"
-                ),
-          ],
-        })
-      }
+    if (
+      input.s55Perks.arsoNoise &&
+      !isSyncPlaceholder(input.s55Perks.arsoNoise.summarySl)
+    ) {
+      perksBlocks.push({
+        id: "s55-perk-arso-noise",
+        kind: "table_row",
+        datasetKey: "ARSO_POTRES_NARAVA",
+        tableCells: [
+          "Strateška karta hrupa (ARSO L_den / L_night)",
+          input.s55Perks.arsoNoise.inCoverage
+            ? safeStr(input.s55Perks.arsoNoise.summarySl)
+            : safeStr(
+                input.s55Perks.arsoNoise.summarySl,
+                "Izven kartiranega območja strateških kart hrupa ARSO"
+              ),
+        ],
+      })
     }
 
     if (syncFootnoteLabels.length > 0) {

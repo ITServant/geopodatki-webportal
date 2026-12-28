@@ -201,6 +201,19 @@ export interface ReportV4J2Input {
     subjectType: "parcel" | "building_part"
     provenance: ReportV4ProvenanceSidecar
   }
+  /** Separate EV 361 building valuations (ZMVN-1: never naively summed with land EV 361). */
+  evBuildings?: {
+    stavbaEid: string
+    koId: number | null
+    buildingNumber: number | null
+    yearBuilt: number | null
+    floors: number | null
+    areaM2: number | null
+    unitsCount: number
+    generalizedValueEur: number | null
+    refDate: string
+    provenance: ReportV4ProvenanceSidecar
+  }[]
   emvZones: {
     modelCode: string
     zoneId: string
