@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import type { ReportV4CacheKeyParts, ReportV4Input } from "./types"
 
 export const REPORT_V4_SCHEMA_VERSION = "v4.0.0"
-export const REPORT_V4_RENDERER_VERSION = "pdf-v4-3pass-2.6.1"
+export const REPORT_V4_RENDERER_VERSION = "pdf-v4-3pass-2.7.0"
 
 export interface ReportCacheSqlClient {
   query: (
@@ -186,6 +186,44 @@ export function computeDataFingerprint(
     .digest("hex")
     .slice(0, 16)
 
+  const j3aFingerprint = input.j3a
+    ? {
+        consentZoneIds: input.j3a.consentZones
+          .map((z) => z.eidOmejit)
+          .sort((a, b) => a.localeCompare(b)),
+        regimeZoneIds: input.j3a.regimeZones
+          .map((z) => z.posebniReId)
+          .sort((a, b) => a.localeCompare(b)),
+        bonitetaIds: input.j3a.bonitete
+          .map((b) => `${b.eidBonite}:${String(b.boniteta)}`)
+          .sort((a, b) => a.localeCompare(b)),
+        provenance: {
+          kn155: input.j3a.provenance.kn155,
+          kn156: input.j3a.provenance.kn156,
+          kn124: input.j3a.provenance.kn124,
+        },
+      }
+    : null
+
+  const j2Fingerprint = input.j2
+    ? {
+        ev: {
+          matchMethod: input.j2.ev.matchMethod,
+          eid: input.j2.ev.eid,
+          modelCode: input.j2.ev.modelCode,
+          valueLevel: input.j2.ev.valueLevel,
+          generalizedValueEur: input.j2.ev.generalizedValueEur,
+          refDate: input.j2.ev.refDate,
+          subjectType: input.j2.ev.subjectType,
+          provenance: input.j2.ev.provenance,
+        },
+        emvZoneIds: input.j2.emvZones
+          .map((z) => `${z.modelCode}:${z.zoneId}:${z.refDate}`)
+          .sort((a, b) => a.localeCompare(b)),
+        provenance: input.j2.provenance,
+      }
+    : null
+
   return computeReportPayloadKey({
     subjectKey: input.subjectKey,
     archetype: input.archetype,
@@ -203,6 +241,8 @@ export function computeDataFingerprint(
         ) ?? null,
       hasBuildableHeadroom: Boolean(input.buildableHeadroom),
       knockoutCount: input.knockoutFlags?.length ?? 0,
+      j3a: j3aFingerprint,
+      j2: j2Fingerprint,
     },
     regimeIds,
     provenance: provenanceSidecars,

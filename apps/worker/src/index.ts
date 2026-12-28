@@ -49,6 +49,12 @@ import { closeAllAppDbs, getAppDb } from "@repo/db"
 import { createLogging } from "@repo/logging"
 
 import { runBillingDunningTick } from "./billing-dunning.js"
+import {
+  PdfRendererVersionMismatchError,
+  checkPdfRendererVersion,
+  putCompletedPdfToS3,
+  type ExportPdfJobPayload,
+} from "./export-pdf-guard.js"
 import { syncFursLegalEntityRegistry } from "./furs-registry-sync.js"
 import {
   runIncrementalGursDeltaSync,
@@ -294,18 +300,48 @@ export function createWorkerRunner(
   runner.registerHandler("export-gpkg", runCadastreExport)
   runner.registerHandler(
     "export-pdf",
-    async (
-      payload: {
-        elaborate: ElaborateV1
-        exporterVersion?: string
-        generatedDateSl?: string
-      },
-      _ctx: JobHandlerContext
-    ) => {
-      const result = buildAnalizaReportPdf(payload.elaborate, {
+    async (payload: ExportPdfJobPayload, _ctx: JobHandlerContext) => {
+      const versionGuard = checkPdfRendererVersion(payload.rendererVersion)
+      if (!versionGuard.ok) {
+        logger.warn("Requeueing export-pdf due to rendererVersion mismatch", {
+          jobId: payload.jobId ?? payload.payloadKey ?? null,
+          expectedVersion: versionGuard.expectedVersion,
+          activeVersion: versionGuard.activeVersion,
+        })
+        throw new PdfRendererVersionMismatchError(
+          versionGuard.expectedVersion,
+          versionGuard.activeVersion
+        )
+      }
+
+      if (!payload.elaborate) {
+        throw new Error(
+          `export-pdf job ${payload.jobId ?? payload.payloadKey ?? "unknown"} missing elaborate payload`
+        )
+      }
+
+      const result = buildAnalizaReportPdf(payload.elaborate as ElaborateV1, {
         exporterVersion: payload.exporterVersion,
         generatedDateSl: payload.generatedDateSl,
       })
+
+      if (payload.s3CacheKey) {
+        const s3Res = await putCompletedPdfToS3(
+          payload.s3CacheKey,
+          result.pdfBytes,
+          versionGuard.activeVersion
+        )
+        logger.info("Generated and atomically uploaded PDF export to S3", {
+          contentHash: result.contentHash,
+          s3CacheKey: payload.s3CacheKey,
+          uploaded: s3Res.uploaded,
+          sha256: s3Res.sha256,
+          bytes: result.pdfBytes.length,
+        })
+
+        return
+      }
+
       const outDir =
         process.env.EXPORT_OUT_DIR?.trim() ??
         path.join(tmpdir(), "geopodatki-artifacts")

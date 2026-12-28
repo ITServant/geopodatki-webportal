@@ -134,8 +134,11 @@ export default async function VodnikIndexPage({
           </h1>
           <p className="text-base text-[var(--gp-ink-muted)]">
             Praktična pojasnila glede preverjanja parcele pred nakupom, katastra
-            nepremičnin, urejenosti meje, varstva osebnih podatkov ter postopkov
-            po Gradbenem zakonu (GZ-1, GZ-1B in GZ-1C / 146.a člen).
+            nepremičnin (vključno z dejanskimi vnosi KN 155/156/124 in
+            statističnim modelom EV 361 / EMV 128 po ZMVN-1 na ref. datum 1. 1.
+            2025 vs. realiziranim ETN), varstva osebnih podatkov (ZKN 126 /
+            ZVOP-2) ter postopkov po Gradbenem zakonu (GZ-1, GZ-1B in GZ-1C /
+            146.a člen).
           </p>
         </div>
 

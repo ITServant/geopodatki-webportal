@@ -54,6 +54,7 @@ import {
 import { AnalizaUnlockClient } from "./_components/AnalizaUnlockClient"
 import { CheckoutPendingBanner } from "./_components/CheckoutPendingBanner"
 import { J3aJ2RegisterSection } from "./_components/J3aJ2RegisterSection"
+import { PdfDownloadButton } from "./_components/PdfDownloadButton"
 import { PromoTrackClient } from "./_components/PromoTrackClient"
 import { ResetBetaButton } from "./_components/ResetBetaButton"
 
@@ -542,13 +543,12 @@ export default async function AnalizaPage({
             </div>
             <div className="flex flex-wrap gap-2">
               {pdfUnlocked ? (
-                <a
+                <PdfDownloadButton
                   href={`/analiza/${String(summary.koId)}/${primarySlug}/dokument.pdf${baseDownloadQuery}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
-                >
-                  <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
-                  Prenesite PDF
-                </a>
+                  label="Prenesite PDF"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:cursor-wait disabled:opacity-80"
+                  iconClassName="h-3.5 w-3.5"
+                />
               ) : null}
               {cadUnlocked ? (
                 <>
@@ -664,15 +664,12 @@ export default async function AnalizaPage({
               </h2>
               <div className="mt-3 flex flex-wrap gap-3">
                 {pdfUnlocked ? (
-                  <a
+                  <PdfDownloadButton
                     href={`/analiza/${String(summary.koId)}/${primarySlug}/dokument.pdf${baseDownloadQuery}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
-                  >
-                    <FileDown className="h-4 w-4" aria-hidden="true" />
-                    Poročilo o nepremičnini (PDF)
-                  </a>
+                    label="Poročilo o nepremičnini (PDF)"
+                    className="inline-flex items-center gap-2 rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)] disabled:cursor-wait disabled:opacity-80"
+                    iconClassName="h-4 w-4"
+                  />
                 ) : (
                   <Link
                     href={`/cenik/zasebniki?sku=bundle_pdf_dxf&ko=${String(summary.koId)}&st=${primarySlug}`}

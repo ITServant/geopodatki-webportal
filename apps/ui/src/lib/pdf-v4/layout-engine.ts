@@ -348,6 +348,8 @@ export async function renderReportPdfV4(
       titleSl: "Varstveni režimi, tveganja in okolje",
       sectionIds: [
         "protection_regimes_unified",
+        "j3a_register_facts",
+        "j2_ev_emv_register",
         "statutory_preemption_rights",
         "s55_environmental_and_energy_perks",
         "appendix_a_regimes",

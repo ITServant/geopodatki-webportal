@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -128,7 +130,8 @@ export function validatePartnerLogoBuffer(
 export async function putObjectBuffer(
   key: string,
   buffer: Uint8Array,
-  contentType: string
+  contentType: string,
+  metadata?: Record<string, string>
 ): Promise<boolean> {
   const client = getS3Client()
   if (!client) return false
@@ -139,6 +142,7 @@ export async function putObjectBuffer(
       Key: key,
       Body: buffer,
       ContentType: contentType,
+      Metadata: metadata,
     })
   )
 
@@ -146,6 +150,15 @@ export async function putObjectBuffer(
 }
 
 export async function getObjectBuffer(key: string): Promise<Uint8Array | null> {
+  const result = await getObjectWithMetadata(key)
+
+  return result?.bytes ?? null
+}
+
+export async function getObjectWithMetadata(key: string): Promise<null | {
+  bytes: Uint8Array
+  metadata: Record<string, string>
+}> {
   const client = getS3Client()
   if (!client) return null
 
@@ -157,11 +170,52 @@ export async function getObjectBuffer(key: string): Promise<Uint8Array | null> {
       })
     )
     if (!res.Body) return null
+    const bytes = await res.Body.transformToByteArray()
 
-    return await res.Body.transformToByteArray()
+    return {
+      bytes,
+      metadata: res.Metadata ?? {},
+    }
   } catch {
     return null
   }
+}
+
+export interface PdfCacheValidationResult {
+  valid: boolean
+  reason?: "empty" | "bad_header" | "missing_eof" | "sha256_mismatch"
+  sha256: string
+}
+
+/**
+ * Validates a cached PDF buffer strictly:
+ *  - `%PDF-` magic header
+ *  - `%%EOF` trailer in the last 1024 bytes
+ *  - optional stored SHA-256 metadata match
+ */
+export function validatePdfBufferWithSha256(
+  bytes: Uint8Array,
+  expectedSha256?: string | null
+): PdfCacheValidationResult {
+  const sha256 = createHash("sha256").update(bytes).digest("hex")
+  if (bytes.byteLength < 10) {
+    return { valid: false, reason: "empty", sha256 }
+  }
+  const header = Buffer.from(bytes.subarray(0, 5)).toString("ascii")
+  if (header !== "%PDF-") {
+    return { valid: false, reason: "bad_header", sha256 }
+  }
+  const tailStart = Math.max(0, bytes.byteLength - 1024)
+  const tail = Buffer.from(bytes.subarray(tailStart)).toString("ascii")
+  if (!tail.includes("%%EOF")) {
+    return { valid: false, reason: "missing_eof", sha256 }
+  }
+  const normalizedExpected = expectedSha256?.trim().toLowerCase()
+  if (normalizedExpected && sha256 !== normalizedExpected) {
+    return { valid: false, reason: "sha256_mismatch", sha256 }
+  }
+
+  return { valid: true, sha256 }
 }
 
 export async function deleteObjectKey(key: string): Promise<boolean> {

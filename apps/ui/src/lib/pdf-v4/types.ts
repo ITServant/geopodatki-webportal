@@ -157,6 +157,61 @@ export interface ReportV4OpnParameters {
   setbackMinM?: OpnParamScalar
 }
 
+export interface ReportV4ProvenanceSidecar {
+  sourceRegister: string
+  datumStanja: string
+  pipelineRunId: string | null
+}
+
+export interface ReportV4J3aInput {
+  consentZones: {
+    eidOmejit: string
+    stAkta: string | null
+    statementSl: string
+  }[]
+  regimeZones: {
+    posebniReId: string
+    maskaOom: string
+    statementSl: string
+  }[]
+  bonitete: {
+    eidBonite: string
+    boniteta: number
+    povrsinaM2: number | null
+    statementSl: string
+  }[]
+  provenance: {
+    kn155: ReportV4ProvenanceSidecar
+    kn156: ReportV4ProvenanceSidecar
+    kn124: ReportV4ProvenanceSidecar
+  }
+}
+
+export interface ReportV4J2Input {
+  ev: {
+    matchMethod: "eid" | "ko_parcel_no" | "none"
+    eid: string | null
+    koId: number | null
+    parcelNo: string | null
+    modelCode: string | null
+    valueLevel: string | null
+    generalizedValueEur: number | null
+    valueEurM2: number | null
+    refDate: string
+    subjectType: "parcel" | "building_part"
+    provenance: ReportV4ProvenanceSidecar
+  }
+  emvZones: {
+    modelCode: string
+    zoneId: string
+    zoneName: string
+    valueLevel: number
+    validFrom: string | null
+    refDate: string
+  }[]
+  provenance: ReportV4ProvenanceSidecar
+}
+
 export interface ReportV4Input {
   subjectKey: string
   archetype: PropertyArchetype
@@ -284,6 +339,10 @@ export interface ReportV4Input {
     }[]
   }[]
   recommendedNextSteps?: { step: string; legalBasis: string }[]
+  /** J-Alpha-4: J3A factual register statements (KN 155/156/124) */
+  j3a?: ReportV4J3aInput | null
+  /** J-Alpha-4: J2 mass valuation register (EV 361 + EMV 128, ref. 1. 1. 2025) */
+  j2?: ReportV4J2Input | null
 }
 
 export interface PdfV4BuildResult {

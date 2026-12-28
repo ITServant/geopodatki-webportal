@@ -2,7 +2,7 @@
 title: "Javni registri, viri podatkov in licence"
 slug: "viri"
 description: "Celoten seznam javnih prostorskih registrov (GURS, MNVP, DRSV, ARSO, ZVKD, MKGP, GeoZS, MOPE EIz, DRSI ZCes-2, EU JRC PVGIS) pod licenco Creative Commons CC BY 4.0."
-updatedAt: "2026-12-14"
+updatedAt: "2026-12-28"
 category: "pravno"
 ---
 
@@ -12,7 +12,13 @@ Vsi javni prostorski podatki na portalu **geopodatki.si** se uporabljajo v sklad
 
 ## GURS — Kataster nepremičnin {#gurs-kn}
 
-**Geodetska uprava Republike Slovenije** ([e-prostor.gov.si](https://www.e-prostor.gov.si/)) — Kataster nepremičnin (parcele, meje, uradne površine, status urejenosti meje, stavbe, deli stavb, povezovalna evidenca stavb in parcel, dejanska raba in bonitete zemljišč), Evidenca trga nepremičnin (`ETN`) in Evidenca vrednotenja (`EV`/`EMV`). Pogoji uporabe: **GURS — Splošni pogoji uporabe geodetskih podatkov** (ter `ZMVN-1` za `EV`/`EMV`).
+**Geodetska uprava Republike Slovenije** ([e-prostor.gov.si](https://www.e-prostor.gov.si/)) — Kataster nepremičnin (parcele, meje, uradne površine, status urejenosti meje, stavbe, deli stavb, povezovalna evidenca stavb in parcel, dejanska raba, omejitve/soglasja `KN 155`, posebni režimi `KN 156` in bonitete zemljišč `KN 124`), Evidenca trga nepremičnin (`ETN` — realizirani tržni posli) ter Evidenca vrednotenja (`EV 361` in vrednostne cone `EMV 128`, referenčni datum `1. 1. 2025`).
+
+- **Dejanska stanja evidenc (`KN 155/156/124`):** Portal prikazuje izključno dejanske vpise in prostorska prekrivanja uradnih evidenc GURS ter ne podaja pravnih sklepov (npr. o tem, ali je soglasje potrebno ali parcelacija dovoljena).
+- **Statistični model vs. realizirani posli (`EV`/`EMV` vs. `ETN`):** Posplošena vrednost in vrednostne cone (`EV 361` / `EMV 128`) predstavljajo statistični podatek GURS po `ZMVN-1` na referenčni datum `1. 1. 2025` in ne pomenijo tržne cene ali cenitve nepremičnine; ločeno prikazujemo realizirane tržne posle iz `ETN` (`TRZNOST_POSLA = 1`).
+- **Varstvo osebnih podatkov (`ZKN 126` / `ZVOP-2`):** Portal ne obdeluje in ne prikazuje osebnih podatkov lastnikov, fizičnih oseb ali samostojnih podjetnikov (`s.p.`).
+
+Pogoji uporabe: **GURS — Splošni pogoji uporabe geodetskih podatkov** (ter `ZMVN-1` za `EV`/`EMV`).
 
 ## GURS — Register prostorskih enot in ortofoto {#gurs-rpe}
 

@@ -25,7 +25,12 @@ import {
 } from "@/lib/pdf-v4/report-cache"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 import { fetchRegisterProvenanceMap } from "@/lib/register-provenance"
-import { getObjectBuffer, putObjectBuffer } from "@/lib/s3-storage"
+import {
+  getObjectBuffer,
+  getObjectWithMetadata,
+  putObjectBuffer,
+  validatePdfBufferWithSha256,
+} from "@/lib/s3-storage"
 import {
   buildHonestS55Perks,
   loadS55DatasetAvailability,
@@ -36,6 +41,66 @@ import {
   type PartnerBrandPdfConfig,
   type ReportCacheSqlClient,
 } from "@/lib/unicode-analiza-pdf"
+
+const INLINE_RENDER_TIMEOUT_MS = 8000
+const ASYNC_RETRY_AFTER_SECONDS = 3
+
+class InlineRenderTimeoutError extends Error {
+  constructor() {
+    super(
+      `Inline PDF render exceeded ${String(INLINE_RENDER_TIMEOUT_MS)} ms budget`
+    )
+    this.name = "InlineRenderTimeoutError"
+  }
+}
+
+async function enqueueAsyncPdfExport(params: {
+  payloadKey: string
+  s3CacheKey: string
+  rendererVersion: string
+  koId: number
+  parcelNumber: string
+  parcelsParam: string | null
+  subjectKey: string
+  elaborate: unknown
+}): Promise<boolean> {
+  const appDbUrl = process.env.DATABASE_URL_APP?.trim()
+  if (!appDbUrl) return false
+
+  try {
+    const db = getAppDb(appDbUrl) as unknown as {
+      $client?: {
+        query: (sql: string, values?: unknown[]) => Promise<unknown>
+      }
+    }
+    const pgClient = db.$client
+    if (!pgClient) return false
+
+    await pgClient.query(
+      `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
+       VALUES ('export-pdf', $1, $2::jsonb, now(), 5)
+       ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+      [
+        params.payloadKey,
+        JSON.stringify({
+          jobId: params.payloadKey,
+          payloadKey: params.payloadKey,
+          s3CacheKey: params.s3CacheKey,
+          rendererVersion: params.rendererVersion,
+          koId: params.koId,
+          parcelNumber: params.parcelNumber,
+          parcelsParam: params.parcelsParam,
+          subjectKey: params.subjectKey,
+          elaborate: params.elaborate,
+        }),
+      ]
+    )
+
+    return true
+  } catch {
+    return false
+  }
+}
 
 function safeDecode(raw: string): string {
   try {
@@ -316,6 +381,9 @@ export async function GET(
   const knDatumStanja =
     registerProvenance.GURS_KN_PARCELE?.as_of ?? PROVENANCE_MISSING
 
+  const j3aExtras = spatialExtras.j3aJ2?.j3a ?? null
+  const j2Extras = spatialExtras.j3aJ2?.j2 ?? null
+
   const cacheKey = computeReportPayloadKey({
     subjectKey: `parcel:${summary.eid}`,
     parcelBundleHash: `${summary.eid}:${summary.parcelNumber}:${String(summary.areaOfficialM2)}`,
@@ -325,6 +393,33 @@ export async function GET(
       datumStanja: knDatumStanja,
       zkgjiCount: atlasSnapshots.zkgjiFeatures?.length ?? 0,
       opnParameters: spatialExtras.opnParameters ?? null,
+      j3a: j3aExtras
+        ? {
+            consentIds: j3aExtras.consentZones
+              .map((z) => z.eidOmejit)
+              .sort((a, b) => a.localeCompare(b)),
+            regimeIds: j3aExtras.regimeZones
+              .map((z) => z.posebniReId)
+              .sort((a, b) => a.localeCompare(b)),
+            bonitetaIds: j3aExtras.bonitete
+              .map((b) => `${b.eidBonite}:${String(b.boniteta)}`)
+              .sort((a, b) => a.localeCompare(b)),
+            provenance: j3aExtras.provenance,
+          }
+        : null,
+      j2: j2Extras
+        ? {
+            matchMethod: j2Extras.ev.matchMethod,
+            eid: j2Extras.ev.eid,
+            modelCode: j2Extras.ev.modelCode,
+            generalizedValueEur: j2Extras.ev.generalizedValueEur,
+            refDate: j2Extras.ev.refDate,
+            emvZoneIds: j2Extras.emvZones
+              .map((z) => `${z.modelCode}:${z.zoneId}:${z.refDate}`)
+              .sort((a, b) => a.localeCompare(b)),
+            provenance: j2Extras.provenance,
+          }
+        : null,
     },
     regimeIds: routeRegimeIds,
     provenance: {
@@ -333,6 +428,39 @@ export async function GET(
         datum_stanja: knDatumStanja,
         pipeline_run_id: null,
       },
+      ...(j3aExtras
+        ? {
+            GURS_KN_155: {
+              source_register: j3aExtras.provenance.kn155.sourceRegister,
+              datum_stanja: j3aExtras.provenance.kn155.datumStanja,
+              pipeline_run_id: j3aExtras.provenance.kn155.pipelineRunId,
+            },
+            GURS_KN_156: {
+              source_register: j3aExtras.provenance.kn156.sourceRegister,
+              datum_stanja: j3aExtras.provenance.kn156.datumStanja,
+              pipeline_run_id: j3aExtras.provenance.kn156.pipelineRunId,
+            },
+            GURS_KN_124: {
+              source_register: j3aExtras.provenance.kn124.sourceRegister,
+              datum_stanja: j3aExtras.provenance.kn124.datumStanja,
+              pipeline_run_id: j3aExtras.provenance.kn124.pipelineRunId,
+            },
+          }
+        : undefined),
+      ...(j2Extras
+        ? {
+            GURS_EV_361: {
+              source_register: j2Extras.ev.provenance.sourceRegister,
+              datum_stanja: j2Extras.ev.provenance.datumStanja,
+              pipeline_run_id: j2Extras.ev.provenance.pipelineRunId,
+            },
+            GURS_EMV_128: {
+              source_register: j2Extras.provenance.sourceRegister,
+              datum_stanja: j2Extras.provenance.datumStanja,
+              pipeline_run_id: j2Extras.provenance.pipelineRunId,
+            },
+          }
+        : undefined),
     },
     mapHashes: routeMapHashes,
     branding: {
@@ -346,9 +474,15 @@ export async function GET(
 
   let pdfBytes: Uint8Array | null = null
   try {
-    const cached = await getObjectBuffer(s3CacheKey)
-    if (cached && cached.byteLength > 100) {
-      pdfBytes = cached
+    const cached = await getObjectWithMetadata(s3CacheKey)
+    if (cached) {
+      const validation = validatePdfBufferWithSha256(
+        cached.bytes,
+        cached.metadata.sha256 ?? null
+      )
+      if (validation.valid) {
+        pdfBytes = cached.bytes
+      }
     }
   } catch {
     pdfBytes = null
@@ -601,11 +735,102 @@ export async function GET(
           available: inp.available,
         })),
       })),
+      j3a: j3aExtras
+        ? {
+            consentZones: j3aExtras.consentZones.map((z) => ({
+              eidOmejit: z.eidOmejit,
+              stAkta: z.stAkta,
+              statementSl: z.statementSl,
+            })),
+            regimeZones: j3aExtras.regimeZones.map((z) => ({
+              posebniReId: z.posebniReId,
+              maskaOom: z.maskaOom,
+              statementSl: z.statementSl,
+            })),
+            bonitete: j3aExtras.bonitete.map((b) => ({
+              eidBonite: b.eidBonite,
+              boniteta: b.boniteta,
+              povrsinaM2: b.povrsinaM2,
+              statementSl: b.statementSl,
+            })),
+            provenance: j3aExtras.provenance,
+          }
+        : null,
+      j2: j2Extras
+        ? {
+            ev: {
+              matchMethod: j2Extras.ev.matchMethod,
+              eid: j2Extras.ev.eid,
+              koId: j2Extras.ev.koId,
+              parcelNo: j2Extras.ev.parcelNo,
+              modelCode: j2Extras.ev.modelCode,
+              valueLevel: j2Extras.ev.valueLevel,
+              generalizedValueEur: j2Extras.ev.generalizedValueEur,
+              valueEurM2: j2Extras.ev.valueEurM2,
+              refDate: j2Extras.ev.refDate,
+              subjectType: j2Extras.ev.subjectType,
+              provenance: j2Extras.ev.provenance,
+            },
+            emvZones: j2Extras.emvZones,
+            provenance: j2Extras.provenance,
+          }
+        : null,
     })
-    const built = await buildReportPdfV4(v4Input, { cacheDb: geoPool })
-    pdfBytes = built.pdfBytes
+
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let built: Awaited<ReturnType<typeof buildReportPdfV4>>
     try {
-      await putObjectBuffer(s3CacheKey, pdfBytes, "application/pdf")
+      const renderPromise = buildReportPdfV4(v4Input, { cacheDb: geoPool })
+      const timeoutPromise = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new InlineRenderTimeoutError())
+        }, INLINE_RENDER_TIMEOUT_MS)
+      })
+      built = await Promise.race([renderPromise, timeoutPromise])
+    } catch (err) {
+      if (err instanceof InlineRenderTimeoutError) {
+        await enqueueAsyncPdfExport({
+          payloadKey: cacheKey,
+          s3CacheKey,
+          rendererVersion: REPORT_V4_RENDERER_VERSION,
+          koId,
+          parcelNumber: summary.parcelNumber,
+          parcelsParam,
+          subjectKey: v4Input.subjectKey,
+          elaborate,
+        })
+        const statusUrl = `/analiza/${encodeURIComponent(ko)}/${encodeURIComponent(st)}/dokument.pdf/status?k=${encodeURIComponent(cacheKey)}`
+
+        return NextResponse.json(
+          {
+            status: "pending",
+            payloadKey: cacheKey,
+            rendererVersion: REPORT_V4_RENDERER_VERSION,
+            statusUrl,
+            retryAfterSeconds: ASYNC_RETRY_AFTER_SECONDS,
+          },
+          {
+            status: 202,
+            headers: {
+              Location: statusUrl,
+              "Retry-After": String(ASYNC_RETRY_AFTER_SECONDS),
+              "Cache-Control": "private, no-store",
+            },
+          }
+        )
+      }
+      throw err
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+
+    pdfBytes = built.pdfBytes
+    const pdfSha256 = createHash("sha256").update(pdfBytes).digest("hex")
+    try {
+      await putObjectBuffer(s3CacheKey, pdfBytes, "application/pdf", {
+        sha256: pdfSha256,
+        renderer_version: REPORT_V4_RENDERER_VERSION,
+      })
     } catch {
       // S3 cache write failure is non-fatal
     }
