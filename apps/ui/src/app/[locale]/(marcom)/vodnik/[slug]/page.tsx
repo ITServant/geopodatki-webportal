@@ -63,7 +63,7 @@ const GUIDES_LIST = [
     slug: "kompozitni-indeksi-in-odprti-podatki",
     title: "Kompozitni indeksi (0–100) in odprti prostorski podatki",
     description:
-      "Javno objavljene formule in uteži za Gradbeni potencial, Komunalno opremljenost in Okoljsko varnost ter pojasnilo ETN (n ≥ 5, CC BY 4.0), priključnih pasov ZKGJI, ZCes-2, PVGIS v5.3, ARSO hrupa, EIz in LiDAR virov.",
+      "Javno objavljene formule in uteži za Gradbeni potencial, Komunalno opremljenost in Okoljsko varnost ter pojasnilo ETN (n ≥ 5, CC BY 4.0), priključnih pasov ZKGJI, ZCes-2, PVGIS v5.3, EIz in LiDAR virov.",
   },
   {
     slug: "nakup-stanovanja-v-bloku-etn-zvetl-prenova-in-potresna-varnost",

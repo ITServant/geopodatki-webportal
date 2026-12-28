@@ -191,6 +191,105 @@ export default async function KakoDelujePage({
             </ul>
           </div>
         </section>
+        <section
+          id="kaj-tocno-dobim"
+          className="space-y-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-lg font-bold text-[var(--gp-ink)]">
+              Kaj točno dobim? (pregled uradnih registrov)
+            </h2>
+            <Link
+              href="/cenik"
+              className="text-xs font-semibold text-[var(--gp-accent)] underline underline-offset-4 hover:opacity-90"
+            >
+              Primerjajte pakete na /cenik
+            </Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[600px] border-collapse text-left text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-[var(--gp-line)] text-[var(--gp-ink-muted)]">
+                  <th className="py-2 pr-4 font-semibold">Vir / register</th>
+                  <th className="py-2 pr-4 font-semibold">
+                    Stanje / osveževanje
+                  </th>
+                  <th className="py-2 font-semibold">Odklep paketa</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--gp-line)] text-[var(--gp-ink-muted)]">
+                <tr>
+                  <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
+                    GURS KN (parcele, meje, stavbe, KN 155/156/124)
+                  </td>
+                  <td className="py-2.5 pr-4">Aktivno · mesečno (30 dni)</td>
+                  <td className="py-2.5">Osnova 0 € · podrobnosti 14,90 €+</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
+                    GURS EV 361 in EMV 128 (zemljišče in stavbe ločeno)
+                  </td>
+                  <td className="py-2.5 pr-4">
+                    Aktivno · ref. datum 1. 1. 2025
+                  </td>
+                  <td className="py-2.5">Poročilo 14,90 €+</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
+                    GURS ETN (realizirani prodajni in najemni posli)
+                  </td>
+                  <td className="py-2.5 pr-4">Aktivno · četrtletno (90 dni)</td>
+                  <td className="py-2.5">
+                    Poročilo 14,90 € · najemni donos 19,90 € (STANOVANJE)
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
+                    DRSV, GeoZS, ARSO narava/potresi, ZVKDS eVRD
+                  </td>
+                  <td className="py-2.5 pr-4">
+                    Aktivno · mesečno do četrtletno
+                  </td>
+                  <td className="py-2.5">Povzetek 0 € · analiza 14,90 €+</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
+                    ZKGJI, ZCes-2, PVGIS v5.3, predkupne pravice (212 občin)
+                  </td>
+                  <td className="py-2.5 pr-4">Aktivno · mesečno (30 dni)</td>
+                  <td className="py-2.5">Poročilo 14,90 €+</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
+                    MOPE EIz (energetske izkaznice)
+                  </td>
+                  <td className="py-2.5 pr-4">
+                    Prikazano, kadar je vnos v zbirki
+                  </td>
+                  <td className="py-2.5">Poročilo 14,90 €+</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
+                    CAD izvozi (AutoCAD R2018 DXF + GPKG, 100 m kontekst)
+                  </td>
+                  <td className="py-2.5 pr-4">Na zahtevo · EPSG:3794</td>
+                  <td className="py-2.5">
+                    CAD 9,90 € · Celoten paket 19,90 €+
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
+                    Globinski OPN (EUP in dobesedni členi, 12 mestnih občin)
+                  </td>
+                  <td className="py-2.5 pr-4">Aktivno · četrtletno (90 dni)</td>
+                  <td className="py-2.5">
+                    Globinski OPN 39,90 € · Pro+ / Studio
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
       </main>
 
       <MarcomFooter />

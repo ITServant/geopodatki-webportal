@@ -365,11 +365,11 @@ export const SLOVAR_TERMS: readonly SlovarTerm[] = [
   },
   {
     id: "gurs-ren",
-    term: "Posplošena vrednost (GURS REN)",
-    title: "Množično vrednotenje nepremičnin (GURS REN)",
+    term: "Posplošena vrednost (EV 361 / EMV 128)",
+    title: "Množično vrednotenje nepremičnin (EV 361 / EMV 128)",
     category: "Poslovanje in plačila",
     summary:
-      "Informativna posplošena vrednost nepremičnine po modelu množičnega vrednotenja GURS (ZMVN-1; GURS — Splošni pogoji). Gre za modelno državno oceno, ki pogosto odstopa od dejanskih tržnih cen (ETN) in ni individualna cenitev po ZUPPS.",
+      "Informativna posplošena vrednost nepremičnine po modelu množičnega vrednotenja GURS (EV 361 in vrednostne cone EMV 128, ZMVN-1, ref. datum 1. 1. 2025). Vrednosti zemljišča in stavbe/dela stavbe prikazujemo ločeno brez seštevanja; podatek ni tržna cena (za to služi ETN) in ni individualna cenitev po ZUPPS.",
   },
   {
     id: "dpn",

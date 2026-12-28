@@ -125,7 +125,7 @@ function makeBaseInput(overrides?: Partial<ReportV4Input>): ReportV4Input {
 
 describe("Sprint 2 PDF v4 parity, cache version, and MAP_OVERLAY_STYLES", () => {
   it("bumps REPORT_V4_RENDERER_VERSION to 2.8.1", () => {
-    expect(REPORT_V4_RENDERER_VERSION).toBe("pdf-v4-3pass-2.8.1")
+    expect(REPORT_V4_RENDERER_VERSION).toBe("pdf-v4-3pass-2.8.2")
   })
 
   it("formats class/cutoff date, utility cost thousands dot + en-dash, and radon translation", () => {
@@ -324,9 +324,8 @@ describe("Sprint 2 PDF v4 parity, cache version, and MAP_OVERLAY_STYLES", () => 
     expect(flatText).toContain("STAVBE × DRSV / eVRD")
     expect(flatText).toContain("Varovalni pas ceste")
     expect(flatText).toContain("Okvirni strošek komunalnih priključkov")
-    expect(flatText).toContain(
-      "podatkovne zbirke v sinhronizaciji (MOPE EIz, ARSO hrup)"
-    )
+    expect(flatText).toContain("podatkovne zbirke v sinhronizaciji (MOPE EIz)")
+    expect(flatText).not.toContain("ARSO hrup")
   })
 
   it("renders Deep OPN section with partial-coverage percentage for bundle_deep_opn", () => {

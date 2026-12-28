@@ -581,7 +581,13 @@ export function CenikTabbedView({
         )}
 
         <p className="text-center text-xs text-[var(--gp-ink-muted)]">
-          {nonVatLabel}
+          {nonVatLabel}{" "}
+          <Link
+            href="/kako-deluje#kaj-tocno-dobim"
+            className="font-semibold text-[var(--gp-accent)] underline underline-offset-4 hover:opacity-90"
+          >
+            Kaj točno dobim? (pregled registrov)
+          </Link>
         </p>
       </div>
       <MarcomFooter />

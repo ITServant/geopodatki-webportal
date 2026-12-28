@@ -443,7 +443,7 @@ export default async function AnalizaPage({
       sku: "pdf_report",
       title: "Poročilo o nepremičnini",
       price: priceBySku.get("pdf_report") ?? 14.9,
-      desc: "EIz, ZCes-2 cestni varovalni pasovi, PVGIS sončni potencial, ARSO hrup, eVRD (varstvo kulturne dediščine — ZVKDS), ETN (uradna evidenca prodajnih cen) in zakonite predkupne pravice 212 občin.",
+      desc: "Celotna analiza legalizacije (GZ-1 / GZ-1B / GZ-1C), 3 kompozitni indeksi (0–100), ETN ocena vrednosti, EV 361 / EMV 128 (zemljišče in stavbe ločeno), ZKGJI, ZCes-2, PVGIS, eVRD (ZVKDS) in zakonite predkupne pravice 212 občin.",
     },
     {
       sku: "bundle_pdf_dxf",

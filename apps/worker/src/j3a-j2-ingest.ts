@@ -30,6 +30,9 @@ export type J3aJ2DatasetKey = keyof typeof J3A_J2_ENDPOINTS
 export const EV361_ALLOWED_TABLES = [
   "PARCELA",
   "PARC_ENOTA",
+  "STAVBA",
+  "DEL_STAVBE",
+  "STA_PAR",
   "DEL_STAVBE_ENOTA",
   "SIF_MODEL",
 ] as const
@@ -136,10 +139,16 @@ export function classifyEv361Entry(fileName: string): Ev361AllowedTable | null {
   switch (tablePart) {
     case "DEL_STAVBE_ENOTA":
       return "DEL_STAVBE_ENOTA"
+    case "DEL_STAVBE":
+      return "DEL_STAVBE"
     case "PARC_ENOTA":
       return "PARC_ENOTA"
     case "SIF_MODEL":
       return "SIF_MODEL"
+    case "STA_PAR":
+      return "STA_PAR"
+    case "STAVBA":
+      return "STAVBA"
     case "PARCELA":
       return "PARCELA"
 
@@ -161,6 +170,46 @@ export interface Ev361ParcEnotaRow {
   idModel: string
   delezPovrsine: number | null
   raven: string | null
+  posplosenaVrednost: number | null
+}
+
+export interface Ev361StavbaRow {
+  eidStavba: string
+  koSifko: number | null
+  stevSt: number | null
+  stEtaz: number | null
+  letoIzgSta: number | null
+  letoObnStrehe: number | null
+  letoObnFasade: number | null
+  stStanovanj: number | null
+  povStavbe: number | null
+  zpsStavba: number | null
+}
+
+export interface Ev361DelStavbeRow {
+  eidDelStavbe: string
+  eidStavba: string
+  stevDst: number | null
+  stevStan: number | null
+  stNadstropja: number | null
+  povrsina: number | null
+  uporPov: number | null
+  imaDvigalo: boolean | null
+  letoObnOken: number | null
+  letoObnInst: number | null
+}
+
+export interface Ev361StaParRow {
+  eidStavba: string
+  eidParcela: string
+  povrsinaZps: number | null
+}
+
+export interface Ev361DelStavbeEnotaRow {
+  eidDelStavbe: string
+  idModel: string
+  raven: string | null
+  vpliv: string | null
   posplosenaVrednost: number | null
 }
 
@@ -1179,6 +1228,137 @@ export function createAsyncBatchFlusher<T>(
   }
 }
 
+export function mapEv361StavbaCsvRow(
+  headerIndex: ReadonlyMap<string, number>,
+  values: readonly string[]
+): Ev361StavbaRow | null {
+  const eidStavba = sanitizeDbfString(
+    getHeaderField(headerIndex, values, ["EID_STAVBA"])
+  )
+  if (!eidStavba) return null
+
+  return {
+    eidStavba,
+    koSifko: parseDbfNullableInt(
+      getHeaderField(headerIndex, values, ["KO_SIFKO", "KO_ID"])
+    ),
+    stevSt: parseDbfNullableInt(
+      getHeaderField(headerIndex, values, ["STEV_ST"])
+    ),
+    stEtaz: parseDbfNullableInt(
+      getHeaderField(headerIndex, values, ["ST_ETAZ"])
+    ),
+    letoIzgSta: parseDbfNullableInt(
+      getHeaderField(headerIndex, values, ["LETO_IZG_STA"])
+    ),
+    letoObnStrehe: parseDbfNullableInt(
+      getHeaderField(headerIndex, values, ["LETO_OBN_STREHE"])
+    ),
+    letoObnFasade: parseDbfNullableInt(
+      getHeaderField(headerIndex, values, ["LETO_OBN_FASADE"])
+    ),
+    stStanovanj: parseDbfNullableInt(
+      getHeaderField(headerIndex, values, ["ST_STANOVANJ"])
+    ),
+    povStavbe: parseLocaleNumber(
+      getHeaderField(headerIndex, values, ["POV_STAVBE"])
+    ),
+    zpsStavba: parseLocaleNumber(
+      getHeaderField(headerIndex, values, ["ZPS_STAVBA"])
+    ),
+  }
+}
+
+export function mapEv361DelStavbeCsvRow(
+  headerIndex: ReadonlyMap<string, number>,
+  values: readonly string[]
+): Ev361DelStavbeRow | null {
+  const eidDelStavbe = sanitizeDbfString(
+    getHeaderField(headerIndex, values, ["EID_DEL_STAVBE"])
+  )
+  const eidStavba = sanitizeDbfString(
+    getHeaderField(headerIndex, values, ["EID_STAVBA"])
+  )
+  if (!eidDelStavbe || !eidStavba) return null
+
+  const dvigaloRaw = sanitizeDbfString(
+    getHeaderField(headerIndex, values, ["IMA_DVIGALO_DN"])
+  )
+
+  return {
+    eidDelStavbe,
+    eidStavba,
+    stevDst: parseDbfNullableInt(
+      getHeaderField(headerIndex, values, ["STEV_DST"])
+    ),
+    stevStan: parseDbfNullableInt(
+      getHeaderField(headerIndex, values, ["STEV_STAN"])
+    ),
+    stNadstropja: parseDbfNullableInt(
+      getHeaderField(headerIndex, values, ["ST_NADSTROPJA"])
+    ),
+    povrsina: parseLocaleNumber(
+      getHeaderField(headerIndex, values, ["POVRSINA"])
+    ),
+    uporPov: parseLocaleNumber(
+      getHeaderField(headerIndex, values, ["UPOR_POV"])
+    ),
+    imaDvigalo: dvigaloRaw === null ? null : dvigaloRaw === "1",
+    letoObnOken: parseDbfNullableInt(
+      getHeaderField(headerIndex, values, ["LETO_OBN_OKEN"])
+    ),
+    letoObnInst: parseDbfNullableInt(
+      getHeaderField(headerIndex, values, ["LETO_OBN_INST"])
+    ),
+  }
+}
+
+export function mapEv361StaParCsvRow(
+  headerIndex: ReadonlyMap<string, number>,
+  values: readonly string[]
+): Ev361StaParRow | null {
+  const eidStavba = sanitizeDbfString(
+    getHeaderField(headerIndex, values, ["EID_STAVBA"])
+  )
+  const eidParcela = sanitizeDbfString(
+    getHeaderField(headerIndex, values, ["EID_PARCELA"])
+  )
+  if (!eidStavba || !eidParcela) return null
+
+  return {
+    eidStavba,
+    eidParcela,
+    povrsinaZps: parseLocaleNumber(
+      getHeaderField(headerIndex, values, ["POVRSINA_ZPS"])
+    ),
+  }
+}
+
+export function mapEv361DelStavbeEnotaCsvRow(
+  headerIndex: ReadonlyMap<string, number>,
+  values: readonly string[]
+): Ev361DelStavbeEnotaRow | null {
+  const eidDelStavbe = sanitizeDbfString(
+    getHeaderField(headerIndex, values, ["EID_DEL_STAVBE"])
+  )
+  if (!eidDelStavbe) return null
+
+  return {
+    eidDelStavbe,
+    idModel:
+      sanitizeDbfString(
+        getHeaderField(headerIndex, values, ["ID_MODEL", "MODEL"])
+      ) ?? "UNKNOWN",
+    raven: sanitizeDbfString(
+      getHeaderField(headerIndex, values, ["RAVEN", "VREDNOSTNA_RAVEN"])
+    ),
+    vpliv: sanitizeDbfString(getHeaderField(headerIndex, values, ["VPLIV"])),
+    posplosenaVrednost: parseLocaleNumber(
+      getHeaderField(headerIndex, values, ["POSPLOSENA_VREDNOST"])
+    ),
+  }
+}
+
 export async function prepareEv361StagingTables(
   geoSql: SqlExecutor
 ): Promise<void> {
@@ -1201,7 +1381,179 @@ export async function prepareEv361StagingTables(
      )`
   )
   await geoSql(
-    `TRUNCATE TABLE cadastre.stg_ev361_parcela, cadastre.stg_ev361_parc_enota`
+    `CREATE TABLE IF NOT EXISTS cadastre.stg_ev361_stavba (
+       eid_stavba       text,
+       ko_sifko         integer,
+       stev_st          integer,
+       st_etaz          integer,
+       leto_izg_sta     integer,
+       leto_obn_strehe  integer,
+       leto_obn_fasade  integer,
+       st_stanovanj     integer,
+       pov_stavbe       numeric,
+       zps_stavba       numeric
+     )`
+  )
+  await geoSql(
+    `CREATE TABLE IF NOT EXISTS cadastre.stg_ev361_del_stavbe (
+       eid_del_stavbe   text,
+       eid_stavba       text,
+       stev_dst         integer,
+       stev_stan        integer,
+       st_nadstropja    integer,
+       povrsina         numeric,
+       upor_pov         numeric,
+       ima_dvigalo      boolean,
+       leto_obn_oken    integer,
+       leto_obn_inst    integer
+     )`
+  )
+  await geoSql(
+    `CREATE TABLE IF NOT EXISTS cadastre.stg_ev361_sta_par (
+       eid_stavba    text,
+       eid_parcela   text,
+       povrsina_zps  numeric
+     )`
+  )
+  await geoSql(
+    `CREATE TABLE IF NOT EXISTS cadastre.stg_ev361_del_stavbe_enota (
+       eid_del_stavbe       text,
+       id_model             text,
+       raven                text,
+       vpliv                text,
+       posplosena_vrednost  numeric
+     )`
+  )
+  await geoSql(
+    `TRUNCATE TABLE
+       cadastre.stg_ev361_parcela,
+       cadastre.stg_ev361_parc_enota,
+       cadastre.stg_ev361_stavba,
+       cadastre.stg_ev361_del_stavbe,
+       cadastre.stg_ev361_sta_par,
+       cadastre.stg_ev361_del_stavbe_enota`
+  )
+}
+
+export async function insertEv361StavbaBatch(
+  geoSql: SqlExecutor,
+  batch: readonly Ev361StavbaRow[]
+): Promise<void> {
+  if (batch.length === 0) return
+  const params: unknown[] = []
+  const valuesSql = batch
+    .map((r) => {
+      const b = params.length
+      params.push(
+        r.eidStavba,
+        r.koSifko,
+        r.stevSt,
+        r.stEtaz,
+        r.letoIzgSta,
+        r.letoObnStrehe,
+        r.letoObnFasade,
+        r.stStanovanj,
+        r.povStavbe,
+        r.zpsStavba
+      )
+
+      return `($${String(b + 1)}, $${String(b + 2)}::integer, $${String(b + 3)}::integer, $${String(b + 4)}::integer, $${String(b + 5)}::integer, $${String(b + 6)}::integer, $${String(b + 7)}::integer, $${String(b + 8)}::integer, $${String(b + 9)}::numeric, $${String(b + 10)}::numeric)`
+    })
+    .join(", ")
+
+  await geoSql(
+    `INSERT INTO cadastre.stg_ev361_stavba (
+       eid_stavba, ko_sifko, stev_st, st_etaz, leto_izg_sta,
+       leto_obn_strehe, leto_obn_fasade, st_stanovanj, pov_stavbe, zps_stavba
+     ) VALUES ${valuesSql}`,
+    params
+  )
+}
+
+export async function insertEv361DelStavbeBatch(
+  geoSql: SqlExecutor,
+  batch: readonly Ev361DelStavbeRow[]
+): Promise<void> {
+  if (batch.length === 0) return
+  const params: unknown[] = []
+  const valuesSql = batch
+    .map((r) => {
+      const b = params.length
+      params.push(
+        r.eidDelStavbe,
+        r.eidStavba,
+        r.stevDst,
+        r.stevStan,
+        r.stNadstropja,
+        r.povrsina,
+        r.uporPov,
+        r.imaDvigalo,
+        r.letoObnOken,
+        r.letoObnInst
+      )
+
+      return `($${String(b + 1)}, $${String(b + 2)}, $${String(b + 3)}::integer, $${String(b + 4)}::integer, $${String(b + 5)}::integer, $${String(b + 6)}::numeric, $${String(b + 7)}::numeric, $${String(b + 8)}::boolean, $${String(b + 9)}::integer, $${String(b + 10)}::integer)`
+    })
+    .join(", ")
+
+  await geoSql(
+    `INSERT INTO cadastre.stg_ev361_del_stavbe (
+       eid_del_stavbe, eid_stavba, stev_dst, stev_stan, st_nadstropja,
+       povrsina, upor_pov, ima_dvigalo, leto_obn_oken, leto_obn_inst
+     ) VALUES ${valuesSql}`,
+    params
+  )
+}
+
+export async function insertEv361StaParBatch(
+  geoSql: SqlExecutor,
+  batch: readonly Ev361StaParRow[]
+): Promise<void> {
+  if (batch.length === 0) return
+  const params: unknown[] = []
+  const valuesSql = batch
+    .map((r) => {
+      const b = params.length
+      params.push(r.eidStavba, r.eidParcela, r.povrsinaZps)
+
+      return `($${String(b + 1)}, $${String(b + 2)}, $${String(b + 3)}::numeric)`
+    })
+    .join(", ")
+
+  await geoSql(
+    `INSERT INTO cadastre.stg_ev361_sta_par (
+       eid_stavba, eid_parcela, povrsina_zps
+     ) VALUES ${valuesSql}`,
+    params
+  )
+}
+
+export async function insertEv361DelStavbeEnotaBatch(
+  geoSql: SqlExecutor,
+  batch: readonly Ev361DelStavbeEnotaRow[]
+): Promise<void> {
+  if (batch.length === 0) return
+  const params: unknown[] = []
+  const valuesSql = batch
+    .map((r) => {
+      const b = params.length
+      params.push(
+        r.eidDelStavbe,
+        r.idModel,
+        r.raven,
+        r.vpliv,
+        r.posplosenaVrednost
+      )
+
+      return `($${String(b + 1)}, $${String(b + 2)}, $${String(b + 3)}, $${String(b + 4)}, $${String(b + 5)}::numeric)`
+    })
+    .join(", ")
+
+  await geoSql(
+    `INSERT INTO cadastre.stg_ev361_del_stavbe_enota (
+       eid_del_stavbe, id_model, raven, vpliv, posplosena_vrednost
+     ) VALUES ${valuesSql}`,
+    params
   )
 }
 
@@ -1394,7 +1746,218 @@ export async function ingestEv361FromStaging(
         [refDate, datumStanja, runId]
       )
       await geoSql(
-        `TRUNCATE TABLE cadastre.stg_ev361_parcela, cadastre.stg_ev361_parc_enota`
+        `CREATE INDEX IF NOT EXISTS idx_stg_ev361_stavba_eid
+         ON cadastre.stg_ev361_stavba (eid_stavba)`
+      )
+      await geoSql(
+        `CREATE INDEX IF NOT EXISTS idx_stg_ev361_del_stavbe_eid
+         ON cadastre.stg_ev361_del_stavbe (eid_del_stavbe)`
+      )
+      await geoSql(
+        `CREATE INDEX IF NOT EXISTS idx_stg_ev361_del_stavbe_stavba
+         ON cadastre.stg_ev361_del_stavbe (eid_stavba)`
+      )
+      await geoSql(
+        `CREATE INDEX IF NOT EXISTS idx_stg_ev361_sta_par_stavba
+         ON cadastre.stg_ev361_sta_par (eid_stavba)`
+      )
+      await geoSql(
+        `CREATE INDEX IF NOT EXISTS idx_stg_ev361_dse_eid
+         ON cadastre.stg_ev361_del_stavbe_enota (eid_del_stavbe)`
+      )
+      await geoSql(
+        `ANALYZE
+           cadastre.stg_ev361_stavba,
+           cadastre.stg_ev361_del_stavbe,
+           cadastre.stg_ev361_sta_par,
+           cadastre.stg_ev361_del_stavbe_enota`
+      )
+      // Unit-level EV 361 valuations (strictly separate from parcel/land EV 361)
+      await geoSql(
+        `WITH unit_agg AS (
+           SELECT
+             e.eid_del_stavbe,
+             SUM(COALESCE(e.posplosena_vrednost, 0))::numeric(16, 2) AS generalized_value_eur,
+             (ARRAY_AGG(e.id_model ORDER BY COALESCE(e.posplosena_vrednost, -1) DESC, e.id_model ASC))[1] AS model_code,
+             (ARRAY_AGG(e.raven ORDER BY COALESCE(e.posplosena_vrednost, -1) DESC, e.id_model ASC))[1] AS value_level,
+             jsonb_agg(
+               jsonb_build_object(
+                 'id_model', e.id_model,
+                 'raven', e.raven,
+                 'vpliv', e.vpliv,
+                 'posplosena_vrednost', e.posplosena_vrednost
+               )
+               ORDER BY e.id_model
+             ) AS model_breakdown
+           FROM cadastre.stg_ev361_del_stavbe_enota e
+           WHERE e.eid_del_stavbe IS NOT NULL AND e.eid_del_stavbe <> ''
+           GROUP BY e.eid_del_stavbe
+         ),
+         ds AS (
+           SELECT DISTINCT ON (d.eid_del_stavbe)
+             d.*
+           FROM cadastre.stg_ev361_del_stavbe d
+           WHERE d.eid_del_stavbe IS NOT NULL AND d.eid_del_stavbe <> ''
+           ORDER BY d.eid_del_stavbe
+         ),
+         st AS (
+           SELECT DISTINCT ON (s.eid_stavba)
+             s.eid_stavba, s.ko_sifko, s.stev_st
+           FROM cadastre.stg_ev361_stavba s
+           WHERE s.eid_stavba IS NOT NULL AND s.eid_stavba <> ''
+           ORDER BY s.eid_stavba
+         )
+         INSERT INTO cadastre.ev361_unit_valuation (
+           del_stavbe_eid, stavba_eid, ko_id, building_number, part_number,
+           apartment_number, floor_no, area_m2, usable_area_m2, has_elevator,
+           windows_renovation_year, installations_renovation_year,
+           model_code, value_level, generalized_value_eur, model_breakdown,
+           ref_date, datum_stanja, pipeline_run_id, source_attribution, updated_at
+         )
+         SELECT
+           ua.eid_del_stavbe,
+           ds.eid_stavba,
+           st.ko_sifko,
+           st.stev_st,
+           ds.stev_dst,
+           ds.stev_stan,
+           ds.st_nadstropja,
+           ds.povrsina,
+           ds.upor_pov,
+           ds.ima_dvigalo,
+           ds.leto_obn_oken,
+           ds.leto_obn_inst,
+           ua.model_code,
+           ua.value_level,
+           ua.generalized_value_eur,
+           ua.model_breakdown,
+           $1::date,
+           $2::date,
+           $3::uuid,
+           'GURS EV 361 (ZMVN-1)',
+           now()
+         FROM unit_agg ua
+         JOIN ds ON ds.eid_del_stavbe = ua.eid_del_stavbe
+         LEFT JOIN st ON st.eid_stavba = ds.eid_stavba
+         ON CONFLICT (del_stavbe_eid) DO UPDATE SET
+           stavba_eid = EXCLUDED.stavba_eid,
+           ko_id = EXCLUDED.ko_id,
+           building_number = EXCLUDED.building_number,
+           part_number = EXCLUDED.part_number,
+           apartment_number = EXCLUDED.apartment_number,
+           floor_no = EXCLUDED.floor_no,
+           area_m2 = EXCLUDED.area_m2,
+           usable_area_m2 = EXCLUDED.usable_area_m2,
+           has_elevator = EXCLUDED.has_elevator,
+           windows_renovation_year = EXCLUDED.windows_renovation_year,
+           installations_renovation_year = EXCLUDED.installations_renovation_year,
+           model_code = EXCLUDED.model_code,
+           value_level = EXCLUDED.value_level,
+           generalized_value_eur = EXCLUDED.generalized_value_eur,
+           model_breakdown = EXCLUDED.model_breakdown,
+           ref_date = EXCLUDED.ref_date,
+           datum_stanja = EXCLUDED.datum_stanja,
+           pipeline_run_id = EXCLUDED.pipeline_run_id,
+           source_attribution = EXCLUDED.source_attribution,
+           updated_at = now()`,
+        [refDate, datumStanja, runId]
+      )
+      // Building-level EV 361 valuations rolled up from DEL_STAVBE_ENOTA only
+      await geoSql(
+        `WITH bldg_parc AS (
+           SELECT
+             sp.eid_stavba,
+             ARRAY_AGG(DISTINCT sp.eid_parcela ORDER BY sp.eid_parcela) AS parcel_eids
+           FROM cadastre.stg_ev361_sta_par sp
+           WHERE sp.eid_stavba IS NOT NULL AND sp.eid_parcela IS NOT NULL
+           GROUP BY sp.eid_stavba
+         ),
+         bldg_val AS (
+           SELECT
+             u.stavba_eid AS eid_stavba,
+             COUNT(*)::integer AS units_count,
+             SUM(COALESCE(u.generalized_value_eur, 0))::numeric(16, 2) AS generalized_value_eur,
+             jsonb_agg(
+               jsonb_build_object(
+                 'del_stavbe_eid', u.del_stavbe_eid,
+                 'part_number', u.part_number,
+                 'model_code', u.model_code,
+                 'value_level', u.value_level,
+                 'generalized_value_eur', u.generalized_value_eur
+               )
+               ORDER BY COALESCE(u.part_number, 0), u.del_stavbe_eid
+             ) AS model_breakdown
+           FROM cadastre.ev361_unit_valuation u
+           WHERE u.pipeline_run_id = $3::uuid
+           GROUP BY u.stavba_eid
+         ),
+         st AS (
+           SELECT DISTINCT ON (s.eid_stavba)
+             s.*
+           FROM cadastre.stg_ev361_stavba s
+           WHERE s.eid_stavba IS NOT NULL AND s.eid_stavba <> ''
+           ORDER BY s.eid_stavba
+         )
+         INSERT INTO cadastre.ev361_building_valuation (
+           stavba_eid, ko_id, building_number, year_built,
+           roof_renovation_year, facade_renovation_year, floors,
+           apartments_count, area_m2, footprint_area_m2, parcel_eids,
+           units_count, generalized_value_eur, model_breakdown,
+           ref_date, datum_stanja, pipeline_run_id, source_attribution, updated_at
+         )
+         SELECT
+           st.eid_stavba,
+           st.ko_sifko,
+           st.stev_st,
+           st.leto_izg_sta,
+           st.leto_obn_strehe,
+           st.leto_obn_fasade,
+           st.st_etaz,
+           st.st_stanovanj,
+           st.pov_stavbe,
+           st.zps_stavba,
+           COALESCE(bp.parcel_eids, '{}'::text[]),
+           COALESCE(bv.units_count, 0),
+           bv.generalized_value_eur,
+           COALESCE(bv.model_breakdown, '[]'::jsonb),
+           $1::date,
+           $2::date,
+           $3::uuid,
+           'GURS EV 361 (ZMVN-1)',
+           now()
+         FROM st
+         LEFT JOIN bldg_parc bp ON bp.eid_stavba = st.eid_stavba
+         LEFT JOIN bldg_val bv ON bv.eid_stavba = st.eid_stavba
+         WHERE bv.units_count IS NOT NULL AND bv.units_count > 0
+         ON CONFLICT (stavba_eid) DO UPDATE SET
+           ko_id = EXCLUDED.ko_id,
+           building_number = EXCLUDED.building_number,
+           year_built = EXCLUDED.year_built,
+           roof_renovation_year = EXCLUDED.roof_renovation_year,
+           facade_renovation_year = EXCLUDED.facade_renovation_year,
+           floors = EXCLUDED.floors,
+           apartments_count = EXCLUDED.apartments_count,
+           area_m2 = EXCLUDED.area_m2,
+           footprint_area_m2 = EXCLUDED.footprint_area_m2,
+           parcel_eids = EXCLUDED.parcel_eids,
+           units_count = EXCLUDED.units_count,
+           generalized_value_eur = EXCLUDED.generalized_value_eur,
+           model_breakdown = EXCLUDED.model_breakdown,
+           ref_date = EXCLUDED.ref_date,
+           datum_stanja = EXCLUDED.datum_stanja,
+           pipeline_run_id = EXCLUDED.pipeline_run_id,
+           source_attribution = EXCLUDED.source_attribution,
+           updated_at = now()`,
+        [refDate, datumStanja, runId]
+      )
+      await geoSql(
+        `TRUNCATE TABLE
+           cadastre.stg_ev361_parcela,
+           cadastre.stg_ev361_parc_enota,
+           cadastre.stg_ev361_stavba,
+           cadastre.stg_ev361_del_stavbe,
+           cadastre.stg_ev361_sta_par,
+           cadastre.stg_ev361_del_stavbe_enota`
       )
       opts.logger?.info("Swapped EV 361 valuations from staging", {
         runId,
