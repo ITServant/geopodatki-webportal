@@ -88,7 +88,16 @@ export function parseDbfNullableBigIntString(
  */
 export function parseDbfDate(raw: string | null | undefined): string | null {
   const cleaned = sanitizeDbfString(raw)
-  if (!cleaned || cleaned === "00000000" || !/^\d{8}$/.test(cleaned)) {
+  if (!cleaned || cleaned === "00000000" || cleaned === "0000-00-00") {
+    return null
+  }
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cleaned)
+  if (isoMatch) {
+    if (isoMatch[2] === "00" || isoMatch[3] === "00") return null
+
+    return cleaned
+  }
+  if (!/^\d{8}$/.test(cleaned)) {
     return null
   }
   const yyyy = cleaned.slice(0, 4)
@@ -813,10 +822,14 @@ export function mapEmv128Feature(
     sanitizeDbfString(props.IME_OBMOCJ ?? props.NAZIV ?? props.IME) ?? zoneId
   const valueLevel =
     parseDbfNullableInt(
-      props.VREDNOSTNA ?? props.RAVEN ?? props.VRED_RAVEN ?? props.LEVEL
+      props.ST_RAVNI ??
+        props.VREDNOSTNA ??
+        props.RAVEN ??
+        props.VRED_RAVEN ??
+        props.LEVEL
     ) ?? 0
   const validFrom = parseDbfDate(
-    props.VELJAVNOST ?? props.VELJA_OD ?? props.DATUM_OD
+    props.DAT_VELJ ?? props.VELJAVNOST ?? props.VELJA_OD ?? props.DATUM_OD
   )
 
   return {

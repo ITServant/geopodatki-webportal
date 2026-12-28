@@ -128,7 +128,8 @@ function parseArgs(argv: readonly string[]): {
   let cacheDir = path.join(os.tmpdir(), "gurs-j3a-j2")
   let datumStanja: string | null = null
 
-  for (const arg of argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!
     if (arg === "--dry-run") {
       dryRun = true
     } else if (arg === "--swap-only") {
@@ -151,11 +152,56 @@ function parseArgs(argv: readonly string[]): {
     } else if (arg.startsWith("--cache-dir=")) {
       cacheDir = arg.slice("--cache-dir=".length).trim()
     } else if (arg.startsWith("--datum-stanja=")) {
-      datumStanja = arg.slice("--datum-stanja=".length).trim() || null
+      datumStanja = validateDatumStanja(arg.slice("--datum-stanja=".length))
+    } else if (arg === "--datum-stanja") {
+      const next = argv[i + 1]
+      if (!next || next.startsWith("--")) {
+        throw new Error("--datum-stanja requires a YYYY-MM-DD value")
+      }
+      datumStanja = validateDatumStanja(next)
+      i++
     }
   }
 
   return { dryRun, swapOnly, only, cacheDir, datumStanja }
+}
+
+function validateDatumStanja(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    throw new Error(`Invalid --datum-stanja "${trimmed}". Expected YYYY-MM-DD.`)
+  }
+
+  return trimmed
+}
+
+/**
+ * Extracts an explicit GURS YYYYMMDD date from an archive's internal entry
+ * names (e.g. `KN_SLO_OMEJITVE_omejitve_parcel_20261226.zip` -> `2026-12-26`).
+ * Returns `null` if no unambiguous date token is present — never fabricates one.
+ */
+function extractArchiveDatumStanja(archivePath: string): string | null {
+  try {
+    const entries = listZipEntries(archivePath)
+    for (const entry of entries) {
+      const match = /_(\d{4})(\d{2})(\d{2})(?:\.[a-z0-9]+)?$/i.exec(
+        path.basename(entry)
+      )
+      if (match) {
+        const iso = `${match[1]}-${match[2]}-${match[3]}`
+        const m = Number(match[2])
+        const d = Number(match[3])
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+          return iso
+        }
+      }
+    }
+  } catch {
+    return null
+  }
+
+  return null
 }
 
 async function resolveSignedUrl(metaUrl: string): Promise<string> {
@@ -401,13 +447,15 @@ async function runKn155(
       if (rec) records.push(rec)
     })
   }
+  const resolvedDatumStanja =
+    datumStanja ?? extractArchiveDatumStanja(archivePath)
   console.log(
-    `[live] kn155: parsed ${String(records.length)} polygon records from ${String(shapefiles.length)} shapefile(s)`
+    `[live] kn155: parsed ${String(records.length)} polygon records from ${String(shapefiles.length)} shapefile(s) (datum_stanja=${resolvedDatumStanja ?? "null"})`
   )
 
   return ingestKn155SubdivisionConsentZones(geoSql, {
     records,
-    datumStanja,
+    datumStanja: resolvedDatumStanja,
     logger,
   })
 }
@@ -427,13 +475,15 @@ async function runKn156(
       if (rec) records.push(rec)
     })
   }
+  const resolvedDatumStanja =
+    datumStanja ?? extractArchiveDatumStanja(archivePath)
   console.log(
-    `[live] kn156: parsed ${String(records.length)} regime records from ${String(shapefiles.length)} shapefile(s)`
+    `[live] kn156: parsed ${String(records.length)} regime records from ${String(shapefiles.length)} shapefile(s) (datum_stanja=${resolvedDatumStanja ?? "null"})`
   )
 
   return ingestKn156RegimeZones(geoSql, {
     records,
-    datumStanja,
+    datumStanja: resolvedDatumStanja,
     logger,
   })
 }
@@ -457,13 +507,15 @@ async function runKn124(
       if (rec) records.push(rec)
     })
   }
+  const resolvedDatumStanja =
+    datumStanja ?? extractArchiveDatumStanja(archivePath)
   console.log(
-    `[live] kn124: parsed ${String(records.length)} boniteta polygons (skipped ${String(skippedCount)} line shapefile(s))`
+    `[live] kn124: parsed ${String(records.length)} boniteta polygons (skipped ${String(skippedCount)} line shapefile(s), datum_stanja=${resolvedDatumStanja ?? "null"})`
   )
 
   return ingestKn124Boniteta(geoSql, {
     records,
-    datumStanja,
+    datumStanja: resolvedDatumStanja,
     logger,
   })
 }

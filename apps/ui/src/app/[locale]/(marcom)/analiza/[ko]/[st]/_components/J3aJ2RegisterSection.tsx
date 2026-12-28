@@ -111,7 +111,11 @@ export function J3aJ2RegisterSection({
               {j2.ev.matchMethod !== "none" ? (
                 <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
                   <p className="font-semibold text-[var(--gp-ink)]">
-                    Evidenca vrednotenja (EV 361)
+                    Evidenca vrednotenja (EV 361
+                    {j2.ev.subjectType === "parcel"
+                      ? " · samo zemljišče / parcela"
+                      : ""}
+                    )
                   </p>
                   <p className="gp-num mt-1">
                     Posplošena vrednost:{" "}
@@ -124,6 +128,12 @@ export function J3aJ2RegisterSection({
                     {j2.ev.valueLevel ? ` · Raven: ${j2.ev.valueLevel}` : ""}
                   </p>
                   <p className="mt-1 text-[11px]">
+                    {j2.ev.subjectType === "parcel"
+                      ? "Vrednost se nanaša izključno na zemljišče / parcelo (brez stavb in delov stavb). "
+                      : ""}
+                    {j2.ev.parcelNo ? `Parcela: ${j2.ev.parcelNo}` : ""}
+                    {j2.ev.eid ? ` (EID ${j2.ev.eid})` : ""}
+                    {j2.ev.parcelNo || j2.ev.eid ? " · " : ""}
                     Povezava: {j2.ev.matchMethod} · Stanje:{" "}
                     {j2.ev.provenance.datumStanja}
                   </p>
