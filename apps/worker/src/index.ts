@@ -579,6 +579,8 @@ export function createWorkerRunner(
         buyer_email: string | null
         ko_id: string | null
         parcel_number: string | null
+        parcels_param: string | null
+        total_area_m2: string | null
         company_name: string | null
         company_tax_number: string | null
       }>(
@@ -596,6 +598,8 @@ export function createWorkerRunner(
                 o.acquisition->>'buyerEmail' AS buyer_email,
                 o.acquisition->>'koId' AS ko_id,
                 o.acquisition->>'parcelNumber' AS parcel_number,
+                o.acquisition->>'parcels' AS parcels_param,
+                o.acquisition->>'totalAreaM2' AS total_area_m2,
                 COALESCE(c.legal_name, o.billing_snapshot_json->>'legalName') AS company_name,
                 COALESCE(c.tax_number, o.billing_snapshot_json->>'taxNumber') AS company_tax_number
          FROM ops.order_ext o
@@ -702,8 +706,24 @@ export function createWorkerRunner(
         hasParcelRoute && entitlesCadArtifacts
           ? `${appUrl}/analiza/${encodedKo}/${encodedParcel}/skica.gpkg${orderQuery}`
           : null
+      const mergedExtraParcels = (order.parcels_param ?? "")
+        .split(",")
+        .map((p) => p.trim())
+        .filter(Boolean)
+      const allParcelNums = hasParcelRoute
+        ? Array.from(new Set([parcelNumber!.trim(), ...mergedExtraParcels]))
+        : []
+      const parsedTotalArea = order.total_area_m2
+        ? Number(order.total_area_m2)
+        : NaN
+      const totalAreaSuffix =
+        Number.isFinite(parsedTotalArea) && parsedTotalArea > 0
+          ? ` (${Math.round(parsedTotalArea).toLocaleString("sl-SI")} m²)`
+          : ""
       const parcelLabel = hasParcelRoute
-        ? `k.o. ${String(koId).trim()} · parcela ${parcelNumber!.trim()}`
+        ? allParcelNums.length > 1
+          ? `k.o. ${String(koId).trim()} · parcele ${allParcelNums.join(", ")}${totalAreaSuffix}`
+          : `k.o. ${String(koId).trim()} · parcela ${parcelNumber!.trim()}${totalAreaSuffix}`
         : null
 
       const amountEurCents = Number(
@@ -732,6 +752,8 @@ export function createWorkerRunner(
           buyerEmail,
           buyerTaxNumber: order.company_tax_number ?? undefined,
           reference: order.payment_reference_rf ?? "",
+          paymentMethod: order.payment_method,
+          isPaid: true,
           items: [
             {
               labelSl: lookupSkuLabelSl(order.sku),

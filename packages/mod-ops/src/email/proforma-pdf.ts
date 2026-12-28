@@ -139,6 +139,10 @@ export interface BillingDocumentInput {
   epcQrPng?: Uint8Array
   graceNoteSl?: string
   isTestMode?: boolean
+  /** Payment method on the order (e.g. `"card"`, `"stripe"`, `"bank_transfer"`, `"sepa"`). */
+  paymentMethod?: string | null
+  /** True when the order has already been settled (paid). */
+  isPaid?: boolean
 }
 
 /**
@@ -559,56 +563,94 @@ export async function buildBillingDocumentPdf(
   y -= 30
 
   // Payment details
-  page.drawText(txt("Podatki za plačilo"), {
-    x: MARGIN,
-    y,
-    size: 9,
-    font: fontBold,
-    color: INK,
-  })
-  y -= 18
-  const displayReference = formatRfReferenceDisplay(input.reference)
-  const displayIban = formatIbanDisplay(input.iban ?? "LT063250086207963485")
-  const fieldRows: readonly (readonly [string, string])[] = [
-    ["Sklic", displayReference],
-    ["IBAN", displayIban],
-    ["BIC", input.bic ?? "REVOLT21"],
-  ]
-  for (const [label, value] of fieldRows) {
-    page.drawText(txt(label), {
+  const normalizedPm = (input.paymentMethod ?? "").trim().toLowerCase()
+  const isPaidCardInvoice =
+    input.kind === "invoice" &&
+    input.isPaid !== false &&
+    ["card", "stripe", "kartica"].includes(normalizedPm)
+
+  if (isPaidCardInvoice) {
+    page.drawText(txt("Status plačila"), {
       x: MARGIN,
       y,
-      size: 8,
-      font,
-      color: MUTED,
-    })
-    page.drawText(txt(value), {
-      x: MARGIN + 68,
-      y,
-      size: 8.5,
+      size: 9,
       font: fontBold,
       color: INK,
     })
-    y -= 15
-  }
-  const revolutExplainer =
-    "Prejemnik: ECO-VIVO d.o.o., Krakovska ulica 35, 1000 Ljubljana · Banka: Revolut Bank UAB (LT IBAN) · SEPA nakazilo v EUR brez dodatnih stroškov."
-  for (const line of wrapLines(
-    font,
-    txt(revolutExplainer),
-    input.kind === "proforma" && input.epcQrPng?.length
-      ? PAGE_WIDTH - 2 * MARGIN - 128
-      : PAGE_WIDTH - 2 * MARGIN,
-    7.5
-  )) {
-    page.drawText(line, {
+    y -= 18
+    page.drawText(txt("PLAČANO (kartica / Stripe)"), {
       x: MARGIN,
       y,
-      size: 7.5,
-      font,
-      color: MUTED,
+      size: 10,
+      font: fontBold,
+      color: rgb(0.086, 0.396, 0.204),
     })
-    y -= 11
+    y -= 16
+    page.drawText(
+      txt(
+        "Naročilo je v celoti plačano s plačilno kartico prek Stripe. Nadaljnje plačilo ali bančno nakazilo ni potrebno."
+      ),
+      {
+        x: MARGIN,
+        y,
+        size: 8,
+        font,
+        color: MUTED,
+      }
+    )
+    y -= 18
+  } else {
+    page.drawText(txt("Podatki za plačilo"), {
+      x: MARGIN,
+      y,
+      size: 9,
+      font: fontBold,
+      color: INK,
+    })
+    y -= 18
+    const displayReference = formatRfReferenceDisplay(input.reference)
+    const displayIban = formatIbanDisplay(input.iban ?? "LT063250086207963485")
+    const fieldRows: readonly (readonly [string, string])[] = [
+      ["Sklic", displayReference],
+      ["IBAN", displayIban],
+      ["BIC", input.bic ?? "REVOLT21"],
+    ]
+    for (const [label, value] of fieldRows) {
+      page.drawText(txt(label), {
+        x: MARGIN,
+        y,
+        size: 8,
+        font,
+        color: MUTED,
+      })
+      page.drawText(txt(value), {
+        x: MARGIN + 68,
+        y,
+        size: 8.5,
+        font: fontBold,
+        color: INK,
+      })
+      y -= 15
+    }
+    const revolutExplainer =
+      "Prejemnik: ECO-VIVO d.o.o., Krakovska ulica 35, 1000 Ljubljana · Banka: Revolut Bank UAB (LT IBAN) · SEPA nakazilo v EUR brez dodatnih stroškov."
+    for (const line of wrapLines(
+      font,
+      txt(revolutExplainer),
+      input.kind === "proforma" && input.epcQrPng?.length
+        ? PAGE_WIDTH - 2 * MARGIN - 128
+        : PAGE_WIDTH - 2 * MARGIN,
+      7.5
+    )) {
+      page.drawText(line, {
+        x: MARGIN,
+        y,
+        size: 7.5,
+        font,
+        color: MUTED,
+      })
+      y -= 11
+    }
   }
 
   // EPC QR PNG embedded directly on the Proforma document

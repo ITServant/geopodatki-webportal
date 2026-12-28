@@ -17,7 +17,12 @@ import { EtnTrendSparkline } from "@/components/obcine/EtnTrendSparkline"
 import { MunicipalityParcelSearch } from "@/components/obcine/MunicipalityParcelSearch"
 import { RealityCheckWidget } from "@/components/obcine/RealityCheckWidget"
 import { resolveMunicipalityPreemptionDecree } from "@/lib/canonical-subject"
-import { formatAreaM2, formatParcelUrlSlug } from "@/lib/format-si"
+import {
+  formatAreaGroupedM2,
+  formatDecimalGroupedSI,
+  formatIntSI,
+  formatParcelUrlSlug,
+} from "@/lib/format-si"
 import { getGeoPool } from "@/lib/geo-db"
 import { Link } from "@/lib/navigation"
 import {
@@ -28,7 +33,6 @@ import {
   UNVERIFIED_MUNICIPALITY_PREEMPTION_NOTICE_SL,
   buildMunicipalityFaqItems,
   formatEtnDisplay,
-  formatIntSI,
   formatVerifiedPeriodSl,
   loadMunicipalityCadastreStats,
 } from "@/lib/obcine-stats"
@@ -37,20 +41,10 @@ import { safeJsonLd } from "@/lib/safe-json-ld"
 export const revalidate = 3600
 export const dynamicParams = true
 
-const ETN_INT_FORMAT = new Intl.NumberFormat("sl-SI", {
-  maximumFractionDigits: 0,
-})
-const ETN_ONE_DECIMAL_FORMAT = new Intl.NumberFormat("sl-SI", {
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
-})
 const ETN_UP_TO_ONE_DECIMAL_FORMAT = new Intl.NumberFormat("sl-SI", {
   maximumFractionDigits: 1,
-})
-const ETN_TWO_DECIMAL_FORMAT = new Intl.NumberFormat("sl-SI", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-})
+  useGrouping: "always",
+} as unknown as Intl.NumberFormatOptions)
 
 export function generateStaticParams() {
   return []
@@ -414,10 +408,11 @@ export default async function ObcineDetailPage({
                         {item.labelSl}
                       </p>
                       <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
-                        {(item.medianEurM2 < 20
-                          ? ETN_UP_TO_ONE_DECIMAL_FORMAT
-                          : ETN_INT_FORMAT
-                        ).format(item.medianEurM2)}{" "}
+                        {item.medianEurM2 < 20
+                          ? ETN_UP_TO_ONE_DECIMAL_FORMAT.format(
+                              item.medianEurM2
+                            )
+                          : formatIntSI(item.medianEurM2)}{" "}
                         €/m²
                       </p>
                       <p className="gp-num mt-0.5 text-[11px] text-[var(--gp-ink-muted)]">
@@ -450,8 +445,8 @@ export default async function ObcineDetailPage({
                         Bruto donosnost
                       </p>
                       <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
-                        {ETN_ONE_DECIMAL_FORMAT.format(stats.etnGrossYieldPct)}{" "}
-                        % / leto
+                        {formatDecimalGroupedSI(stats.etnGrossYieldPct, 1)} % /
+                        leto
                       </p>
                     </div>
                     <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5">
@@ -459,8 +454,9 @@ export default async function ObcineDetailPage({
                         Mediana najemnine
                       </p>
                       <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
-                        {ETN_TWO_DECIMAL_FORMAT.format(
-                          stats.etnRentalMedianEurM2Month
+                        {formatDecimalGroupedSI(
+                          stats.etnRentalMedianEurM2Month,
+                          2
                         )}{" "}
                         €/m²
                       </p>
@@ -474,8 +470,7 @@ export default async function ObcineDetailPage({
                           Doba vračila
                         </p>
                         <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
-                          {ETN_ONE_DECIMAL_FORMAT.format(stats.etnPaybackYears)}{" "}
-                          let
+                          {formatDecimalGroupedSI(stats.etnPaybackYears, 1)} let
                         </p>
                       </div>
                     )}
@@ -550,7 +545,7 @@ export default async function ObcineDetailPage({
                     Parcela <span className="gp-num">{p.parcelNumber}</span>
                   </p>
                   <p className="gp-num text-xs text-[var(--gp-ink-muted)]">
-                    {formatAreaM2(p.areaOfficialM2)}
+                    {formatAreaGroupedM2(p.areaOfficialM2)}
                   </p>
                 </Link>
               ))}

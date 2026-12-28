@@ -8,7 +8,9 @@ import {
 import {
   ArrowRight,
   Building2,
+  Check,
   CheckCircle2,
+  ChevronDown,
   CreditCard,
   Landmark,
   Tag,
@@ -29,6 +31,8 @@ interface UnlockOption {
   title: string
   price: number
   desc: string
+  highlights?: readonly string[]
+  technicalDetails?: string
   disabled?: boolean
   unavailableReason?: string
   coverageNote?: string
@@ -457,13 +461,43 @@ export function AnalizaUnlockClient({
                 <p className="mt-3 text-sm text-[var(--gp-ink-muted)]">
                   {item.desc}
                 </p>
+                {item.highlights && item.highlights.length > 0 ? (
+                  <ul className="mt-3 list-none space-y-1.5 text-xs text-[var(--gp-ink-muted)]">
+                    {item.highlights.map((hl) => (
+                      <li key={hl} className="flex items-start gap-2">
+                        <Check
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-positive-soft-fg)]"
+                          aria-hidden="true"
+                        />
+                        <span>{hl}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {item.technicalDetails ? (
+                  <details
+                    onClick={(e) => e.stopPropagation()}
+                    className="group mt-3 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-2.5 py-1.5 text-xs text-[var(--gp-ink-muted)]"
+                  >
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-medium text-[var(--gp-ink)]">
+                      <span>Tehnični viri in vsebina</span>
+                      <ChevronDown
+                        className="h-3.5 w-3.5 shrink-0 text-[var(--gp-ink-muted)] transition-transform group-open:rotate-180"
+                        aria-hidden="true"
+                      />
+                    </summary>
+                    <p className="mt-1.5 text-[11px] leading-relaxed">
+                      {item.technicalDetails}
+                    </p>
+                  </details>
+                ) : null}
                 {isDisabled && item.unavailableReason ? (
-                  <p className="mt-2 rounded-lg border border-amber-300/70 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                  <p className="mt-2 rounded-lg border border-[var(--gp-status-warn)]/40 bg-[var(--gp-surface-muted)] px-2.5 py-1.5 text-xs text-[var(--gp-ink)]">
                     {item.unavailableReason}
                   </p>
                 ) : null}
                 {!isDisabled && item.coverageNote ? (
-                  <p className="mt-2 rounded-lg border border-sky-300/70 bg-sky-50 px-2.5 py-1.5 text-xs text-sky-900">
+                  <p className="mt-2 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface-muted)] px-2.5 py-1.5 text-xs text-[var(--gp-ink)]">
                     {item.coverageNote}
                   </p>
                 ) : null}

@@ -2,6 +2,47 @@ import type { PreemptionEvaluationResult } from "@itservant/mod-cadastre"
 
 import { Link } from "@/lib/navigation"
 
+const SL_ABBREV_END_RE =
+  /(?:^|[\s(])(?:čl|odst|tč|št|st|oz|npr|ipd|itd|dr|mag|ing|k\.o|d\.o\.o|s\.p|l\.l\.c|\d{1,3})\.$/i
+
+/**
+ * Splits Slovenian legal advisory text into full sentences without breaking
+ * on ordinal numbers (`66.`) or legal abbreviations (`čl.`, `odst.`, `k.o.`).
+ */
+export function splitAdvisorySentencesSl(text: string): string[] {
+  const normalized = text.replaceAll(/\s+/g, " ").trim()
+  if (!normalized) return []
+
+  const rawParts = normalized.split(/(?<=[.!?])\s+/)
+  const sentences: string[] = []
+  let buffer = ""
+
+  for (const part of rawParts) {
+    const trimmed = part.trim()
+    if (!trimmed) continue
+    buffer = buffer ? `${buffer} ${trimmed}` : trimmed
+    const startsLowerOrCloseParen = /^[a-zčšž)]/.test(trimmed)
+    if (sentences.length > 0 && startsLowerOrCloseParen && buffer === trimmed) {
+      sentences[sentences.length - 1] = `${sentences.at(-1)} ${trimmed}`
+      buffer = ""
+      continue
+    }
+    if (!SL_ABBREV_END_RE.test(buffer)) {
+      sentences.push(buffer)
+      buffer = ""
+    }
+  }
+  if (buffer) {
+    if (sentences.length > 0 && SL_ABBREV_END_RE.test(sentences.at(-1)!)) {
+      sentences[sentences.length - 1] = `${sentences.at(-1)} ${buffer}`
+    } else {
+      sentences.push(buffer)
+    }
+  }
+
+  return sentences
+}
+
 export function PreemptionRightsCard({
   preemption,
   subjectKey,
@@ -82,29 +123,22 @@ export function PreemptionRightsCard({
       <div className="mt-3 space-y-1.5 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
         <p className="font-semibold text-[var(--gp-ink)]">Opozorilo</p>
         <ul className="list-disc space-y-1 pl-4">
-          {preemption.advisoryNoteSl
-            .split(/(?<=\.)\s+/)
-            .map((s) => s.trim())
-            .filter(Boolean)
-            .map((sentence, idx) => (
+          {splitAdvisorySentencesSl(preemption.advisoryNoteSl).map(
+            (sentence, idx) => (
               <li key={sentence}>
                 {idx === 0 ? (
-                  <>
-                    <strong className="text-[var(--gp-ink)]">
-                      Informativna preverba:
-                    </strong>{" "}
-                    {sentence}
-                  </>
-                ) : (
                   <>
                     <strong className="text-[var(--gp-ink)]">
                       Pred sklenitvijo pogodbe:
                     </strong>{" "}
                     {sentence}
                   </>
+                ) : (
+                  sentence
                 )}
               </li>
-            ))}
+            )
+          )}
         </ul>
       </div>
 

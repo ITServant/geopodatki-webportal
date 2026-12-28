@@ -34,6 +34,31 @@ const PIPELINE_KEY_TO_DATASET_KEY: Record<
     cadenceDays: 30,
     fallbackSource: "GURS KN",
   },
+  parcele: {
+    key: "GURS_KN_PARCELE",
+    cadenceDays: 30,
+    fallbackSource: "GURS KN — parcele",
+  },
+  kn_parcele: {
+    key: "GURS_KN_PARCELE",
+    cadenceDays: 30,
+    fallbackSource: "GURS KN — parcele",
+  },
+  GURS_KN_STAVBE: {
+    key: "GURS_KN_STAVBE",
+    cadenceDays: 30,
+    fallbackSource: "GURS KN — stavbe",
+  },
+  stavbe: {
+    key: "GURS_KN_STAVBE",
+    cadenceDays: 30,
+    fallbackSource: "GURS KN — stavbe",
+  },
+  kn_stavbe: {
+    key: "GURS_KN_STAVBE",
+    cadenceDays: 30,
+    fallbackSource: "GURS KN — stavbe",
+  },
   deli_stavb: {
     key: "GURS_KN_DELI_STAVB",
     cadenceDays: 30,
@@ -62,12 +87,87 @@ const PIPELINE_KEY_TO_DATASET_KEY: Record<
   EV_361_VALUATIONS: {
     key: "GURS_EV_361" as DatasetKey,
     cadenceDays: 365,
-    fallbackSource: "GURS_EV_361",
+    fallbackSource: "EV 361",
+  },
+  ev_361: {
+    key: "GURS_EV_361" as DatasetKey,
+    cadenceDays: 365,
+    fallbackSource: "EV 361",
   },
   EMV_128_ZONES: {
     key: "GURS_EMV_128" as DatasetKey,
     cadenceDays: 365,
-    fallbackSource: "GURS_EMV_128",
+    fallbackSource: "EMV 128",
+  },
+  emv_128: {
+    key: "GURS_EMV_128" as DatasetKey,
+    cadenceDays: 365,
+    fallbackSource: "EMV 128",
+  },
+  GURS_REN: {
+    key: "GURS_REN" as DatasetKey,
+    cadenceDays: 365,
+    fallbackSource: "EV 361 / EMV 128",
+  },
+  gurs_ren: {
+    key: "GURS_REN" as DatasetKey,
+    cadenceDays: 365,
+    fallbackSource: "EV 361 / EMV 128",
+  },
+  ren: {
+    key: "GURS_REN" as DatasetKey,
+    cadenceDays: 365,
+    fallbackSource: "EV 361 / EMV 128",
+  },
+  GURS_ZKGJI: {
+    key: "GURS_ZKGJI",
+    cadenceDays: 90,
+    fallbackSource: "GURS ZKGJI",
+  },
+  zkgji: {
+    key: "GURS_ZKGJI",
+    cadenceDays: 90,
+    fallbackSource: "GURS ZKGJI",
+  },
+  DRSV_POPLAVE_VODE: {
+    key: "DRSV_POPLAVE_VODE",
+    cadenceDays: 90,
+    fallbackSource: "DRSV",
+  },
+  drsv_poplave: {
+    key: "DRSV_POPLAVE_VODE",
+    cadenceDays: 90,
+    fallbackSource: "DRSV",
+  },
+  drsv_vvo: {
+    key: "DRSV_POPLAVE_VODE",
+    cadenceDays: 90,
+    fallbackSource: "DRSV",
+  },
+  drsv_hazards: {
+    key: "DRSV_POPLAVE_VODE",
+    cadenceDays: 90,
+    fallbackSource: "DRSV",
+  },
+  ARSO_POTRES_NARAVA: {
+    key: "ARSO_POTRES_NARAVA",
+    cadenceDays: 180,
+    fallbackSource: "ARSO",
+  },
+  arso_potres: {
+    key: "ARSO_POTRES_NARAVA",
+    cadenceDays: 180,
+    fallbackSource: "ARSO",
+  },
+  arso_narava: {
+    key: "ARSO_POTRES_NARAVA",
+    cadenceDays: 180,
+    fallbackSource: "ARSO",
+  },
+  arso: {
+    key: "ARSO_POTRES_NARAVA",
+    cadenceDays: 180,
+    fallbackSource: "ARSO",
   },
   etn_sales: {
     key: "GURS_ETN_SALES",
@@ -133,6 +233,18 @@ const DISPLAY_REGISTER_GROUPS: readonly {
   { label: "ZVKD", keys: ["ZVKD_EVRD_RNPD"] },
 ]
 
+function lookupPipelineMapping(
+  rawKey: string
+):
+  | undefined
+  | { key: DatasetKey; cadenceDays: number; fallbackSource: string } {
+  return (
+    PIPELINE_KEY_TO_DATASET_KEY[rawKey] ??
+    PIPELINE_KEY_TO_DATASET_KEY[rawKey.toLowerCase()] ??
+    PIPELINE_KEY_TO_DATASET_KEY[rawKey.toUpperCase()]
+  )
+}
+
 function normalizeIsoDate(raw: string | null | undefined): string | null {
   if (!raw) return null
   const clean = raw.slice(0, 10)
@@ -172,7 +284,7 @@ export function buildRegisterProvenanceFromRows(
     if (!row.dataset_key) continue
     const cleanDate = normalizeIsoDate(row.as_of)
     if (!cleanDate) continue
-    const mapping = PIPELINE_KEY_TO_DATASET_KEY[row.dataset_key]
+    const mapping = lookupPipelineMapping(row.dataset_key)
     const targetKey = mapping?.key ?? row.dataset_key
     const existing = map[targetKey]
     if (!isNewerIso(cleanDate, existing?.as_of)) continue
@@ -201,7 +313,7 @@ export function buildRegisterProvenanceFromRows(
 
   for (const run of pipelineRuns) {
     if (run.status !== "swapped") continue
-    const mapping = PIPELINE_KEY_TO_DATASET_KEY[run.dataset_key]
+    const mapping = lookupPipelineMapping(run.dataset_key)
     if (!mapping) continue
     const existing = map[mapping.key]
     const runDate = normalizeIsoDate(run.datum_stanja)

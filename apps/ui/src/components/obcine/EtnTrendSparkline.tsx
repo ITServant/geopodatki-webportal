@@ -1,3 +1,5 @@
+import { formatIntSI } from "@/lib/format-si"
+
 export interface EtnTrendPoint {
   year: number
   medianEurM2: number
@@ -7,14 +9,6 @@ export interface EtnTrendPoint {
 export interface EtnTrendSparklineProps {
   points: EtnTrendPoint[]
   municipalityName: string
-}
-
-function formatEur(n: number): string {
-  const formatter = new Intl.NumberFormat("sl-SI", {
-    maximumFractionDigits: 0,
-  })
-
-  return formatter.format(n)
 }
 
 export function EtnTrendSparkline({
@@ -99,10 +93,10 @@ export function EtnTrendSparkline({
             className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-2.5 py-1.5"
           >
             <p className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
-              {p.year} · n={p.sampleCount}
+              {p.year} · n={formatIntSI(p.sampleCount)}
             </p>
             <p className="gp-num font-semibold">
-              {formatEur(p.medianEurM2)} €/m²
+              {formatIntSI(p.medianEurM2)} €/m²
             </p>
           </div>
         ))}

@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react"
 
+import { formatEurInt, formatIntSI } from "@/lib/format-si"
+
 export interface RealityCheckWidgetProps {
   municipalityName: string
   p25EurM2: number | null
@@ -10,14 +12,6 @@ export interface RealityCheckWidgetProps {
   sampleCount: number
   asOf: string | null
   periodLabel?: string | null
-}
-
-function formatEur(n: number): string {
-  const formatter = new Intl.NumberFormat("sl-SI", {
-    maximumFractionDigits: 0,
-  })
-
-  return formatter.format(n)
 }
 
 export function RealityCheckWidget(props: RealityCheckWidgetProps) {
@@ -78,7 +72,7 @@ function RealityCheckWidgetContent({
           </h2>
           <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
             Primerjava oglaševane cene s potrjenimi tržnimi posli GURS ETN (
-            <span className="gp-num">n = {sampleCount}</span>
+            <span className="gp-num">n = {formatIntSI(sampleCount)}</span>
             {periodLabel
               ? ` · zadnjih 24 mesecev preverjenih poslov: ${periodLabel}`
               : asOf
@@ -87,10 +81,10 @@ function RealityCheckWidgetContent({
             ).
           </p>
         </div>
-        <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-bg)] px-2.5 py-1 font-mono text-[11px] text-[var(--gp-ink-muted)]">
-          P25 {p25EurM2 !== null ? `${formatEur(p25EurM2)} €` : "—"} · Mediana{" "}
-          {formatEur(medianEurM2)} € · P75{" "}
-          {p75EurM2 !== null ? `${formatEur(p75EurM2)} €` : "—"}
+        <span className="gp-num rounded-full border border-[var(--gp-line)] bg-[var(--gp-bg)] px-2.5 py-1 font-mono text-[11px] text-[var(--gp-ink-muted)]">
+          P25 {p25EurM2 !== null ? formatEurInt(p25EurM2) : "Ni podatka"} ·
+          Mediana {formatEurInt(medianEurM2)} · P75{" "}
+          {p75EurM2 !== null ? formatEurInt(p75EurM2) : "Ni podatka"}
         </span>
       </div>
 
@@ -125,19 +119,19 @@ function RealityCheckWidgetContent({
         <div className="mt-4 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="gp-num text-sm font-bold">
-              {formatEur(result.unitPrice)} €/m²
+              {formatEurInt(result.unitPrice)}/m²
               <span className="ml-2 font-normal text-[var(--gp-ink-muted)]">
                 ({result.diffPct >= 0 ? "+" : ""}
-                {result.diffPct} % glede na mediano ETN)
+                {formatIntSI(result.diffPct)} % glede na mediano ETN)
               </span>
             </p>
             <span
               className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                 result.band === "below"
-                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                  ? "gp-chip-positive-soft"
                   : result.band === "above"
-                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                    : "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                    ? "border border-[var(--gp-status-warn)]/40 bg-[var(--gp-surface-muted)] text-[var(--gp-status-warn)]"
+                    : "border border-[var(--gp-line-control)] bg-[var(--gp-surface-muted)] text-[var(--gp-ink)]"
               }`}
             >
               {result.band === "below"

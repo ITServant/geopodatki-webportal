@@ -160,6 +160,53 @@ export function formatTempC(celsius: number): string {
   return `${formatNumberSI(celsius, 1)} °C`
 }
 
+/** Format integer with strict Slovenian thousands separator (including 4-digit numbers). */
+export function formatIntSI(value: number): string {
+  const formatter = new Intl.NumberFormat(SI_LOCALE, {
+    maximumFractionDigits: 0,
+    useGrouping: "always",
+  } as unknown as Intl.NumberFormatOptions)
+
+  return formatter.format(value)
+}
+
+/** Format decimal number with Slovenian decimal comma and strict thousands separator. */
+export function formatDecimalGroupedSI(
+  value: number,
+  fractionDigits = 1
+): string {
+  const safeDigits = Math.max(0, Math.min(20, Math.trunc(fractionDigits)))
+  const formatter = new Intl.NumberFormat(SI_LOCALE, {
+    minimumFractionDigits: safeDigits,
+    maximumFractionDigits: safeDigits,
+    useGrouping: "always",
+  } as unknown as Intl.NumberFormatOptions)
+
+  return formatter.format(value)
+}
+
+/** Format area in square meters with strict Slovenian thousands separator (`m²`). */
+export function formatAreaGroupedM2(squareMeters: number): string {
+  const hasFraction = !Number.isSafeInteger(squareMeters)
+  const formatter = new Intl.NumberFormat(SI_LOCALE, {
+    minimumFractionDigits: hasFraction ? 1 : 0,
+    maximumFractionDigits: 2,
+    useGrouping: "always",
+  } as unknown as Intl.NumberFormatOptions)
+
+  return `${formatter.format(squareMeters)} m²`
+}
+
+/** Format integer EUR amount with strict Slovenian thousands separator (`6.500 €`). */
+export function formatEurInt(amount: number): string {
+  return `${formatIntSI(amount)} €`
+}
+
+/** Format EUR range with strict Slovenian thousands separator (`6.500 € – 16.000 €`). */
+export function formatEurRangeSI(minEur: number, maxEur: number): string {
+  return `${formatEurInt(minEur)} – ${formatEurInt(maxEur)}`
+}
+
 /** Format currency in EUR with Slovenian decimal comma. */
 export function formatEur(amount: number): string {
   const formatter = new Intl.NumberFormat(SI_LOCALE, {

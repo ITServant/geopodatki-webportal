@@ -63,7 +63,7 @@ export default async function UnsubscribePage({
                 <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
               </div>
               <h1 className="text-2xl font-bold tracking-tight text-[var(--gp-ink)]">
-                Odjava je uspela
+                Uspešno ste se odjavili od obvestila GZ-1C
               </h1>
               <p className="text-sm leading-relaxed text-[var(--gp-ink-muted)]">
                 Odjava je uspela. Vaš e-poštni naslov je odstranjen s seznama za

@@ -3,6 +3,7 @@ import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
+import { StatusBadge } from "@/components/elementary/GeoSpecPrimitives"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { Link } from "@/lib/navigation"
@@ -166,35 +167,46 @@ export default async function VodnikIndexPage({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {VODNIK_GUIDES.map((doc) => (
-            <Link
-              key={doc.slug}
-              href={`/vodnik/${doc.slug}`}
-              className="flex flex-col justify-between rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm transition hover:border-[var(--gp-accent)]"
-            >
-              <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 font-mono text-xs font-semibold text-[var(--gp-accent)] uppercase">
-                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  Vodnik
+          {VODNIK_GUIDES.map((doc) => {
+            const isCaseStudy = doc.slug.startsWith("primer-")
+
+            return (
+              <Link
+                key={doc.slug}
+                href={`/vodnik/${doc.slug}`}
+                className="flex flex-col justify-between rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm transition hover:border-[var(--gp-accent)]"
+              >
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-2 font-mono text-xs font-semibold text-[var(--gp-accent-strong)] uppercase dark:text-[var(--gp-accent)]">
+                      <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                      {isCaseStudy ? "Primer uporabe" : "Vodnik"}
+                    </div>
+                    {isCaseStudy ? (
+                      <StatusBadge variant="case-study">
+                        ŠTUDIJA PRIMERA
+                      </StatusBadge>
+                    ) : null}
+                  </div>
+                  <h2 className="text-lg font-bold text-[var(--gp-ink)]">
+                    {doc.title}
+                  </h2>
+                  <p className="text-sm leading-relaxed text-[var(--gp-ink-muted)]">
+                    {doc.description}
+                  </p>
                 </div>
-                <h2 className="text-lg font-bold text-[var(--gp-ink)]">
-                  {doc.title}
-                </h2>
-                <p className="text-sm leading-relaxed text-[var(--gp-ink-muted)]">
-                  {doc.description}
-                </p>
-              </div>
-              <div className="mt-5 flex items-center justify-between text-xs">
-                <span className="font-mono text-[var(--gp-ink-muted)]">
-                  Posodobljeno: {doc.updatedAt}
-                </span>
-                <span className="inline-flex items-center gap-1 font-semibold text-[var(--gp-accent)]">
-                  Preberite
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-              </div>
-            </Link>
-          ))}
+                <div className="mt-5 flex items-center justify-between text-xs">
+                  <span className="font-mono text-[var(--gp-ink-muted)]">
+                    Posodobljeno: {doc.updatedAt}
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-semibold text-[var(--gp-accent-strong)] dark:text-[var(--gp-accent)]">
+                    Preberite
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                </div>
+              </Link>
+            )
+          })}
         </div>
 
         <section className="space-y-3 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-6">
