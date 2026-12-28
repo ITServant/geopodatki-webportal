@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
 
 import type { AccountingSqlExecutor } from "../db/schema.js"
-import { createAccountingErpAdapter } from "../index.js"
+import {
+  assertNonVatInvoicePayload,
+  createAccountingErpAdapter,
+  NON_VAT_INVOICE_CLAUSE,
+  type NonVatInvoicePayload,
+} from "../index.js"
 
 const ORDER_ID = "12345678-1234-4234-8234-123456789012"
 
@@ -190,5 +195,178 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
     expect(pdf).not.toBeNull()
     const decoder = new TextDecoder("latin1")
     expect(decoder.decode(pdf!.pdfBytes)).toBe("pdf-bytes")
+  })
+
+  it("lookupByExternalRef returns null in sandbox and matches exact [ref:<id>] marker in live mode", async () => {
+    const sandboxAdapter = createAccountingErpAdapter({
+      env: { MINIMAX_SANDBOX_MODE: "true" },
+      fetchFn: vi.fn(),
+    })
+    expect(await sandboxAdapter.lookupByExternalRef?.(ORDER_ID)).toBeNull()
+
+    const pdfB64 = "JVBERi0xLjQKJSUlRU9G"
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ access_token: "tok", expires_in: 3600 })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          Rows: [
+            {
+              IssuedInvoiceId: 999,
+              InvoiceNumber: "WEB1-2026-000999",
+              Notes: `${NON_VAT_INVOICE_CLAUSE} [ref:${ORDER_ID}9]`,
+            },
+            {
+              IssuedInvoiceId: 77,
+              InvoiceNumber: "WEB1-2026-000077",
+              ZOI: "ZOI-77",
+              EOR: "EOR-77",
+              PdfBytesBase64: pdfB64,
+              Notes: `${NON_VAT_INVOICE_CLAUSE} [ref:${ORDER_ID}]`,
+            },
+          ],
+        })
+      )
+    const adapter = createAccountingErpAdapter({
+      env: {
+        MINIMAX_ENABLED: "true",
+        MINIMAX_ENV: "live",
+        PAYMENT_MODE: "live",
+        MINIMAX_CLIENT_ID: "cid",
+        MINIMAX_CLIENT_SECRET: "cs",
+        MINIMAX_ORG_ID: "org1",
+        MINIMAX_NUMBERING_ID_FISCAL: "10",
+        MINIMAX_NUMBERING_ID_SEPA: "20",
+        MINIMAX_NUMBERING_ID_CREDIT_FISCAL: "30",
+        MINIMAX_NUMBERING_ID_CREDIT_SEPA: "40",
+        MINIMAX_BUSINESS_PREMISE_ID: "5",
+        MINIMAX_CASH_REGISTER_ID: "6",
+      },
+      fetchFn,
+    })
+
+    const found = await adapter.lookupByExternalRef?.(ORDER_ID)
+    expect(found).not.toBeNull()
+    expect(found?.externalDocumentId).toBe("77")
+    expect(found?.documentNumber).toBe("WEB1-2026-000077")
+    expect(found?.zoi).toBe("ZOI-77")
+    expect(found?.eor).toBe("EOR-77")
+    expect(found?.pdfBase64).toBe(pdfB64)
+    expect(await adapter.getInvoicePdf("77")).not.toBeNull()
+  })
+
+  it("enforces non-VAT seller lines (VATPercent=0, Code='N') and passes buyer subjectToVat=false for non-VAT B2B", async () => {
+    const capturedBodies: Record<string, unknown>[] = []
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/oauth20/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 3600 })
+      }
+      if (init?.body && typeof init.body === "string") {
+        capturedBodies.push(JSON.parse(init.body) as Record<string, unknown>)
+      }
+      if (url.includes("/customers/code(")) {
+        return {
+          ok: false,
+          status: 404,
+          text: async (): Promise<string> => "not found",
+        } as unknown as Response
+      }
+      if (url.endsWith("/customers")) {
+        return jsonResponse({ CustomerId: 301 })
+      }
+      if (url.includes("/items/code(")) {
+        return jsonResponse({ ItemId: 11 })
+      }
+      if (url.endsWith("/issuedinvoices")) {
+        return jsonResponse({ IssuedInvoiceId: 505 })
+      }
+      if (url.includes("issueAndGeneratepdf")) {
+        return jsonResponse({
+          InvoiceNumber: "SEPA-2026-000505",
+          ZOI: null,
+          EOR: null,
+          PdfBytesBase64: "JVBERi0xLjQKJSUlRU9G",
+        })
+      }
+
+      return jsonResponse({})
+    })
+
+    const sql: AccountingSqlExecutor = {
+      query: async <T = Record<string, unknown>>(text: string) =>
+        text.includes("SELECT next_number")
+          ? { rows: [{ next_number: 5 }] as T[] }
+          : { rows: [] as T[] },
+    }
+    const adapter = createAccountingErpAdapter({
+      env: {
+        MINIMAX_ENABLED: "true",
+        MINIMAX_ENV: "live",
+        PAYMENT_MODE: "live",
+        MINIMAX_CLIENT_ID: "cid",
+        MINIMAX_CLIENT_SECRET: "cs",
+        MINIMAX_ORG_ID: "org1",
+        MINIMAX_REPORT_TEMPLATE_ID_IR: "2203597",
+        MINIMAX_NUMBERING_ID_FISCAL: "10",
+        MINIMAX_NUMBERING_ID_SEPA: "20",
+        MINIMAX_NUMBERING_ID_CREDIT_FISCAL: "30",
+        MINIMAX_NUMBERING_ID_CREDIT_SEPA: "40",
+        MINIMAX_BUSINESS_PREMISE_ID: "5",
+        MINIMAX_CASH_REGISTER_ID: "6",
+      },
+      fetchFn: fetchFn as unknown as typeof fetch,
+      sql,
+    })
+
+    await adapter.issueInvoice({
+      externalRef: ORDER_ID,
+      paymentMethod: "bank_transfer",
+      amountChargedCents: 4900,
+      buyer: {
+        legalName: "Mali s.p.",
+        taxNumber: "12345678",
+        subjectToVat: false,
+      },
+      lines: [
+        {
+          sku: "geopodatki_order",
+          description: "Storitev",
+          quantity: 1,
+          unitPriceEur: 49,
+        },
+      ],
+    })
+
+    const customerBody = capturedBodies.find((b) => b.Code === "12345678")
+    expect(customerBody?.SubjectToVAT).toBe("N")
+    expect(customerBody?.VATIdentificationNumber).toBeUndefined()
+
+    const invoiceBody = capturedBodies.find((b) => b.InvoiceType === "R")
+    expect(String(invoiceBody?.Notes)).toContain(NON_VAT_INVOICE_CLAUSE)
+    expect(String(invoiceBody?.Notes)).toContain(`[ref:${ORDER_ID}]`)
+    const rows = invoiceBody?.IssuedInvoiceRows as Record<string, unknown>[]
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.VATPercent).toBe(0)
+    expect(rows[0]?.VatRate).toEqual({ Code: "N" })
+  })
+
+  it("assertNonVatInvoicePayload rejects non-exempt or non-null vatRate payloads", () => {
+    const nowDate = new Date()
+    expect(() =>
+      assertNonVatInvoicePayload({
+        invoiceNumber: "SEPA-2026-000001",
+        issuedAt: nowDate.toISOString(),
+        customerName: "Test",
+        customerTaxNumber: null,
+        taxRegime: "vat",
+        vatRate: 22,
+        taxClause: NON_VAT_INVOICE_CLAUSE,
+        totalEur: 49,
+        eorCode: null,
+        lines: [],
+      } as unknown as NonVatInvoicePayload)
+    ).toThrow(/Non-VAT guard/)
   })
 })

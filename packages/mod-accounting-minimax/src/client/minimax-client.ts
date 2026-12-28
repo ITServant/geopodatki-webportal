@@ -7,7 +7,50 @@ import {
   type MinimaxLiveConfig,
 } from "./minimax-auth.js"
 import type { AccountingSqlExecutor } from "../db/schema.js"
-import type { NonVatInvoicePayload } from "../invoice/non-vat-renderer.js"
+import {
+  NON_VAT_INVOICE_CLAUSE,
+  type NonVatInvoicePayload,
+} from "../invoice/non-vat-renderer.js"
+
+/**
+ * Fail-closed guard guaranteeing ECO-VIVO d.o.o.'s non-VAT status
+ * (`1. odst. 94. člena ZDDV-1`) on every outgoing B2B and B2C invoice payload.
+ */
+export function assertNonVatInvoicePayload(
+  payload: NonVatInvoicePayload
+): void {
+  if (payload.taxRegime !== "non_vat") {
+    throw new Error(
+      `Non-VAT guard: expected taxRegime='non_vat', got '${String(payload.taxRegime)}'`
+    )
+  }
+  if (payload.vatRate !== null) {
+    throw new Error(
+      `Non-VAT guard: expected vatRate=null (zero 22% VAT), got '${String(payload.vatRate)}'`
+    )
+  }
+  if (payload.taxClause !== NON_VAT_INVOICE_CLAUSE) {
+    throw new Error(
+      `Non-VAT guard: missing statutory exemption clause (${NON_VAT_INVOICE_CLAUSE})`
+    )
+  }
+}
+
+/**
+ * Formats invoice `Notes` with the statutory non-VAT clause and an optional
+ * deterministic `[ref:<externalRef>]` marker for retry idempotency lookups.
+ */
+export function formatMinimaxInvoiceNotes(
+  taxClause: string,
+  externalRef?: string | null
+): string {
+  const cleanRef = externalRef?.trim()
+  if (!cleanRef) {
+    return taxClause
+  }
+
+  return `${taxClause} [ref:${cleanRef}]`
+}
 
 export {
   acquireMinimaxTokenSingleFlight,
@@ -247,6 +290,15 @@ export interface MinimaxDraftInvoiceResult {
   customerCode: string
 }
 
+export interface MinimaxLookupInvoiceResult {
+  invoiceId: number
+  invoiceNumber: string
+  zoi: string | null
+  eor: string | null
+  pdfBase64: string | null
+  notes: string | null
+}
+
 export interface MinimaxIssuePdfResult {
   mode: "sandbox_noop" | "live"
   invoiceId: number | null
@@ -483,6 +535,53 @@ export class MinimaxClient {
   }
 
   /**
+   * Looks up an existing issued/draft invoice in Minimax by the deterministic
+   * `[ref:<externalRef>]` marker written into `Notes` at creation time.
+   * Returns `null` when disabled or when no exact marker match is found.
+   */
+  async findIssuedInvoiceByExternalRef(
+    externalRef: string
+  ): Promise<MinimaxLookupInvoiceResult | null> {
+    const cleanRef = externalRef.trim()
+    if (!this.enabled || !cleanRef) {
+      return null
+    }
+    const marker = `[ref:${cleanRef}]`
+    const res = await this.requestJson<{
+      Rows?: {
+        IssuedInvoiceId?: number
+        InvoiceNumber?: string
+        ZOI?: string | null
+        EOR?: string | null
+        PdfBytesBase64?: string | null
+        Notes?: string | null
+      }[]
+    }>(
+      "GET",
+      `/issuedinvoices?pageSize=25&searchString=${encodeURIComponent(marker)}`
+    )
+    const rows = res.Rows ?? []
+    const match = rows.find(
+      (r) =>
+        typeof r.IssuedInvoiceId === "number" &&
+        typeof r.Notes === "string" &&
+        r.Notes.includes(marker)
+    )
+    if (!match || typeof match.IssuedInvoiceId !== "number") {
+      return null
+    }
+
+    return {
+      invoiceId: match.IssuedInvoiceId,
+      invoiceNumber: match.InvoiceNumber ?? String(match.IssuedInvoiceId),
+      zoi: match.ZOI ?? null,
+      eor: match.EOR ?? null,
+      pdfBase64: match.PdfBytesBase64 ?? null,
+      notes: match.Notes ?? null,
+    }
+  }
+
+  /**
    * Creates an unissued draft invoice (`Osnutek`) via `POST /issuedinvoices` ONLY.
    * Never calls `issueAndGeneratepdf`, never attaches FURS premises/registers,
    * and never runs `assertZdavprEorGate`. Safe for test orgs (e.g. `246370`).
@@ -490,6 +589,7 @@ export class MinimaxClient {
   async addDraftIssuedInvoice(input: {
     payload: NonVatInvoicePayload
     customerId?: number | null
+    externalRef?: string | null
   }): Promise<MinimaxDraftInvoiceResult> {
     if (!this.enabled) {
       throw new Error(
@@ -501,6 +601,7 @@ export class MinimaxClient {
         "MinimaxClient.addDraftIssuedInvoice requires MINIMAX_ORG_ID"
       )
     }
+    assertNonVatInvoicePayload(input.payload)
 
     const reportTemplateId = await this.resolveIssuedInvoiceReportTemplateId()
     const resolvedRows: {
@@ -508,6 +609,7 @@ export class MinimaxClient {
       ItemName: string
       Quantity: number
       Price: number
+      VATPercent: number
       VatRate: { Code: string }
     }[] = []
     for (const line of input.payload.lines) {
@@ -523,6 +625,7 @@ export class MinimaxClient {
         ItemName: line.description,
         Quantity: normalized.quantity,
         Price: normalized.price,
+        VATPercent: 0,
         VatRate: { Code: "N" },
       })
     }
@@ -541,7 +644,10 @@ export class MinimaxClient {
         DateDue: input.payload.issuedAt.slice(0, 10),
         InvoiceType: "R",
         IssuedInvoiceReportTemplate: { ID: reportTemplateId },
-        Notes: input.payload.taxClause,
+        Notes: formatMinimaxInvoiceNotes(
+          input.payload.taxClause,
+          input.externalRef
+        ),
         IssuedInvoiceRows: resolvedRows,
       }
     )
@@ -571,6 +677,7 @@ export class MinimaxClient {
     paymentMethod: "card" | "bank_transfer"
     isTestMode?: boolean
     customerId?: number | null
+    externalRef?: string | null
   }): Promise<MinimaxIssuePdfResult> {
     if (input.isTestMode || !this.enabled) {
       return {
@@ -589,6 +696,7 @@ export class MinimaxClient {
         "Safety guard: issueAndGeneratepdf is blocked when MINIMAX_DRAFT_ONLY=true or MINIMAX_ENV=test"
       )
     }
+    assertNonVatInvoicePayload(input.payload)
 
     const numberingId =
       input.paymentMethod === "card"
@@ -601,6 +709,7 @@ export class MinimaxClient {
       ItemName: string
       Quantity: number
       Price: number
+      VATPercent: number
       VatRate: { Code: string }
     }[] = []
     for (const line of input.payload.lines) {
@@ -616,6 +725,7 @@ export class MinimaxClient {
         ItemName: line.description,
         Quantity: normalized.quantity,
         Price: normalized.price,
+        VATPercent: 0,
         VatRate: { Code: "N" },
       })
     }
@@ -645,7 +755,10 @@ export class MinimaxClient {
           input.paymentMethod === "card" && this.config.cashRegisterId
             ? { ID: Number(this.config.cashRegisterId) }
             : undefined,
-        Notes: input.payload.taxClause,
+        Notes: formatMinimaxInvoiceNotes(
+          input.payload.taxClause,
+          input.externalRef
+        ),
         IssuedInvoiceRows: resolvedRows,
       }
     )

@@ -15,6 +15,7 @@ import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 
 import { getSessionSSR } from "@/lib/auth"
+import { getObjectBuffer, validatePdfBufferWithSha256 } from "@/lib/s3-storage"
 
 interface DrizzleSessionClient {
   query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
@@ -172,6 +173,65 @@ export async function GET(
     (order.sku ? lookupSkuLabelSl(order.sku) : "Geopodatki storitev")
 
   if (order.payment_state === "paid") {
+    let officialInvoice:
+      | undefined
+      | { invoice_number: string; pdf_object_key: string | null }
+    try {
+      const invRes = await client.query(
+        `SELECT invoice_number, pdf_object_key
+         FROM accounting.issued_invoice
+         WHERE order_id = $1
+           AND COALESCE(is_test_mode, false) = false
+           AND credit_note_of IS NULL
+         ORDER BY issued_at DESC
+         LIMIT 1`,
+        [order.order_id]
+      )
+      officialInvoice = invRes.rows[0] as
+        | undefined
+        | { invoice_number: string; pdf_object_key: string | null }
+    } catch {
+      officialInvoice = undefined
+    }
+
+    if (officialInvoice?.pdf_object_key) {
+      const archivedBytes = await getObjectBuffer(
+        officialInvoice.pdf_object_key
+      )
+      if (archivedBytes) {
+        const check = validatePdfBufferWithSha256(archivedBytes)
+        if (check.valid) {
+          const safeFilename = officialInvoice.invoice_number.replaceAll(
+            /[^A-Za-z0-9._-]/g,
+            "_"
+          )
+
+          return new NextResponse(Buffer.from(archivedBytes), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/pdf",
+              "Content-Disposition": `attachment; filename="racun-${safeFilename}.pdf"`,
+              "Cache-Control": "private, no-store",
+              "Referrer-Policy": "no-referrer",
+              "X-Content-Type-Options": "nosniff",
+            },
+          })
+        }
+      }
+    }
+
+    const isLivePaymentMode =
+      process.env.PAYMENT_MODE?.trim().toLowerCase() === "live"
+    if (isLivePaymentMode) {
+      return NextResponse.json(
+        {
+          error:
+            "Uradni račun je še v pripravi oziroma arhiviranju. Poskusite znova čez nekaj trenutkov.",
+        },
+        { status: 503 }
+      )
+    }
+
     const invoiceNumber = proformaNumber.replace(/^PR-/, "R-")
     const { pdfBytes } = await buildInvoicePdf({
       documentNumber: invoiceNumber,

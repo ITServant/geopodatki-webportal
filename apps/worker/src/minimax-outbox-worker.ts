@@ -11,6 +11,12 @@ import {
   type MinimalPgQueryClient,
 } from "@itservant/mod-ops"
 
+import {
+  archiveInvoicePdfToS3,
+  type InvoicePdfArchiveRequest,
+  type InvoicePdfArchiveResult,
+} from "./s3-invoice-archive.js"
+
 export interface MinimaxOutboxBatchResult {
   synced: number
   draftCreated?: number
@@ -77,6 +83,9 @@ export async function detectMissingEorOutage(input: {
 export async function processMinimaxAccountingOutbox(input: {
   sql: SqlExecutor
   fetchFn?: typeof fetch
+  archivePdf?: (
+    req: InvoicePdfArchiveRequest
+  ) => Promise<InvoicePdfArchiveResult>
   logger?: {
     info: (msg: string, meta?: Record<string, unknown>) => void
     warn: (msg: string, meta?: Record<string, unknown>) => void
@@ -212,6 +221,12 @@ export async function processMinimaxAccountingOutbox(input: {
               typeof snapshot.taxNumber === "string"
                 ? snapshot.taxNumber
                 : null,
+            subjectToVat:
+              typeof snapshot.isVatPayer === "boolean"
+                ? snapshot.isVatPayer
+                : typeof snapshot.subjectToVat === "boolean"
+                  ? snapshot.subjectToVat
+                  : null,
             address:
               typeof snapshot.address === "string" ? snapshot.address : null,
             postalCode:
@@ -302,13 +317,45 @@ export async function processMinimaxAccountingOutbox(input: {
       }
 
       if (issued.mode === "live") {
+        let archivedObjectKey: string | null = null
+        if (issued.pdfBase64) {
+          const targetKey = `invoices/${String(currentYear)}/${issued.documentNumber}.pdf`
+          const archiveFn =
+            input.archivePdf ??
+            ((req: InvoicePdfArchiveRequest) =>
+              archiveInvoicePdfToS3(req, { fetchFn: input.fetchFn }))
+          const archiveRes = await archiveFn({
+            objectKey: targetKey,
+            // eslint-disable-next-line unicorn/prefer-uint8array-base64 -- TS lib target lacks Uint8Array.fromBase64
+            pdfBytes: Buffer.from(issued.pdfBase64, "base64"),
+            invoiceNumber: issued.documentNumber,
+            orderId: row.order_id,
+          })
+          if (archiveRes.archived && archiveRes.objectKey) {
+            archivedObjectKey = archiveRes.objectKey
+          } else {
+            input.logger?.warn(
+              "Failed to durably archive Minimax invoice PDF to S3 (leaving pdf_object_key NULL)",
+              {
+                outboxId: row.id,
+                orderId: row.order_id,
+                invoiceNumber: issued.documentNumber,
+                targetKey,
+                reason: archiveRes.reason ?? "unknown",
+                httpStatus: archiveRes.httpStatus ?? null,
+              }
+            )
+          }
+        }
+
         await input.sql(
           `INSERT INTO accounting.issued_invoice (
              order_id, invoice_number, invoice_series, zoi, eor,
              minimax_invoice_id, pdf_object_key, is_test_mode
            )
            VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::bigint, $7, false)
-           ON CONFLICT (invoice_number) DO NOTHING`,
+           ON CONFLICT (invoice_number) DO UPDATE SET
+             pdf_object_key = COALESCE(accounting.issued_invoice.pdf_object_key, EXCLUDED.pdf_object_key)`,
           [
             row.order_id,
             issued.documentNumber,
@@ -316,9 +363,7 @@ export async function processMinimaxAccountingOutbox(input: {
             issued.zoi,
             issued.eor,
             issued.externalDocumentId,
-            issued.pdfBase64
-              ? `invoices/${String(currentYear)}/${issued.documentNumber}.pdf`
-              : null,
+            archivedObjectKey,
           ]
         )
       }
