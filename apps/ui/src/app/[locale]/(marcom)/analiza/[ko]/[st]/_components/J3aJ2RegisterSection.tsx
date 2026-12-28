@@ -1,3 +1,5 @@
+import { RegisterTag } from "@/components/elementary/GeoSpecPrimitives"
+import { formatEurInt } from "@/lib/format-si"
 import {
   J2_ZMVN1_DISCLAIMER_SL,
   type ParcelJ3aJ2Extras,
@@ -7,15 +9,6 @@ interface J3aJ2RegisterSectionProps {
   data: ParcelJ3aJ2Extras
   canViewJ3aFull: boolean
   canViewJ2Full: boolean
-}
-
-const EUR_FORMATTER = new Intl.NumberFormat("sl-SI", {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 0,
-})
-
-function formatEur(val: number): string {
-  return `${EUR_FORMATTER.format(val)} €`
 }
 
 export function J3aJ2RegisterSection({
@@ -121,8 +114,8 @@ export function J3aJ2RegisterSection({
                     Posplošena vrednost:{" "}
                     <strong className="text-[var(--gp-ink)]">
                       {j2.ev.generalizedValueEur !== null
-                        ? formatEur(j2.ev.generalizedValueEur)
-                        : "—"}
+                        ? formatEurInt(j2.ev.generalizedValueEur)
+                        : "Ni podatka"}
                     </strong>
                     {j2.ev.modelCode ? ` · Model: ${j2.ev.modelCode}` : ""}
                     {j2.ev.valueLevel ? ` · Raven: ${j2.ev.valueLevel}` : ""}
@@ -145,7 +138,7 @@ export function J3aJ2RegisterSection({
                   <p className="font-semibold text-[var(--gp-ink)]">
                     Stavbe / deli stavb (EV 361 — DEL_STAVBE_ENOTA)
                   </p>
-                  <ul className="mt-1.5 space-y-1">
+                  <ul className="mt-1.5 list-none space-y-1">
                     {j2.evBuildings.map((b) => (
                       <li key={b.stavbaEid} className="gp-num">
                         Stavba št.{" "}
@@ -158,8 +151,8 @@ export function J3aJ2RegisterSection({
                         :{" "}
                         <strong className="text-[var(--gp-ink)]">
                           {b.generalizedValueEur !== null
-                            ? formatEur(b.generalizedValueEur)
-                            : "—"}
+                            ? formatEurInt(b.generalizedValueEur)
+                            : "Ni podatka"}
                         </strong>
                         {b.yearBuilt
                           ? ` · zgrajena ${String(b.yearBuilt)}`
@@ -181,13 +174,12 @@ export function J3aJ2RegisterSection({
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {j2.emvZones.map((zone) => (
-                      <span
+                      <RegisterTag
                         key={`${zone.modelCode}-${zone.zoneId}-${zone.refDate}`}
-                        className="rounded border border-[var(--gp-line)] px-2 py-0.5 text-[11px] text-[var(--gp-ink)]"
                       >
                         {zone.modelCode}: raven {zone.valueLevel} (
                         {zone.zoneName})
-                      </span>
+                      </RegisterTag>
                     ))}
                   </div>
                 </div>

@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  formatAreaGroupedM2,
   formatAreaM2,
   formatBuildingsCountSl,
   formatDateSI,
+  formatDecimalGroupedSI,
   formatDistanceKm,
   formatEur,
+  formatEurInt,
+  formatEurRangeSI,
+  formatIntSI,
   formatTempC,
   formatTime24,
 } from "../format-si"
@@ -36,6 +41,17 @@ describe("format-si", () => {
 
   it("formats currency in EUR", () => {
     expect(formatEur(49.9)).toBe("49,90 €")
+    expect(formatEurInt(6500)).toBe("6.500 €")
+    expect(formatEurRangeSI(6500, 16000)).toBe("6.500 € – 16.000 €")
+  })
+
+  it("formats integers, grouped decimals, and areas with strict sl-SI thousands separators", () => {
+    expect(formatIntSI(1234)).toBe("1.234")
+    expect(formatIntSI(3600)).toBe("3.600")
+    expect(formatDecimalGroupedSI(113, 1)).toBe("113,0")
+    expect(formatDecimalGroupedSI(1234.5, 1)).toBe("1.234,5")
+    expect(formatAreaGroupedM2(1420)).toBe("1.420 m²")
+    expect(formatAreaGroupedM2(1420.5)).toBe("1.420,5 m²")
   })
 
   it("formats building counts with proper Slovenian declension", () => {

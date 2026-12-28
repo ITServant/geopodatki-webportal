@@ -5,6 +5,8 @@ import { useState } from "react"
 
 import { Link } from "@/lib/navigation"
 
+export type OfferSegment = "enterprise" | "public"
+
 const ORGANIZATION_TYPE_OPTIONS = [
   { value: "obcina_javni", label: "Občina / javni sektor" },
   {
@@ -25,11 +27,57 @@ const ORGANIZATION_TYPE_OPTIONS = [
   { value: "drugo_podjetje", label: "Drugo podjetje ali organizacija" },
 ] as const
 
-export function CustomOfferFormClient() {
+const SEGMENT_FORM_COPY: Record<
+  OfferSegment,
+  {
+    defaultOrgType: string
+    companyPlaceholder: string
+    emailPlaceholder: string
+    teamPlaceholder: string
+    descriptionPlaceholder: string
+  }
+> = {
+  enterprise: {
+    defaultOrgType: "geodetski_arhitekturni",
+    companyPlaceholder: "Naziv podjetja, biroja ali agencije",
+    emailPlaceholder: "ime@podjetje.si",
+    teamPlaceholder:
+      "npr. 15 uporabnikov, ~150 poročil/mesec, DXF/GPKG in REST API dostop",
+    descriptionPlaceholder:
+      "Opišite želene izvoze (PDF, DXF, GPKG), obseg API zahtevkov, zahteve glede pogodbe ali SLA…",
+  },
+  public: {
+    defaultOrgType: "obcina_javni",
+    companyPlaceholder: "Naziv občine, upravne enote ali ustanove",
+    emailPlaceholder: "ime@obcina.si",
+    teamPlaceholder:
+      "npr. 12 uporabnikov (oddelek za prostor), ZJN-3 evidenčno naročilo, UJP e-Račun",
+    descriptionPlaceholder:
+      "Opišite število uporabnikov v strokovnih službah, potrebe po OPN/varstvenih režimih ter zahteve glede naročilnice ali UJP B2G e-Računa…",
+  },
+}
+
+export function CustomOfferFormClient({
+  segment = "enterprise",
+}: {
+  segment?: OfferSegment
+}) {
+  const copy = SEGMENT_FORM_COPY[segment]
+
   const [fullName, setFullName] = useState("")
   const [email, setEmail] = useState("")
   const [companyName, setCompanyName] = useState("")
-  const [organizationType, setOrganizationType] = useState("")
+  const [orgTypeOverride, setOrgTypeOverride] = useState<null | {
+    forSegment: OfferSegment
+    value: string
+  }>(null)
+  const organizationType =
+    orgTypeOverride !== null && orgTypeOverride.forSegment === segment
+      ? orgTypeOverride.value
+      : copy.defaultOrgType
+  const setOrganizationType = (value: string) => {
+    setOrgTypeOverride({ forSegment: segment, value })
+  }
   const [teamNeeds, setTeamNeeds] = useState("")
   const [description, setDescription] = useState("")
   const [consentAccepted, setConsentAccepted] = useState(false)
@@ -74,6 +122,7 @@ export function CustomOfferFormClient() {
         ?.label ?? organizationType
 
     const messageParts = [
+      `Segment: ${segment === "public" ? "Občine in javni sektor" : "Podjetja in strokovne ekipe"}`,
       `Tip organizacije: ${orgTypeLabel}`,
       `Organizacija: ${companyName.trim()}`,
     ]
@@ -128,10 +177,10 @@ export function CustomOfferFormClient() {
 
   if (submittedId) {
     return (
-      <div className="rounded-2xl border border-[var(--gp-success)]/40 bg-[var(--gp-surface)] p-8 shadow-sm">
+      <div className="gp-card-positive-accent rounded-2xl border bg-[var(--gp-surface)] p-8 shadow-sm">
         <div className="flex items-start gap-3">
           <CheckCircle2
-            className="mt-0.5 h-6 w-6 shrink-0 text-[var(--gp-success)]"
+            className="mt-0.5 h-6 w-6 shrink-0 text-[var(--gp-positive-soft-fg)]"
             aria-hidden="true"
           />
           <div className="space-y-2">
@@ -173,6 +222,9 @@ export function CustomOfferFormClient() {
     )
   }
 
+  const fieldClasses =
+    "mt-1.5 w-full rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] placeholder:text-[var(--gp-ink-muted)] focus:border-[var(--gp-accent)] focus:outline-none"
+
   return (
     <form
       noValidate
@@ -197,7 +249,7 @@ export function CustomOfferFormClient() {
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             placeholder="Ime in priimek"
-            className="mt-1.5 w-full rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] focus:border-[var(--gp-accent)] focus:outline-none"
+            className={fieldClasses}
           />
         </div>
 
@@ -216,8 +268,8 @@ export function CustomOfferFormClient() {
             maxLength={200}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="ime@organizacija.si"
-            className="mt-1.5 w-full rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] focus:border-[var(--gp-accent)] focus:outline-none"
+            placeholder={copy.emailPlaceholder}
+            className={fieldClasses}
           />
         </div>
 
@@ -237,8 +289,8 @@ export function CustomOfferFormClient() {
             maxLength={160}
             value={companyName}
             onChange={(e) => setCompanyName(e.target.value)}
-            placeholder="Naziv podjetja, občine ali ustanove"
-            className="mt-1.5 w-full rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] focus:border-[var(--gp-accent)] focus:outline-none"
+            placeholder={copy.companyPlaceholder}
+            className={fieldClasses}
           />
         </div>
 
@@ -255,7 +307,7 @@ export function CustomOfferFormClient() {
             required
             value={organizationType}
             onChange={(e) => setOrganizationType(e.target.value)}
-            className="mt-1.5 w-full rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] focus:border-[var(--gp-accent)] focus:outline-none"
+            className={fieldClasses}
           >
             <option value="">Izberite tip organizacije…</option>
             {ORGANIZATION_TYPE_OPTIONS.map((opt) => (
@@ -280,8 +332,8 @@ export function CustomOfferFormClient() {
             maxLength={300}
             value={teamNeeds}
             onChange={(e) => setTeamNeeds(e.target.value)}
-            placeholder="npr. 15 uporabnikov, mesečno ~150 poročil, API dostop ali UJP e-Račun"
-            className="mt-1.5 w-full rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] focus:border-[var(--gp-accent)] focus:outline-none"
+            placeholder={copy.teamPlaceholder}
+            className={fieldClasses}
           />
         </div>
 
@@ -299,8 +351,8 @@ export function CustomOfferFormClient() {
             maxLength={2500}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Opišite želene izvoze, obseg API zahtevkov, zahteve glede pogodbe ali naročilnice…"
-            className="mt-1.5 w-full rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-2 text-sm text-[var(--gp-ink)] focus:border-[var(--gp-accent)] focus:outline-none"
+            placeholder={copy.descriptionPlaceholder}
+            className={fieldClasses}
           />
         </div>
       </div>
@@ -319,13 +371,13 @@ export function CustomOfferFormClient() {
         />
       </div>
 
-      <label className="flex items-start gap-2.5 text-xs text-[var(--gp-ink-muted)]">
+      <label className="flex items-start gap-2.5 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
         <input
           type="checkbox"
           required
           checked={consentAccepted}
           onChange={(e) => setConsentAccepted(e.target.checked)}
-          className="mt-0.5 h-4 w-4 rounded border-[var(--gp-line)] accent-[var(--gp-accent)]"
+          className="mt-0.5 h-4 w-4 rounded border-[var(--gp-line-control)] accent-[var(--gp-accent)]"
         />
         <span>
           Strinjam se z obdelavo vnesenih podatkov za pripravo ponudbe po meri v
@@ -343,7 +395,7 @@ export function CustomOfferFormClient() {
       {errorMsg ? (
         <p
           role="alert"
-          className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs font-medium text-red-600 dark:text-red-400"
+          className="rounded-lg border border-[var(--gp-status-danger)] bg-[var(--gp-status-danger)] px-3 py-2 text-xs font-medium text-[var(--gp-status-contrast)]"
         >
           {errorMsg}
         </p>

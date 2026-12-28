@@ -1,15 +1,21 @@
 import { BUSINESS_RATE_CARD, NON_VAT_PRICE_LABEL } from "@itservant/mod-ops"
-import { Building2, Check, Database, Landmark, ShieldCheck } from "lucide-react"
+import { Database, ShieldCheck } from "lucide-react"
 import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
+import {
+  CoordinateGridSurface,
+  RegisterTag,
+  StatusBadge,
+} from "@/components/elementary/GeoSpecPrimitives"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import { formatIntSI } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
 import { safeJsonLd } from "@/lib/safe-json-ld"
 
-import { CustomOfferFormClient } from "./_components/CustomOfferFormClient"
+import { CustomOfferSegmentClient } from "./_components/CustomOfferSegmentClient"
 
 export const dynamic = "force-static"
 
@@ -42,6 +48,25 @@ export const metadata: Metadata = {
     type: "website",
   },
 }
+
+const SPEC_ROWS = [
+  {
+    label: "Sedeži in ekipa",
+    value: "> 5 uporabnikov · skupna kvota · vloge",
+  },
+  {
+    label: "Izvozi in integracije",
+    value: "PDF v4 · AutoCAD DXF · GPKG (EPSG:3794) · REST API",
+  },
+  {
+    label: "Nacionalno pokritje",
+    value: "5,83M parcel · 1,17M stavb · 1,93M enot · 212 občin",
+  },
+  {
+    label: "Pogodba in obračun",
+    value: "SEPA letna pogodba · UJP B2G e-Račun (ZJN-3 < 10.000 €)",
+  },
+] as const
 
 const COMPARISON_ROWS = [
   {
@@ -77,8 +102,8 @@ const VERIFIED_REGISTERS = [
     desc: "Dejanski vnosi evidenc omejitev/soglasij, posebnih režimov in bonitet zemljišč (GURS KN).",
   },
   {
-    code: "EV 361 (izključno parcela)",
-    desc: "Evidenca vrednotenja GURS izključno na ravni parcele / zemljišča (brez vrednosti delov stavb).",
+    code: "EV 361 (zemljišče in stavbe ločeno)",
+    desc: "Evidenca vrednotenja GURS z ločenim prikazom vrednosti zemljišča in stavb / delov stavb (ZMVN-1, brez seštevanja).",
   },
   {
     code: "EMV 128",
@@ -99,6 +124,10 @@ const VERIFIED_REGISTERS = [
   {
     code: "ZKGJI",
     desc: "Zbirni kataster gospodarske javne infrastrukture z razdaljami od meje parcele.",
+  },
+  {
+    code: "MOPE EIz, CAD/GIS in API",
+    desc: "Energetske izkaznice stavb (kadar je vnos v zbirki), AutoCAD R2018 DXF, GPKG (EPSG:3794) in programski REST API.",
   },
 ] as const
 
@@ -127,6 +156,8 @@ export default async function PonudbaPoMeriPage({
 }) {
   const { locale } = await params
   setRequestLocale(locale)
+
+  const annualStartFormatted = formatIntSI(CUSTOM_OFFER_START_ANNUAL_EUR)
 
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
@@ -172,8 +203,7 @@ export default async function PonudbaPoMeriPage({
       "@type": "Offer",
       priceCurrency: "EUR",
       price: String(CUSTOM_OFFER_START_ANNUAL_EUR),
-      description:
-        "Letna licenca po meri od 3.600 €/leto (končna cena; nismo zavezanci za DDV).",
+      description: `Letna licenca po meri od ${annualStartFormatted} €/leto (končna cena; nismo zavezanci za DDV).`,
     },
   }
 
@@ -191,55 +221,96 @@ export default async function PonudbaPoMeriPage({
       <MarcomHeader />
 
       <main className="mx-auto w-full max-w-[1440px] space-y-12 px-4 py-8 sm:px-6 lg:px-8">
-        {/* Hero */}
+        {/* 2-Column Split Hero */}
         <section className="rounded-3xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm sm:p-10">
-          <div className="max-w-3xl space-y-4">
-            <p className="font-mono text-xs font-semibold tracking-wider text-[var(--gp-accent)] uppercase">
-              Podjetja, strokovne ekipe in javni sektor
-            </p>
-            <h1 className="text-3xl font-extrabold tracking-tight text-[var(--gp-ink)] sm:text-4xl">
-              Ponudba po meri za večje ekipe in institucije
-            </h1>
-            <p className="text-base leading-relaxed text-[var(--gp-ink-muted)]">
-              Letne licence za organizacije, ki potrebujejo več kot 5
-              uporabniških sedežev, višje kvote poročil in API zahtevkov, izvoze
-              po meri ali postopek evidenčnega naročila po ZJN-3 z UJP B2G
-              e-Računom.
-            </p>
-            <div className="flex flex-wrap items-center gap-4 pt-2">
-              <a
-                href="#povprasevanje"
-                className="inline-flex items-center justify-center rounded-full bg-[var(--gp-accent-strong)] px-6 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
-              >
-                Zahtevajte ponudbo
-              </a>
-              <div className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)]">
-                Letni okvir:{" "}
-                <span className="gp-num font-bold">
-                  od {CUSTOM_OFFER_START_ANNUAL_EUR.toLocaleString("sl-SI")}{" "}
-                  €/leto
-                </span>
+          <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
+            <div className="space-y-4 lg:col-span-7">
+              <p className="font-mono text-xs font-semibold tracking-wider text-[var(--gp-accent-strong)] uppercase dark:text-[var(--gp-accent)]">
+                Podjetja, strokovne ekipe in javni sektor
+              </p>
+              <h1 className="text-3xl font-extrabold tracking-tight text-[var(--gp-ink)] sm:text-4xl">
+                Ponudba po meri za večje ekipe in institucije
+              </h1>
+              <p className="max-w-2xl text-base leading-relaxed text-[var(--gp-ink-muted)]">
+                Letne licence za organizacije, ki potrebujejo več kot 5
+                uporabniških sedežev, višje kvote poročil in API zahtevkov,
+                izvoze po meri ali postopek evidenčnega naročila po ZJN-3 z UJP
+                B2G e-Računom.
+              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <a
+                  href="#povprasevanje"
+                  className="inline-flex items-center justify-center rounded-full bg-[var(--gp-accent-strong)] px-6 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+                >
+                  Zahtevajte ponudbo
+                </a>
+                <a
+                  href="#primerjava-obsega"
+                  className="inline-flex items-center justify-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-5 py-2.5 text-sm font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+                >
+                  Primerjava obsega
+                </a>
               </div>
+              <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+                {NON_VAT_PRICE_LABEL} Za javne naročnike je letna pogodba
+                prilagojena okviru evidenčnega naročila (ZJN-3 &lt; 10.000
+                €/leto).
+              </p>
             </div>
-            <p className="text-xs text-[var(--gp-ink-muted)]">
-              {NON_VAT_PRICE_LABEL} Za javne naročnike je letna pogodba
-              prilagojena okviru evidenčnega naročila (ZJN-3 &lt; 10.000
-              €/leto).
-            </p>
+
+            {/* Right: Coordinate-Grid Technical Spec Card */}
+            <div className="lg:col-span-5">
+              <CoordinateGridSurface className="p-5 sm:p-6">
+                <div className="space-y-4 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)]/95 p-5 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--gp-line)] pb-3">
+                    <span className="font-mono text-xs font-semibold tracking-wider text-[var(--gp-ink)] uppercase">
+                      Tehnična specifikacija
+                    </span>
+                    <StatusBadge variant="active">Aktivno</StatusBadge>
+                  </div>
+
+                  <dl className="divide-y divide-[var(--gp-line)] text-xs">
+                    {SPEC_ROWS.map((row) => (
+                      <div key={row.label} className="py-2.5 first:pt-0">
+                        <dt className="font-mono text-[11px] font-medium text-[var(--gp-ink-muted)] uppercase">
+                          {row.label}
+                        </dt>
+                        <dd className="gp-num mt-0.5 font-mono text-xs font-semibold text-[var(--gp-ink)]">
+                          {row.value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-3.5 py-2.5">
+                    <span className="text-xs font-medium text-[var(--gp-ink-muted)]">
+                      Letni okvir
+                    </span>
+                    <span className="gp-num font-mono text-xs font-bold text-[var(--gp-ink)]">
+                      od {annualStartFormatted} €/leto (brez DDV · 94. čl.
+                      ZDDV-1)
+                    </span>
+                  </div>
+                </div>
+              </CoordinateGridSurface>
+            </div>
           </div>
         </section>
 
+        {/* Interactive 2-Tab Segment Switcher + Form */}
+        <CustomOfferSegmentClient />
+
         {/* Comparison */}
-        <section className="space-y-4">
+        <section id="primerjava-obsega" className="scroll-mt-24 space-y-4">
           <div className="space-y-1">
             <h2 className="text-2xl font-bold tracking-tight text-[var(--gp-ink)]">
-              Standardni paketi vs Ponudba po meri
+              Primerjava: standardni paketi in ponudba po meri
             </h2>
             <p className="text-sm text-[var(--gp-ink-muted)]">
               Primerjava med samopostrežnimi paketi na{" "}
               <Link
                 href="/cenik?tab=podjetja"
-                className="font-semibold text-[var(--gp-accent)] underline underline-offset-4 hover:opacity-90"
+                className="font-semibold text-[var(--gp-accent-strong)] underline underline-offset-4 hover:opacity-90 dark:text-[var(--gp-accent)]"
               >
                 strani Cenik
               </Link>{" "}
@@ -250,11 +321,13 @@ export default async function PonudbaPoMeriPage({
             <table className="w-full min-w-[600px] border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-[var(--gp-line)] bg-[var(--gp-surface-muted)] text-xs tracking-wide text-[var(--gp-ink-muted)] uppercase">
-                  <th className="px-5 py-3.5 font-semibold">Področje</th>
-                  <th className="px-5 py-3.5 font-semibold">
+                  <th className="px-5 py-3.5 font-semibold text-[var(--gp-ink)]">
+                    Področje
+                  </th>
+                  <th className="px-5 py-3.5 font-semibold text-[var(--gp-ink-muted)]">
                     Standardni paketi
                   </th>
-                  <th className="px-5 py-3.5 font-semibold text-[var(--gp-ink)]">
+                  <th className="border-l border-[var(--gp-line)] bg-[var(--gp-bg)] px-5 py-3.5 font-semibold text-[var(--gp-ink)]">
                     Ponudba po meri
                   </th>
                 </tr>
@@ -268,7 +341,7 @@ export default async function PonudbaPoMeriPage({
                     <td className="px-5 py-3.5 text-[var(--gp-ink-muted)]">
                       {row.standard}
                     </td>
-                    <td className="px-5 py-3.5 font-medium text-[var(--gp-ink)]">
+                    <td className="border-l border-[var(--gp-line)] bg-[var(--gp-bg)] px-5 py-3.5 font-medium text-[var(--gp-ink)]">
                       {row.custom}
                     </td>
                   </tr>
@@ -278,83 +351,11 @@ export default async function PonudbaPoMeriPage({
           </div>
         </section>
 
-        {/* Komu je namenjena? */}
-        <section className="space-y-4">
-          <h2 className="text-2xl font-bold tracking-tight text-[var(--gp-ink)]">
-            Komu je namenjena?
-          </h2>
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
-              <div className="flex items-center gap-2.5 text-[var(--gp-accent)]">
-                <Building2 className="h-5 w-5" aria-hidden="true" />
-                <p className="font-mono text-xs font-semibold tracking-wide uppercase">
-                  Komercialni sektor
-                </p>
-              </div>
-              <h3 className="mt-2 text-lg font-bold text-[var(--gp-ink)]">
-                Podjetja in strokovne ekipe
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-[var(--gp-ink-muted)]">
-                Banke, geodetski in arhitekturni biroji, večje nepremičninske
-                agencije, investitorji ter odvetniške pisarne, ki potrebujejo:
-              </p>
-              <ul className="mt-4 space-y-2 text-sm text-[var(--gp-ink-muted)]">
-                {[
-                  "več kot 5 uporabniških sedežev z enotnim upravljanjem,",
-                  "višje mesečne kvote poročil PDF, DXF/GPKG in API zahtevkov,",
-                  "izvoze in integracije po meri za notranje delovne tokove,",
-                  "letno pogodbo z enotnim obračunom in SEPA plačilom.",
-                ].map((item) => (
-                  <li key={item} className="flex items-start gap-2">
-                    <Check
-                      className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-positive-soft-fg)]"
-                      aria-hidden="true"
-                    />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm">
-              <div className="flex items-center gap-2.5 text-[var(--gp-accent)]">
-                <Landmark className="h-5 w-5" aria-hidden="true" />
-                <p className="font-mono text-xs font-semibold tracking-wide uppercase">
-                  Javni sektor
-                </p>
-              </div>
-              <h3 className="mt-2 text-lg font-bold text-[var(--gp-ink)]">
-                Občine, upravne enote in javni sektor
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-[var(--gp-ink-muted)]">
-                Občine, upravne enote, javne agencije in ministrstva za hiter
-                pregled katastrskih in prostorskih omejitev ter evidenc:
-              </p>
-              <ul className="mt-4 space-y-2 text-sm text-[var(--gp-ink-muted)]">
-                {[
-                  "postopek evidenčnega naročila po ZJN-3 (< 10.000 €/leto),",
-                  "izdaja UJP B2G e-Računa in delo prek naročilnice,",
-                  "skupinski dostop za strokovne službe in oddelke za prostor,",
-                  "jasna sledljivost javnih virov z navedbo datuma stanja.",
-                ].map((item) => (
-                  <li key={item} className="flex items-start gap-2">
-                    <Check
-                      className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-positive-soft-fg)]"
-                      aria-hidden="true"
-                    />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        {/* Kaj vključuje */}
+        {/* Balanced 8-card (4x2) Data & Delivery Matrix */}
         <section className="space-y-5 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm sm:p-8">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
-              <div className="flex items-center gap-2 text-[var(--gp-accent)]">
+              <div className="flex items-center gap-2 text-[var(--gp-accent-strong)] dark:text-[var(--gp-accent)]">
                 <Database className="h-5 w-5" aria-hidden="true" />
                 <p className="font-mono text-xs font-semibold tracking-wide uppercase">
                   Živi preverjeni javni registri
@@ -364,20 +365,21 @@ export default async function PonudbaPoMeriPage({
                 Kaj vključuje
               </h2>
             </div>
+            <StatusBadge variant="neutral">8 podatkovnih sklopov</StatusBadge>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {VERIFIED_REGISTERS.map((reg) => (
               <div
                 key={reg.code}
-                className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-4"
+                className="flex flex-col justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-4"
               >
-                <p className="font-mono text-xs font-bold text-[var(--gp-ink)]">
-                  {reg.code}
-                </p>
-                <p className="mt-1.5 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
-                  {reg.desc}
-                </p>
+                <div className="space-y-2.5">
+                  <RegisterTag>{reg.code}</RegisterTag>
+                  <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+                    {reg.desc}
+                  </p>
+                </div>
               </div>
             ))}
           </div>
@@ -393,9 +395,14 @@ export default async function PonudbaPoMeriPage({
                   Sledljivost in skladnost (ZKN 126 / ZVOP-2):
                 </strong>{" "}
                 Vsako poročilo in API odgovor vključuje izvor podatka,{" "}
-                <code className="font-mono text-[11px]">datum_stanja</code> in{" "}
-                <code className="font-mono text-[11px]">pipeline_run_id</code>.
-                Portal ne obdeluje in ne prikazuje osebnih podatkov lastnikov
+                <span className="font-medium text-[var(--gp-ink)]">
+                  datum stanja
+                </span>{" "}
+                in{" "}
+                <span className="font-medium text-[var(--gp-ink)]">
+                  enolično oznako posodobitve vira
+                </span>
+                . Portal ne obdeluje in ne prikazuje osebnih podatkov lastnikov
                 nepremičnin (ime, priimek, EMŠO).
               </p>
             </div>
@@ -422,7 +429,7 @@ export default async function PonudbaPoMeriPage({
                 key={item.step}
                 className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 shadow-sm"
               >
-                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--gp-surface-muted)] font-mono text-sm font-bold text-[var(--gp-accent)]">
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--gp-surface-muted)] font-mono text-sm font-bold text-[var(--gp-accent-strong)] dark:text-[var(--gp-accent)]">
                   {item.step}
                 </span>
                 <h3 className="mt-3 text-base font-bold text-[var(--gp-ink)]">
@@ -434,21 +441,6 @@ export default async function PonudbaPoMeriPage({
               </div>
             ))}
           </div>
-        </section>
-
-        {/* Intake Form */}
-        <section id="povprasevanje" className="scroll-mt-24 space-y-4">
-          <div className="space-y-1">
-            <h2 className="text-2xl font-bold tracking-tight text-[var(--gp-ink)]">
-              Oddajte povpraševanje za ponudbo po meri
-            </h2>
-            <p className="text-sm text-[var(--gp-ink-muted)]">
-              Vnesite osnovne podatke o vaši organizaciji. Podatki se obdelujejo
-              izključno za pripravo ponudbe (kategorija{" "}
-              <code className="font-mono text-xs">custom_offer</code>).
-            </p>
-          </div>
-          <CustomOfferFormClient />
         </section>
       </main>
 

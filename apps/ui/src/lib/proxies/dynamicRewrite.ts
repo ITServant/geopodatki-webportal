@@ -26,6 +26,7 @@ const ignoredPaths = [
   "/racun",
   "/narocilo",
   "/prijava",
+  "/odjava",
 ]
 
 /**

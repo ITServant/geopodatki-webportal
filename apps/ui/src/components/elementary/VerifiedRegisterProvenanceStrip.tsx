@@ -1,3 +1,5 @@
+import { Info } from "lucide-react"
+
 export const VERIFIED_REGISTER_PROVENANCE_COPY_SL =
   "Neposredno iz 8+ uradnih registrov (GURS — Splošni pogoji / ZMVN-1, MNVP, DRSV, GeoZS, eVRD, PISRS) — preverjeni citati in datumi stanja brez AI ugibanja. GURS ETN = dejanski potrjeni tržni posli (TRZNOST_POSLA = 1; novejši posli 'V preverjanju' = 5 so izločeni); GURS EV = modelna posplošena vrednost po ZMVN-1."
 
@@ -29,22 +31,27 @@ export function VerifiedRegisterProvenanceStrip({
       <div
         role="note"
         aria-label="Vir uradnih registrov"
-        className="pointer-events-none fixed right-3 bottom-3 left-3 z-10 flex justify-center md:right-auto md:bottom-4 md:left-4 md:justify-start"
+        className="pointer-events-none fixed right-3 bottom-3 z-20 flex justify-end md:right-4 md:bottom-4"
       >
-        <div className="pointer-events-auto inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)]/92 px-3.5 py-1.5 text-[11px] leading-snug text-[var(--gp-ink-muted)] shadow-sm backdrop-blur-md">
-          <span
-            aria-hidden="true"
-            className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--gp-accent)]"
-          />
-          <span className="font-medium text-[var(--gp-ink)]">
-            {VERIFIED_REGISTER_PROVENANCE_COPY_SL}
-          </span>
-          {metaLabel ? (
-            <span className="font-mono text-[10px] text-[var(--gp-ink-muted)]">
-              · {metaLabel}
-            </span>
-          ) : null}
-        </div>
+        <details className="group pointer-events-auto relative">
+          <summary
+            aria-label="Prikaži vire uradnih registrov"
+            className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-map-overlay-bg)] text-[var(--gp-ink)] shadow-sm backdrop-blur-md transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
+          >
+            <Info className="h-4 w-4" aria-hidden="true" />
+          </summary>
+          <div className="absolute right-0 bottom-10 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-3 text-xs leading-relaxed text-[var(--gp-ink-muted)] shadow-lg">
+            <p className="font-semibold text-[var(--gp-ink)]">
+              Vir uradnih registrov
+            </p>
+            <p className="mt-1">{VERIFIED_REGISTER_PROVENANCE_COPY_SL}</p>
+            {metaLabel ? (
+              <p className="mt-1.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                {metaLabel}
+              </p>
+            ) : null}
+          </div>
+        </details>
       </div>
     )
   }

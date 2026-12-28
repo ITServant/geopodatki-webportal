@@ -29,7 +29,17 @@ import {
 } from "@/lib/analiza-export-gate"
 import { getSessionSSR } from "@/lib/auth"
 import { findMunicipalityDecreeCanonical } from "@/lib/canonical-subject"
-import { formatAreaM2, formatDateSI, formatDecimalSI } from "@/lib/format-si"
+import {
+  formatAreaGroupedM2,
+  formatAreaM2,
+  formatDateSI,
+  formatDecimalGroupedSI,
+  formatDecimalSI,
+  formatEur,
+  formatEurInt,
+  formatEurRangeSI,
+  formatIntSI,
+} from "@/lib/format-si"
 import { getGeoPool } from "@/lib/geo-db"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import {
@@ -443,27 +453,60 @@ export default async function AnalizaPage({
       sku: "pdf_report",
       title: "Poročilo o nepremičnini",
       price: priceBySku.get("pdf_report") ?? 14.9,
-      desc: "Celotna analiza legalizacije (GZ-1 / GZ-1B / GZ-1C), 3 kompozitni indeksi (0–100), ETN ocena vrednosti, EV 361 / EMV 128 (zemljišče in stavbe ločeno), ZKGJI, ZCes-2, PVGIS, eVRD (ZVKDS) in zakonite predkupne pravice 212 občin.",
+      desc: "Celostna analiza parcele in stavb v preglednem PDF poročilu.",
+      highlights: [
+        "Presoja legalizacije (GZ-1 / GZ-1B / GZ-1C)",
+        "3 kompozitni indeksi (0–100) in tveganja",
+        "Trg ETN ter ločena EV 361 / EMV 128",
+        "Predkupne pravice in mnenjedajalci",
+      ],
+      technicalDetails:
+        "Vključuje dejanske vnose evidenc GURS KN 155/156/124, EV 361 / EMV 128 (zemljišče in stavbe ločeno, ZMVN-1, ref. 1. 1. 2025), ETN oceno vrednosti, ZKGJI, ZCes-2, PVGIS v5.3, eVRD (ZVKDS) in zakonite predkupne pravice 212 občin.",
     },
     {
       sku: "bundle_pdf_dxf",
       title: "Celoten paket (Poročilo, DXF in GPKG)",
       price: priceBySku.get("bundle_pdf_dxf") ?? 19.9,
-      desc: "PDF poročilo + AutoCAD DXF (CAD datoteka za projektanta ali geodeta) + GPKG s 100 m kontekstnim pasom.",
+      desc: "PDF poročilo in pripravljene CAD/GIS podloge za projektanta.",
+      highlights: [
+        "Vse iz paketa Poročilo o nepremičnini",
+        "AutoCAD R2018 DXF (EPSG:3794)",
+        "GeoPackage (.gpkg) s 100 m kontekstom",
+      ],
+      technicalDetails:
+        "PDF poročilo + vektorski izvoz AutoCAD R2018 DXF v D96/TM (EPSG:3794) + GeoPackage (.gpkg) s 100 m kontekstnim pasom okoli parcele.",
     },
     {
       sku: "dxf_only",
       title: "CAD paket (DXF in GPKG)",
       price: priceBySku.get("dxf_only") ?? 9.9,
-      desc: "AutoCAD R2018 DXF (CAD datoteka za projektanta ali geodeta) v EPSG:3794 (D96/TM) in GPKG s 100 m kontekstnim pasom.",
+      desc: "Samostojne CAD/GIS podloge za projektanta ali geodeta.",
+      highlights: [
+        "AutoCAD R2018 DXF (EPSG:3794)",
+        "GeoPackage (.gpkg) s 100 m kontekstom",
+      ],
+      technicalDetails:
+        "Izključno vektorska izvoza v uradnem koordinatnem sistemu D96/TM (EPSG:3794) brez PDF analize.",
     },
     {
       sku: "bundle_deep_opn",
       title: "Celoten paket z globinskim OPN",
       price: priceBySku.get("bundle_deep_opn") ?? 39.9,
       desc: hasDeepOpnCoverage
-        ? "Vključuje verificirana določila OPN (občinski prostorski načrt) in EUP, nevarnosti DRSV (Direkcija RS za vode) ter DXF (CAD datoteka za projektanta ali geodeta) in GPKG."
-        : "Razširjena analiza OPN (občinski prostorski načrt) in EUP za mestne občine, nevarnosti DRSV (Direkcija RS za vode) ter DXF (CAD datoteka za projektanta ali geodeta) in GPKG.",
+        ? "Celoten paket + verificirana določila odloka OPN in EUP."
+        : "Razširjena analiza OPN in EUP za pokrite mestne občine.",
+      highlights: hasDeepOpnCoverage
+        ? [
+            "Vse iz Celotnega paketa (PDF, DXF, GPKG)",
+            "Dobesedni členi odloka OPN in EUP",
+            "Prostorski parametri (FZ, FI, višina, odmiki)",
+          ]
+        : [
+            "Vse iz Celotnega paketa (PDF, DXF, GPKG)",
+            "Razširjena analiza OPN / EUP kjer je pokrito",
+          ],
+      technicalDetails:
+        "Vključuje verificirana določila OPN (občinski prostorski načrt) in enote urejanja prostora (EUP), nevarnosti DRSV (Direkcija RS za vode) ter izvoza DXF in GPKG (EPSG:3794).",
       disabled: !hasDeepOpnCoverage,
       unavailableReason: !hasDeepOpnCoverage
         ? deepOpnUnavailableReason
@@ -762,7 +805,7 @@ export default async function AnalizaPage({
                   </p>
                 </div>
               </div>
-              <ul className="space-y-1 text-xs text-[var(--gp-ink-muted)]">
+              <ul className="list-none space-y-1 text-xs text-[var(--gp-ink-muted)]">
                 {analysis.legalizationReadiness.evidence.map((ev) => (
                   <li key={ev.kind}>
                     <span className="font-semibold text-[var(--gp-ink)]">
@@ -897,15 +940,15 @@ export default async function AnalizaPage({
                   Višina / naklon:{" "}
                   <span className="gp-num font-semibold text-[var(--gp-ink)]">
                     {summary.elevM === null && summary.slopeDeg === null ? (
-                      "(podatek GURS DMR ni na voljo)"
+                      "Ni podatka (GURS DMR)"
                     ) : (
                       <>
                         {summary.elevM === null
-                          ? "ni podatka"
-                          : `${formatDecimalSI(summary.elevM, 0)} m`}{" "}
+                          ? "Ni podatka"
+                          : `${formatDecimalGroupedSI(summary.elevM, 0)} m`}{" "}
                         ·{" "}
                         {summary.slopeDeg === null
-                          ? "ni podatka"
+                          ? "Ni podatka"
                           : `${formatDecimalSI(summary.slopeDeg, 1)}°`}
                       </>
                     )}
@@ -925,7 +968,7 @@ export default async function AnalizaPage({
                       : "Podatek občinskega akta še ni digitaliziran"}
                   </span>
                 </p>
-                <ul className="space-y-1 text-xs text-[var(--gp-ink-muted)]">
+                <ul className="list-none space-y-1 text-xs text-[var(--gp-ink-muted)]">
                   {(
                     [
                       "water",
@@ -958,7 +1001,7 @@ export default async function AnalizaPage({
                         </span>{" "}
                         {match || canonicalMatch
                           ? distM !== null
-                            ? `${formatDecimalSI(distM, 1)} m${opLabel ? ` (${opLabel})` : ""}`
+                            ? `${formatDecimalGroupedSI(distM, 1)} m${opLabel ? ` (${opLabel})` : ""}`
                             : "zaznano v bližini"
                           : "ni zaznano v bližini"}
                       </li>
@@ -983,7 +1026,7 @@ export default async function AnalizaPage({
                 <h2 className="text-base font-bold">
                   Mnenjedajalci in varstveni režimi
                 </h2>
-                <ul className="space-y-2 text-xs">
+                <ul className="list-none space-y-2 text-xs">
                   {analysis.legalizationReadiness.mnenjedajalci.map((m) => (
                     <li
                       key={`${m.agency}-${m.basis}`}
@@ -1006,7 +1049,7 @@ export default async function AnalizaPage({
                 <h2 className="text-base font-bold">
                   Ovire in stroškovna opozorila
                 </h2>
-                <ul className="space-y-2 text-xs text-[var(--gp-ink-muted)]">
+                <ul className="list-none space-y-2 text-xs text-[var(--gp-ink-muted)]">
                   {analysis.legalizationReadiness.potentialBlockers.map(
                     (pb) => (
                       <li
@@ -1103,7 +1146,7 @@ export default async function AnalizaPage({
 
                   if (spatialExtras.drsvHazards.length > 0) {
                     return (
-                      <ul className="space-y-2 text-xs">
+                      <ul className="list-none space-y-2 text-xs">
                         {spatialExtras.seismicZone ? (
                           <li className="rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1154,7 +1197,7 @@ export default async function AnalizaPage({
 
                   if (regimeFallbacks.length > 0) {
                     return (
-                      <ul className="space-y-2 text-xs">
+                      <ul className="list-none space-y-2 text-xs">
                         {regimeFallbacks.map((fb) => (
                           <li
                             key={fb.key}
@@ -1204,20 +1247,15 @@ export default async function AnalizaPage({
                       </p>
                       <p className="mt-1 text-[var(--gp-ink-muted)]">
                         Nadgradite paket na Celoten paket z globinskim OPN (
-                        {(priceBySku.get("bundle_deep_opn") ?? 39.9)
-                          .toFixed(2)
-                          .replace(".", ",")}{" "}
-                        €) za celotno besedilo členov odloka.
+                        {formatEur(priceBySku.get("bundle_deep_opn") ?? 39.9)})
+                        za celotno besedilo členov odloka.
                       </p>
                       <Link
                         href={`/cenik/zasebniki?sku=bundle_deep_opn&ko=${String(summary.koId)}&st=${primarySlug}`}
-                        className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[var(--gp-accent)] px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                        className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[var(--gp-accent-strong)] px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
                       >
                         Odkleni globinski OPN (
-                        {(priceBySku.get("bundle_deep_opn") ?? 39.9)
-                          .toFixed(2)
-                          .replace(".", ",")}{" "}
-                        €)
+                        {formatEur(priceBySku.get("bundle_deep_opn") ?? 39.9)})
                       </Link>
                     </div>
                   ) : (
@@ -1232,19 +1270,20 @@ export default async function AnalizaPage({
                         <span>
                           FZ maks.:{" "}
                           <strong>
-                            {spatialExtras.opnParameters.fzMax ?? "—"}
+                            {spatialExtras.opnParameters.fzMax ?? "Ni podatka"}
                           </strong>
                         </span>
                         <span>
                           FI maks.:{" "}
                           <strong>
-                            {spatialExtras.opnParameters.fiMax ?? "—"}
+                            {spatialExtras.opnParameters.fiMax ?? "Ni podatka"}
                           </strong>
                         </span>
                         <span>
                           Višina/etažnost:{" "}
                           <strong>
-                            {spatialExtras.opnParameters.heightMax ?? "—"}
+                            {spatialExtras.opnParameters.heightMax ??
+                              "Ni podatka"}
                           </strong>
                         </span>
                         <span>
@@ -1253,8 +1292,14 @@ export default async function AnalizaPage({
                             {spatialExtras.opnParameters.setbackMinM !== null &&
                             spatialExtras.opnParameters.setbackMinM !==
                               undefined
-                              ? `${String(spatialExtras.opnParameters.setbackMinM)} m`
-                              : "—"}
+                              ? typeof spatialExtras.opnParameters
+                                  .setbackMinM === "number" &&
+                                Number.isFinite(
+                                  spatialExtras.opnParameters.setbackMinM
+                                )
+                                ? `${formatDecimalSI(spatialExtras.opnParameters.setbackMinM, 1)} m`
+                                : `${String(spatialExtras.opnParameters.setbackMinM)} m`
+                              : "Ni podatka"}
                           </strong>
                         </span>
                       </div>
@@ -1265,12 +1310,12 @@ export default async function AnalizaPage({
                         niso vnesena v digitalni register.
                       </p>
                     ) : (
-                      <ul className="space-y-2 text-xs">
+                      <ul className="list-none space-y-2 text-xs">
                         {isPartialDeepOpn && partialDisclosureText ? (
-                          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-900 dark:text-amber-200">
+                          <li className="rounded-lg border border-[var(--gp-status-warn)]/40 bg-[var(--gp-surface-muted)] p-2.5 text-[11px] text-[var(--gp-ink)]">
                             {partialDisclosureText}
                             {lowCoverageNudgeText}
-                          </div>
+                          </li>
                         ) : null}
                         {spatialExtras.opnArticles.slice(0, 6).map((art) => (
                           <li
@@ -1366,7 +1411,7 @@ export default async function AnalizaPage({
                           {idx.formulaSl}
                         </p>
                       </div>
-                      <ul className="space-y-1.5 text-xs">
+                      <ul className="list-none space-y-1.5 text-xs">
                         {idx.inputs.map((inp) => (
                           <li
                             key={inp.key}
@@ -1406,31 +1451,31 @@ export default async function AnalizaPage({
                           <strong>
                             {parcelReport.waveB.buildableHeadroom
                               .remainingFootprintM2 !== null
-                              ? formatAreaM2(
+                              ? formatAreaGroupedM2(
                                   parcelReport.waveB.buildableHeadroom
                                     .remainingFootprintM2
                                 )
-                              : "—"}
+                              : "Ni podatka"}
                           </strong>{" "}
                           · Preostali BTP:{" "}
                           <strong>
                             {parcelReport.waveB.buildableHeadroom
                               .remainingGfaM2 !== null
-                              ? formatAreaM2(
+                              ? formatAreaGroupedM2(
                                   parcelReport.waveB.buildableHeadroom
                                     .remainingGfaM2
                                 )
-                              : "—"}
+                              : "Ni podatka"}
                           </strong>
                         </p>
                         <p className="text-[11px] text-[var(--gp-ink-muted)]">
                           Obstoječi tloris:{" "}
-                          {formatAreaM2(
+                          {formatAreaGroupedM2(
                             parcelReport.waveB.buildableHeadroom
                               .existingFootprintM2
                           )}{" "}
                           · Obstoječi BTP:{" "}
-                          {formatAreaM2(
+                          {formatAreaGroupedM2(
                             parcelReport.waveB.buildableHeadroom.existingGfaM2
                           )}
                         </p>
@@ -1444,23 +1489,16 @@ export default async function AnalizaPage({
                         </p>
                         <p className="gp-num font-mono text-[var(--gp-ink)]">
                           <strong>
-                            {formatDecimalSI(
+                            {formatEurRangeSI(
                               parcelReport.waveB.landValueBand.p25Eur,
-                              0
-                            )}{" "}
-                            € –{" "}
-                            {formatDecimalSI(
-                              parcelReport.waveB.landValueBand.p75Eur,
-                              0
-                            )}{" "}
-                            €
+                              parcelReport.waveB.landValueBand.p75Eur
+                            )}
                           </strong>{" "}
                           (mediana{" "}
-                          {formatDecimalSI(
-                            parcelReport.waveB.landValueBand.medianEur,
-                            0
-                          )}{" "}
-                          €)
+                          {formatEurInt(
+                            parcelReport.waveB.landValueBand.medianEur
+                          )}
+                          )
                         </p>
                         <p className="text-[11px] text-[var(--gp-ink-muted)]">
                           Faktor:{" "}
@@ -1498,18 +1536,12 @@ export default async function AnalizaPage({
                             </span>
                           ) : (
                             <strong>
-                              {formatDecimalSI(
+                              {formatEurRangeSI(
                                 parcelReport.waveB.utilityConnectionBand
                                   .totalMinEur,
-                                0
-                              )}{" "}
-                              € –{" "}
-                              {formatDecimalSI(
                                 parcelReport.waveB.utilityConnectionBand
-                                  .totalMaxEur,
-                                0
-                              )}{" "}
-                              €
+                                  .totalMaxEur
+                              )}
                             </strong>
                           )}
                         </p>
@@ -1530,7 +1562,7 @@ export default async function AnalizaPage({
                     <p className="font-semibold text-[var(--gp-ink)]">
                       Veljavni prostorski akti (OPPN / DPN)
                     </p>
-                    <ul className="space-y-1.5 text-[var(--gp-ink-muted)]">
+                    <ul className="list-none space-y-1.5 text-[var(--gp-ink-muted)]">
                       {parcelReport.waveB.spatialActs.map((act) => (
                         <li
                           key={`${act.actType}-${act.actCode}`}
@@ -1562,7 +1594,7 @@ export default async function AnalizaPage({
                       Navzkrižno preverjanje tlorisov stavb (STAVBE × DRSV /
                       eVRD)
                     </p>
-                    <ul className="space-y-1 text-[var(--gp-ink-muted)]">
+                    <ul className="list-none space-y-1 text-[var(--gp-ink-muted)]">
                       {parcelReport.buildingMatrix.map((bm) => (
                         <li key={bm.stavbaEid}>
                           <strong className="text-[var(--gp-ink)]">
@@ -1604,12 +1636,15 @@ export default async function AnalizaPage({
                                   .generalizedValueEur !== null &&
                                 parcelReport.waveB.valuationRen
                                   .generalizedValueEur > 0
-                                  ? `${formatDecimalSI(parcelReport.waveB.valuationRen.generalizedValueEur, 0)} €`
+                                  ? formatEurInt(
+                                      parcelReport.waveB.valuationRen
+                                        .generalizedValueEur
+                                    )
                                   : "Ni zabeleženih primerljivih poslov v zadnjih 2 letih"}
                                 {parcelReport.waveB.valuationRen.valueEurM2 !==
                                   null &&
                                 parcelReport.waveB.valuationRen.valueEurM2 > 0
-                                  ? ` (${formatDecimalSI(parcelReport.waveB.valuationRen.valueEurM2, 0)} €/m²)`
+                                  ? ` (${formatIntSI(parcelReport.waveB.valuationRen.valueEurM2)} €/m²)`
                                   : ""}{" "}
                                 ·{" "}
                                 {
@@ -1624,10 +1659,13 @@ export default async function AnalizaPage({
                             {parcelReport.waveB.etnMarketMedian.medianEurM2 !==
                               null &&
                             parcelReport.waveB.etnMarketMedian.medianEurM2 > 0
-                              ? `${formatDecimalSI(parcelReport.waveB.etnMarketMedian.medianEurM2, 0)} €/m²`
+                              ? `${formatIntSI(parcelReport.waveB.etnMarketMedian.medianEurM2)} €/m²`
                               : "Ni zabeleženih primerljivih poslov v zadnjih 2 letih"}{" "}
                             (n ={" "}
-                            {parcelReport.waveB.etnMarketMedian.sampleCount}) ·{" "}
+                            {formatIntSI(
+                              parcelReport.waveB.etnMarketMedian.sampleCount
+                            )}
+                            ) ·{" "}
                             {parcelReport.waveB.etnMarketMedian.sourceLicense}
                           </p>
                         )
@@ -1718,15 +1756,24 @@ export default async function AnalizaPage({
                       </p>
                       <p className="gp-num mt-1 text-[var(--gp-ink-muted)]">
                         &gt;15 %:{" "}
-                        {parcelReport.waveB.lidarSolar.slopeGt15Pct ?? "—"} % ·
-                        &gt;25 %:{" "}
-                        {parcelReport.waveB.lidarSolar.slopeGt25Pct ?? "—"} % ·
-                        PV:{" "}
-                        {parcelReport.waveB.lidarSolar.estimatedRoofPvKwp ??
-                          "—"}{" "}
-                        kWp
+                        {parcelReport.waveB.lidarSolar.slopeGt15Pct !== null &&
+                        parcelReport.waveB.lidarSolar.slopeGt15Pct !== undefined
+                          ? `${formatDecimalSI(parcelReport.waveB.lidarSolar.slopeGt15Pct, 1)} %`
+                          : "Ni podatka"}{" "}
+                        · &gt;25 %:{" "}
+                        {parcelReport.waveB.lidarSolar.slopeGt25Pct !== null &&
+                        parcelReport.waveB.lidarSolar.slopeGt25Pct !== undefined
+                          ? `${formatDecimalSI(parcelReport.waveB.lidarSolar.slopeGt25Pct, 1)} %`
+                          : "Ni podatka"}{" "}
+                        · PV:{" "}
+                        {parcelReport.waveB.lidarSolar.estimatedRoofPvKwp !==
+                          null &&
+                        parcelReport.waveB.lidarSolar.estimatedRoofPvKwp !==
+                          undefined
+                          ? `${formatDecimalSI(parcelReport.waveB.lidarSolar.estimatedRoofPvKwp, 1)} kWp`
+                          : "Ni podatka"}
                         {parcelReport.waveB.lidarSolar.estimatedAnnualYieldKwh
-                          ? ` (${formatDecimalSI(parcelReport.waveB.lidarSolar.estimatedAnnualYieldKwh, 0)} kWh/leto)`
+                          ? ` (${formatIntSI(parcelReport.waveB.lidarSolar.estimatedAnnualYieldKwh)} kWh/leto)`
                           : ""}
                       </p>
                     </div>
@@ -1770,11 +1817,11 @@ export default async function AnalizaPage({
                           : ""}
                         {parcelReport.waveB.roadAccess
                           .directPublicRoadFrontageM !== null
-                          ? ` · Dolžina stika: ${formatDecimalSI(parcelReport.waveB.roadAccess.directPublicRoadFrontageM, 1)} m`
+                          ? ` · Dolžina stika: ${formatDecimalGroupedSI(parcelReport.waveB.roadAccess.directPublicRoadFrontageM, 1)} m`
                           : ""}
                         {parcelReport.waveB.roadAccess.nearestPublicRoadM !==
                         null
-                          ? ` · Najbližja javna cesta: ${formatDecimalSI(parcelReport.waveB.roadAccess.nearestPublicRoadM, 1)} m`
+                          ? ` · Najbližja javna cesta: ${formatDecimalGroupedSI(parcelReport.waveB.roadAccess.nearestPublicRoadM, 1)} m`
                           : ""}
                       </p>
                     </div>
@@ -1806,7 +1853,7 @@ export default async function AnalizaPage({
                   <p className="text-xs font-semibold text-[var(--gp-ink)]">
                     Odprta vprašanja za preveritev
                   </p>
-                  <ul className="mt-1 space-y-1 text-xs text-[var(--gp-ink-muted)]">
+                  <ul className="mt-1 list-none space-y-1 text-xs text-[var(--gp-ink-muted)]">
                     {analysis.openQuestions.map((oq) => (
                       <li key={oq.question}>
                         {oq.question} — {oq.whatWouldResolveIt}

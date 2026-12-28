@@ -247,6 +247,8 @@ export async function GET(
       reference,
       iban,
       bic,
+      paymentMethod: order.payment_method,
+      isPaid: true,
       items: [
         {
           labelSl: `${skuLabel} (${orderShortId})`,

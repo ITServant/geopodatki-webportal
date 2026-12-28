@@ -2655,6 +2655,87 @@ export function MapPortalClient({
           address: init.initialQuery || undefined,
           preserveLabel: init.initialQuery || undefined,
         })
+      } else if (init.initialQuery && !init.initialSample) {
+        const queryText = init.initialQuery.trim()
+        if (queryText.length >= 2) {
+          void (async () => {
+            try {
+              const res = await fetch(
+                `/api/search/suggest?q=${encodeURIComponent(queryText)}&limit=5`
+              )
+              if (!res.ok) return
+              const data = (await res.json()) as {
+                suggestions?: OmniboxSuggestion[]
+              }
+              const list = data.suggestions ?? []
+              const best =
+                list.find(
+                  (s) =>
+                    (s.kind === "house" || Boolean(s.housenumber)) && s.centroid
+                ) ??
+                list.find(
+                  (s) =>
+                    s.kind === "parcel" &&
+                    s.koId !== null &&
+                    Boolean(s.parcelNumber)
+                ) ??
+                list.find((s) => s.centroid)
+              if (!best) return
+
+              if (
+                best.kind === "parcel" &&
+                best.koId !== null &&
+                best.parcelNumber
+              ) {
+                void lookupAndHighlightParcel({
+                  ko: best.koId,
+                  st: best.parcelNumber,
+                  preserveLabel: best.addressLabel || queryText,
+                })
+
+                return
+              }
+
+              if (best.centroid) {
+                const [wgsLon, wgsLat] = toWgs84(best.centroid)
+                setPendingLocation({
+                  label: best.addressLabel || queryText,
+                  coords: [wgsLon, wgsLat],
+                  isStreetOnly: best.kind === "street" && !best.housenumber,
+                  streetBase:
+                    best.street ||
+                    best.addressLabel.split(",", 1)[0]?.trim() ||
+                    "",
+                  street: best.street ?? null,
+                  settlement: best.settlement ?? null,
+                  postalCode: best.postalCode ?? null,
+                })
+                flyToCoordinates([wgsLon, wgsLat], 17.2)
+                if (best.stavbaEid || (best.koId !== null && best.stStavbe)) {
+                  const hit = await lookupAndHighlightParcel({
+                    stavbaEid: best.stavbaEid ?? undefined,
+                    ko: best.koId ?? undefined,
+                    stStavbe: best.stStavbe ?? undefined,
+                    preserveLabel: best.addressLabel || queryText,
+                    suppressNotFoundError: true,
+                  })
+                  if (hit) return
+                }
+                void lookupAndHighlightParcel({
+                  lon: wgsLon,
+                  lat: wgsLat,
+                  address: best.addressLabel || queryText,
+                  street: best.street ?? undefined,
+                  housenumber: best.housenumber ?? undefined,
+                  isHouse: best.kind === "house" || Boolean(best.housenumber),
+                  preserveLabel: best.addressLabel || queryText,
+                })
+              }
+            } catch {
+              // Non-fatal: keep pendingLocation card visible
+            }
+          })()
+        }
       }
     }, 0)
 
@@ -3784,35 +3865,39 @@ export function MapPortalClient({
           ) : null}
 
           <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5 text-sm text-[var(--gp-ink-muted)]">
-            {pendingLocation.isStreetOnly
-              ? "Dodajte hišno številko v zgornjem polju pod iskalnikom ali kliknite neposredno na parcelo na zemljevidu."
-              : "Kliknite na katero koli parcelo na zemljevidu za ogled katastrskih podatkov."}
+            {isResolvingParcel
+              ? "Iščemo ustrezno parcelo za izbrano lokacijo…"
+              : pendingLocation.isStreetOnly
+                ? "Dodajte hišno številko v zgornjem polju pod iskalnikom ali kliknite neposredno na parcelo na zemljevidu."
+                : "Kliknite na katero koli parcelo na zemljevidu za ogled katastrskih podatkov."}
           </div>
 
-          <div className="flex flex-col gap-2">
-            {PILOT_EXAMPLES.slice(0, 2).map((ex) => (
-              <button
-                key={ex.parcel.eid}
-                type="button"
-                onClick={() => {
-                  void handleSelectPilotExample(ex)
-                }}
-                className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3.5 py-2.5 text-left transition hover:border-[var(--gp-accent)]"
-              >
-                <div>
-                  <p className="text-sm font-semibold text-[var(--gp-ink)]">
-                    {ex.title}
-                  </p>
-                  <p className="text-xs text-[var(--gp-ink-muted)]">
-                    {ex.subtitle}
-                  </p>
-                </div>
-                <span className="text-xs font-semibold text-[var(--gp-accent)]">
-                  Odpri
-                </span>
-              </button>
-            ))}
-          </div>
+          {!isResolvingParcel && !pendingLocation.coords ? (
+            <div className="flex flex-col gap-2">
+              {PILOT_EXAMPLES.slice(0, 2).map((ex) => (
+                <button
+                  key={ex.parcel.eid}
+                  type="button"
+                  onClick={() => {
+                    void handleSelectPilotExample(ex)
+                  }}
+                  className="flex items-center justify-between rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3.5 py-2.5 text-left transition hover:border-[var(--gp-accent)]"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--gp-ink)]">
+                      {ex.title}
+                    </p>
+                    <p className="text-xs text-[var(--gp-ink-muted)]">
+                      {ex.subtitle}
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-[var(--gp-accent)]">
+                    Odpri
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
       )
     }

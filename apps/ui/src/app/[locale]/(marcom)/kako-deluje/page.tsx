@@ -3,6 +3,10 @@ import type { Metadata } from "next"
 import type { Locale } from "next-intl"
 import { setRequestLocale } from "next-intl/server"
 
+import {
+  StatusBadge,
+  TierPill,
+} from "@/components/elementary/GeoSpecPrimitives"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { Link } from "@/lib/navigation"
@@ -222,25 +226,55 @@ export default async function KakoDelujePage({
                   <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
                     GURS KN (parcele, meje, stavbe, KN 155/156/124)
                   </td>
-                  <td className="py-2.5 pr-4">Aktivno · mesečno (30 dni)</td>
-                  <td className="py-2.5">Osnova 0 € · podrobnosti 14,90 €+</td>
+                  <td className="py-2.5 pr-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge variant="active">Aktivno</StatusBadge>
+                      <span>mesečno (30 dni)</span>
+                    </div>
+                  </td>
+                  <td className="py-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>Osnova</span>
+                      <TierPill>0 €</TierPill>
+                      <span>· podrobnosti</span>
+                      <TierPill>14,90 €</TierPill>
+                    </div>
+                  </td>
                 </tr>
                 <tr>
                   <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
                     GURS EV 361 in EMV 128 (zemljišče in stavbe ločeno)
                   </td>
                   <td className="py-2.5 pr-4">
-                    Aktivno · ref. datum 1. 1. 2025
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge variant="active">Aktivno</StatusBadge>
+                      <span>ref. datum 1. 1. 2025</span>
+                    </div>
                   </td>
-                  <td className="py-2.5">Poročilo 14,90 €+</td>
+                  <td className="py-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>Poročilo</span>
+                      <TierPill>14,90 €</TierPill>
+                    </div>
+                  </td>
                 </tr>
                 <tr>
                   <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
                     GURS ETN (realizirani prodajni in najemni posli)
                   </td>
-                  <td className="py-2.5 pr-4">Aktivno · četrtletno (90 dni)</td>
+                  <td className="py-2.5 pr-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge variant="active">Aktivno</StatusBadge>
+                      <span>četrtletno (90 dni)</span>
+                    </div>
+                  </td>
                   <td className="py-2.5">
-                    Poročilo 14,90 € · najemni donos 19,90 € (STANOVANJE)
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>Poročilo</span>
+                      <TierPill>14,90 €</TierPill>
+                      <span>· najemni donos</span>
+                      <TierPill>19,90 €</TierPill>
+                    </div>
                   </td>
                 </tr>
                 <tr>
@@ -248,42 +282,89 @@ export default async function KakoDelujePage({
                     DRSV, GeoZS, ARSO narava/potresi, ZVKDS eVRD
                   </td>
                   <td className="py-2.5 pr-4">
-                    Aktivno · mesečno do četrtletno
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge variant="active">Aktivno</StatusBadge>
+                      <span>mesečno do četrtletno</span>
+                    </div>
                   </td>
-                  <td className="py-2.5">Povzetek 0 € · analiza 14,90 €+</td>
+                  <td className="py-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>Povzetek</span>
+                      <TierPill>0 €</TierPill>
+                      <span>· analiza</span>
+                      <TierPill>14,90 €</TierPill>
+                    </div>
+                  </td>
                 </tr>
                 <tr>
                   <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
                     ZKGJI, ZCes-2, PVGIS v5.3, predkupne pravice (212 občin)
                   </td>
-                  <td className="py-2.5 pr-4">Aktivno · mesečno (30 dni)</td>
-                  <td className="py-2.5">Poročilo 14,90 €+</td>
+                  <td className="py-2.5 pr-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge variant="active">Aktivno</StatusBadge>
+                      <span>mesečno (30 dni)</span>
+                    </div>
+                  </td>
+                  <td className="py-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>Poročilo</span>
+                      <TierPill>14,90 €</TierPill>
+                    </div>
+                  </td>
                 </tr>
                 <tr>
                   <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
                     MOPE EIz (energetske izkaznice)
                   </td>
                   <td className="py-2.5 pr-4">
-                    Prikazano, kadar je vnos v zbirki
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge variant="active">Aktivno</StatusBadge>
+                      <span>kadar je vnos v zbirki</span>
+                    </div>
                   </td>
-                  <td className="py-2.5">Poročilo 14,90 €+</td>
+                  <td className="py-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>Poročilo</span>
+                      <TierPill>14,90 €</TierPill>
+                    </div>
+                  </td>
                 </tr>
                 <tr>
                   <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
                     CAD izvozi (AutoCAD R2018 DXF + GPKG, 100 m kontekst)
                   </td>
-                  <td className="py-2.5 pr-4">Na zahtevo · EPSG:3794</td>
+                  <td className="py-2.5 pr-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge variant="on-demand">Na zahtevo</StatusBadge>
+                      <span>EPSG:3794</span>
+                    </div>
+                  </td>
                   <td className="py-2.5">
-                    CAD 9,90 € · Celoten paket 19,90 €+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>CAD</span>
+                      <TierPill>9,90 €</TierPill>
+                      <span>· Celoten paket</span>
+                      <TierPill>19,90 €</TierPill>
+                    </div>
                   </td>
                 </tr>
                 <tr>
                   <td className="py-2.5 pr-4 font-medium text-[var(--gp-ink)]">
                     Globinski OPN (EUP in dobesedni členi, 12 mestnih občin)
                   </td>
-                  <td className="py-2.5 pr-4">Aktivno · četrtletno (90 dni)</td>
+                  <td className="py-2.5 pr-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge variant="active">Aktivno</StatusBadge>
+                      <span>četrtletno (90 dni)</span>
+                    </div>
+                  </td>
                   <td className="py-2.5">
-                    Globinski OPN 39,90 € · Pro+ / Studio
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>Globinski OPN</span>
+                      <TierPill>39,90 €</TierPill>
+                      <span>· Pro+ / Studio</span>
+                    </div>
                   </td>
                 </tr>
               </tbody>

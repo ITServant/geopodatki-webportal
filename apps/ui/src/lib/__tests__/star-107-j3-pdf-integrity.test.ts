@@ -128,7 +128,7 @@ describe("STAR-107 J3 data & PDF integrity", () => {
     expect(sanitizePdfV4Text("Brok 31. 12. 2030")).toBe(
       "Razred B — rok 31. 12. 2030"
     )
-    expect(REPORT_V4_RENDERER_VERSION).toBe("pdf-v4-3pass-2.8.2")
+    expect(REPORT_V4_RENDERER_VERSION).toBe("pdf-v4-3pass-2.8.3")
 
     const { sections } = buildReportV4Sections(
       makeMinimalInput({

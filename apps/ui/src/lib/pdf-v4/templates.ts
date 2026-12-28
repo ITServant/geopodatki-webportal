@@ -122,7 +122,7 @@ const DATASET_LABEL_SL: Record<string, string> = {
   GURS_DMR: "GURS Digitalni model reliefa (DMR)",
   GURS_ETN_SALES: "GURS Evidenca trga nepremičnin — prodaje",
   GURS_ETN_RENTALS: "GURS Evidenca trga nepremičnin — najemi",
-  GURS_REN: "GURS Register nepremičnin (REN)",
+  GURS_REN: "GURS Evidenca vrednotenja / cone (EV 361 / EMV 128)",
   GURS_EI: "MOPE Register energetskih izkaznic (EIz)",
   ZCES2_ROAD_CORRIDORS: "DRSI / ZCes-2 — cestni koridorji",
 }
@@ -809,6 +809,7 @@ export function buildReportV4Sections(
       ],
     })
   } else {
+    const seenInlineRegimeKeys = new Set<string>()
     for (const r of inlineRegimes) {
       const esdPart = r.esdId ? ` (EŠD ${r.esdId})` : ""
       const tierLabel = r.tier
@@ -816,6 +817,9 @@ export function buildReportV4Sections(
         : null
       const tierPart = tierLabel ? ` · ${tierLabel}` : ""
       const sevLabel = SEVERITY_LABEL_SL[r.severity] ?? r.severity
+      const dedupeKey = `${r.source}|${r.tier ?? ""}|${safeStr(r.nameSl).toLowerCase().trim()}|${r.esdId ?? ""}`
+      if (seenInlineRegimeKeys.has(dedupeKey)) continue
+      seenInlineRegimeKeys.add(dedupeKey)
       regimeBlocks.push({
         id: `regime-inline-${r.id}`,
         kind: "table_row",
@@ -868,11 +872,19 @@ export function buildReportV4Sections(
         .join(" · ")
       const normLabel = safeStr(hz.labelSl).toLowerCase().trim()
       const normDetail = detail.toLowerCase().trim()
-      const dedupeKey = `${normLabel}|${normDetail}`
-      if (seenHazardKeys.has(dedupeKey)) {
+      const isVvoOrQ500 =
+        /\bvvo\b/i.test(normLabel) ||
+        /\bq500\b/i.test(normLabel) ||
+        /\bredke poplave\b/i.test(normLabel)
+      const drsvSemanticKey = isVvoOrQ500
+        ? /\bvvo\b/i.test(normLabel)
+          ? `drsv:vvo:${normDetail.slice(0, 40)}`
+          : `drsv:q500`
+        : `${normLabel}|${normDetail}`
+      if (seenHazardKeys.has(drsvSemanticKey)) {
         continue
       }
-      seenHazardKeys.add(dedupeKey)
+      seenHazardKeys.add(drsvSemanticKey)
       const sevLabel =
         hz.severityRank >= 3
           ? "Visoka"
@@ -1395,10 +1407,19 @@ export function buildReportV4Sections(
           `${String(Math.round(idx.score))} / 100 (pokritost ${String(Math.round(idx.coveragePct))} %)`,
         ],
       })
-      for (const [j, inp] of idx.inputs.filter((i) => i.available).entries()) {
-        const rawFormatted = safeStr(translateRadonSl(inp.rawValue))
+      for (const [j, inp] of idx.inputs
+        .filter(
+          (i) =>
+            i.available ||
+            i.labelSl.toLowerCase().includes("dostopnost javnih storitev")
+        )
+        .entries()) {
+        const rawFormatted = inp.available
+          ? safeStr(translateRadonSl(inp.rawValue))
+          : "ni podatka"
         const labelLower = inp.labelSl.toLowerCase()
         const isUtilityDist =
+          inp.available &&
           (labelLower.includes("vodovod") ||
             labelLower.includes("kanalizacij") ||
             labelLower.includes("elektrik") ||
@@ -1410,12 +1431,13 @@ export function buildReportV4Sections(
         const rawWithContext = isUtilityDist
           ? `${rawFormatted} od meje parcele (ZKGJI)`
           : rawFormatted
+        const cleanLabel = inp.labelSl.replace(/^[•·\s]+/, "").trim()
         idxBlocks.push({
           id: `idx-${idx.key}-inp-${String(j)}`,
           kind: "table_row",
           datasetKey: "GURS_KN_PARCELE",
           tableCells: [
-            `  · ${inp.labelSl}`,
+            cleanLabel,
             `${rawWithContext} (${fmtDecimal(inp.earnedPts, 1)}/${String(inp.weightPts)})`,
           ],
         })
@@ -1592,11 +1614,15 @@ export function buildReportV4Sections(
       typeof ext.datum_stanja === "string" && ext.datum_stanja.trim().length > 0
         ? ext.datum_stanja
         : entry.as_of
-    const sourceReg =
+    const rawSourceReg =
       typeof ext.source_register === "string" &&
       ext.source_register.trim().length > 0
         ? ext.source_register
         : entry.source
+    const sourceReg =
+      rawSourceReg.trim().toUpperCase() === "GURS REN"
+        ? "EV 361 / EMV 128"
+        : rawSourceReg
     const runId =
       typeof ext.pipeline_run_id === "string" &&
       ext.pipeline_run_id.trim().length > 0

@@ -1,7 +1,10 @@
 import type { Municipality212Record } from "@itservant/mod-cadastre"
 
+import { formatIntSI } from "@/lib/format-si"
 import type { GeoQueryClient } from "@/lib/geo-db"
 import { GZ1C_LEGISLATIVE_STATUS_NOTICE_SL } from "@/lib/gz1c-notice"
+
+export { formatIntSI }
 
 export const ETN_MIN_SAMPLE_COUNT = 5
 export const ETN_MIN_NATIONAL_ROWS = 500
@@ -213,15 +216,6 @@ export function buildMunicipalityMatchKeys(obcinaName: string): string[] {
   const lower = obcinaName.trim().toLowerCase()
 
   return [lower, `občina ${lower}`, `mestna občina ${lower}`]
-}
-
-const SL_INT_FORMATTER = new Intl.NumberFormat("sl-SI", {
-  maximumFractionDigits: 0,
-  useGrouping: "always",
-} as unknown as Intl.NumberFormatOptions)
-
-export function formatIntSI(value: number): string {
-  return SL_INT_FORMATTER.format(value)
 }
 
 export function formatEtnDisplay(stats: {

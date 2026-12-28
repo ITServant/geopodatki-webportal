@@ -269,21 +269,44 @@ export function buildAnalizaDxf(
   }
 
   // Title block on NASLOVNI_BLOK
+  const linkedParcelList = (summary.linkedParcels ?? []).filter(
+    (lp) =>
+      typeof lp.parcelNumber === "string" && lp.parcelNumber.trim().length > 0
+  )
+  const allParcelNumbers = Array.from(
+    new Set([
+      elaborate.parcel.parcelNumber,
+      ...linkedParcelList.map((lp) => lp.parcelNumber.trim()),
+    ])
+  )
+  const isMergedParcelSet = allParcelNumbers.length > 1
+  const combinedAreaM2 = isMergedParcelSet
+    ? Math.max(
+        elaborate.parcel.areaOfficialM2,
+        linkedParcelList.reduce(
+          (sum, lp) =>
+            sum +
+            (typeof lp.areaOfficialM2 === "number" &&
+            Number.isFinite(lp.areaOfficialM2)
+              ? lp.areaOfficialM2
+              : 0),
+          0
+        )
+      )
+    : elaborate.parcel.areaOfficialM2
+  const parcelLabelDxf = isMergedParcelSet
+    ? `Parcele ${allParcelNumbers.join(", ")}`
+    : `Parcela ${elaborate.parcel.parcelNumber}`
+  const areaFooterText = `${isMergedParcelSet ? "Skupna povrsina" : "Povrsina"}: ${String(Math.round(combinedAreaM2))} m2 | Obcina: ${elaborate.parcel.municipality} | Pas: ${String(bufferM)} m`
   entities.push(
     dxfText(
       "NASLOVNI_BLOK",
       bounds.minX,
       bounds.minY - 8,
       2.2,
-      `geopodatki.si | EPSG:3794 | k.o. ${elaborate.parcel.koName} (${String(elaborate.parcel.koId)}) | Parcela ${elaborate.parcel.parcelNumber}`
+      `geopodatki.si | EPSG:3794 | k.o. ${elaborate.parcel.koName} (${String(elaborate.parcel.koId)}) | ${parcelLabelDxf}`
     ),
-    dxfText(
-      "NASLOVNI_BLOK",
-      bounds.minX,
-      bounds.minY - 12,
-      1.6,
-      `Povrsina: ${String(elaborate.parcel.areaOfficialM2)} m2 | Obcina: ${elaborate.parcel.municipality} | Pas: ${String(bufferM)} m`
-    )
+    dxfText("NASLOVNI_BLOK", bounds.minX, bounds.minY - 12, 1.6, areaFooterText)
   )
 
   const header = [
