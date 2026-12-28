@@ -1263,6 +1263,8 @@ export interface ParcelV4RenderExtras {
   knockoutFlags?: ReportV4Input["knockoutFlags"]
   utilityConnectionBand?: ReportV4Input["utilityConnectionBand"]
   compositeIndices?: ReportV4Input["compositeIndices"]
+  j3a?: ReportV4Input["j3a"]
+  j2?: ReportV4Input["j2"]
 }
 
 export function resolveArchetypeLabelOverrideSl(
@@ -1716,6 +1718,8 @@ export function buildReportV4InputFromParcelSummary(
     s55Perks: extras?.s55Perks ?? null,
     branding: extras?.branding ?? null,
     deepOpn: extras?.deepOpn ?? null,
+    j3a: extras?.j3a ?? null,
+    j2: extras?.j2 ?? null,
   }
 }
 

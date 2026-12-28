@@ -107,6 +107,11 @@ const DATASET_LABEL_SL: Record<string, string> = {
   GURS_KN_STAVBE: "GURS Kataster nepremičnin — stavbe",
   GURS_KN_DELI_STAVB: "GURS Kataster nepremičnin — deli stavb",
   GURS_KN_PROSTORI: "GURS Kataster nepremičnin — prostori",
+  GURS_KN_155: "GURS Kataster nepremičnin — omejitve/soglasja (KN 155)",
+  GURS_KN_156: "GURS Kataster nepremičnin — posebni režimi (KN 156)",
+  GURS_KN_124: "GURS Kataster nepremičnin — bonitete zemljišč (KN 124)",
+  GURS_EV_361: "GURS Evidenca vrednotenja (EV 361)",
+  GURS_EMV_128: "GURS Vrednostne cone množičnega vrednotenja (EMV 128)",
   MNVP_OPN_NRP: "MNVP Prostorski informacijski sistem (NRP / OPN)",
   ZVKD_EVRD_RNPD: "MK / ZVKD — kulturna dediščina (eVRD)",
   DRSV_POPLAVE_VODE: "DRSV Poplavna in vodovarstvena območja",
@@ -929,6 +934,167 @@ export function buildReportV4Sections(
     blocks: regimeBlocks,
   })
 
+  const formatProvSidecar = (p: {
+    sourceRegister: string
+    datumStanja: string
+    pipelineRunId: string | null
+  }): string => {
+    const isMissing = !p.datumStanja || p.datumStanja === PROVENANCE_MISSING
+    const dateLabel = isMissing
+      ? PROVENANCE_MISSING
+      : fmtDateSlPravopis(p.datumStanja)
+    const runPart = p.pipelineRunId ? `, run ${p.pipelineRunId}` : ""
+
+    return `${p.sourceRegister} (stanje ${dateLabel}${runPart})`
+  }
+
+  // 3a. J3A Factual Register Statements (KN 155 / KN 156 / KN 124)
+  if (input.j3a) {
+    const j3aCount =
+      input.j3a.consentZones.length +
+      input.j3a.regimeZones.length +
+      input.j3a.bonitete.length
+
+    if (j3aCount > 0) {
+      const j3aBlocks: PdfBlock[] = [
+        {
+          id: "j3a-heading",
+          kind: "heading",
+          datasetKey: "GURS_KN_PARCELE",
+          keepWithNext: true,
+          textLines: ["Dejanski vnosi evidenc KN 155, KN 156 in KN 124"],
+        },
+        ...input.j3a.consentZones.map((zone) => ({
+          id: `j3a-kn155-${zone.eidOmejit}`,
+          kind: "table_row" as const,
+          datasetKey: "GURS_KN_PARCELE" as DatasetKey,
+          tableCells: [
+            "KN 155 (omejitev / soglasje)",
+            safeStr(zone.statementSl),
+            formatProvSidecar(input.j3a!.provenance.kn155),
+          ] as [string, string, string],
+        })),
+        ...input.j3a.regimeZones.map((zone) => ({
+          id: `j3a-kn156-${zone.posebniReId}`,
+          kind: "table_row" as const,
+          datasetKey: "GURS_KN_PARCELE" as DatasetKey,
+          tableCells: [
+            "KN 156 (posebni režim)",
+            safeStr(zone.statementSl),
+            formatProvSidecar(input.j3a!.provenance.kn156),
+          ] as [string, string, string],
+        })),
+        ...input.j3a.bonitete.map((item) => ({
+          id: `j3a-kn124-${item.eidBonite}`,
+          kind: "table_row" as const,
+          datasetKey: "GURS_KN_PARCELE" as DatasetKey,
+          tableCells: [
+            "KN 124 (boniteta zemljišča)",
+            safeStr(item.statementSl),
+            formatProvSidecar(input.j3a!.provenance.kn124),
+          ] as [string, string, string],
+        })),
+        {
+          id: "j3a-provenance-note",
+          kind: "paragraph",
+          datasetKey: "GURS_KN_PARCELE",
+          fontSize: 8.5,
+          textLines: [
+            `Viri: ${formatProvSidecar(input.j3a.provenance.kn155)} · ${formatProvSidecar(input.j3a.provenance.kn156)} · ${formatProvSidecar(input.j3a.provenance.kn124)}. Prikaz navaja izključno dejansko stanje evidenc GURS in ne predstavlja pravnega mnenja.`,
+          ],
+        },
+      ]
+
+      sections.push({
+        id: "j3a_register_facts",
+        titleSl: "Dejanski vnosi evidenc KN 155/156/124",
+        datasetKey: "GURS_KN_PARCELE",
+        blocks: j3aBlocks,
+      })
+    }
+  }
+
+  // 3a-bis. J2 Mass Valuation Register (EV 361 + EMV 128, ref. date 1. 1. 2025)
+  if (input.j2) {
+    const hasEv = input.j2.ev.matchMethod !== "none"
+    const hasEmv = input.j2.emvZones.length > 0
+
+    if (hasEv || hasEmv) {
+      const j2Blocks: PdfBlock[] = [
+        {
+          id: "j2-heading",
+          kind: "heading",
+          datasetKey: "GURS_REN",
+          keepWithNext: true,
+          textLines: [
+            "Množično vrednotenje GURS (EV 361 in EMV 128 · ref. datum 1. 1. 2025)",
+          ],
+        },
+      ]
+
+      if (hasEv) {
+        const ev = input.j2.ev
+        const evDetails = [
+          ev.generalizedValueEur !== null
+            ? `Posplošena vrednost: ${fmtEurInt(ev.generalizedValueEur)}`
+            : "Posplošena vrednost: ni podatka",
+          ev.modelCode ? `Model: ${safeStr(ev.modelCode)}` : null,
+          ev.valueLevel ? `Raven: ${safeStr(ev.valueLevel)}` : null,
+          `Povezava: ${ev.matchMethod}`,
+          `Ref. datum: ${fmtDateSlPravopis(ev.refDate || "2025-01-01")}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+
+        j2Blocks.push({
+          id: "j2-ev-361-row",
+          kind: "table_row",
+          datasetKey: "GURS_REN",
+          tableCells: [
+            "Evidenca vrednotenja (EV 361)",
+            evDetails,
+            formatProvSidecar(ev.provenance),
+          ],
+        })
+      }
+
+      if (hasEmv) {
+        const zoneSummary = input.j2.emvZones
+          .map(
+            (z) =>
+              `${safeStr(z.modelCode)}: raven ${String(z.valueLevel)} (${safeStr(z.zoneName)})`
+          )
+          .join(" · ")
+        j2Blocks.push({
+          id: "j2-emv-128-row",
+          kind: "table_row",
+          datasetKey: "GURS_REN",
+          tableCells: [
+            "Vrednostne cone (EMV 128)",
+            zoneSummary,
+            formatProvSidecar(input.j2.provenance),
+          ],
+        })
+      }
+
+      j2Blocks.push({
+        id: "j2-zmvn1-disclaimer",
+        kind: "callout",
+        datasetKey: "GURS_REN",
+        calloutTitle: "Omejitev ZMVN-1 (množično vrednotenje)",
+        calloutBody:
+          "Posplošena vrednost in vrednostne cone (EMV) predstavljajo statistični podatek GURS po ZMVN-1 na referenčni datum 1. 1. 2025 in ne pomenijo tržne cene ali cenitve nepremičnine.",
+      })
+
+      sections.push({
+        id: "j2_ev_emv_register",
+        titleSl: "Množično vrednotenje (EV 361 / EMV 128)",
+        datasetKey: "GURS_REN",
+        blocks: j2Blocks,
+      })
+    }
+  }
+
   // 3b. S54.1 Statutory Pre-Emption Rights (Zakonita predkupna pravica)
   if (input.preemption) {
     const preBlocks: PdfBlock[] = [
@@ -1282,9 +1448,25 @@ export function buildReportV4Sections(
 
   for (const [key, entry] of Object.entries(input.provenance)) {
     if (!entry) continue
-    const isMissing = entry.as_of === PROVENANCE_MISSING
+    const ext = entry as unknown as Record<string, unknown>
+    const datumRaw =
+      typeof ext.datum_stanja === "string" && ext.datum_stanja.trim().length > 0
+        ? ext.datum_stanja
+        : entry.as_of
+    const sourceReg =
+      typeof ext.source_register === "string" &&
+      ext.source_register.trim().length > 0
+        ? ext.source_register
+        : entry.source
+    const runId =
+      typeof ext.pipeline_run_id === "string" &&
+      ext.pipeline_run_id.trim().length > 0
+        ? ext.pipeline_run_id.trim()
+        : null
+    const isMissing = !datumRaw || datumRaw === PROVENANCE_MISSING
     const staleTag =
       entry.is_stale && !isMissing ? ` · ${STALE_DATASET_NOTICE_SL}` : ""
+    const runTag = runId ? ` · run ${runId}` : ""
     const datasetLabel = DATASET_LABEL_SL[key] ?? key.replaceAll("_", " ")
     const confLabel = CONFIDENCE_LABEL_SL[entry.confidence] ?? entry.confidence
     provBlocks.push({
@@ -1293,7 +1475,7 @@ export function buildReportV4Sections(
       datasetKey: key as DatasetKey,
       tableCells: [
         datasetLabel,
-        `${entry.source} (stanje ${fmtDateSlPravopis(entry.as_of)}${staleTag})`,
+        `${sourceReg} (stanje ${isMissing ? PROVENANCE_MISSING : fmtDateSlPravopis(datumRaw)}${staleTag}${runTag})`,
         confLabel,
       ],
     })

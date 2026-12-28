@@ -459,4 +459,45 @@ export const SLOVAR_TERMS: readonly SlovarTerm[] = [
     summary:
       "Zakonska obveznost prodajalca, da pred prodajo nepremičnino ponudi upravičencu: občini (ZUreP-3), kmetom/Skladu KZG (ZKZ 23. čl.), RS/ZGS (ZG 47. čl.), Ministrstvu za kulturo (ZVKD-1 62. čl.), RS/MNVP (ZON 87. čl.) ali RS za vodna zemljišča (ZV-1 16. čl.).",
   },
+  {
+    id: "ev-361-emv-128",
+    term: "EV 361 / EMV 128",
+    title: "Evidenca vrednotenja (EV 361) in vrednostne cone (EMV 128)",
+    category: "Kataster in geodezija",
+    summary:
+      "Statistični model množičnega vrednotenja GURS po ZMVN-1 na referenčni datum 1. 1. 2025. Ne predstavlja realizirane tržne cene (za to služi ETN) in ni individualna cenitev nepremičnine.",
+    relatedLink: {
+      href: "/pravno/viri",
+      label: "Viri podatkov in omejitve ZMVN-1",
+    },
+  },
+  {
+    id: "kn-155-156-124",
+    term: "KN 155 / 156 / 124",
+    title: "Evidenca omejitev, posebnih režimov in bonitet (KN 155/156/124)",
+    category: "Kataster in geodezija",
+    summary:
+      "Podregistri katastra nepremičnin GURS: KN 155 (omejitve/soglasja), KN 156 (posebni vodni/gozdni režimi) in KN 124 (bonitete zemljišč). Prikaz navaja izključno dejansko stanje evidenc brez pravnih sklepov.",
+  },
+  {
+    id: "zkn-126-zvop-2",
+    term: "ZKN 126 / ZVOP-2",
+    title: "Varstvo osebnih podatkov lastnikov (ZKN 126 in ZVOP-2)",
+    category: "Zakonodaja in postopki",
+    summary:
+      "V skladu z ZKN 126 in ZVOP-2 portal geopodatki.si ne prikazuje in ne obdeluje osebnih podatkov fizičnih oseb ali samostojnih podjetnikov (s.p.). Lastništvo in bremena preverite v uradni eZK.",
+    relatedLink: {
+      href: "/vodnik/zakaj-ne-prikazujemo-lastnikov-ezk",
+      label: "Zakaj ne prikazujemo lastnikov",
+    },
+  },
+  {
+    id: "zjn-3-ujp-b2g",
+    term: "ZJN-3 / UJP B2G",
+    title:
+      "Institucionalni paket (ZJN-3 evidenčno naročilo in UJP B2G e-Račun)",
+    category: "Poslovanje in plačila",
+    summary:
+      "Letna licenca za občine in proračunske uporabnike pod zakonskim pragom naročnika za evidenčno naročilo po ZJN-3, z možnostjo plačila na podlagi naročilnice in e-Računa prek UJP B2G.",
+  },
 ]

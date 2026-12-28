@@ -22,11 +22,12 @@ const LIVE_PILOT_EXAMPLE = {
 } as const
 
 const INCLUDED_ITEMS = [
-  "Katastrsko stanje zemljišča, površina, urejenost meje in vpisane stavbe (GURS KN).",
+  "Katastrsko stanje zemljišča, površina, urejenost meje, vpisane stavbe ter dejanski vnosi evidenc KN 155/156/124 (GURS KN; brez osebnih podatkov lastnikov po ZKN 126 / ZVOP-2).",
   "Namenska raba prostora (NRP), enota urejanja prostora (EUP) in dobesedni citati OPN (občinski prostorski načrt), kjer so digitalizirani.",
   "Zaznani varstveni režimi (poplave, vodovarstveno območje — VVO, plazovitost, varstvo kulturne dediščine — eVRD/ZVKDS, Natura 2000) in seznam verjetnih mnenjedajalcev.",
   "Podporni LiDAR podatki o naklonu terena in okvirnem sončnem potencialu streh, kjer je pokritost na voljo.",
-  "Tržni kontekst (ETN — uradna evidenca prodajnih cen, ob zadostnem vzorcu ali GURS KN / EV) ter predpreverjanje pred legalizacijo po GZ-1 / GZ-1B.",
+  "Ločen prikaz realiziranih tržnih poslov (ETN) in statističnega modela množičnega vrednotenja GURS (EV 361 / EMV 128 po ZMVN-1, referenčni datum 1. 1. 2025) ter predpreverjanje po GZ-1 / GZ-1C.",
+  "Za občine in proračunske uporabnike: letni institucionalni dostop po postopku evidenčnega naročila (ZJN-3) z izdajo e-Računa prek UJP B2G.",
 ] as const
 
 const NOT_REPLACED_ITEMS = [
