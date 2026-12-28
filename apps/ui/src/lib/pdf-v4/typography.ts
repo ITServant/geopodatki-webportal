@@ -39,6 +39,7 @@ export function sanitizePdfV4Text(raw: string | null | undefined): string {
     .replaceAll(/\bØ\b/g, "–")
     .replaceAll(/(\d[\d.]*\s*€)\s*[-–—]\s*(\d)/g, "$1 – $2")
     .replaceAll(/\bRazred\s+([A-D])rok\b/gi, "Razred $1 — rok")
+    .replaceAll(/\bRazred\s+([A-D])\s+rok\b/gi, "Razred $1 — rok")
     .replaceAll(/\b([A-D])rok(?=\s|$)/gi, "Razred $1 — rok")
     .replaceAll(/\b([A-D])\s*·\s*rok\b/gi, "Razred $1 — rok")
     .replaceAll(/<{2,}|>{2,}|<\/>/g, "")

@@ -49,7 +49,7 @@ const LLMS_FULL_TXT = [
   "- Globinski OPN (12 mestnih občin): 39,90 €",
   "- Projektna zaloga (ekvivalent 19,90 €, brez občinskega OPN): 5× Paket 79,00 € (namesto 99,50 €, prihranek 20,50 €), 10× Paket 139,00 € (namesto 199,00 €, prihranek 60,00 €).",
   "- Podjetja: Pro (49 € / mes), Pro+ (99 € / mes), Studio (199 € / mes), letni zakup -20 %.",
-  "- Ponudba po meri (podjetja z >10 sedeži in javni sektor ZJN-3 < 10.000 €/leto, UJP B2G e-Račun): od 2.400 € / leto.",
+  "- Ponudba po meri (podjetja z >5 sedeži in javni sektor ZJN-3 < 10.000 €/leto, UJP B2G e-Račun): od 3.600 € / leto.",
   "- Podrobnosti: [Cenik](https://geopodatki.si/cenik) · [Ponudba po meri](https://geopodatki.si/ponudba-po-meri) · [Vodniki](https://geopodatki.si/vodnik) · [Slovar](https://geopodatki.si/slovar)",
 ].join("\n")
 

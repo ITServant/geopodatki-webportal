@@ -124,6 +124,7 @@ const DATASET_LABEL_SL: Record<string, string> = {
   GURS_ETN_RENTALS: "GURS Evidenca trga nepremičnin — najemi",
   GURS_REN: "GURS Register nepremičnin (REN)",
   GURS_EI: "MOPE Register energetskih izkaznic (EIz)",
+  ZCES2_ROAD_CORRIDORS: "DRSI / ZCes-2 — cestni koridorji",
 }
 
 const SEVERITY_LABEL_SL: Record<string, string> = {
@@ -714,6 +715,7 @@ export function buildReportV4Sections(
               cutoffFormatted?.toLowerCase().startsWith("rok") ? " — " : " · "
             )
             .replaceAll(/\bRazred\s+([A-D])rok\b/gi, "Razred $1 — rok")
+            .replaceAll(/\bRazred\s+([A-D])\s+rok\b/gi, "Razred $1 — rok")
             .replaceAll(/\b([A-D])\s*rok\b/gi, "Razred $1 — rok")
           legBlocks.push({
             id: "leg-class",
@@ -879,15 +881,30 @@ export function buildReportV4Sections(
             : hz.severityRank === 1
               ? "Opozorilo"
               : "Ni zaznano"
+      const isLandslide =
+        hz.domain === "landslide" ||
+        safeStr(hz.labelSl).toLowerCase().includes("plazovit")
+      const rowLabel = isLandslide
+        ? "Plazovitost (GeoZS / DRSV)"
+        : safeStr(hz.labelSl)
+      let rowDetail = detail || "Podatek iz uradne evidence DRSV"
+      if (isLandslide && hz.detailSl) {
+        const cleanDetail = safeStr(hz.detailSl)
+        const cleanLabel = safeStr(hz.labelSl)
+        if (cleanDetail.toLowerCase() === cleanLabel.toLowerCase()) {
+          const stripped = cleanLabel
+            .replace(/^opozorilna karta plazovitosti\s*[-–—:]\s*/i, "")
+            .replace(/\s*\(GeoZS\s*\/?\s*DRSV\)\s*$/i, "")
+            .trim()
+          const desc = stripped ? `Opozorilna karta — ${stripped}` : cleanDetail
+          rowDetail = [desc, stats.join(", ")].filter(Boolean).join(" · ")
+        }
+      }
       regimeBlocks.push({
         id: `regime-drsv-hz-${String(i)}`,
         kind: "table_row",
         datasetKey: "DRSV_POPLAVE_VODE",
-        tableCells: [
-          safeStr(hz.labelSl),
-          detail || "Podatek iz uradne evidence DRSV",
-          sevLabel,
-        ],
+        tableCells: [rowLabel, rowDetail, sevLabel],
       })
     }
   }
@@ -958,6 +975,56 @@ export function buildReportV4Sections(
     return `${p.sourceRegister} (stanje ${dateLabel}${runPart})`
   }
 
+  const resolveJ3aProvenance = (
+    p: {
+      sourceRegister: string
+      datumStanja: string
+      pipelineRunId: string | null
+    },
+    datasetKey: string
+  ) => {
+    const hasSidecarDate =
+      typeof p.datumStanja === "string" &&
+      p.datumStanja.trim().length > 0 &&
+      p.datumStanja !== PROVENANCE_MISSING
+    if (hasSidecarDate) return p
+
+    const fallback = (
+      input.provenance as Record<
+        string,
+        | undefined
+        | {
+            as_of?: string
+            source?: string
+            datum_stanja?: string
+            source_register?: string
+            pipeline_run_id?: string | null
+          }
+      >
+    )[datasetKey]
+    if (!fallback) return p
+
+    const fallbackDate =
+      (typeof fallback.datum_stanja === "string" &&
+        fallback.datum_stanja.trim()) ||
+      fallback.as_of
+    const hasFallbackDate =
+      typeof fallbackDate === "string" &&
+      fallbackDate.trim().length > 0 &&
+      fallbackDate !== PROVENANCE_MISSING
+    if (!hasFallbackDate) return p
+
+    return {
+      sourceRegister:
+        p.sourceRegister ||
+        fallback.source_register ||
+        fallback.source ||
+        datasetKey,
+      datumStanja: fallbackDate,
+      pipelineRunId: p.pipelineRunId ?? fallback.pipeline_run_id ?? null,
+    }
+  }
+
   // 3a. J3A Factual Register Statements (KN 155 / KN 156 / KN 124)
   if (input.j3a) {
     const j3aCount =
@@ -966,6 +1033,18 @@ export function buildReportV4Sections(
       input.j3a.bonitete.length
 
     if (j3aCount > 0) {
+      const kn155Prov = resolveJ3aProvenance(
+        input.j3a.provenance.kn155,
+        "GURS_KN_155"
+      )
+      const kn156Prov = resolveJ3aProvenance(
+        input.j3a.provenance.kn156,
+        "GURS_KN_156"
+      )
+      const kn124Prov = resolveJ3aProvenance(
+        input.j3a.provenance.kn124,
+        "GURS_KN_124"
+      )
       const j3aBlocks: PdfBlock[] = [
         {
           id: "j3a-heading",
@@ -981,7 +1060,7 @@ export function buildReportV4Sections(
           tableCells: [
             "KN 155 (omejitev / soglasje)",
             safeStr(zone.statementSl),
-            formatProvSidecar(input.j3a!.provenance.kn155),
+            formatProvSidecar(kn155Prov),
           ] as [string, string, string],
         })),
         ...input.j3a.regimeZones.map((zone) => ({
@@ -991,7 +1070,7 @@ export function buildReportV4Sections(
           tableCells: [
             "KN 156 (posebni režim)",
             safeStr(zone.statementSl),
-            formatProvSidecar(input.j3a!.provenance.kn156),
+            formatProvSidecar(kn156Prov),
           ] as [string, string, string],
         })),
         ...input.j3a.bonitete.map((item) => ({
@@ -1001,7 +1080,7 @@ export function buildReportV4Sections(
           tableCells: [
             "KN 124 (boniteta zemljišča)",
             safeStr(item.statementSl),
-            formatProvSidecar(input.j3a!.provenance.kn124),
+            formatProvSidecar(kn124Prov),
           ] as [string, string, string],
         })),
         {
@@ -1010,7 +1089,7 @@ export function buildReportV4Sections(
           datasetKey: "GURS_KN_PARCELE",
           fontSize: 8.5,
           textLines: [
-            `Viri: ${formatProvSidecar(input.j3a.provenance.kn155)} · ${formatProvSidecar(input.j3a.provenance.kn156)} · ${formatProvSidecar(input.j3a.provenance.kn124)}. Prikaz navaja izključno dejansko stanje evidenc GURS in ne predstavlja pravnega mnenja.`,
+            `Viri: ${formatProvSidecar(kn155Prov)} · ${formatProvSidecar(kn156Prov)} · ${formatProvSidecar(kn124Prov)}. Prikaz navaja izključno dejansko stanje evidenc GURS in ne predstavlja pravnega mnenja.`,
           ],
         },
       ]
@@ -1501,8 +1580,18 @@ export function buildReportV4Sections(
     const isMissing = !datumRaw || datumRaw === PROVENANCE_MISSING
     const staleTag =
       entry.is_stale && !isMissing ? ` · ${STALE_DATASET_NOTICE_SL}` : ""
-    const runTag = runId ? ` · run ${runId}` : ""
-    const datasetLabel = DATASET_LABEL_SL[key] ?? key.replaceAll("_", " ")
+    const shortRunId =
+      runId &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        runId
+      )
+        ? runId.slice(0, 8)
+        : runId
+    const runTag = shortRunId ? ` · run ${shortRunId}` : ""
+    const datasetLabel =
+      DATASET_LABEL_SL[key] ??
+      DATASET_LABEL_SL[key.toUpperCase()] ??
+      key.replaceAll("_", " ")
     const confLabel = CONFIDENCE_LABEL_SL[entry.confidence] ?? entry.confidence
     provBlocks.push({
       id: `prov-${key}`,

@@ -21,7 +21,7 @@ const STUDIO_MONTHLY_EUR =
   BUSINESS_RATE_CARD.find((p) => p.sku === "b2b_studio_monthly")?.amountEur ??
   199
 const CUSTOM_OFFER_START_ANNUAL_EUR = Math.max(
-  2400,
+  3600,
   Math.ceil((STUDIO_MONTHLY_EUR * 12) / 100) * 100
 )
 
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Ponudba po meri — podjetja in javni sektor | geopodatki.si",
     description:
-      "Več uporabniških sedežev (>10), višje kvote poročil in API zahtevkov, izvozi po meri ter letne pogodbe z možnostjo UJP B2G e-Računa (ZJN-3).",
+      "Več uporabniških sedežev (> 5), višje kvote poročil in API zahtevkov, izvozi po meri ter letne pogodbe z možnostjo UJP B2G e-Računa (ZJN-3).",
     url: PAGE_URL,
     siteName: "geopodatki.si",
     locale: "sl_SI",
@@ -47,7 +47,7 @@ const COMPARISON_ROWS = [
   {
     feature: "Uporabniški sedeži",
     standard: "1–5 uporabnikov (Pro / Pro+ / Studio)",
-    custom: "Več kot 10 sedežev in upravljanje vlog",
+    custom: "Več kot 5 sedežev in upravljanje vlog",
   },
   {
     feature: "Kvote poročil in API",
@@ -173,7 +173,7 @@ export default async function PonudbaPoMeriPage({
       priceCurrency: "EUR",
       price: String(CUSTOM_OFFER_START_ANNUAL_EUR),
       description:
-        "Letna licenca po meri od 2.400 €/leto (končna cena; nismo zavezanci za DDV).",
+        "Letna licenca po meri od 3.600 €/leto (končna cena; nismo zavezanci za DDV).",
     },
   }
 
@@ -201,7 +201,7 @@ export default async function PonudbaPoMeriPage({
               Ponudba po meri za večje ekipe in institucije
             </h1>
             <p className="text-base leading-relaxed text-[var(--gp-ink-muted)]">
-              Letne licence za organizacije, ki potrebujejo več kot 10
+              Letne licence za organizacije, ki potrebujejo več kot 5
               uporabniških sedežev, višje kvote poročil in API zahtevkov, izvoze
               po meri ali postopek evidenčnega naročila po ZJN-3 z UJP B2G
               e-Računom.
@@ -300,7 +300,7 @@ export default async function PonudbaPoMeriPage({
               </p>
               <ul className="mt-4 space-y-2 text-sm text-[var(--gp-ink-muted)]">
                 {[
-                  "več kot 10 uporabniških sedežev z enotnim upravljanjem,",
+                  "več kot 5 uporabniških sedežev z enotnim upravljanjem,",
                   "višje mesečne kvote poročil PDF, DXF/GPKG in API zahtevkov,",
                   "izvoze in integracije po meri za notranje delovne tokove,",
                   "letno pogodbo z enotnim obračunom in SEPA plačilom.",

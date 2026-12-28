@@ -184,7 +184,7 @@ describe("J-Alpha-4: PDF v4 J3A/J2 blocks, provenance sidecars, payload hash & v
     expect(keyV1).not.toBe(keyV2)
     expect(
       buildReportV4CacheKey(base, ["j3a_register_facts"]).rendererVersion
-    ).toBe("pdf-v4-3pass-2.8.0")
+    ).toBe("pdf-v4-3pass-2.8.1")
   })
 
   it("renders J3A/J2 blocks with provenance sidecars, ZMVN-1 disclaimer, suppressed stale tag on PROVENANCE_MISSING, and zero forbidden phrases", () => {

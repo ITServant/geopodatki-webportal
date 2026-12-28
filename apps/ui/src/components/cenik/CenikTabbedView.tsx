@@ -529,27 +529,25 @@ export function CenikTabbedView({
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-mono text-xs font-semibold tracking-wide text-[var(--gp-accent)] uppercase">
-                      Ponudba po meri · Podjetja in javni sektor
+                      PONUDBA PO MERI
                     </p>
                     <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gp-ink)]">
                       Letna licenca
                     </span>
                   </div>
                   <h2 className="text-lg font-bold text-[var(--gp-ink)]">
-                    Občina in Organizacija
+                    Ponudba po meri za ekipe in ustanove
                   </h2>
                   <p className="text-sm text-[var(--gp-ink-muted)]">
-                    Za podjetja in strokovne ekipe (banke, geodetski in
-                    arhitekturni biroji, večje agencije, investitorji,
-                    odvetniške pisarne) ter občine, upravne enote in javni
-                    sektor. Možnost evidenčnega naročila (ZJN-3 &lt; 10.000
-                    €/leto) in UJP B2G e-Računa.
+                    Potrebujete več kot 5 uporabnikov, višje kvote, letno
+                    pogodbo ali e-Račun? Prilagojeno za podjetja in strokovne
+                    ekipe ter občine in javni sektor — z možnostjo evidenčnega
+                    naročila (ZJN-3 &lt; 10.000 €/leto) in UJP B2G e-Računa.
                   </p>
                   <p className="text-xs text-[var(--gp-ink-muted)]">
-                    Vključuje preverjene javne registre KN 155/156/124, EV 361
-                    (izključno parcelna raven), EMV 128, ETN, OPN/NRP,
-                    DRSV/GeoZS/ARSO/ZVKD in ZKGJI z navedbo vira in datuma
-                    stanja.
+                    Vključuje vse preverjene uradne evidence (GURS KN, EV, EMV,
+                    ETN, OPN/NRP, DRSV/GeoZS/ZVKD, ZKGJI) z navedbo vira in
+                    datuma stanja.
                   </p>
                 </div>
                 <Link

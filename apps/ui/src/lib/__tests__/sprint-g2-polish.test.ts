@@ -44,7 +44,7 @@ describe("Sprint G2 regressions", () => {
   })
 
   it("bumps REPORT_V4_RENDERER_VERSION and hashes branding.subtitle in fingerprint", () => {
-    expect(REPORT_V4_RENDERER_VERSION).toBe("pdf-v4-3pass-2.8.0")
+    expect(REPORT_V4_RENDERER_VERSION).toBe("pdf-v4-3pass-2.8.1")
 
     const a = computeDataFingerprint(
       minimalReportInput({

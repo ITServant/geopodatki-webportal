@@ -17,7 +17,7 @@ const LLMS_TXT = [
   "- [Občine (212)](https://geopodatki.si/obcine/) — municipal land & OPN profiles.",
   "- [Vodniki](https://geopodatki.si/vodnik/) — guides on building legalization, OPN, zoning, and property due diligence.",
   "- [Cenik](https://geopodatki.si/cenik) — final prices: Free summary (€0), CAD DXF+GPKG (€9.90), Report (€14.90), Bundle Report+DXF+GPKG (€19.90), Deep OPN (€39.90), Project packs 5× €79 / 10× €139 (€19.90 equivalent without municipal OPN).",
-  "- [Ponudba po meri](https://geopodatki.si/ponudba-po-meri) — annual custom licenses for teams/companies (>10 seats, higher report/API limits, custom exports) and public sector (ZJN-3 < €10,000/yr, UJP B2G e-Račun), from €2,400/yr (non-VAT).",
+  "- [Ponudba po meri](https://geopodatki.si/ponudba-po-meri) — annual custom licenses for teams/companies (>5 seats, higher report/API limits, custom exports) and public sector (ZJN-3 < €10,000/yr, UJP B2G e-Račun), from €3,600/yr (non-VAT).",
   "- [Slovar](https://geopodatki.si/slovar) — glossary of Slovenian spatial and cadastral terms.",
   "",
   "## Official Sources / Uradni podatkovni viri (EPSG:3794 / D96-TM)",
