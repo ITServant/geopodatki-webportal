@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   const websiteId =
     process.env.UMAMI_WEBSITE_ID?.trim() ||
     process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID?.trim() ||
-    ""
+    "5a5cceec-8c12-495f-b3a8-d0e2c55c6d54"
 
   const report = await fetchUmamiAnalyticsReport(websiteId, { range })
 

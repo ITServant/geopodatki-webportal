@@ -3,6 +3,7 @@
 import { CheckCircle2, Send } from "lucide-react"
 import { useState } from "react"
 
+import { trackUmamiEvent } from "@/lib/analytics"
 import { Link } from "@/lib/navigation"
 
 export type OfferSegment = "enterprise" | "public"
@@ -167,6 +168,7 @@ export function CustomOfferFormClient({
         return
       }
 
+      trackUmamiEvent("custom_offer_submit", { segment })
       setSubmittedId(data.id ?? "prejeto")
     } catch {
       setErrorMsg("Omrežna napaka pri oddaji obrazca. Poskusite znova.")

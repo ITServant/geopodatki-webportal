@@ -53,6 +53,7 @@ import {
   type OmniboxSuggestion,
 } from "@/components/search/AddressOmnibox"
 import { TermHint } from "@/components/ui/TermHint"
+import { trackUmamiEvent } from "@/lib/analytics"
 import { authClient } from "@/lib/auth-client"
 import {
   formatAreaM2,
@@ -1349,6 +1350,7 @@ export function MapPortalClient({
           return null
         }
         if (seq !== lookupSeqRef.current) return null
+        trackUmamiEvent("parcel_search")
         const rawPayload = (await res.json()) as
           | ParcelLookupResult
           | {
@@ -3645,6 +3647,7 @@ export function MapPortalClient({
               <button
                 type="button"
                 onClick={() => {
+                  trackUmamiEvent("sample_pdf_click")
                   void downloadPdfWithProgress(
                     "/api/sample-pdf",
                     "primer-porocila-geopodatki.pdf"

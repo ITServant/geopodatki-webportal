@@ -1,7 +1,11 @@
 import { connection, NextResponse } from "next/server"
 
 function getUmamiBaseUrl(): string | null {
-  const raw = process.env.UMAMI_INTERNAL_URL?.trim()
+  const raw = (
+    process.env.UMAMI_UPSTREAM_URL ??
+    process.env.UMAMI_INTERNAL_URL ??
+    "https://stats.sluga.me"
+  ).trim()
   if (!raw) return null
 
   let base = raw

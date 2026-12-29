@@ -32,9 +32,10 @@ export async function fetchUmamiStats(
 
   const baseUrl = (
     options?.baseUrl ??
+    process.env.UMAMI_UPSTREAM_URL ??
     process.env.UMAMI_INTERNAL_URL ??
     process.env.UMAMI_BASE_URL ??
-    "https://analytics.sluga.me"
+    "https://stats.sluga.me"
   ).replace(/\/$/, "")
   const apiToken = options?.apiToken ?? process.env.UMAMI_API_TOKEN
 
@@ -149,9 +150,10 @@ export async function fetchUmamiAnalyticsReport(
 
   const baseUrl = (
     options?.baseUrl ??
+    process.env.UMAMI_UPSTREAM_URL ??
     process.env.UMAMI_INTERNAL_URL ??
     process.env.UMAMI_BASE_URL ??
-    "https://analytics.sluga.me"
+    "https://stats.sluga.me"
   ).replace(/\/$/, "")
   const apiToken = options?.apiToken ?? process.env.UMAMI_API_TOKEN
   if (!apiToken) return fallback

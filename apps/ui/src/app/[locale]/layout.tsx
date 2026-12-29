@@ -2,6 +2,7 @@ import "@/styles/globals.css"
 
 import type { Metadata, Viewport } from "next"
 import { notFound } from "next/navigation"
+import Script from "next/script"
 import { setRequestLocale } from "next-intl/server"
 
 import { CookieConsent } from "@/components/elementary/CookieConsent"
@@ -114,6 +115,7 @@ export default async function RootLayout({
   setRequestLocale(locale)
 
   const csrConfig = buildCsrConfig()
+  const umamiWebsiteId = process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID?.trim()
 
   const themeInitScript = String.raw`(function(){try{var s=localStorage.getItem("gp-theme");var m=document.cookie.match(/(?:^|;\s*)gp-theme=(dark|light)(?:;|$)/);var c=m?m[1]:null;var t=(s==="dark"||s==="light")?s:(c==="dark"||c==="light")?c:"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.classList.add("dark");}else{document.documentElement.classList.remove("dark");}if(s!=="dark"&&s!=="light"&&(c==="dark"||c==="light")){localStorage.setItem("gp-theme",c);}if(!c&&(s==="dark"||s==="light")){document.cookie="gp-theme="+s+"; Path=/; Max-Age=31536000; SameSite=Lax";}}catch(e){try{var mc=document.cookie.match(/(?:^|;\s*)gp-theme=(dark|light)(?:;|$)/);var tc=mc?mc[1]:"light";document.documentElement.dataset.theme=tc;if(tc==="dark"){document.documentElement.classList.add("dark");}else{document.documentElement.classList.remove("dark");}}catch(_){document.documentElement.dataset.theme="light";document.documentElement.classList.remove("dark");}}})();`
 
@@ -146,6 +148,16 @@ export default async function RootLayout({
         <CookieConsent />
         <NewYear2027Notice />
         <PwaRegister />
+        {umamiWebsiteId ? (
+          <Script
+            id="umami-analytics"
+            src="/u/script.js"
+            data-website-id={umamiWebsiteId}
+            data-host-url="/u"
+            data-do-not-track="true"
+            strategy="afterInteractive"
+          />
+        ) : null}
         <TrackingScripts />
         <ServerProviders>
           <StrapiPreviewListener />

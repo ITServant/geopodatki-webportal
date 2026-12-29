@@ -163,6 +163,7 @@ export function AnalizaUnlockClient({
 
   useEffect(() => {
     trackEvent({ name: "analiza_viewed", props: { ko: koId } })
+    trackUmamiEvent("analiza_view")
     const deepOpn = unlockOptions.find((o) => o.sku === "bundle_deep_opn")
     if (deepOpn) {
       if (deepOpn.disabled) {
@@ -312,6 +313,7 @@ export function AnalizaUnlockClient({
       name: "checkout_started",
       props: { sku: activeOption.sku, method: paymentMethod },
     })
+    trackUmamiEvent("checkout_start", { sku: activeOption.sku })
     trackUmamiEvent("analiza_checkout_start", {
       sku: activeOption.sku,
       method: paymentMethod,
@@ -663,6 +665,9 @@ export function AnalizaUnlockClient({
               href="/api/sample-pdf"
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => {
+                trackUmamiEvent("sample_pdf_click")
+              }}
               className="font-semibold text-[var(--gp-accent)] underline-offset-4 hover:underline"
             >
               Primer poročila (PDF)
