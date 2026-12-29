@@ -47,10 +47,14 @@ function TrackingScripts() {
     isPrivacyOptOut,
     () => true
   )
-
+  // Avoid double-loading when layout.tsx already renders the Umami <Script>
+  // via NEXT_PUBLIC_UMAMI_WEBSITE_ID.
+  const hasPublicUmamiId = Boolean(
+    process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID?.trim()
+  )
   const umamiWebsiteId = getEnvVar("UMAMI_WEBSITE_ID")
 
-  if (optedOut || !umamiWebsiteId) {
+  if (hasPublicUmamiId || optedOut || !umamiWebsiteId) {
     return null
   }
 

@@ -62,6 +62,7 @@ export const env = createEnv({
     LOCALE_FALLBACKS: z.string().optional(),
 
     // First-party Umami analytics proxy
+    UMAMI_UPSTREAM_URL: z.string().url().optional(),
     UMAMI_WEBSITE_ID: z.string().optional(),
     UMAMI_INTERNAL_URL: z.string().url().optional(),
   },
@@ -79,6 +80,7 @@ export const env = createEnv({
     NEXT_PUBLIC_RECAPTCHA_SITE_KEY: z.string().optional(),
     NEXT_PUBLIC_PREVENT_UNUSED_FUNCTIONS_ERROR_LOGS: optionalZodBoolean(),
     NEXT_PUBLIC_ENABLE_LIQUID_GLASS: optionalZodBoolean(),
+    NEXT_PUBLIC_UMAMI_WEBSITE_ID: z.string().optional(),
   },
 
   shared: {
@@ -139,6 +141,7 @@ export const env = createEnv({
     IMGPROXY_URL: process.env.IMGPROXY_URL,
 
     LOCALE_FALLBACKS: process.env.LOCALE_FALLBACKS,
+    UMAMI_UPSTREAM_URL: process.env.UMAMI_UPSTREAM_URL,
     UMAMI_WEBSITE_ID: process.env.UMAMI_WEBSITE_ID,
     UMAMI_INTERNAL_URL: process.env.UMAMI_INTERNAL_URL,
 
@@ -150,6 +153,7 @@ export const env = createEnv({
       process.env.NEXT_PUBLIC_PREVENT_UNUSED_FUNCTIONS_ERROR_LOGS,
     NEXT_PUBLIC_ENABLE_LIQUID_GLASS:
       process.env.NEXT_PUBLIC_ENABLE_LIQUID_GLASS,
+    NEXT_PUBLIC_UMAMI_WEBSITE_ID: process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID,
 
     // shared
     NODE_ENV: process.env.NODE_ENV,

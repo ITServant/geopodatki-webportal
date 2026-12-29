@@ -9,8 +9,10 @@ import { Check } from "lucide-react"
 import { useSearchParams } from "next/navigation"
 import { useState } from "react"
 
+import { CenikComparisonMatrix } from "@/components/cenik/CenikComparisonMatrix"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
+import { trackUmamiEvent } from "@/lib/analytics"
 import { formatEur } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
 
@@ -63,6 +65,19 @@ export function CenikTabbedView({
   const [selectedBusinessSku, setSelectedBusinessSku] = useState(
     "b2b_pro_plus_monthly"
   )
+  const [matrixExpanded, setMatrixExpanded] = useState(false)
+
+  const handleOpenMatrix = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    setMatrixExpanded(true)
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame(() => {
+        document
+          .getElementById("primerjava-paketov")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" })
+      })
+    }
+  }
 
   const handleSelectTab = (tab: CenikTab) => {
     setActiveTab(tab)
@@ -242,11 +257,18 @@ export function CenikTabbedView({
                       className={`mt-6 inline-flex justify-center rounded-full px-4 py-2 text-sm font-semibold transition ${
                         item.highlighted
                           ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
-                          : "border border-stone-300 bg-white text-stone-900 hover:bg-stone-50"
+                          : "border border-[var(--gp-line-control)] bg-[var(--gp-bg)] text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
                       }`}
                     >
                       Izberite na zemljevidu
                     </Link>
+                    <button
+                      type="button"
+                      onClick={handleOpenMatrix}
+                      className="mt-2.5 self-center text-xs font-medium text-[var(--gp-ink-muted)] underline-offset-4 transition hover:text-[var(--gp-accent)] hover:underline"
+                    >
+                      Podrobna primerjava ↓
+                    </button>
                   </div>
                 )
               })}
@@ -281,12 +303,23 @@ export function CenikTabbedView({
               </div>
             ) : null}
 
+            <CenikComparisonMatrix
+              tab="zasebniki"
+              expanded={matrixExpanded}
+              onToggle={() => {
+                setMatrixExpanded((prev) => !prev)
+              }}
+            />
+
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs text-[var(--gp-ink-muted)]">
               <span>Vas zanima, kako izgleda plačljivo poročilo?</span>
               <a
                 href="/api/sample-pdf"
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => {
+                  trackUmamiEvent("sample_pdf_click")
+                }}
                 className="inline-flex items-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3.5 py-1.5 font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
               >
                 Primer poročila (PDF)
@@ -424,15 +457,30 @@ export function CenikTabbedView({
                       className={`mt-6 inline-flex justify-center rounded-full px-4 py-2 text-sm font-semibold transition ${
                         item.highlighted
                           ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)]"
-                          : "border border-stone-300 bg-white text-stone-900 hover:bg-stone-50"
+                          : "border border-[var(--gp-line-control)] bg-[var(--gp-bg)] text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
                       }`}
                     >
                       Izberite {planDisplayName}
                     </Link>
+                    <button
+                      type="button"
+                      onClick={handleOpenMatrix}
+                      className="mt-2.5 self-center text-xs font-medium text-[var(--gp-ink-muted)] underline-offset-4 transition hover:text-[var(--gp-accent)] hover:underline"
+                    >
+                      Podrobna primerjava ↓
+                    </button>
                   </div>
                 )
               })}
             </section>
+
+            <CenikComparisonMatrix
+              tab="podjetja"
+              expanded={matrixExpanded}
+              onToggle={() => {
+                setMatrixExpanded((prev) => !prev)
+              }}
+            />
 
             {sortedCreditPacks.length > 0 ? (
               <div className="space-y-4 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-6">

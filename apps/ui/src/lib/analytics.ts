@@ -42,6 +42,24 @@ export function isPrivacyOptOut(): boolean {
   return false
 }
 
+export type UmamiEventData = Record<string, string | number | boolean>
+
+/**
+ * Safely dispatches an event to first-party Umami analytics (`/u`).
+ * No-op during SSR, when DNT/GPC opt-out is active, or when `window.umami` is unavailable.
+ */
+export function trackUmamiEvent(name: string, props?: UmamiEventData): void {
+  if (typeof window === "undefined") return
+  if (isPrivacyOptOut()) return
+  try {
+    if (typeof window.umami?.track === "function") {
+      window.umami.track(name, props)
+    }
+  } catch {
+    // Never interrupt user flows on analytics failures.
+  }
+}
+
 /**
  * Dispatches a PII-free analytics event to first-party cookieless Umami (`/u`)
  * by default (D9), honoring DNT/GPC browser signals.

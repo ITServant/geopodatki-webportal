@@ -48,8 +48,7 @@ export default async function ControlPlanePage() {
   const reqHeaders = await headers()
   const auth = await authorizeControlPlaneOperator(reqHeaders)
   const paymentMode = resolvePaymentMode()
-  const umamiBaseUrl =
-    process.env.UMAMI_BASE_URL ?? "https://analytics.sluga.me"
+  const umamiBaseUrl = process.env.UMAMI_BASE_URL ?? "https://stats.sluga.me"
 
   if (!auth.authorized) {
     return (

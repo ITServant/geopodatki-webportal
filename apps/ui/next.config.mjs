@@ -87,6 +87,26 @@ const nextConfig = {
       statusCode: 308,
     },
   ],
+  rewrites: async () => {
+    const rawUpstream = (
+      process.env.UMAMI_UPSTREAM_URL ??
+      process.env.UMAMI_INTERNAL_URL ??
+      "https://stats.sluga.me"
+    ).trim()
+    if (!rawUpstream) return []
+    const upstream = rawUpstream.replace(/\/+$/, "")
+
+    return [
+      {
+        source: "/u/script.js",
+        destination: `${upstream}/script.js`,
+      },
+      {
+        source: "/u/api/send",
+        destination: `${upstream}/api/send`,
+      },
+    ]
+  },
   headers: async () => [
     {
       source: "/:path*",
