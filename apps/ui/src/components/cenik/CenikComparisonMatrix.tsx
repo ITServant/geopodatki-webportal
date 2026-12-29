@@ -12,6 +12,7 @@ export interface MatrixRow {
   readonly id: string
   readonly label: string
   readonly note?: string
+  readonly spanNote?: string
   readonly cells: readonly MatrixCellValue[]
 }
 
@@ -189,11 +190,13 @@ export const CONSUMER_MATRIX_SECTIONS: readonly MatrixSection[] = [
       {
         id: "rest_api",
         label: "REST API dostop",
+        spanNote: "Na voljo v zavihku Podjetja",
         cells: [NO, NO, NO, NO, NO],
       },
       {
         id: "seats_b2g",
         label: "Ekipni sedeži / UJP B2G e-Račun",
+        spanNote: "Na voljo v zavihku Podjetja",
         cells: [NO, NO, NO, NO, NO],
       },
     ],
@@ -537,14 +540,23 @@ function SectionBlock({
               </span>
             ) : null}
           </th>
-          {row.cells.map((cell, idx) => (
+          {row.spanNote ? (
             <td
-              key={`${row.id}-${String(idx)}`}
-              className="px-3 py-2.5 text-center"
+              colSpan={colSpan - 1}
+              className="px-3 py-2.5 text-center text-xs text-[var(--gp-ink-muted)]"
             >
-              <MatrixCell cell={cell} />
+              {row.spanNote}
             </td>
-          ))}
+          ) : (
+            row.cells.map((cell, idx) => (
+              <td
+                key={`${row.id}-${String(idx)}`}
+                className="px-3 py-2.5 text-center"
+              >
+                <MatrixCell cell={cell} />
+              </td>
+            ))
+          )}
         </tr>
       ))}
     </>

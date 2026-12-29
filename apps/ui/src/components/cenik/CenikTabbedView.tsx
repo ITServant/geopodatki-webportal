@@ -69,6 +69,9 @@ export function CenikTabbedView({
 
   const handleOpenMatrix = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation()
+    if (!matrixExpanded) {
+      trackUmamiEvent("cenik_matrix_expand", { tab: activeTab })
+    }
     setMatrixExpanded(true)
     if (typeof window !== "undefined") {
       window.requestAnimationFrame(() => {
@@ -79,7 +82,20 @@ export function CenikTabbedView({
     }
   }
 
+  const handleToggleMatrix = () => {
+    setMatrixExpanded((prev) => {
+      if (!prev) {
+        trackUmamiEvent("cenik_matrix_expand", { tab: activeTab })
+      }
+
+      return !prev
+    })
+  }
+
   const handleSelectTab = (tab: CenikTab) => {
+    if (tab !== activeTab) {
+      trackUmamiEvent("cenik_tab_switch", { tab })
+    }
     setActiveTab(tab)
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href)
@@ -306,9 +322,7 @@ export function CenikTabbedView({
             <CenikComparisonMatrix
               tab="zasebniki"
               expanded={matrixExpanded}
-              onToggle={() => {
-                setMatrixExpanded((prev) => !prev)
-              }}
+              onToggle={handleToggleMatrix}
             />
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs text-[var(--gp-ink-muted)]">
@@ -477,9 +491,7 @@ export function CenikTabbedView({
             <CenikComparisonMatrix
               tab="podjetja"
               expanded={matrixExpanded}
-              onToggle={() => {
-                setMatrixExpanded((prev) => !prev)
-              }}
+              onToggle={handleToggleMatrix}
             />
 
             {sortedCreditPacks.length > 0 ? (

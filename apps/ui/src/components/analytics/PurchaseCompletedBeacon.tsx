@@ -18,7 +18,7 @@ export function firePurchaseCompletedOnce(
     if (window.sessionStorage.getItem(storageKey)) {
       return false
     }
-    trackUmamiEvent("purchase_completed", { sku })
+    trackUmamiEvent("checkout_complete", { sku })
     window.sessionStorage.setItem(storageKey, "1")
 
     return true
