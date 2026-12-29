@@ -88,12 +88,8 @@ const nextConfig = {
     },
   ],
   rewrites: async () => {
-    const rawUpstream = (
-      process.env.UMAMI_UPSTREAM_URL ??
-      process.env.UMAMI_INTERNAL_URL ??
-      "https://stats.sluga.me"
-    ).trim()
-    if (!rawUpstream) return []
+    const rawUpstream =
+      process.env.UMAMI_UPSTREAM_URL?.trim() || "https://stats.sluga.me"
     const upstream = rawUpstream.replace(/\/+$/, "")
 
     return [
