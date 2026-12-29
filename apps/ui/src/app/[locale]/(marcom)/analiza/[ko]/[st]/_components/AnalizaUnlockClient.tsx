@@ -162,7 +162,6 @@ export function AnalizaUnlockClient({
     unlockOptions.find((o) => o.sku === selectedSku) ?? unlockOptions[0]
 
   useEffect(() => {
-    trackEvent({ name: "analiza_viewed", props: { ko: koId } })
     trackUmamiEvent("analiza_view")
     const deepOpn = unlockOptions.find((o) => o.sku === "bundle_deep_opn")
     if (deepOpn) {

@@ -1342,6 +1342,7 @@ export function MapPortalClient({
         })
         if (!res.ok) {
           if (seq === lookupSeqRef.current && !query.suppressNotFoundError) {
+            trackUmamiEvent("search_no_results", { type: "parcel" })
             setHouseSearchError(
               "Na izbrani točki parcela ni bila najdena — kliknite parcelo na zemljevidu."
             )
@@ -1732,6 +1733,7 @@ export function MapPortalClient({
           if (matchedSuggestion) {
             handleSelectSuggestion(matchedSuggestion)
           } else {
+            trackUmamiEvent("search_no_results", { type: "address" })
             setHouseSearchError(
               `Hišna številka ${num} na tej lokaciji ni bila najdena — preverite številko ali kliknite neposredno na parcelo.`
             )

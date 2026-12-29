@@ -58,7 +58,7 @@ describe("Sprint I6: Slovenian sweep, Umami privacy parity & purchase_completed 
 
     expect(firePurchaseCompletedOnce(orderId, "bundle_pdf_dxf")).toBe(true)
     expect(track).toHaveBeenCalledTimes(1)
-    expect(track).toHaveBeenCalledWith("purchase_completed", {
+    expect(track).toHaveBeenCalledWith("checkout_complete", {
       sku: "bundle_pdf_dxf",
     })
     expect(sessionStorage.setItem).toHaveBeenCalledWith(

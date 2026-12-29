@@ -32,7 +32,20 @@ export async function POST(req: NextRequest) {
     const userAgent = req.headers.get("user-agent")
     if (userAgent) headers["User-Agent"] = userAgent
 
-    const forwardedFor = req.headers.get("x-forwarded-for")
+    const acceptLanguage = req.headers.get("accept-language")
+    if (acceptLanguage) headers["Accept-Language"] = acceptLanguage
+
+    const cfConnectingIp = req.headers.get("cf-connecting-ip")
+    if (cfConnectingIp) headers["CF-Connecting-IP"] = cfConnectingIp
+
+    const cfIpCountry = req.headers.get("cf-ipcountry")
+    if (cfIpCountry) headers["CF-IPCountry"] = cfIpCountry
+
+    const realIp = req.headers.get("x-real-ip")
+    if (realIp) headers["X-Real-IP"] = realIp
+
+    const forwardedFor =
+      req.headers.get("x-forwarded-for") || cfConnectingIp || realIp
     if (forwardedFor) headers["X-Forwarded-For"] = forwardedFor
 
     const upstream = await fetch(`${baseUrl}/api/send`, {
