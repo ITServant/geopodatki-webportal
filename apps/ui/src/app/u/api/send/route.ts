@@ -1,14 +1,12 @@
 import { connection, NextResponse, type NextRequest } from "next/server"
 
-function getUmamiBaseUrl(): string | null {
-  const raw = (
-    process.env.UMAMI_UPSTREAM_URL ??
-    process.env.UMAMI_INTERNAL_URL ??
-    "https://stats.sluga.me"
-  ).trim()
-  if (!raw) return null
+const DEFAULT_UMAMI_UPSTREAM_URL = "https://stats.sluga.me"
 
-  let base = raw
+function normalizeUmamiBaseUrl(raw: string | undefined): string | null {
+  const trimmed = raw?.trim()
+  if (!trimmed) return null
+
+  let base = trimmed
   while (base.endsWith("/")) {
     base = base.slice(0, -1)
   }
@@ -16,56 +14,78 @@ function getUmamiBaseUrl(): string | null {
   return base || null
 }
 
+function getUmamiCandidateUrls(): string[] {
+  const rawCandidates = [
+    process.env.UMAMI_INTERNAL_URL,
+    process.env.UMAMI_UPSTREAM_URL ?? DEFAULT_UMAMI_UPSTREAM_URL,
+    DEFAULT_UMAMI_UPSTREAM_URL,
+  ]
+
+  const candidates: string[] = []
+  for (const raw of rawCandidates) {
+    const normalized = normalizeUmamiBaseUrl(raw)
+    if (normalized && !candidates.includes(normalized)) {
+      candidates.push(normalized)
+    }
+  }
+
+  return candidates
+}
+
 export async function POST(req: NextRequest) {
   await connection()
-  const baseUrl = getUmamiBaseUrl()
-  if (!baseUrl) {
-    return NextResponse.json({ ok: false, skipped: true }, { status: 202 })
+  const candidates = getUmamiCandidateUrls()
+  const body = await req.text()
+  const headers: Record<string, string> = {
+    "Content-Type": req.headers.get("content-type") || "application/json",
   }
 
-  try {
-    const body = await req.text()
-    const headers: Record<string, string> = {
-      "Content-Type": req.headers.get("content-type") || "application/json",
+  const userAgent = req.headers.get("user-agent")
+  if (userAgent) headers["User-Agent"] = userAgent
+
+  const acceptLanguage = req.headers.get("accept-language")
+  if (acceptLanguage) headers["Accept-Language"] = acceptLanguage
+
+  const cfConnectingIp = req.headers.get("cf-connecting-ip")
+  if (cfConnectingIp) headers["CF-Connecting-IP"] = cfConnectingIp
+
+  const cfIpCountry = req.headers.get("cf-ipcountry")
+  if (cfIpCountry) headers["CF-IPCountry"] = cfIpCountry
+
+  const realIp = req.headers.get("x-real-ip")
+  if (realIp) headers["X-Real-IP"] = realIp
+
+  const forwardedFor =
+    req.headers.get("x-forwarded-for") || cfConnectingIp || realIp
+  if (forwardedFor) headers["X-Forwarded-For"] = forwardedFor
+
+  for (const baseUrl of candidates) {
+    try {
+      const upstream = await fetch(`${baseUrl}/api/send`, {
+        method: "POST",
+        headers,
+        body,
+        signal: AbortSignal.timeout(5000),
+      })
+
+      if (upstream.status >= 500) {
+        continue
+      }
+
+      const text = await upstream.text()
+
+      return new NextResponse(text, {
+        status: upstream.status,
+        headers: {
+          "Content-Type":
+            upstream.headers.get("content-type") || "application/json",
+          "Cache-Control": "no-store",
+        },
+      })
+    } catch {
+      continue
     }
-
-    const userAgent = req.headers.get("user-agent")
-    if (userAgent) headers["User-Agent"] = userAgent
-
-    const acceptLanguage = req.headers.get("accept-language")
-    if (acceptLanguage) headers["Accept-Language"] = acceptLanguage
-
-    const cfConnectingIp = req.headers.get("cf-connecting-ip")
-    if (cfConnectingIp) headers["CF-Connecting-IP"] = cfConnectingIp
-
-    const cfIpCountry = req.headers.get("cf-ipcountry")
-    if (cfIpCountry) headers["CF-IPCountry"] = cfIpCountry
-
-    const realIp = req.headers.get("x-real-ip")
-    if (realIp) headers["X-Real-IP"] = realIp
-
-    const forwardedFor =
-      req.headers.get("x-forwarded-for") || cfConnectingIp || realIp
-    if (forwardedFor) headers["X-Forwarded-For"] = forwardedFor
-
-    const upstream = await fetch(`${baseUrl}/api/send`, {
-      method: "POST",
-      headers,
-      body,
-      signal: AbortSignal.timeout(5000),
-    })
-
-    const text = await upstream.text()
-
-    return new NextResponse(text, {
-      status: upstream.status,
-      headers: {
-        "Content-Type":
-          upstream.headers.get("content-type") || "application/json",
-        "Cache-Control": "no-store",
-      },
-    })
-  } catch {
-    return NextResponse.json({ ok: false }, { status: 502 })
   }
+
+  return NextResponse.json({ ok: false }, { status: 502 })
 }
