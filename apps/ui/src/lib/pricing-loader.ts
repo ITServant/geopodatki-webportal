@@ -116,7 +116,10 @@ export async function loadOfferByToken(
 ): Promise<CustomOfferView | null> {
   const conn = process.env.DATABASE_URL_APP?.trim()
   if (!conn) {
-    if (token === "demo-studio") {
+    if (
+      token === "demo-studio" &&
+      process.env.PAYMENT_MODE?.trim().toLowerCase() !== "live"
+    ) {
       return {
         token,
         status: "sent",

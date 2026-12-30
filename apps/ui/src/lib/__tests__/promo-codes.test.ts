@@ -302,10 +302,26 @@ describe("DB-backed Promo Codes & 0 EUR Checkout", () => {
     ).toBe(false)
   })
 
-  it("falls back to hardcoded codes only when DATABASE_URL_APP is unconfigured", async () => {
+  it("rejects legacy hardcoded beta codes by default and allows explicit env override when DATABASE_URL_APP is unconfigured", async () => {
     delete process.env.DATABASE_URL_APP
-    const ok = await validatePromoCode("PRIJATELJ100")
-    expect(ok.valid).toBe(true)
-    expect(ok.discountPct).toBe(100)
+    const prevBetaCodes = process.env.BETA_PROMO_CODES
+    try {
+      delete process.env.BETA_PROMO_CODES
+      for (const legacyCode of ["PRIJATELJ100", "ANZE-DEMO", "GEODET-TEST"]) {
+        const res = await validatePromoCode(legacyCode)
+        expect(res.valid).toBe(false)
+      }
+
+      process.env.BETA_PROMO_CODES = "PRIJATELJ100"
+      const ok = await validatePromoCode("PRIJATELJ100")
+      expect(ok.valid).toBe(true)
+      expect(ok.discountPct).toBe(100)
+    } finally {
+      if (prevBetaCodes !== undefined) {
+        process.env.BETA_PROMO_CODES = prevBetaCodes
+      } else {
+        delete process.env.BETA_PROMO_CODES
+      }
+    }
   })
 })

@@ -93,6 +93,27 @@ describe("S43.3 Artifact Entitlements, GEODET-TEST Isolation & Sandbox Guard", (
     expect(geodetDeepOpn.allowed).toBe(true)
   })
 
+  it("disables GEODET-TEST godMode when PAYMENT_MODE=live", async () => {
+    process.env.PAYMENT_MODE = "live"
+    const geodetCookie = createEntitlementCookieValue(
+      "GEODET-TEST",
+      "all",
+      ["1735:118"],
+      3
+    )
+    const geodetDeepOpn = await assertEntitlement(
+      {
+        orderId: null,
+        parcelKey: "1735:118",
+        entitlementCookie: geodetCookie,
+      },
+      "deep_opn",
+      "10010000000001"
+    )
+    expect(geodetDeepOpn.allowed).toBe(false)
+    expect(geodetDeepOpn.status).toBe(403)
+  })
+
   it("fails closed when PAYMENT_MODE=test is paired with sk_live_ key", () => {
     process.env.PAYMENT_MODE = "test"
     expect(() => assertStripeKeyMatchesPaymentMode("sk_live_51abc123")).toThrow(
