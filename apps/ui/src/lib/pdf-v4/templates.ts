@@ -30,14 +30,18 @@ function fmtCutoffLabelSl(raw: string | null | undefined): string | null {
   })
 }
 
-function fmtEurInt(val: number): string {
+function fmtInt(val: number): string {
   const rounded = Math.round(val)
   const sign = rounded < 0 ? "−" : ""
   const digits = Math.abs(rounded)
     .toString()
     .replaceAll(/\B(?=(\d{3})+(?!\d))/g, ".")
 
-  return `${sign}${digits} €`
+  return `${sign}${digits}`
+}
+
+function fmtEurInt(val: number): string {
+  return `${fmtInt(val)} €`
 }
 
 function translateRadonSl(raw: string): string {
@@ -53,14 +57,16 @@ function fmtDecimal(val: number, decimals = 1): string {
   return val.toLocaleString("sl-SI", {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
-  })
+    useGrouping: "always",
+  } as unknown as Intl.NumberFormatOptions)
 }
 
 function fmtAreaM2(val: number): string {
   return `${val.toLocaleString("sl-SI", {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
-  })} m²`
+    useGrouping: "always",
+  } as unknown as Intl.NumberFormatOptions)} m²`
 }
 
 function safeStr(
@@ -334,9 +340,9 @@ export function buildReportV4Sections(
       const label = band.pipeline === "sales" ? "Prodaje (ETN)" : "Najemi (ETN)"
       const valueText =
         !band.suppressed && band.medianEurM2 != null
-          ? `Mediana ${band.medianEurM2} €/m² (IQR ${band.p25EurM2}–${band.p75EurM2} €/m², n = ${band.sampleCount}, radij ${band.radiusUsedM} m)`
+          ? `Mediana ${fmtInt(band.medianEurM2)} €/m² (IQR ${fmtInt(band.p25EurM2 ?? 0)} – ${fmtInt(band.p75EurM2 ?? 0)} €/m², n = ${fmtInt(band.sampleCount)}, radij ${fmtInt(band.radiusUsedM ?? 0)} m)`
           : band.renFallback?.renValueEurM2 != null
-            ? `${band.suppressionReasonSl ?? ""} GURS REN: ${band.renFallback.renValueEurM2} €/m²`
+            ? `${band.suppressionReasonSl ?? ""} GURS REN: ${fmtInt(band.renFallback.renValueEurM2)} €/m²`
             : safeStr(band.suppressionReasonSl, "Podatek ni na voljo")
 
       etnBlocks.push({
@@ -468,7 +474,13 @@ export function buildReportV4Sections(
         tableCells: [
           `Združene parcele (${String(input.joinedParcels.length)})`,
           input.joinedParcels
-            .map((lp) => `${lp.parcelNumber} (${fmtAreaM2(lp.areaM2)})`)
+            .map((lp) => {
+              const statusPart = lp.boundaryStatusSl
+                ? `, ${lp.boundaryStatusSl}`
+                : ""
+
+              return `${lp.parcelNumber} (${fmtAreaM2(lp.areaM2)}${statusPart})`
+            })
             .join(" · "),
         ],
       })
@@ -649,9 +661,9 @@ export function buildReportV4Sections(
           band.pipeline === "sales" ? "Prodaje (ETN)" : "Najemi (ETN)"
         const valueText =
           !band.suppressed && band.medianEurM2 != null
-            ? `Mediana ${band.medianEurM2} €/m² (IQR ${band.p25EurM2}–${band.p75EurM2} €/m², n = ${band.sampleCount}, radij ${band.radiusUsedM} m)`
+            ? `Mediana ${fmtInt(band.medianEurM2)} €/m² (IQR ${fmtInt(band.p25EurM2 ?? 0)} – ${fmtInt(band.p75EurM2 ?? 0)} €/m², n = ${fmtInt(band.sampleCount)}, radij ${fmtInt(band.radiusUsedM ?? 0)} m)`
             : band.renFallback?.renValueEurM2 != null
-              ? `${band.suppressionReasonSl ?? ""} GURS REN: ${band.renFallback.renValueEurM2} €/m²`
+              ? `${band.suppressionReasonSl ?? ""} GURS REN: ${fmtInt(band.renFallback.renValueEurM2)} €/m²`
               : safeStr(band.suppressionReasonSl, "Podatek ni na voljo")
         marketBlocks.push({
           id: `land-etn-${band.pipeline}`,
@@ -844,7 +856,9 @@ export function buildReportV4Sections(
 
   if (input.drsvHazards && input.drsvHazards.length > 0) {
     const seenHazardKeys = new Set<string>()
-    for (const [i, hz] of input.drsvHazards.slice(0, 8).entries()) {
+    let drsvRenderedCount = 0
+    for (const [i, hz] of input.drsvHazards.entries()) {
+      if (drsvRenderedCount >= 8) break
       const stats: string[] = []
       if (
         typeof hz.intersectAreaM2 === "number" &&
@@ -870,21 +884,29 @@ export function buildReportV4Sections(
       const detail = [safeStr(hz.detailSl), stats.join(", ")]
         .filter(Boolean)
         .join(" · ")
-      const normLabel = safeStr(hz.labelSl).toLowerCase().trim()
-      const normDetail = detail.toLowerCase().trim()
+      const normLabel = safeStr(hz.labelSl)
+        .toLowerCase()
+        .replaceAll(/\s+/g, " ")
+        .trim()
+      const normDetail = safeStr(hz.detailSl)
+        .toLowerCase()
+        .replaceAll(/\s+/g, " ")
+        .trim()
       const isVvoOrQ500 =
         /\bvvo\b/i.test(normLabel) ||
         /\bq500\b/i.test(normLabel) ||
         /\bredke poplave\b/i.test(normLabel)
+      const baseDomain = hz.domain ? hz.domain.toLowerCase().trim() : ""
       const drsvSemanticKey = isVvoOrQ500
         ? /\bvvo\b/i.test(normLabel)
           ? `drsv:vvo:${normDetail.slice(0, 40)}`
           : `drsv:q500`
-        : `${normLabel}|${normDetail}`
+        : `${baseDomain}|${normLabel}|${normDetail}`
       if (seenHazardKeys.has(drsvSemanticKey)) {
         continue
       }
       seenHazardKeys.add(drsvSemanticKey)
+      drsvRenderedCount += 1
       const sevLabel =
         hz.severityRank >= 3
           ? "Visoka"
@@ -1152,7 +1174,13 @@ export function buildReportV4Sections(
           parcelIdentity,
           ev.modelCode ? `Model: ${safeStr(ev.modelCode)}` : null,
           ev.valueLevel ? `Raven: ${safeStr(ev.valueLevel)}` : null,
-          `Povezava: ${ev.matchMethod}`,
+          `Povezava: ${
+            ev.matchMethod === "eid"
+              ? "neposredno ujemanje po EID"
+              : ev.matchMethod === "ko_parcel_no"
+                ? "ujemanje po k. o. in št. parcele"
+                : safeStr(ev.matchMethod)
+          }`,
           `Ref. datum: ${fmtDateSlPravopis(ev.refDate || "2025-01-01")}`,
         ]
           .filter(Boolean)
@@ -1607,13 +1635,66 @@ export function buildReportV4Sections(
     },
   ]
 
+  const firstRealDate = (
+    ...candidates: (string | null | undefined)[]
+  ): string | null => {
+    for (const c of candidates) {
+      if (!c) continue
+      const trimmed = c.trim()
+      if (trimmed && trimmed !== PROVENANCE_MISSING) return trimmed
+    }
+
+    return null
+  }
+
   for (const [key, entry] of Object.entries(input.provenance)) {
     if (!entry) continue
     const ext = entry as unknown as Record<string, unknown>
-    const datumRaw =
+    const rawDatum =
       typeof ext.datum_stanja === "string" && ext.datum_stanja.trim().length > 0
         ? ext.datum_stanja
         : entry.as_of
+    const upperKey = key.toUpperCase()
+    const provAny = input.provenance as unknown as Record<
+      string,
+      undefined | { as_of?: string; datum_stanja?: string }
+    >
+    const fallbackDatum =
+      upperKey === "GURS_REN" || upperKey === "GURS_EV_361"
+        ? firstRealDate(
+            input.j2?.ev?.provenance?.datumStanja,
+            input.j2?.provenance?.datumStanja,
+            provAny.GURS_EV_361?.datum_stanja,
+            provAny.GURS_EV_361?.as_of,
+            provAny.GURS_EMV_128?.datum_stanja,
+            provAny.GURS_EMV_128?.as_of,
+            input.j2?.ev?.refDate,
+            input.renValuation?.modelDate
+          )
+        : upperKey === "GURS_EMV_128"
+          ? firstRealDate(
+              input.j2?.provenance?.datumStanja,
+              provAny.GURS_REN?.datum_stanja,
+              provAny.GURS_REN?.as_of
+            )
+          : upperKey === "GURS_KN_155"
+            ? firstRealDate(input.j3a?.provenance?.kn155?.datumStanja)
+            : upperKey === "GURS_KN_156"
+              ? firstRealDate(input.j3a?.provenance?.kn156?.datumStanja)
+              : upperKey === "GURS_KN_124"
+                ? firstRealDate(input.j3a?.provenance?.kn124?.datumStanja)
+                : [
+                      "GURS_KN_STAVBE",
+                      "GURS_KN_DELI_STAVB",
+                      "GURS_KN_PROSTORI",
+                    ].includes(upperKey)
+                  ? firstRealDate(
+                      provAny.GURS_KN_PARCELE?.datum_stanja,
+                      provAny.GURS_KN_PARCELE?.as_of
+                    )
+                  : null
+    const datumRaw =
+      firstRealDate(rawDatum, fallbackDatum) ?? PROVENANCE_MISSING
     const rawSourceReg =
       typeof ext.source_register === "string" &&
       ext.source_register.trim().length > 0
@@ -1643,7 +1724,14 @@ export function buildReportV4Sections(
       DATASET_LABEL_SL[key] ??
       DATASET_LABEL_SL[key.toUpperCase()] ??
       key.replaceAll("_", " ")
-    const confLabel = CONFIDENCE_LABEL_SL[entry.confidence] ?? entry.confidence
+    const effectiveConfidence =
+      !isMissing && entry.confidence === "low"
+        ? entry.is_stale
+          ? "medium"
+          : "high"
+        : entry.confidence
+    const confLabel =
+      CONFIDENCE_LABEL_SL[effectiveConfidence] ?? effectiveConfidence
     provBlocks.push({
       id: `prov-${key}`,
       kind: "table_row",

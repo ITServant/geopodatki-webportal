@@ -237,11 +237,13 @@ export function cleanOpnArticleBody(rawText: string, maxLen = 900): string {
     .replaceAll("$", "")
     .replaceAll(/(?:&lt;|<){2,}|(?:&gt;|>){2,}|<\/>/gi, "")
     .replaceAll(/[‹›]{2,}/g, "")
+    .replaceAll(/»\s*$/g, "")
+    .replaceAll(/^\s*«/g, "")
     .replaceAll(/[<>]+$/g, "")
     .replaceAll(/^[<>]+/g, "")
     .replaceAll(/\s*(?:Tabela\s+\d+\s*:?\s*)+$/gi, "")
     .replaceAll(/\bTabela\s+\d+\s*(?=[.,;:]|\s|$)/gi, "")
-    .replaceAll(/\b(odst\.)\s+a\s+odloka\./gi, "$1")
+    .replaceAll(/\b(odst\.)\s+a\s+odloka\.?/gi, "$1")
     .replace(/\s+a\s+odloka\.?\s*$/i, ".")
     .replace(
       /\s+[a-zčšž]{1,3}\s+in\s+Prilogi\s+\d+\s+tega\s+odloka\.?\s*$/i,

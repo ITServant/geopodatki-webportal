@@ -1366,7 +1366,9 @@ export async function getMergedFreeParcelSummary(
   const buildingMap = new Map<string, SummaryPdfBuildingRow>()
   for (const s of found) {
     for (const b of s.buildings ?? []) {
-      const key = `${b.stStavbe}:${String(b.areaM2 ?? 0)}`
+      const key = b.stavbaEid?.trim()
+        ? `eid:${b.stavbaEid.trim()}`
+        : `${b.stStavbe}:${String(b.areaM2 ?? 0)}`
       if (!buildingMap.has(key)) buildingMap.set(key, b)
     }
   }
@@ -1528,6 +1530,7 @@ export async function getMergedFreeParcelSummary(
       eid: s.eid,
       parcelNumber: s.parcelNumber,
       areaOfficialM2: s.areaOfficialM2,
+      boundaryStatus: s.boundaryStatus,
       ringD96: s.parcelRingD96,
     })),
     parcelRingD96: primaryRes.parcelRingD96,

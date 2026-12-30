@@ -1612,6 +1612,10 @@ export function buildReportV4InputFromParcelSummary(
         ? summary.linkedParcels.map((lp) => ({
             parcelNumber: lp.parcelNumber,
             areaM2: lp.areaOfficialM2,
+            boundaryStatus: lp.boundaryStatus,
+            boundaryStatusSl: lp.boundaryStatus
+              ? formatBoundaryStatusLabelSl(lp.boundaryStatus)
+              : undefined,
           }))
         : undefined,
     buildableHeadroom: extras?.buildableHeadroom ?? null,

@@ -500,6 +500,28 @@ export async function renderReportPdfV4(
       bytes[0] === 0xff &&
       bytes[1] === 0xd8 &&
       bytes[2] === 0xff
+    const isWebp =
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 && // R
+      bytes[1] === 0x49 && // I
+      bytes[2] === 0x46 && // F
+      bytes[3] === 0x46 && // F
+      bytes[8] === 0x57 && // W
+      bytes[9] === 0x45 && // E
+      bytes[10] === 0x42 && // B
+      bytes[11] === 0x50 // P
+
+    if (isWebp) {
+      try {
+        const sharpMod = await import("sharp")
+        const sharpFn = sharpMod.default
+        const pngBuf = await sharpFn(Buffer.from(bytes)).png().toBuffer()
+
+        return await doc.embedPng(new Uint8Array(pngBuf))
+      } catch {
+        // Fall through to standard attempts if sharp unavailable
+      }
+    }
 
     const attempts: (() => Promise<PDFImage>)[] = isJpg
       ? [() => doc.embedJpg(bytes), () => doc.embedPng(bytes)]
@@ -513,7 +535,15 @@ export async function renderReportPdfV4(
       }
     }
 
-    return null
+    try {
+      const sharpMod = await import("sharp")
+      const sharpFn = sharpMod.default
+      const pngBuf = await sharpFn(Buffer.from(bytes)).png().toBuffer()
+
+      return await doc.embedPng(new Uint8Array(pngBuf))
+    } catch {
+      return null
+    }
   }
 
   // Resolve optional B2B white-label branding (Pro+ & Studio)
@@ -528,9 +558,10 @@ export async function renderReportPdfV4(
   if (activeBranding) {
     let rawLogoBytes: Uint8Array | null = activeBranding.logoBytes ?? null
     if (!rawLogoBytes && activeBranding.logoDataUrl) {
-      const m = /^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/=]+)$/.exec(
-        activeBranding.logoDataUrl.trim()
-      )
+      const m =
+        /^data:image\/(?:png|jpe?g|webp);base64,([A-Za-z0-9+/=]+)$/.exec(
+          activeBranding.logoDataUrl.trim()
+        )
       if (m?.[1]) {
         rawLogoBytes = decodeBase64Bytes(m[1])
       }
@@ -1417,52 +1448,60 @@ export async function renderReportPdfV4(
         }
 
         let legX = MARGIN
-        let legY = cardY - 18
+        let legY = cardY - 14
+        const legFontSize = 7.2
+        const legLineStep = 10.5
         const legPrefix = sanitizePdfV4Text("Legenda: ")
+        const legPrefixW = bold.widthOfTextAtSize(legPrefix, legFontSize)
         mapPage.drawText(legPrefix, {
           x: legX,
           y: legY,
-          size: 7.4,
+          size: legFontSize,
           font: bold,
           color: muted,
         })
-        legX += bold.widthOfTextAtSize(legPrefix, 7.4) + 2
+        legX += legPrefixW + 4
 
+        const maxLegX = MARGIN + CONTENT_W - 2
+        const minLegY = 42
         for (const sw of swatchItems) {
           const label = sanitizePdfV4Text(sw.labelSl)
-          const itemW = 14 + regular.widthOfTextAtSize(label, 7.4) + 10
-          if (legX + itemW > MARGIN + CONTENT_W && legX > MARGIN + 40) {
+          const labelW = regular.widthOfTextAtSize(label, legFontSize)
+          const itemW = 12 + labelW + 10
+          if (legX + itemW > maxLegX && legX > MARGIN + legPrefixW + 4) {
             legX = MARGIN
-            legY -= 12
+            legY -= legLineStep
           }
-          const swColor = rgb(sw.rgb[0], sw.rgb[1], sw.rgb[2])
-          if (sw.swatch === "line") {
-            mapPage.drawLine({
-              start: { x: legX, y: legY + 2.5 },
-              end: { x: legX + 10, y: legY + 2.5 },
-              thickness: 2,
-              color: swColor,
+          if (legY >= minLegY) {
+            const swColor = rgb(sw.rgb[0], sw.rgb[1], sw.rgb[2])
+            if (sw.swatch === "line") {
+              mapPage.drawLine({
+                start: { x: legX, y: legY + 2.5 },
+                end: { x: legX + 9, y: legY + 2.5 },
+                thickness: 2,
+                color: swColor,
+              })
+            } else {
+              mapPage.drawRectangle({
+                x: legX,
+                y: legY - 0.5,
+                width: 8,
+                height: 6,
+                borderColor: swColor,
+                borderWidth: 1.4,
+                color: rgb(1, 1, 1),
+                opacity: 0.9,
+              })
+            }
+            mapPage.drawText(label, {
+              x: legX + 12,
+              y: legY,
+              size: legFontSize,
+              font: regular,
+              color: muted,
             })
-          } else {
-            mapPage.drawRectangle({
-              x: legX,
-              y: legY - 0.5,
-              width: 8,
-              height: 6.5,
-              borderColor: swColor,
-              borderWidth: 1.4,
-              color: rgb(1, 1, 1),
-              opacity: 0.9,
-            })
+            legX += itemW
           }
-          mapPage.drawText(label, {
-            x: legX + 12,
-            y: legY,
-            size: 7.4,
-            font: regular,
-            color: muted,
-          })
-          legX += itemW
         }
 
         pushText(`${mapItem.titleSl} ${mapItem.subtitleSl}`)

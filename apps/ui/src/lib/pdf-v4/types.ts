@@ -308,7 +308,12 @@ export interface ReportV4Input {
     nearestDistanceM?: number | null
   }[]
   /** Sprint 2: 1:1 /analiza -> PDF v4 parity fields */
-  joinedParcels?: { parcelNumber: string; areaM2: number }[]
+  joinedParcels?: {
+    parcelNumber: string
+    areaM2: number
+    boundaryStatus?: "UREJENA" | "NEUREJENA" | "DELNO_UREJENA" | "UNKNOWN"
+    boundaryStatusSl?: string
+  }[]
   buildableRectWidthM?: number | null
   buildableRectHeightM?: number | null
   buildableHeadroom?: null | {

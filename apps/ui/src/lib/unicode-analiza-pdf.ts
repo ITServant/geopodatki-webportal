@@ -356,6 +356,27 @@ async function tryEmbedImage(
   mime?: string | null
 ) {
   if (!bytes || bytes.byteLength < 8) return null
+  const isWebp =
+    mime?.includes("webp") ||
+    (bytes.length >= 12 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50)
+  if (isWebp) {
+    try {
+      const sharpMod = await import("sharp")
+      const pngBuf = await sharpMod.default(Buffer.from(bytes)).png().toBuffer()
+
+      return await doc.embedPng(new Uint8Array(pngBuf))
+    } catch {
+      return null
+    }
+  }
   try {
     const isJpg =
       mime?.includes("jpeg") ||
@@ -367,7 +388,14 @@ async function tryEmbedImage(
 
     return await doc.embedPng(bytes)
   } catch {
-    return null
+    try {
+      const sharpMod = await import("sharp")
+      const pngBuf = await sharpMod.default(Buffer.from(bytes)).png().toBuffer()
+
+      return await doc.embedPng(new Uint8Array(pngBuf))
+    } catch {
+      return null
+    }
   }
 }
 

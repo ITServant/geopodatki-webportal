@@ -81,6 +81,9 @@ export type EmailTemplatePayload =
       orderId: string
       amountEurCents: number
       parcelLabel?: string | null
+      parcelNumbers?: readonly string[] | null
+      koId?: string | number | null
+      totalAreaM2?: number | null
       packageType?: string | null
       sku?: string | null
       pdfUrl?: string | null
@@ -96,6 +99,9 @@ export type EmailTemplatePayload =
       companyName: string
       taxNumber: string
       parcelLabel?: string | null
+      parcelNumbers?: readonly string[] | null
+      koId?: string | number | null
+      totalAreaM2?: number | null
       pdfUrl?: string | null
       dxfUrl?: string | null
       gpkgUrl?: string | null
@@ -318,6 +324,50 @@ function formatEurCentsSl(cents: number): string {
   return `${eur.toFixed(2).replace(".", ",")} €`
 }
 
+function formatOrderParcelLineSl(payload: {
+  parcelLabel?: string | null
+  parcelNumbers?: readonly string[] | null
+  koId?: string | number | null
+  totalAreaM2?: number | null
+}): string | null {
+  const dedupedParcels = Array.from(
+    new Set(
+      (payload.parcelNumbers ?? [])
+        .flatMap((raw) => raw.split(/[+,]/))
+        .map((p) => p.trim())
+        .filter(Boolean)
+    )
+  )
+  const areaSuffix =
+    typeof payload.totalAreaM2 === "number" &&
+    Number.isFinite(payload.totalAreaM2) &&
+    payload.totalAreaM2 > 0
+      ? ` (${String(Math.round(payload.totalAreaM2)).replaceAll(/\B(?=(\d{3})+(?!\d))/g, ".")} m²)`
+      : ""
+  const koTrim =
+    payload.koId !== null && payload.koId !== undefined
+      ? String(payload.koId).trim()
+      : ""
+
+  if (dedupedParcels.length > 1) {
+    return koTrim
+      ? `Obravnavane nepremičnine: k.o. ${koTrim} · parcele ${dedupedParcels.join(", ")}${areaSuffix}.`
+      : `Parcele: ${dedupedParcels.join(", ")}${areaSuffix}.`
+  }
+
+  if (payload.parcelLabel?.trim()) {
+    return `Obravnavana nepremičnina: ${payload.parcelLabel.trim()}.`
+  }
+
+  if (dedupedParcels.length === 1) {
+    return koTrim
+      ? `Obravnavana nepremičnina: k.o. ${koTrim} · parcela ${dedupedParcels[0]}${areaSuffix}.`
+      : `Obravnavana nepremičnina: parcela ${dedupedParcels[0]}${areaSuffix}.`
+  }
+
+  return null
+}
+
 /**
  * Unified user-facing order reference (blueprint §4.1): `#` + first 8 hex
  * chars, uppercased — `#6B7EC3B4`. Raw 36-char UUIDs never render in emails.
@@ -526,12 +576,11 @@ export function renderEmailTemplate(
         payload.packageType === "dxf_only" || payload.sku === "dxf_only"
       const cadDownloadUrl =
         payload.dxfUrl ?? payload.gpkgUrl ?? primaryPdfUrl ?? accountUrl
+      const parcelLine = formatOrderParcelLineSl(payload)
       const text = [
         "Spoštovani,",
         `Vaše naročilo ${orderRef} v znesku ${amount} je uspešno potrjeno.`,
-        payload.parcelLabel
-          ? `Obravnavana nepremičnina: ${payload.parcelLabel}.`
-          : "Vaš dostop do naročenih vsebin je aktiven.",
+        parcelLine ?? "Vaš dostop do naročenih vsebin je aktiven.",
         isDxfOnly
           ? `Prenos CAD datotek (DXF/GPKG): ${cadDownloadUrl}`
           : primaryPdfUrl
@@ -552,8 +601,8 @@ export function renderEmailTemplate(
       const htmlParagraphs = [
         "Spoštovani,",
         `Vaše naročilo <strong>${orderRef}</strong> v znesku <strong>${amount}</strong> je uspešno potrjeno.`,
-        payload.parcelLabel
-          ? `Obravnavana nepremičnina: ${escapeHtml(payload.parcelLabel)}.`
+        parcelLine
+          ? escapeHtml(parcelLine)
           : "Vaš dostop do naročenih vsebin je aktiven.",
       ]
       if (isDxfOnly) {
@@ -617,12 +666,11 @@ export function renderEmailTemplate(
         Boolean(payload.isSubscriptionOrPack) ||
         !payload.pdfUrl ||
         /\/racun(?:[?#].*)?$/.test(payload.pdfUrl)
+      const b2bParcelLine = formatOrderParcelLineSl(payload)
       const text = [
         "Spoštovani,",
         `Poslovno naročilo ${orderRef} za podjetje ${payload.companyName} (ID za DDV / DŠ: ${payload.taxNumber}) v znesku ${amount} je uspešno potrjeno.`,
-        payload.parcelLabel
-          ? `Obravnavana nepremičnina: ${payload.parcelLabel}.`
-          : "Vaš dostop do paketov je aktiven.",
+        b2bParcelLine ?? "Vaš dostop do paketov je aktiven.",
         !showAccountCta && payload.pdfUrl
           ? `Prenos poročila PDF: ${payload.pdfUrl}`
           : "",
@@ -643,8 +691,8 @@ export function renderEmailTemplate(
       const htmlParagraphs = [
         "Spoštovani,",
         `Poslovno naročilo <strong>${orderRef}</strong> za podjetje <strong>${escapeHtml(payload.companyName)}</strong> (DŠ: ${escapeHtml(payload.taxNumber)}) v znesku <strong>${amount}</strong> je uspešno potrjeno.`,
-        payload.parcelLabel
-          ? `Obravnavana nepremičnina: ${escapeHtml(payload.parcelLabel)}.`
+        b2bParcelLine
+          ? escapeHtml(b2bParcelLine)
           : "Vaš dostop do paketov je aktiven.",
         ...(showAccountCta
           ? [

@@ -21,6 +21,10 @@ import {
 } from "@/lib/auth-origin"
 import { getEnvVar } from "@/lib/env-vars"
 import { safeJSONParse } from "@/lib/general-helpers"
+import {
+  activateInvitedMemberships,
+  type MinimalPgQueryClient,
+} from "@/lib/magic-link-utils"
 import { PrivateStrapiClient } from "@/lib/strapi-api"
 import type {
   BetterAuthSessionWithStrapi,
@@ -478,6 +482,32 @@ export const auth = betterAuth({
             email: normalizeAuthEmail(user.email),
           },
         }),
+      },
+    },
+    session: {
+      create: {
+        after: async (session) => {
+          const pgClient = appPgClient as
+            | undefined
+            | {
+                query?: MinimalPgQueryClient["query"]
+              }
+          if (typeof pgClient?.query !== "function") return
+          try {
+            const userRes = await pgClient.query(
+              `SELECT email FROM public."user" WHERE id = $1 LIMIT 1`,
+              [session.userId]
+            )
+            const emailRaw = userRes.rows[0]?.email
+            if (typeof emailRaw !== "string" || !emailRaw.trim()) return
+            await activateInvitedMemberships(
+              { query: pgClient.query.bind(pgClient) },
+              { userId: session.userId, email: emailRaw }
+            )
+          } catch {
+            // Non-fatal: never block login if team membership activation fails
+          }
+        },
       },
     },
   },

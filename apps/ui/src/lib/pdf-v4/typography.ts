@@ -37,7 +37,8 @@ export function sanitizePdfV4Text(raw: string | null | undefined): string {
     .replaceAll(/\r?\n/g, " ")
     .replaceAll(/(\d)\s*Ø\s*(\d)/g, "$1 – $2")
     .replaceAll(/\bØ\b/g, "–")
-    .replaceAll(/(\d[\d.]*\s*€)\s*[-–—]\s*(\d)/g, "$1 – $2")
+    .replaceAll(/(\d[\d.,]*)\s*[§¤]\s*\/\s*m[²2]/g, "$1 €/m²")
+    .replaceAll(/(\d[\d.,]*\s*€)\s*[-–—]\s*(\d)/g, "$1 – $2")
     .replaceAll(/\bRazred\s+([A-D])rok\b/gi, "Razred $1 — rok")
     .replaceAll(/\bRazred\s+([A-D])\s+rok\b/gi, "Razred $1 — rok")
     .replaceAll(/\b([A-D])rok(?=\s|$)/gi, "Razred $1 — rok")
@@ -62,8 +63,8 @@ export function sanitizePdfV4Text(raw: string | null | undefined): string {
  * footers never drop digits when font subsetting is active.
  */
 export function assertDigitsPreEncoded(regular: PDFFont, bold: PDFFont): void {
-  regular.encodeText("0123456789")
-  bold.encodeText("0123456789")
+  regular.encodeText("0123456789€²³–—·")
+  bold.encodeText("0123456789€²³–—·")
 }
 
 /**

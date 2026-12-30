@@ -593,10 +593,28 @@ export async function POST(req: NextRequest) {
   const normalizedPrimaryParcel = bodyParcelNumber?.trim()
     ? normalizeParcelNum(bodyParcelNumber.split("+", 1)[0] ?? "")
     : ""
+  const normalizedAllParcels = Array.from(
+    new Set(
+      [
+        ...dedupedSubmittedParcels.flatMap((p) => p.split(/[+,]/)),
+        ...(normalizedPrimaryParcel ? [normalizedPrimaryParcel] : []),
+      ]
+        .map(normalizeParcelNum)
+        .filter(Boolean)
+    )
+  )
+  const parcelFields =
+    normalizedAllParcels.length > 1
+      ? {
+          parcels: normalizedAllParcels.join(","),
+          parcelNumbers: normalizedAllParcels,
+        }
+      : undefined
   const enrichedAcquisition = {
     ...acquisition,
     koId: bodyKoId ?? null,
     parcelNumber: normalizedPrimaryParcel || null,
+    ...parcelFields,
     parcelEid: parcelEid?.trim() || null,
     buyerEmail: buyerEmail ?? null,
     billingMode: effectiveBillingMode,
@@ -1184,7 +1202,10 @@ export async function POST(req: NextRequest) {
             buyerTaxNumber: taxNumber?.trim() || null,
             sku,
             billingCycle: parsed.data.billingCycle ?? null,
-            parcelLabel: bodyParcelNumber?.trim() || null,
+            parcelLabel:
+              normalizedAllParcels.length > 1
+                ? normalizedAllParcels.join(", ")
+                : bodyParcelNumber?.trim() || null,
             koName: bodyKoId ? String(bodyKoId) : null,
           },
         },

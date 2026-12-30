@@ -91,7 +91,7 @@ export function computeCanonicalMergedFz(
 
   const buildingFootprintM2 =
     hasAnyParcelRatio && footprintFromParcelRatios > 0
-      ? footprintFromParcelRatios
+      ? Math.max(footprintFromParcelRatios, dedupedBuildingsArea)
       : dedupedBuildingsArea
 
   if (buildingFootprintM2 <= 0 && !hasAnyParcelRatio) {

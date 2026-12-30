@@ -45,6 +45,7 @@ export interface SummaryPdfInscribedRect {
 export interface SummaryPdfLinkedParcel {
   parcelNumber: string
   areaOfficialM2: number
+  boundaryStatus?: "UREJENA" | "NEUREJENA" | "DELNO_UREJENA" | "UNKNOWN"
   ringD96?: [number, number][]
 }
 
@@ -356,6 +357,15 @@ function buildPage1Stream(input: SummaryPdfInput): string {
     for (const dr of input.dejanskaRaba) {
       bodyLines.push(
         `  · ${dr.label}: ${String(dr.pct)} % (${String(dr.areaM2)} m²)`
+      )
+    }
+    if (
+      input.dejanskaRaba.some((dr) =>
+        dr.label.toLowerCase().includes("tloris stavbe")
+      )
+    ) {
+      bodyLines.push(
+        "  Opomba: Dejanska raba – tloris stavbe lahko presega evidentirane tlorise stavb zaradi nadstreškov, napuščev ali neevidentiranih objektov."
       )
     }
   }

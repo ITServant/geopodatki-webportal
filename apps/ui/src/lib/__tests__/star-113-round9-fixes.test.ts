@@ -47,9 +47,8 @@ describe("STAR-113 — Round 9 QA regression tests", () => {
     vi.clearAllMocks()
   })
 
-  it("[#17] GET /api/email/unsubscribe returns 200 text/html with Slovenian confirmation and revokes consent in DB", async () => {
+  it("[#17] GET /api/email/unsubscribe returns 200 text/html confirmation without mutating DB (scanner-safe)", async () => {
     const { GET } = await import("@/app/api/email/unsubscribe/route")
-    mockDbExecute.mockResolvedValueOnce({ rows: [] })
     const validToken = signUnsubscribeToken("odjava-test@example.si")
 
     const req = new NextRequest(
@@ -63,8 +62,10 @@ describe("STAR-113 — Round 9 QA regression tests", () => {
     )
     const html = await res.text()
     expect(html.length).toBeGreaterThan(100)
-    expect(html).toContain("Uspešno ste se odjavili od obvestila GZ-1C")
-    expect(mockDbExecute).toHaveBeenCalledTimes(1)
+    expect(html).toContain("Potrditev odjave od obvestila GZ-1C")
+    expect(html).toContain('method="POST"')
+    expect(html).toContain("Nazaj na legalizacijo")
+    expect(mockDbExecute).not.toHaveBeenCalled()
 
     const badReq = new NextRequest(
       "http://localhost:3000/api/email/unsubscribe?token=invalid.token",

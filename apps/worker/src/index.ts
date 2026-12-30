@@ -580,6 +580,7 @@ export function createWorkerRunner(
         ko_id: string | null
         parcel_number: string | null
         parcels_param: string | null
+        parcel_numbers_json: unknown
         total_area_m2: string | null
         company_name: string | null
         company_tax_number: string | null
@@ -599,6 +600,7 @@ export function createWorkerRunner(
                 o.acquisition->>'koId' AS ko_id,
                 o.acquisition->>'parcelNumber' AS parcel_number,
                 o.acquisition->>'parcels' AS parcels_param,
+                o.acquisition->'parcelNumbers' AS parcel_numbers_json,
                 o.acquisition->>'totalAreaM2' AS total_area_m2,
                 COALESCE(c.legal_name, o.billing_snapshot_json->>'legalName') AS company_name,
                 COALESCE(c.tax_number, o.billing_snapshot_json->>'taxNumber') AS company_tax_number
@@ -706,12 +708,28 @@ export function createWorkerRunner(
         hasParcelRoute && entitlesCadArtifacts
           ? `${appUrl}/analiza/${encodedKo}/${encodedParcel}/skica.gpkg${orderQuery}`
           : null
-      const mergedExtraParcels = (order.parcels_param ?? "")
-        .split(",")
+      const primaryParcelParts = (parcelNumber ?? "")
+        .split("+")
         .map((p) => p.trim())
         .filter(Boolean)
+      const mergedExtraParcels = (order.parcels_param ?? "")
+        .split(/[+,]/)
+        .map((p) => p.trim())
+        .filter(Boolean)
+      const jsonParcelNumbers = Array.isArray(order.parcel_numbers_json)
+        ? order.parcel_numbers_json
+            .filter((p): p is string => typeof p === "string")
+            .map((p) => p.trim())
+            .filter(Boolean)
+        : []
       const allParcelNums = hasParcelRoute
-        ? Array.from(new Set([parcelNumber!.trim(), ...mergedExtraParcels]))
+        ? Array.from(
+            new Set([
+              ...primaryParcelParts,
+              ...mergedExtraParcels,
+              ...jsonParcelNumbers,
+            ])
+          )
         : []
       const parsedTotalArea = order.total_area_m2
         ? Number(order.total_area_m2)
@@ -842,6 +860,16 @@ export function createWorkerRunner(
           : null
       const accountMagicUrl = await mintMagicLink("/sl/racun")
 
+      const mergedParcelFields =
+        allParcelNums.length > 1
+          ? {
+              parcelNumbers: allParcelNums,
+              koId: String(koId).trim(),
+              totalAreaM2: Number.isFinite(parsedTotalArea)
+                ? parsedTotalArea
+                : null,
+            }
+          : undefined
       const templatePayload: EmailTemplatePayload = isB2bOrder
         ? {
             template: "order_confirmed_b2b",
@@ -850,6 +878,7 @@ export function createWorkerRunner(
             companyName: order.company_name!,
             taxNumber: order.company_tax_number ?? "",
             parcelLabel,
+            ...mergedParcelFields,
             pdfUrl: isB2bSubOrPack ? null : analizaUrl,
             ...(dxfDownloadUrl && { dxfUrl: dxfDownloadUrl }),
             ...(gpkgDownloadUrl && { gpkgUrl: gpkgDownloadUrl }),
@@ -869,6 +898,7 @@ export function createWorkerRunner(
             orderId,
             amountEurCents,
             parcelLabel,
+            ...mergedParcelFields,
             packageType: order.sku,
             sku: order.sku,
             ...((analizaMagicUrl ?? accountMagicUrl) && {

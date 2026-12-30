@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import { auth } from "@/lib/auth"
 import { normalizeAuthEmail, resolvePublicAuthOrigin } from "@/lib/auth-origin"
+import { resolveSafeCallbackPath } from "@/lib/magic-link-utils"
 
 const { POST: basePOST, GET: baseGET } = toNextJsHandler(auth)
 
@@ -53,6 +54,8 @@ export async function GET(req: NextRequest) {
       if (callbackURL) target.searchParams.set("callbackURL", callbackURL)
 
       const redirectRes = NextResponse.redirect(target, { status: 302 })
+      redirectRes.headers.set("Cache-Control", "no-store")
+      redirectRes.headers.set("Referrer-Policy", "no-referrer")
       preserveThemeCookie(req, redirectRes)
 
       return redirectRes
@@ -102,13 +105,7 @@ export async function POST(req: NextRequest) {
       req.headers.get("content-type")?.includes("application/json")
     )
     const publicOrigin = resolvePublicAuthOrigin(req.headers, process.env)
-    const sanitizeCallbackPath = (raw: unknown): string => {
-      if (typeof raw !== "string") return "/racun"
-      const trimmed = raw.trim()
-      if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return "/racun"
-
-      return trimmed
-    }
+    const sanitizeCallbackPath = resolveSafeCallbackPath
 
     try {
       const formOrJson = isJsonRequest
@@ -200,6 +197,7 @@ export async function POST(req: NextRequest) {
       const redirectRes = NextResponse.redirect(targetUrl, { status: 303 })
       redirectRes.headers.delete("content-disposition")
       redirectRes.headers.set("Cache-Control", "no-store")
+      redirectRes.headers.set("Referrer-Policy", "no-referrer")
       redirectRes.headers.set("Content-Type", "text/plain; charset=utf-8")
       for (const cookie of setCookies) {
         redirectRes.headers.append("set-cookie", cookie)

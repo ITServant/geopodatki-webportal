@@ -594,7 +594,7 @@ export async function buildAnalizaGpkg(
             lp.parcelNumber,
             elaborate.parcel.municipality,
             lp.areaOfficialM2,
-            elaborate.parcel.boundaryStatus ?? "UNKNOWN",
+            lp.boundaryStatus ?? elaborate.parcel.boundaryStatus ?? "UNKNOWN",
             elaborate.zoning.nrpCode ?? null
           )
         }

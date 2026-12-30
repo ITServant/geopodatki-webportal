@@ -1045,6 +1045,7 @@ export async function buildParcelReportFromSummary(
       linkedParcels: summary.linkedParcels?.map((lp) => ({
         parcelNumber: lp.parcelNumber,
         areaOfficialM2: lp.areaOfficialM2,
+        boundaryStatus: lp.boundaryStatus,
       })),
       cutoffStatus: cutoffMeta.status,
       filingHorizon: cutoffMeta.filingHorizon,

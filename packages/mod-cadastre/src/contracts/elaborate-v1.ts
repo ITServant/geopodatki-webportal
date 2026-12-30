@@ -197,6 +197,9 @@ const ElaborateAttributionSchema = z.object({
 const ElaborateLinkedParcelSchema = z.object({
   parcelNumber: z.string(),
   areaOfficialM2: z.number(),
+  boundaryStatus: z
+    .enum(["UREJENA", "NEUREJENA", "DELNO_UREJENA", "UNKNOWN"])
+    .optional(),
 })
 
 export const ElaborateV1Schema = z.object({

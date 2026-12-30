@@ -256,7 +256,7 @@ describe("S61b Cross-Surface Parity, Honest Guards & 7-Page PDF v4", () => {
       // S55 honest notices + PVGIS appear cleanly before Viri in osveževanje podatkov in Zone B
       const bodyTxt = pages.slice(2).join("\f")
       const s55Idx = bodyTxt.indexOf(S55_SYNCING_NOTICE_SL)
-      const pvgisIdx = bodyTxt.indexOf("1185 kWh/kWp")
+      const pvgisIdx = bodyTxt.indexOf("1.185 kWh/kWp")
       const viriIdx = bodyTxt.indexOf("Viri in osveževanje podatkov")
       expect(s55Idx).toBeGreaterThan(-1)
       expect(pvgisIdx).toBeGreaterThan(-1)

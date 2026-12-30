@@ -683,15 +683,24 @@ export async function buildUnicodeSummaryPdf(
 
   let bodyY = 420
   if (input.dejanskaRaba && input.dejanskaRaba.length > 0) {
+    const hasTlorisStavbe = input.dejanskaRaba.some((dr) =>
+      dr.label.toLowerCase().includes("tloris stavbe")
+    )
+    const drLines = input.dejanskaRaba
+      .slice(0, 4)
+      .map(
+        (dr) =>
+          `• ${dr.label}: ${formatDecimalSI(dr.pct, 1)} % (${formatDecimalSI(dr.areaM2, 0)} m²)`
+      )
+    if (hasTlorisStavbe) {
+      drLines.push(
+        "Opomba: Dejanska raba – tloris stavbe lahko presega evidentirane tlorise stavb zaradi nadstreškov, napuščev ali neevidentiranih objektov."
+      )
+    }
     bodyY = drawSectionBlock(
       {
         heading: "Dejanska raba zemljišča (GURS KN)",
-        lines: input.dejanskaRaba
-          .slice(0, 4)
-          .map(
-            (dr) =>
-              `• ${dr.label}: ${formatDecimalSI(dr.pct, 1)} % (${formatDecimalSI(dr.areaM2, 0)} m²)`
-          ),
+        lines: drLines,
       },
       margin,
       bodyY,
@@ -772,7 +781,6 @@ export async function buildUnicodeSummaryPdf(
         `• Teren: višina ${input.elevM === null ? "ni podatka" : `${formatDecimalSI(input.elevM, 0)} m`} · naklon ${input.slopeDeg === null ? "ni podatka" : `${formatDecimalSI(input.slopeDeg, 1)}°`} · ekspozicija ${input.aspect ?? "ni podatka"}`,
         activeUtilities.length > 0
           ? `• Vodi ZKGJI: ${activeUtilities
-              .slice(0, 5)
               .map((u) => `${u.kind} (zaznano v bližini)`)
               .join(" · ")}`
           : "• Vodi ZKGJI: podatki vodov za to parcelo še niso vključeni.",
