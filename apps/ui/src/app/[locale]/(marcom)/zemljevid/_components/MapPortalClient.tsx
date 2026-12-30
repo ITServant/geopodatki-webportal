@@ -2078,10 +2078,17 @@ export function MapPortalClient({
       locale: {
         "CooperativeGesturesHandler.MobileHelpText":
           "Uporabite dva prsta za premik zemljevida",
-        "CooperativeGesturesHandler.WindowsHelpText":
-          "Uporabite Ctrl + kolešček za povečavo zemljevida",
-        "CooperativeGesturesHandler.MacHelpText":
-          "Uporabite ⌘ + kolešček za povečavo zemljevida",
+        ...(isTouchOrMobile
+          ? {
+              "CooperativeGesturesHandler.WindowsHelpText": "",
+              "CooperativeGesturesHandler.MacHelpText": "",
+            }
+          : {
+              "CooperativeGesturesHandler.WindowsHelpText":
+                "Uporabite Ctrl + kolešček za povečavo zemljevida",
+              "CooperativeGesturesHandler.MacHelpText":
+                "Uporabite ⌘ + kolešček za povečavo zemljevida",
+            }),
       },
       ...(init.hasExplicitCoords
         ? { center: toWgs84([init.initialLon, init.initialLat]), zoom: 16.8 }
@@ -3159,7 +3166,7 @@ export function MapPortalClient({
       const analizaHref = `/analiza/${String(matchedParcel.koId)}/${encodeURIComponent(urlParcelSlug)}${skuQuery}`
 
       return (
-        <div className="space-y-4">
+        <div className="w-full max-w-full min-w-0 space-y-4 overflow-x-hidden">
           <div>
             <button
               type="button"
@@ -3171,18 +3178,18 @@ export function MapPortalClient({
             </button>
           </div>
 
-          <div className="w-full space-y-1">
-            <h2 className="text-lg font-semibold tracking-tight text-[var(--gp-ink)]">
+          <div className="w-full min-w-0 space-y-1">
+            <h2 className="text-lg font-semibold tracking-tight break-words text-[var(--gp-ink)]">
               Parcela{" "}
               <span className="gp-num">{matchedParcel.parcelNumber}</span>
             </h2>
-            <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+            <p className="text-xs leading-relaxed break-words text-[var(--gp-ink-muted)]">
               {formatMunicipalityDisplay(matchedParcel.municipality)} · k.o.{" "}
               {matchedParcel.koName} ({String(matchedParcel.koId)})
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5">
             <span
               className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
               style={{
@@ -3277,8 +3284,8 @@ export function MapPortalClient({
           </div>
 
           {matchedLinkedParcels.length > 1 ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-accent)]/30 bg-[var(--gp-surface)] px-3 py-2 text-xs text-[var(--gp-ink)]">
-              <span>
+            <div className="flex w-full max-w-full min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-accent)]/30 bg-[var(--gp-surface)] px-3 py-2 text-xs text-[var(--gp-ink)]">
+              <span className="min-w-0 break-words">
                 Stavbišče obsega{" "}
                 <span className="font-semibold">
                   {formatParcelsCountSl(matchedLinkedParcels.length)}
@@ -3326,14 +3333,18 @@ export function MapPortalClient({
           ) : null}
 
           {/* Plain-language homeowner answer cards */}
-          <div className="grid grid-cols-2 gap-2.5 text-sm">
-            <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+          <div className="grid w-full min-w-0 grid-cols-2 gap-2.5 text-sm">
+            <div className="min-w-0 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 break-words">
               <p className="flex items-center gap-1.5 text-xs text-[var(--gp-ink-muted)]">
                 <Ruler
-                  className="h-3.5 w-3.5 text-[var(--gp-accent)]"
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
                   aria-hidden="true"
                 />
-                {showCombinedParcels ? "Skupna površina" : "Velikost zemljišča"}
+                <span className="min-w-0">
+                  {showCombinedParcels
+                    ? "Skupna površina"
+                    : "Velikost zemljišča"}
+                </span>
               </p>
               <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
                 {formatAreaM2(
@@ -3349,13 +3360,13 @@ export function MapPortalClient({
                 </p>
               ) : null}
             </div>
-            <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
+            <div className="min-w-0 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3 break-words">
               <p className="flex items-center gap-1.5 text-xs text-[var(--gp-ink-muted)]">
                 <Building2
-                  className="h-3.5 w-3.5 text-[var(--gp-accent)]"
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
                   aria-hidden="true"
                 />
-                Stavbe na parceli
+                <span className="min-w-0">Stavbe na parceli</span>
               </p>
               <p className="mt-1 text-sm font-semibold text-[var(--gp-ink)]">
                 {matchedBuildings === null
@@ -3381,7 +3392,7 @@ export function MapPortalClient({
           </div>
 
           {/* Land-use (NRP) & existing lot coverage (FZ) bars */}
-          <div className="space-y-2.5 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5">
+          <div className="w-full min-w-0 space-y-2.5 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3.5 break-words">
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
                 <span className="font-semibold text-[var(--gp-ink)]">
@@ -3539,8 +3550,8 @@ export function MapPortalClient({
               : 0
 
             return (
-              <div className="flex flex-wrap gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 font-medium text-[var(--gp-ink)]">
+              <div className="flex w-full max-w-full min-w-0 flex-wrap gap-2 text-xs">
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2.5 py-1 font-medium text-[var(--gp-ink)]">
                   Zaznani varstveni režimi:{" "}
                   <span className="gp-num font-semibold">
                     {String(detectedRegimeCount)}
@@ -3677,35 +3688,37 @@ export function MapPortalClient({
           </div>
 
           {/* Curiosity-Gap Value Card (no blur boxes) */}
-          <div className="space-y-2.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] p-3.5">
-            <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--gp-ink)]">
+          <div className="w-full max-w-full min-w-0 space-y-2.5 overflow-x-hidden rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] p-3.5">
+            <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-semibold break-words text-[var(--gp-ink)]">
               <Lock
-                className="h-3.5 w-3.5 text-[var(--gp-accent)]"
+                className="h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
                 aria-hidden="true"
               />
-              Kaj vključuje polno poročilo in CAD načrt?
+              <span className="min-w-0">
+                Kaj vključuje polno poročilo in CAD načrt?
+              </span>
             </p>
-            <ul className="space-y-1 text-xs text-[var(--gp-ink-muted)]">
+            <ul className="w-full min-w-0 space-y-1 text-xs text-[var(--gp-ink-muted)]">
               {isOpnSupported ? (
                 <>
-                  <li className="flex items-start gap-1.5">
+                  <li className="flex min-w-0 items-start gap-1.5">
                     <ShieldCheck
                       className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
                       aria-hidden="true"
                     />
-                    <span>
+                    <span className="min-w-0 flex-1 break-words">
                       Izračuni <TermHint term="FZ">FZ</TermHint>,{" "}
                       <TermHint term="FI">FI</TermHint>,{" "}
                       <TermHint term="BTP">BTP</TermHint> in največja zazidljiva
                       površina po <TermHint term="OPN">OPN</TermHint>
                     </span>
                   </li>
-                  <li className="flex items-start gap-1.5">
+                  <li className="flex min-w-0 items-start gap-1.5">
                     <ShieldCheck
                       className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
                       aria-hidden="true"
                     />
-                    <span>
+                    <span className="min-w-0 flex-1 break-words">
                       Dobesedni citati členov odloka za{" "}
                       <TermHint term="EUP">EUP</TermHint> ter seznam
                       mnenjedajalcev
@@ -3713,23 +3726,23 @@ export function MapPortalClient({
                   </li>
                 </>
               ) : (
-                <li className="flex items-start gap-1.5">
+                <li className="flex min-w-0 items-start gap-1.5">
                   <ShieldCheck
                     className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
                     aria-hidden="true"
                   />
-                  <span>
+                  <span className="min-w-0 flex-1 break-words">
                     Pregled namenske rabe, varstvenih režimov in seznam
                     mnenjedajalcev
                   </span>
                 </li>
               )}
-              <li className="flex items-start gap-1.5">
+              <li className="flex min-w-0 items-start gap-1.5">
                 <ShieldCheck
                   className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
                   aria-hidden="true"
                 />
-                <span>
+                <span className="min-w-0 flex-1 break-words">
                   Preverjanje legalizacije po{" "}
                   <TermHint term="GZ-1 / GZ-1C">GZ-1 / GZ-1C</TermHint> ter
                   izvoz DXF in GPKG (EPSG:3794)
@@ -3737,7 +3750,7 @@ export function MapPortalClient({
               </li>
             </ul>
             {isOpnSupported ? (
-              <p className="border-border bg-muted/40 text-foreground rounded-lg border px-2.5 py-1.5 text-[11px] font-medium">
+              <p className="border-border bg-muted/40 text-foreground rounded-lg border px-2.5 py-1.5 text-[11px] font-medium break-words">
                 Za to mestno občino so na voljo preverjeni parametri odloka (OPN
                 / EUP) — globinska analiza in CAD paket{" "}
                 <span className="gp-num font-semibold">
@@ -3746,7 +3759,7 @@ export function MapPortalClient({
                 .
               </p>
             ) : null}
-            <p className="gp-num text-[11px] font-medium text-[var(--gp-ink-muted)]">
+            <p className="gp-num text-[11px] font-medium break-words text-[var(--gp-ink-muted)]">
               Za projektante: CAD paket od {formatEur(dxfPriceEur)} · celoten
               paket {formatEur(bundlePriceEur)}
               {isOpnSupported
@@ -4113,11 +4126,11 @@ export function MapPortalClient({
         onSubmit={(e) => {
           void handleHouseNumberLookup(e)
         }}
-        className="mt-2.5 space-y-2 rounded-xl border border-[var(--gp-accent)]/40 bg-[var(--gp-surface-muted)] p-3"
+        className="mt-2.5 w-full min-w-0 space-y-2 rounded-xl border border-[var(--gp-accent)]/40 bg-[var(--gp-surface-muted)] p-3"
       >
-        <label className="block text-xs font-semibold text-[var(--gp-ink)]">
+        <label className="block w-full min-w-0 text-xs font-semibold break-words text-[var(--gp-ink)]">
           Dodajte hišno številko za ulico {pendingLocation.streetBase}:
-          <div className="mt-1.5 flex gap-2">
+          <div className="mt-1.5 flex w-full min-w-0 gap-2">
             <input
               ref={houseInputRef}
               type="text"
@@ -4131,7 +4144,7 @@ export function MapPortalClient({
             <button
               type="submit"
               disabled={houseSearchBusy}
-              className="rounded-lg bg-[var(--gp-accent-strong)] px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)] disabled:opacity-60"
+              className="shrink-0 rounded-lg bg-[var(--gp-accent-strong)] px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent)] disabled:opacity-60"
             >
               {houseSearchBusy ? "Iščemo..." : "Poišči"}
             </button>
@@ -4205,15 +4218,17 @@ export function MapPortalClient({
 
         {/* Map Canvas */}
         <main
-          className={`relative flex flex-1 flex-col md:min-h-0 ${
-            shouldMountMap ? "min-h-[72dvh]" : "min-h-[540px]"
+          className={`relative flex flex-1 flex-col overflow-hidden md:min-h-0 ${
+            shouldMountMap
+              ? "h-[72dvh] max-h-[640px] min-h-[420px] md:h-auto md:max-h-none md:min-h-0"
+              : "min-h-[540px]"
           }`}
         >
           {shouldMountMap && <MapLibreLoader onReady={handleMapRuntimeReady} />}
           <div
             ref={mapContainerRef}
             role="region"
-            className={`absolute inset-0 h-full w-full ${
+            className={`absolute inset-0 h-full w-full overflow-hidden ${
               shouldMountMap ? "" : "pointer-events-none"
             }`}
             aria-label="Interaktivni katastrski zemljevid Slovenije"
@@ -4242,10 +4257,10 @@ export function MapPortalClient({
           )}
 
           {/* Top Map Overlay Stack (responsive flex-col prevents 110-125% zoom collisions) */}
-          <div className="pointer-events-none absolute top-3 right-3 left-3 z-20 flex flex-col gap-2">
+          <div className="pointer-events-none absolute top-3 right-3 left-3 z-20 flex max-w-full min-w-0 flex-col gap-2">
             {/* Top Map Toolbar: 4 Mode Pills + Multi-Parcel Merge */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="pointer-events-auto w-full md:hidden">
+            <div className="flex w-full max-w-full min-w-0 flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:justify-between">
+              <div className="pointer-events-auto w-full min-w-0 md:hidden">
                 <AddressOmnibox
                   mode="map"
                   initialQuery={searchInputQuery}
@@ -4265,82 +4280,87 @@ export function MapPortalClient({
 
               {shouldMountMap ? (
                 <>
-                  <div
-                    role="group"
-                    aria-label="Sloji zemljevida"
-                    className={`gp-map-overlay pointer-events-auto inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm ${
-                      isMapMoving ? "" : "backdrop-blur-md"
-                    }`}
-                  >
-                    <Layers
-                      className="mx-1.5 h-4 w-4 text-[var(--gp-ink-muted)]"
-                      aria-hidden="true"
-                    />
-                    {MAP_MODES.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        aria-pressed={mapMode === m.id}
-                        onClick={() => {
-                          setMapMode(m.id)
-                        }}
-                        className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                          mapMode === m.id
-                            ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
-                            : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
+                  <div className="no-scrollbar flex w-full max-w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto md:w-auto md:flex-wrap md:overflow-visible">
+                    <div
+                      role="group"
+                      aria-label="Sloji zemljevida"
+                      className={`gp-map-overlay pointer-events-auto inline-flex shrink-0 flex-nowrap items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm ${
+                        isMapMoving ? "" : "backdrop-blur-md"
+                      }`}
+                    >
+                      <Layers
+                        className="mx-1.5 h-4 w-4 shrink-0 text-[var(--gp-ink-muted)]"
+                        aria-hidden="true"
+                      />
+                      {MAP_MODES.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          aria-pressed={mapMode === m.id}
+                          onClick={() => {
+                            setMapMode(m.id)
+                          }}
+                          className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition ${
+                            mapMode === m.id
+                              ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
+                              : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
 
-                  <button
-                    type="button"
-                    aria-pressed={mergeMode}
-                    onClick={() => {
-                      if (mergeMode) {
-                        setMergeMode(false)
-                        setShowMergedSummary(false)
-                        setMergedParcels([])
-                        syncSelectedFeatureStates([])
-                      } else {
-                        if (matchedParcel) {
-                          const seeded: MergedParcelItem = {
-                            id: Number.isFinite(Number(matchedParcel.eid))
-                              ? Number(matchedParcel.eid)
-                              : matchedParcel.eid,
-                            ko: String(matchedParcel.koId),
-                            st: matchedParcel.parcelNumber,
-                            area: matchedParcel.areaOfficialM2,
-                            buildingFootprintM2:
-                              matchedBuildings?.reduce(
-                                (acc, b) => acc + (b.areaM2 ?? 0),
-                                0
-                              ) ?? 0,
+                    <button
+                      type="button"
+                      aria-pressed={mergeMode}
+                      onClick={() => {
+                        if (mergeMode) {
+                          setMergeMode(false)
+                          setShowMergedSummary(false)
+                          setMergedParcels([])
+                          syncSelectedFeatureStates([])
+                        } else {
+                          if (matchedParcel) {
+                            const seeded: MergedParcelItem = {
+                              id: Number.isFinite(Number(matchedParcel.eid))
+                                ? Number(matchedParcel.eid)
+                                : matchedParcel.eid,
+                              ko: String(matchedParcel.koId),
+                              st: matchedParcel.parcelNumber,
+                              area: matchedParcel.areaOfficialM2,
+                              buildingFootprintM2:
+                                matchedBuildings?.reduce(
+                                  (acc, b) => acc + (b.areaM2 ?? 0),
+                                  0
+                                ) ?? 0,
+                            }
+                            setMergedParcels([seeded])
+                            setShowMergedSummary(true)
+                            setSheetState("peek")
                           }
-                          setMergedParcels([seeded])
-                          setShowMergedSummary(true)
-                          setSheetState("peek")
+                          setMergeMode(true)
                         }
-                        setMergeMode(true)
-                      }
-                    }}
-                    className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
-                      mergeMode
-                        ? "border-[var(--gp-accent-strong)] bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
-                        : "gp-map-overlay border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
-                    }`}
-                  >
-                    <Combine className="h-3.5 w-3.5" aria-hidden="true" />
-                    Združi parcele
-                  </button>
+                      }}
+                      className={`pointer-events-auto inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold whitespace-nowrap shadow-sm transition ${
+                        mergeMode
+                          ? "border-[var(--gp-accent-strong)] bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
+                          : "gp-map-overlay border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
+                      }`}
+                    >
+                      <Combine
+                        className="h-3.5 w-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                      Združi parcele
+                    </button>
+                  </div>
 
                   <div
                     ref={extraLayersRef}
-                    className="gp-map-overlay pointer-events-auto relative flex max-w-full items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm"
+                    className="gp-map-overlay pointer-events-auto relative flex w-fit max-w-full min-w-0 items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm"
                   >
-                    <div className="flex max-w-full min-w-0 items-center gap-1 overflow-x-auto sm:max-w-none">
+                    <div className="no-scrollbar flex max-w-full min-w-0 flex-nowrap items-center gap-1 overflow-x-auto sm:max-w-none">
                       {DRSV_OVERLAYS.slice(0, 2).map((ov) => {
                         const active = isDrsvActive(ov.id)
 
@@ -4398,7 +4418,7 @@ export function MapPortalClient({
                       />
                     </button>
                     {extraLayersOpen ? (
-                      <div className="absolute top-full right-0 z-40 mt-1.5 w-72 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-2 shadow-lg">
+                      <div className="absolute top-full left-0 z-40 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-2 shadow-lg md:right-0 md:left-auto">
                         {DRSV_OVERLAYS.slice(2).map((ov) => {
                           const active = isDrsvActive(ov.id)
 
@@ -4572,7 +4592,7 @@ export function MapPortalClient({
           {sheetState !== "closed" ? (
             <aside
               aria-label="Mobilni pregled parcele"
-              className={`gp-sheet fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-3xl border-t border-[var(--gp-line)] bg-[var(--gp-surface)] shadow-2xl transition-all md:hidden ${
+              className={`gp-sheet fixed inset-x-0 bottom-0 z-40 flex w-full max-w-full min-w-0 flex-col overflow-x-hidden rounded-t-3xl border-t border-[var(--gp-line)] bg-[var(--gp-surface)] shadow-2xl transition-all md:hidden ${
                 sheetState === "expanded" ? "max-h-[80dvh]" : "max-h-[46dvh]"
               }`}
               style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
@@ -4610,7 +4630,7 @@ export function MapPortalClient({
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
-              <div className="overflow-y-auto p-4">
+              <div className="w-full max-w-full min-w-0 overflow-x-hidden overflow-y-auto p-4">
                 {renderInspectorContent()}
               </div>
             </aside>
