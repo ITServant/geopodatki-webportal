@@ -171,12 +171,9 @@ export default async function ControlPlanePage() {
              AND created_at < now() - interval '48 hours'`
         ),
         safeAppQuery<{ ytd_eur: string | number }>(
-          `SELECT COALESCE(SUM(COALESCE(o.amount_charged_cents, ROUND(pv.amount * 100)::int)), 0)::numeric / 100.0 AS ytd_eur
-           FROM ops.order_ext o
-           LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
-           WHERE o.payment_state = 'paid'
-             AND COALESCE(o.is_test_mode, false) = false
-             AND COALESCE(o.paid_at, o.created_at) >= now() - interval '12 months'`
+          `SELECT COALESCE(ytd_eur, 0) AS ytd_eur
+           FROM ops.revenue_ytd
+           LIMIT 1`
         ),
       ])
 
@@ -197,15 +194,25 @@ export default async function ControlPlanePage() {
 
       const ytdEur = Number(ytdRes.rows[0]?.ytd_eur ?? 0)
       const pct = (ytdEur / 60_000) * 100
-      if (pct >= 80) {
+      if (ytdEur >= 48_000) {
         const formattedYtd = ytdEur.toFixed(2).replace(".", ",")
+        const ruleCode =
+          ytdEur >= 66_000
+            ? "ZDDV1_66K"
+            : ytdEur >= 60_000
+              ? "ZDDV1_60K"
+              : ytdEur >= 54_000
+                ? "ZDDV1_54K"
+                : "ZDDV1_48K"
+        const severity: "critical" | "warning" =
+          ytdEur >= 54_000 ? "critical" : "warning"
         alerts.push({
           id: "sys-vat-threshold",
           brandId: "geopodatki",
-          ruleCode: pct >= 90 ? "ZDDV1_90_PCT" : "ZDDV1_80_PCT",
-          severity: pct >= 90 ? "critical" : "warning",
+          ruleCode,
+          severity,
           title: `Prag 60.000 € po 94. členu ZDDV-1 (${pct.toFixed(1).replace(".", ",")} %)`,
-          rationale: `Tekoči 12-mesečni promet znaša ${formattedYtd} € od 60.000,00 € (opozorilo pri 80 % / 48.000,00 €). Posvetujte se z računovodstvom glede pravočasne DDV registracije.`,
+          rationale: `Koledarski promet (1. jan – 31. dec) znaša ${formattedYtd} € od 60.000,00 € (opozorila pri 48k, 54k, 60k in 66k €). Posvetujte se z računovodstvom glede pravočasne DDV registracije.`,
           recommendedModule: null,
           status: "active",
         })

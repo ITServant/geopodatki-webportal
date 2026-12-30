@@ -76,6 +76,8 @@ export interface CanonicalCreditNoteRequest {
   originalExternalDocumentId?: string | null
   paymentMethod: "card" | "bank_transfer"
   amountCents: number
+  originalTotalCents?: number | null
+  isFullRefund?: boolean
   reason?: string | null
   isTestMode?: boolean
 }
@@ -477,6 +479,17 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
       originalInvoiceId: extId,
       paymentMethod: input.paymentMethod,
       isTestMode: false,
+      refundAmountEur:
+        input.amountCents > 0
+          ? Number((input.amountCents / 100).toFixed(2))
+          : null,
+      originalTotalEur:
+        typeof input.originalTotalCents === "number" &&
+        input.originalTotalCents > 0
+          ? Number((input.originalTotalCents / 100).toFixed(2))
+          : null,
+      isFullRefund: input.isFullRefund,
+      reason: input.reason ?? null,
     })
     const creditNoteNumber =
       result.creditNoteNumber ??
@@ -485,15 +498,18 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
       result.creditNoteInvoiceId != null
         ? String(result.creditNoteInvoiceId)
         : creditNoteNumber
+    if (result.pdfBase64) {
+      this.pdfStore.set(externalDocumentId, base64ToBytes(result.pdfBase64))
+    }
 
     return {
       providerId: this.providerId,
       mode: "live",
       externalDocumentId,
       documentNumber: creditNoteNumber,
-      zoi: null,
-      eor: null,
-      pdfBase64: null,
+      zoi: result.zoi,
+      eor: result.eor,
+      pdfBase64: result.pdfBase64,
       issuedAt: issuedAtDate.toISOString(),
     }
   }

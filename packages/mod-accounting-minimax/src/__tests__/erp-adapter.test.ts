@@ -190,6 +190,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         MINIMAX_NUMBERING_ID_CREDIT_SEPA: "40",
         MINIMAX_BUSINESS_PREMISE_ID: "5",
         MINIMAX_CASH_REGISTER_ID: "6",
+        MINIMAX_EMPLOYEE_ID: "7",
       },
       fetchFn: fetchFn as unknown as typeof fetch,
       sql,
@@ -266,6 +267,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         MINIMAX_NUMBERING_ID_CREDIT_SEPA: "40",
         MINIMAX_BUSINESS_PREMISE_ID: "5",
         MINIMAX_CASH_REGISTER_ID: "6",
+        MINIMAX_EMPLOYEE_ID: "7",
       },
       fetchFn,
     })
@@ -352,6 +354,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         MINIMAX_NUMBERING_ID_CREDIT_SEPA: "40",
         MINIMAX_BUSINESS_PREMISE_ID: "5",
         MINIMAX_CASH_REGISTER_ID: "6",
+        MINIMAX_EMPLOYEE_ID: "7",
       },
       fetchFn: fetchFn as unknown as typeof fetch,
       sql,

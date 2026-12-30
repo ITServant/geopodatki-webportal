@@ -22,6 +22,7 @@ const FULL_LIVE_ENV = {
   MINIMAX_NUMBERING_ID_CREDIT_SEPA: "104",
   MINIMAX_BUSINESS_PREMISE_ID: "1",
   MINIMAX_CASH_REGISTER_ID: "1",
+  MINIMAX_EMPLOYEE_ID: "77",
 }
 
 describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
@@ -175,6 +176,18 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
           }),
         } as Response
       }
+      if (url.includes("/issuedinvoices/5002/actions/issueAndGeneratepdf")) {
+        return {
+          ok: true,
+          json: async () => ({
+            IssuedInvoiceId: 5002,
+            InvoiceNumber: "CR-WEB1-2026-0001",
+            ZOI: "zoi-credit-123",
+            EOR: "eor-credit-999",
+            PdfBytesBase64: "JVBERi0xLjQKQ1JFRElU",
+          }),
+        } as Response
+      }
 
       throw new Error(`Unexpected URL in test mock: ${url}`)
     })
@@ -225,6 +238,9 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
     expect(credit.mode).toBe("live")
     expect(credit.creditNoteNumber).toBe("CR-WEB1-2026-0001")
     expect(credit.numberingId).toBe("103")
+    expect(credit.zoi).toBe("zoi-credit-123")
+    expect(credit.eor).toBe("eor-credit-999")
+    expect(credit.pdfBase64).toBe("JVBERi0xLjQKQ1JFRElU")
   })
 
   it("routes fiscal overflow (>=900/24h or >=20000/mo) to fiscal_retry_queue and SEPA overflow to IssuedInvoicePosting", () => {
@@ -681,7 +697,7 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
     expect(invoiceBody.PricesOnInvoice).toBe("N")
     expect(invoiceBody.IssuedInvoiceReportTemplate).toEqual({ ID: 2203597 })
     expect(invoiceBody.IssuedInvoicePaymentMethods).toEqual([
-      { PaymentMethod: { ID: 72 }, Amount: 30 },
+      { PaymentMethod: { ID: 72 }, Amount: 30, AlreadyPaid: "D" },
     ])
     expect(invoiceBody.IssuedInvoiceRows[0]).toMatchObject({
       Item: { ID: 101 },
@@ -848,7 +864,7 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
       IssuedInvoiceReportTemplate: { ID: 9001 },
       PricesOnInvoice: "N",
       IssuedInvoicePaymentMethods: [
-        { PaymentMethod: { ID: 81 }, Amount: 14.9 },
+        { PaymentMethod: { ID: 81 }, Amount: 14.9, AlreadyPaid: "D" },
       ],
     })
 

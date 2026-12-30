@@ -124,6 +124,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     process.env.MINIMAX_NUMBERING_ID_CREDIT_SEPA = "40"
     process.env.MINIMAX_BUSINESS_PREMISE_ID = "5"
     process.env.MINIMAX_CASH_REGISTER_ID = "6"
+    process.env.MINIMAX_EMPLOYEE_ID = "7"
 
     const orderId = "22222222-2222-4222-8222-222222222222"
     const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
@@ -225,6 +226,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     process.env.MINIMAX_NUMBERING_ID_CREDIT_SEPA = "40"
     process.env.MINIMAX_BUSINESS_PREMISE_ID = "5"
     process.env.MINIMAX_CASH_REGISTER_ID = "6"
+    process.env.MINIMAX_EMPLOYEE_ID = "7"
 
     const orderId = "33333333-3333-4333-8333-333333333333"
     const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {

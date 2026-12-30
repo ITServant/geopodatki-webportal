@@ -1,5 +1,6 @@
 import type { SqlExecutor } from "@itservant/core/worker"
 import {
+  assertMinimaxLiveConfig,
   assertZdavprEorGate,
   createAccountingErpAdapter,
   NON_VAT_INVOICE_CLAUSE,
@@ -46,6 +47,12 @@ interface OutboxRow {
   external_request_started_at?: string | null
   billing_snapshot_json?: Record<string, unknown> | null
   buyer_email?: string | null
+  sku?: string | null
+  product_name_sl?: string | null
+  list_amount_eur?: string | number | null
+  promo_code?: string | null
+  promo_discount_type?: string | null
+  promo_discount_value?: string | number | null
 }
 
 export async function detectMissingEorOutage(input: {
@@ -91,6 +98,13 @@ export async function processMinimaxAccountingOutbox(input: {
     warn: (msg: string, meta?: Record<string, unknown>) => void
   }
 }): Promise<MinimaxOutboxBatchResult> {
+  if (process.env.PAYMENT_MODE?.trim().toLowerCase() === "live") {
+    // Hard fail-closed live-mode guard: throws if any required live ID
+    // (NUMBERING_ID_FISCAL, NUMBERING_ID_SEPA, NUMBERING_ID_CREDIT_FISCAL,
+    // NUMBERING_ID_CREDIT_SEPA, BUSINESS_PREMISE_ID, CASH_REGISTER_ID, EMPLOYEE_ID) is missing.
+    assertMinimaxLiveConfig(process.env)
+  }
+
   const minimaxEnabled =
     process.env.MINIMAX_ENABLED?.trim().toLowerCase() === "true"
   const draftOnly =
@@ -109,9 +123,20 @@ export async function processMinimaxAccountingOutbox(input: {
             ab.external_ref,
             ab.external_request_started_at,
             oe.billing_snapshot_json,
-            oe.buyer_email_normalized AS buyer_email
+            oe.buyer_email_normalized AS buyer_email,
+            pv.sku,
+            p.name_sl AS product_name_sl,
+            pv.amount AS list_amount_eur,
+            COALESCE(pc.code, oe.promo_code) AS promo_code,
+            pc.discount_type AS promo_discount_type,
+            pc.discount_value AS promo_discount_value
      FROM ops.accounting_outbox ab
      LEFT JOIN ops.order_ext oe ON oe.order_id = ab.order_id
+     LEFT JOIN pricing.price_version pv ON pv.id = oe.price_version_id
+     LEFT JOIN pricing.product p ON p.sku = pv.sku
+     LEFT JOIN ops.promo_code pc
+       ON pc.id = oe.promo_code_id
+       OR (oe.promo_code_id IS NULL AND oe.promo_code IS NOT NULL AND upper(pc.code) = upper(oe.promo_code))
      WHERE ab.status IN ('pending', 'failed')
        AND ($1::boolean = true OR COALESCE(ab.is_test_mode, false) = false)
        AND ab.attempts < 8
@@ -239,14 +264,51 @@ export async function processMinimaxAccountingOutbox(input: {
                 ? snapshot.countryCode
                 : null,
           },
-          lines: [
-            {
-              sku: "geopodatki_order",
-              description: "geopodatki.si digitalna storitev — paketna enota",
-              quantity: 1,
-              unitPriceEur: amountNum,
-            },
-          ],
+          lines: (() => {
+            const sku = row.sku?.trim() || "geopodatki_order"
+            const description =
+              row.product_name_sl?.trim() ||
+              "geopodatki.si digitalna storitev — paketna enota"
+            const listAmountNum =
+              row.list_amount_eur != null ? Number(row.list_amount_eur) : NaN
+            const discountEur =
+              Number.isFinite(listAmountNum) &&
+              listAmountNum > amountNum + 0.004
+                ? Number((listAmountNum - amountNum).toFixed(2))
+                : 0
+            if (discountEur > 0 && row.promo_code?.trim()) {
+              const codeUpper = row.promo_code.trim().toUpperCase()
+              const discountLabel =
+                row.promo_discount_type === "percent" &&
+                row.promo_discount_value != null
+                  ? `Popust (${codeUpper}, -${String(Number(row.promo_discount_value))} %)`
+                  : `Popust (${codeUpper})`
+
+              return [
+                {
+                  sku,
+                  description,
+                  quantity: 1,
+                  unitPriceEur: Number(listAmountNum.toFixed(2)),
+                },
+                {
+                  sku: `promo_${codeUpper}`,
+                  description: discountLabel,
+                  quantity: 1,
+                  unitPriceEur: -discountEur,
+                },
+              ]
+            }
+
+            return [
+              {
+                sku,
+                description,
+                quantity: 1,
+                unitPriceEur: amountNum,
+              },
+            ]
+          })(),
           isTestMode: Boolean(row.is_test_mode),
         }))
 
@@ -414,17 +476,19 @@ export async function processMinimaxAccountingOutbox(input: {
       )
       synced += 1
 
-      // Enqueue invoice_minimax_issued with signed expiring link (/racun?order=...)
+      // Enqueue invoice_minimax_issued with signed expiring PDF link
       try {
         const buyerEmail = row.buyer_email?.trim()
         if (buyerEmail) {
           const signingSecret =
-            process.env.BETTER_AUTH_SECRET?.trim() || "geopodatki-invoice"
+            process.env.INVOICE_LINK_SECRET?.trim() ||
+            process.env.BETTER_AUTH_SECRET?.trim() ||
+            "geopodatki-invoice"
           const token = signInvoiceLinkToken(row.order_id, signingSecret)
           const baseUrl = (
             process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
           ).replace(/\/$/, "")
-          const invoiceUrl = `${baseUrl}/racun?order=${encodeURIComponent(row.order_id)}&t=${encodeURIComponent(token)}`
+          const invoiceUrl = `${baseUrl}/api/account/orders/${encodeURIComponent(row.order_id)}/proforma?token=${encodeURIComponent(token)}`
           const pgClient: MinimalPgQueryClient = {
             query: async (text: string, params?: unknown[]) => ({
               rows: [...(await input.sql(text, params))],

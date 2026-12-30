@@ -70,6 +70,18 @@ export async function runBillingDunningTick(input: {
          WHERE order_id = $1`,
         [row.order_id]
       )
+      await input.sql(
+        `UPDATE ops.subscription
+         SET status = 'canceled',
+             updated_at = now()
+         WHERE stripe_subscription_id = (
+           SELECT stripe_subscription_id
+           FROM ops.order_ext
+           WHERE order_id = $1
+         )
+           AND stripe_subscription_id IS NOT NULL`,
+        [row.order_id]
+      )
       suspended += 1
       continue
     }

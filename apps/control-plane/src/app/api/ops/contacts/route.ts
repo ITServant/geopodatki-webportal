@@ -11,6 +11,7 @@ const CONTACT_CATEGORIES = [
   "splosno",
   "narocilo",
   "b2b_ponudba",
+  "custom_offer",
   "podatki_opn",
   "pravno_gdpr",
   "tehnicno",

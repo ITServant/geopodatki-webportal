@@ -167,9 +167,9 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     billingPeriod: "monthly",
     featuresSl: [
       "7 poročil / celotnih paketov na mesec (PDF, DXF in GPKG)",
-      "60 DXF izvozov/mes (nad kvoto 0,60 €/DXF)",
+      "60 DXF izvozov/mes",
       "1 uporabnik, API 1.000 zahtev/mes",
-      "Dokup paketa nad kvoto: 19,00 € / paket",
+      "Dodatna poročila: enkratni nakup ali nadgradnja paketa",
     ],
   },
   {
@@ -186,9 +186,9 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     featuresSl: [
       "Vse iz paketa Pro, plus:",
       "25 poročil / celotnih paketov na mesec (vključno z globinskim OPN)",
-      "200 DXF izvozov/mes (nad kvoto 0,60 €/DXF)",
+      "200 DXF izvozov/mes",
       "Lasten logotip na PDF poročilih, 3 uporabniki, API 5.000 zahtev/mes",
-      "Dokup paketa nad kvoto: 14,00 € / paket",
+      "Dodatna poročila: enkratni nakup ali nadgradnja paketa",
     ],
   },
   {
@@ -203,9 +203,9 @@ export const BUSINESS_RATE_CARD: readonly PriceVersionDisplay[] = [
     featuresSl: [
       "Vse iz paketa Pro+, plus:",
       "70 poročil / celotnih paketov na mesec (vključno z globinskim OPN)",
-      "500 DXF izvozov/mes (nad kvoto 0,60 €/DXF)",
+      "500 DXF izvozov/mes",
       "Bela oznaka (white-label), 5 uporabnikov, API 20.000 zahtev/mes",
-      "Dokup paketa nad kvoto: 9,00 € / paket",
+      "Dodatna poročila: enkratni nakup ali nadgradnja paketa",
     ],
   },
 ]

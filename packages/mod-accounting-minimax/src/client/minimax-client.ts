@@ -316,6 +316,9 @@ export interface MinimaxCreditNoteResult {
   creditNoteInvoiceId: number | null
   creditNoteNumber: string | null
   numberingId: string | null
+  zoi: string | null
+  eor: string | null
+  pdfBase64: string | null
 }
 
 export class MinimaxClient {
@@ -369,7 +372,7 @@ export class MinimaxClient {
   }
 
   private async requestJsonWithLocation<T>(
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "PUT",
     orgRelativePath: string,
     body?: unknown
   ): Promise<{ data: T; locationId: number | null; status: number }> {
@@ -434,7 +437,7 @@ export class MinimaxClient {
   }
 
   private async requestJson<T>(
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "PUT",
     orgRelativePath: string,
     body?: unknown
   ): Promise<T> {
@@ -886,6 +889,7 @@ export class MinimaxClient {
     buyerCity?: string | null
     buyerCountryCode?: string | null
     externalRef?: string | null
+    alreadyPaid?: "D" | "N"
   }): Promise<MinimaxDraftInvoiceResult> {
     if (!this.enabled) {
       throw new Error(
@@ -989,10 +993,13 @@ export class MinimaxClient {
       IssuedInvoiceRows: resolvedRows,
     }
     if (paymentMethodId !== null) {
+      const alreadyPaid: "D" | "N" =
+        input.alreadyPaid ?? (input.invoiceType === "P" ? "N" : "D")
       invoicePayload.IssuedInvoicePaymentMethods = [
         {
           PaymentMethod: { ID: paymentMethodId },
           Amount: Math.max(0, Number(input.payload.totalEur.toFixed(2))),
+          AlreadyPaid: alreadyPaid,
         },
       ]
     }
@@ -1032,6 +1039,7 @@ export class MinimaxClient {
     buyerCity?: string | null
     buyerCountryCode?: string | null
     externalRef?: string | null
+    alreadyPaid?: "D" | "N"
   }): Promise<MinimaxIssuePdfResult> {
     if (input.isTestMode || !this.enabled) {
       return {
@@ -1145,6 +1153,10 @@ export class MinimaxClient {
         input.paymentMethod === "card" && this.config.cashRegisterId
           ? { ID: Number(this.config.cashRegisterId) }
           : undefined,
+      Employee:
+        input.paymentMethod === "card" && this.config.employeeId
+          ? { ID: Number(this.config.employeeId) }
+          : undefined,
       Notes: formatMinimaxInvoiceNotes(
         input.payload.taxClause,
         input.externalRef
@@ -1152,10 +1164,13 @@ export class MinimaxClient {
       IssuedInvoiceRows: resolvedRows,
     }
     if (paymentMethodId !== null) {
+      const alreadyPaid: "D" | "N" =
+        input.alreadyPaid ?? (input.invoiceType === "P" ? "N" : "D")
       invoicePayload.IssuedInvoicePaymentMethods = [
         {
           PaymentMethod: { ID: paymentMethodId },
           Amount: Math.max(0, Number(input.payload.totalEur.toFixed(2))),
+          AlreadyPaid: alreadyPaid,
         },
       ]
     }
@@ -1205,6 +1220,10 @@ export class MinimaxClient {
     originalInvoiceId: number
     paymentMethod: "card" | "bank_transfer"
     isTestMode?: boolean
+    refundAmountEur?: number | null
+    originalTotalEur?: number | null
+    isFullRefund?: boolean
+    reason?: string | null
   }): Promise<MinimaxCreditNoteResult> {
     const numberingId =
       input.paymentMethod === "card"
@@ -1217,6 +1236,9 @@ export class MinimaxClient {
         creditNoteInvoiceId: null,
         creditNoteNumber: null,
         numberingId: numberingId || null,
+        zoi: null,
+        eor: null,
+        pdfBase64: null,
       }
     }
 
@@ -1229,12 +1251,100 @@ export class MinimaxClient {
       numberingId ? { DocumentNumbering: { ID: Number(numberingId) } } : {}
     )
 
+    const creditNoteInvoiceId =
+      typeof res.IssuedInvoiceId === "number" ? res.IssuedInvoiceId : null
+    let creditNoteNumber = res.InvoiceNumber ?? null
+
+    const isPartialRefund =
+      input.isFullRefund === false &&
+      typeof input.refundAmountEur === "number" &&
+      input.refundAmountEur > 0 &&
+      (typeof input.originalTotalEur !== "number" ||
+        input.originalTotalEur <= 0 ||
+        input.refundAmountEur < input.originalTotalEur - 0.005)
+
+    if (creditNoteInvoiceId !== null && isPartialRefund) {
+      const draft = await this.requestJson<Record<string, unknown>>(
+        "GET",
+        `/issuedinvoices/${String(creditNoteInvoiceId)}`
+      )
+      const existingRows = Array.isArray(draft.IssuedInvoiceRows)
+        ? (draft.IssuedInvoiceRows as Record<string, unknown>[])
+        : []
+      const targetRefundAbs = Math.abs(
+        Number((input.refundAmountEur ?? 0).toFixed(2))
+      )
+      if (existingRows.length > 0) {
+        const firstRow = existingRows[0]!
+        const adjustedRow: Record<string, unknown> = {
+          ...firstRow,
+          Quantity: -1,
+          Price: targetRefundAbs,
+          ItemName:
+            typeof input.reason === "string" && input.reason.trim()
+              ? `Delni dobropis: ${input.reason.trim()}`
+              : typeof firstRow.ItemName === "string"
+                ? `Delni dobropis: ${firstRow.ItemName}`
+                : "Delni dobropis",
+        }
+        const existingPaymentMethods = Array.isArray(
+          draft.IssuedInvoicePaymentMethods
+        )
+          ? (
+              draft.IssuedInvoicePaymentMethods as Record<string, unknown>[]
+            ).map((pm, idx) =>
+              idx === 0
+                ? { ...pm, Amount: targetRefundAbs, AlreadyPaid: "D" }
+                : pm
+            )
+          : undefined
+        const updatedDraft: Record<string, unknown> = {
+          ...draft,
+          IssuedInvoiceRows: [adjustedRow],
+        }
+        if (existingPaymentMethods) {
+          updatedDraft.IssuedInvoicePaymentMethods = existingPaymentMethods
+        }
+        await this.requestJson(
+          "PUT",
+          `/issuedinvoices/${String(creditNoteInvoiceId)}`,
+          updatedDraft
+        )
+      }
+    }
+
+    let zoi: string | null = null
+    let eor: string | null = null
+    let pdfBase64: string | null = null
+    if (creditNoteInvoiceId !== null && input.paymentMethod === "card") {
+      const issued = await this.requestJson<{
+        IssuedInvoiceId?: number
+        InvoiceNumber?: string
+        ZOI?: string
+        EOR?: string
+        PdfBytesBase64?: string
+      }>(
+        "POST",
+        `/issuedinvoices/${String(creditNoteInvoiceId)}/actions/issueAndGeneratepdf`
+      )
+      assertZdavprEorGate({
+        paymentMethod: "card",
+        eorCode: issued.EOR,
+      })
+      creditNoteNumber = issued.InvoiceNumber ?? creditNoteNumber
+      zoi = issued.ZOI ?? null
+      eor = issued.EOR ?? null
+      pdfBase64 = issued.PdfBytesBase64 ?? null
+    }
+
     return {
       mode: "live",
-      creditNoteInvoiceId:
-        typeof res.IssuedInvoiceId === "number" ? res.IssuedInvoiceId : null,
-      creditNoteNumber: res.InvoiceNumber ?? null,
+      creditNoteInvoiceId,
+      creditNoteNumber,
       numberingId: numberingId || null,
+      zoi,
+      eor,
+      pdfBase64,
     }
   }
 

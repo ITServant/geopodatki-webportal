@@ -39,6 +39,7 @@ export interface MinimaxLiveConfig {
   numberingIdCreditSepa: string
   businessPremiseId: string
   cashRegisterId: string
+  employeeId: string
 }
 
 export function assertMinimaxLiveConfig(
@@ -82,6 +83,7 @@ export function assertMinimaxLiveConfig(
     numberingIdCreditSepa: env.MINIMAX_NUMBERING_ID_CREDIT_SEPA?.trim() || "",
     businessPremiseId: env.MINIMAX_BUSINESS_PREMISE_ID?.trim() || "",
     cashRegisterId: env.MINIMAX_CASH_REGISTER_ID?.trim() || "",
+    employeeId: env.MINIMAX_EMPLOYEE_ID?.trim() || "",
   }
 
   if (paymentMode === "live") {
@@ -100,6 +102,7 @@ export function assertMinimaxLiveConfig(
       "numberingIdCreditSepa",
       "businessPremiseId",
       "cashRegisterId",
+      "employeeId",
     ]
     const missing = requiredFields.filter((k) => !Reflect.get(cfg, k))
     if (missing.length > 0) {

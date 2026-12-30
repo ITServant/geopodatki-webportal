@@ -168,7 +168,7 @@ describe("S47.2 Worker Scheduled & Lifecycle Jobs", () => {
       queries.some((q) => q.text.includes("proforma_status = 'reminded'"))
     ).toBe(true)
     expect(
-      queries.some((q) => q.text.includes("proforma_status = 'expired'"))
+      queries.some((q) => q.text.includes("proforma_status = 'expired_unpaid'"))
     ).toBe(true)
   })
 

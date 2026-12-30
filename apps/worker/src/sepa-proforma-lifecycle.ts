@@ -19,6 +19,7 @@ export interface SepaProformaLifecycleResult {
 interface PendingProformaRow {
   order_id: string
   proforma_status: string | null
+  payment_reference_rf: string | null
   created_at: string
   expires_at: string | null
   reminder_sent_at: string | null
@@ -69,6 +70,7 @@ export async function runSepaProformaLifecycle(input: {
   const rows = await input.sql<PendingProformaRow>(
     `SELECT o.order_id,
             o.proforma_status,
+            o.payment_reference_rf,
             o.created_at::text AS created_at,
             o.expires_at::text AS expires_at,
             o.reminder_sent_at::text AS reminder_sent_at,
@@ -106,7 +108,7 @@ export async function runSepaProformaLifecycle(input: {
     if (isExpired) {
       await input.sql(
         `UPDATE ops.order_ext
-         SET proforma_status = 'expired',
+         SET proforma_status = 'expired_unpaid',
              payment_state = 'expired'
          WHERE order_id = $1`,
         [row.order_id]
@@ -124,7 +126,9 @@ export async function runSepaProformaLifecycle(input: {
       now.getTime() < dueAt.getTime()
 
     if (needsReminder) {
-      const paymentRef = `SI00 ${row.order_id.slice(0, 8).toUpperCase()}`
+      const paymentRef =
+        row.payment_reference_rf?.trim() ||
+        `SI00 ${row.order_id.slice(0, 8).toUpperCase()}`
       const amountCents = Number(row.unit_amount_cents)
 
       if (row.buyer_email) {
