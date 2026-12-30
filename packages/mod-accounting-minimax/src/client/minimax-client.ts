@@ -296,6 +296,7 @@ export interface MinimaxLookupInvoiceResult {
   invoiceId: number
   invoiceNumber: string
   status?: string | null
+  rowVersion?: string | null
   zoi: string | null
   eor: string | null
   pdfBase64: string | null
@@ -358,6 +359,18 @@ export class MinimaxClient {
             fetchFn: this.fetchFn,
           })
         : null
+  }
+
+  private assertLiveFiscalizationAllowed(operation: string): void {
+    if (
+      this.config.paymentMode !== "live" ||
+      this.config.draftOnly ||
+      this.config.minimaxEnv !== "live"
+    ) {
+      throw new Error(
+        `Safety guard: ${operation} is blocked unless PAYMENT_MODE=live, MINIMAX_ENV=live, and MINIMAX_DRAFT_ONLY=false`
+      )
+    }
   }
 
   private parseLocationId(headers?: Headers | null): number | null {
@@ -843,6 +856,7 @@ export class MinimaxClient {
       IssuedInvoiceId?: number
       InvoiceNumber?: string | null
       Status?: string | null
+      RowVersion?: string | null
       ZOI?: string | null
       EOR?: string | null
       PdfBytesBase64?: string | null
@@ -856,6 +870,7 @@ export class MinimaxClient {
           : invoiceId,
       invoiceNumber: detail.InvoiceNumber ?? String(invoiceId),
       status: detail.Status ?? null,
+      rowVersion: detail.RowVersion ?? null,
       zoi: detail.ZOI ?? null,
       eor: detail.EOR ?? null,
       pdfBase64:
@@ -956,17 +971,17 @@ export class MinimaxClient {
     invoiceId: number
     paymentMethod: "card" | "bank_transfer"
     fallbackInvoiceNumber?: string
+    rowVersion?: string | null
   }): Promise<MinimaxIssuePdfResult> {
     if (!this.enabled) {
       throw new Error(
         "MinimaxClient.issueExistingInvoiceAndFiscalize requires enabled Minimax client"
       )
     }
-    if (this.config.draftOnly || this.config.minimaxEnv === "test") {
-      throw new Error(
-        "Safety guard: issueAndGeneratepdf is blocked when MINIMAX_DRAFT_ONLY=true or MINIMAX_ENV=test"
-      )
-    }
+    this.assertLiveFiscalizationAllowed("issueAndGeneratepdf")
+    const rvQuery = input.rowVersion?.trim()
+      ? `?rowVersion=${encodeURIComponent(input.rowVersion.trim())}`
+      : ""
     const issued = await this.requestJson<{
       IssuedInvoiceId?: number
       InvoiceNumber?: string
@@ -975,7 +990,7 @@ export class MinimaxClient {
       PdfBytesBase64?: string
     }>(
       "POST",
-      `/issuedinvoices/${String(input.invoiceId)}/actions/issueAndGeneratepdf`
+      `/issuedinvoices/${String(input.invoiceId)}/actions/issueAndGeneratepdf${rvQuery}`
     )
 
     if (input.paymentMethod === "card") {
@@ -1178,11 +1193,7 @@ export class MinimaxClient {
           input.payload.customerTaxNumber ?? GENERIC_B2C_CUSTOMER_CODE,
       }
     }
-    if (this.config.draftOnly || this.config.minimaxEnv === "test") {
-      throw new Error(
-        "Safety guard: issueAndGeneratepdf is blocked when MINIMAX_DRAFT_ONLY=true or MINIMAX_ENV=test"
-      )
-    }
+    this.assertLiveFiscalizationAllowed("issueAndGeneratepdf")
     assertNonVatInvoicePayload(input.payload)
 
     const numberingId =
@@ -1371,6 +1382,8 @@ export class MinimaxClient {
       }
     }
 
+    this.assertLiveFiscalizationAllowed("copyToCreditNote/issueAndGeneratepdf")
+
     const res = await this.requestJson<{
       IssuedInvoiceId?: number
       InvoiceNumber?: string
@@ -1445,7 +1458,8 @@ export class MinimaxClient {
     let zoi: string | null = null
     let eor: string | null = null
     let pdfBase64: string | null = null
-    if (creditNoteInvoiceId !== null && input.paymentMethod === "card") {
+    if (creditNoteInvoiceId !== null) {
+      this.assertLiveFiscalizationAllowed("issueAndGeneratepdf")
       const issued = await this.requestJson<{
         IssuedInvoiceId?: number
         InvoiceNumber?: string
@@ -1456,10 +1470,12 @@ export class MinimaxClient {
         "POST",
         `/issuedinvoices/${String(creditNoteInvoiceId)}/actions/issueAndGeneratepdf`
       )
-      assertZdavprEorGate({
-        paymentMethod: "card",
-        eorCode: issued.EOR,
-      })
+      if (input.paymentMethod === "card") {
+        assertZdavprEorGate({
+          paymentMethod: "card",
+          eorCode: issued.EOR,
+        })
+      }
       creditNoteNumber = issued.InvoiceNumber ?? creditNoteNumber
       zoi = issued.ZOI ?? null
       eor = issued.EOR ?? null

@@ -1,8 +1,4 @@
-import {
-  NON_VAT_INVOICE_CLAUSE,
-  runNightlySequenceReconciliation,
-  type AccountingSqlExecutor,
-} from "@itservant/mod-accounting-minimax"
+import { NON_VAT_INVOICE_CLAUSE } from "@itservant/mod-accounting-minimax"
 import { executeModOpsCommand } from "@itservant/mod-ops"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
@@ -39,10 +35,27 @@ export async function GET(req: NextRequest) {
     process.env.MINIMAX_SANDBOX_MODE === "true" ||
     process.env.MINIMAX_ENABLED?.trim().toLowerCase() !== "true"
 
+  const sp = req.nextUrl.searchParams
+  const search = sp.get("search")?.trim() ?? ""
+  const status = sp.get("status")?.trim() ?? ""
+  const paymentMethod = sp.get("paymentMethod")?.trim() ?? ""
+  const modeParam = sp.get("mode")?.trim().toLowerCase() ?? "all"
+  const rawLimit = Number(sp.get("limit") ?? 50)
+  const limit = Number.isFinite(rawLimit)
+    ? Math.min(200, Math.max(1, Math.trunc(rawLimit)))
+    : 50
+  const rawOffset = Number(sp.get("offset") ?? 0)
+  const offset = Number.isFinite(rawOffset)
+    ? Math.max(0, Math.trunc(rawOffset))
+    : 0
+
   const sql = getOpsSqlExecutor()
   if (!sql) {
     return NextResponse.json({
       items: [],
+      totalCount: 0,
+      limit,
+      offset,
       counts: {},
       reconciliation: null,
       nonVatClause: NON_VAT_INVOICE_CLAUSE,
@@ -50,68 +63,106 @@ export async function GET(req: NextRequest) {
     })
   }
 
-  const [itemsRes, countsRes] = await Promise.all([
+  const whereClauses: string[] = []
+  const whereParams: unknown[] = []
+  const addParam = (val: unknown) => {
+    whereParams.push(val)
+
+    return `$${String(whereParams.length)}`
+  }
+
+  if (modeParam === "live") {
+    whereClauses.push("COALESCE(ab.is_test_mode, false) = false")
+  } else if (modeParam === "test") {
+    whereClauses.push("COALESCE(ab.is_test_mode, false) = true")
+  }
+  if (status && status !== "all") {
+    whereClauses.push(`ab.status = ${addParam(status)}`)
+  }
+  if (paymentMethod && paymentMethod !== "all") {
+    whereClauses.push(`ab.payment_method = ${addParam(paymentMethod)}`)
+  }
+  if (search) {
+    const p = addParam(`%${search}%`)
+    whereClauses.push(
+      `(ab.order_id::text ILIKE ${p}
+        OR COALESCE(ab.invoice_number, '') ILIKE ${p}
+        OR COALESCE(ab.revolut_tx_id, '') ILIKE ${p}
+        OR COALESCE(oe.acquisition->>'buyerEmail', '') ILIKE ${p}
+        OR COALESCE(c.legal_name, '') ILIKE ${p}
+        OR ('SI00 ' || UPPER(LEFT(ab.order_id::text, 8))) ILIKE ${p})`
+    )
+  }
+
+  const whereSql =
+    whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : ""
+  const hasFilters = whereClauses.length > 0
+  const limitPlaceholder = `$${String(whereParams.length + 1)}`
+  const offsetPlaceholder = `$${String(whereParams.length + 2)}`
+
+  const [itemsRes, countsRes, totalRes] = await Promise.all([
     sql.query(
-      `SELECT id, order_id, idempotency_key, invoice_number,
-              payment_method, tax_regime, amount_eur, sync_tier,
-              eor_code, revolut_tx_id, status, attempts, last_error,
-              is_test_mode, minimax_external_id, minimax_org_id, document_stage,
-              last_http_status, last_attempt_at,
-              created_at, synced_at
-       FROM ops.accounting_outbox
-       ORDER BY created_at DESC
-       LIMIT 40`
+      hasFilters
+        ? `SELECT ab.id, ab.order_id, ab.idempotency_key, ab.invoice_number,
+                  ab.payment_method, ab.tax_regime, ab.amount_eur, ab.sync_tier,
+                  ab.eor_code, ab.revolut_tx_id, ab.status, ab.attempts, ab.last_error,
+                  ab.is_test_mode, ab.minimax_external_id, ab.minimax_org_id, ab.document_stage,
+                  ab.last_http_status, ab.last_attempt_at,
+                  ab.created_at, ab.synced_at,
+                  oe.acquisition->>'buyerEmail' AS buyer_email,
+                  c.legal_name AS billing_company_name
+           FROM ops.accounting_outbox ab
+           LEFT JOIN ops.order_ext oe ON oe.order_id = ab.order_id
+           LEFT JOIN ops.company c ON c.id = oe.billing_company_id
+           ${whereSql}
+           ORDER BY ab.created_at DESC
+           LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder}`
+        : `SELECT ab.id, ab.order_id, ab.idempotency_key, ab.invoice_number,
+                  ab.payment_method, ab.tax_regime, ab.amount_eur, ab.sync_tier,
+                  ab.eor_code, ab.revolut_tx_id, ab.status, ab.attempts, ab.last_error,
+                  ab.is_test_mode, ab.minimax_external_id, ab.minimax_org_id, ab.document_stage,
+                  ab.last_http_status, ab.last_attempt_at,
+                  ab.created_at, ab.synced_at
+           FROM ops.accounting_outbox ab
+           ORDER BY ab.created_at DESC
+           LIMIT $1 OFFSET $2`,
+      hasFilters ? [...whereParams, limit, offset] : [limit, offset]
     ),
     sql.query<{ status: string; count: string | number }>(
       `SELECT status, COUNT(*)::int AS count
        FROM ops.accounting_outbox
        GROUP BY status`
     ),
+    hasFilters
+      ? sql.query<{ total: string | number }>(
+          `SELECT COUNT(*)::int AS total
+           FROM ops.accounting_outbox ab
+           LEFT JOIN ops.order_ext oe ON oe.order_id = ab.order_id
+           LEFT JOIN ops.company c ON c.id = oe.billing_company_id
+           ${whereSql}`,
+          whereParams
+        )
+      : Promise.resolve({ rows: [] as { total: string | number }[] }),
   ])
 
   const counts: Record<string, number> = {}
+  let allTotal = 0
   for (const row of countsRes.rows) {
-    counts[row.status] = Number(row.count)
+    const n = Number(row.count)
+    counts[row.status] = n
+    allTotal += n
   }
-
-  const accountingSql: AccountingSqlExecutor = {
-    query: async <T = Record<string, unknown>>(
-      text: string,
-      params?: readonly unknown[]
-    ) => ({
-      rows: [
-        ...(await sql.query<T>(text, params ? [...params] : undefined)).rows,
-      ],
-    }),
-  }
-
-  const issuedNumbers = (itemsRes.rows as { invoice_number?: string | null }[])
-    .map((r) =>
-      Number(
-        String(r.invoice_number ?? "")
-          .split("-")
-          .pop()
-      )
-    )
-    .filter((n) => Number.isFinite(n) && n > 0)
-
-  let reconciliation: Awaited<
-    ReturnType<typeof runNightlySequenceReconciliation>
-  > | null
-  try {
-    reconciliation = await runNightlySequenceReconciliation(
-      accountingSql,
-      "GP",
-      issuedNumbers
-    )
-  } catch {
-    reconciliation = null
-  }
+  const totalCount = hasFilters
+    ? Number(totalRes.rows[0]?.total ?? itemsRes.rows.length)
+    : allTotal || itemsRes.rows.length
 
   return NextResponse.json({
     items: itemsRes.rows,
+    totalCount,
+    limit,
+    offset,
     counts,
-    reconciliation,
+    reconciliation: null,
     nonVatClause: NON_VAT_INVOICE_CLAUSE,
     sandboxMode,
   })
@@ -169,6 +220,18 @@ export async function POST(req: NextRequest) {
         { status: 404 }
       )
     }
+
+    const actorId = auth.actor ?? "operator"
+    const cmdIdempotencyKey = `accounting-retry:${parsed.data.outboxId}:${String(Date.now())}`
+    const cmdPayload = JSON.stringify({
+      outboxId: parsed.data.outboxId,
+    })
+    await sql.query(
+      `INSERT INTO ops.command (command_name, idempotency_key, actor_id, actor_role, payload, status, executed_at)
+       VALUES ('accounting.retry', $1, $2, 'Operator', $3::jsonb, 'executed', now())
+       ON CONFLICT (idempotency_key) DO NOTHING`,
+      [cmdIdempotencyKey, actorId, cmdPayload]
+    )
 
     return NextResponse.json({ ok: true, status: "pending", attempts: 0 })
   }

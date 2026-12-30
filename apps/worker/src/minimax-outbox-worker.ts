@@ -92,6 +92,7 @@ export async function detectMissingEorOutage(input: {
 export async function processMinimaxAccountingOutbox(input: {
   sql: SqlExecutor
   fetchFn?: typeof fetch
+  pacingDelayMs?: number
   archivePdf?: (
     req: InvoicePdfArchiveRequest
   ) => Promise<InvoicePdfArchiveResult>
@@ -118,7 +119,27 @@ export async function processMinimaxAccountingOutbox(input: {
   const allowTestDrafts = minimaxEnabled && draftOnly && Boolean(orgId)
 
   const rows = await input.sql<OutboxRow>(
-    `SELECT ab.id, ab.order_id, ab.idempotency_key, ab.invoice_number,
+    `WITH claimed AS (
+       UPDATE ops.accounting_outbox
+       SET status = 'processing',
+           last_attempt_at = now(),
+           updated_at = now()
+       WHERE id IN (
+         SELECT id
+         FROM ops.accounting_outbox
+         WHERE (
+           (status IN ('pending', 'failed') AND (next_attempt_at IS NULL OR next_attempt_at <= now()))
+           OR (status = 'processing' AND last_attempt_at < now() - interval '10 minutes')
+         )
+         AND ($1::boolean = true OR COALESCE(is_test_mode, false) = false)
+         AND attempts < 8
+         ORDER BY created_at ASC
+         LIMIT 20
+         FOR UPDATE SKIP LOCKED
+       )
+       RETURNING *
+     )
+     SELECT ab.id, ab.order_id, ab.idempotency_key, ab.invoice_number,
             ab.payment_method, ab.tax_regime, ab.amount_eur,
             ab.eor_code, ab.zois_code, ab.attempts,
             COALESCE(ab.is_test_mode, false) AS is_test_mode,
@@ -134,18 +155,14 @@ export async function processMinimaxAccountingOutbox(input: {
             COALESCE(pc.code, oe.promo_code) AS promo_code,
             pc.discount_type AS promo_discount_type,
             pc.discount_value AS promo_discount_value
-     FROM ops.accounting_outbox ab
+     FROM claimed ab
      LEFT JOIN ops.order_ext oe ON oe.order_id = ab.order_id
      LEFT JOIN pricing.price_version pv ON pv.id = oe.price_version_id
      LEFT JOIN pricing.product p ON p.sku = pv.sku
      LEFT JOIN ops.promo_code pc
        ON pc.id = oe.promo_code_id
        OR (oe.promo_code_id IS NULL AND oe.promo_code IS NOT NULL AND upper(pc.code) = upper(oe.promo_code))
-     WHERE ab.status IN ('pending', 'failed')
-       AND ($1::boolean = true OR COALESCE(ab.is_test_mode, false) = false)
-       AND ab.attempts < 8
-     ORDER BY ab.created_at ASC
-     LIMIT 25`,
+     ORDER BY ab.created_at ASC`,
     [allowTestDrafts]
   )
 
@@ -169,8 +186,15 @@ export async function processMinimaxAccountingOutbox(input: {
   let draftCreated = 0
   let awaitingEor = 0
   let failed = 0
+  const pacingDelayMs = input.pacingDelayMs ?? 350
 
-  for (const row of rows) {
+  for (const [rowIndex, row_] of rows.entries()) {
+    const row = row_!
+    if (rowIndex > 0 && pacingDelayMs > 0) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, pacingDelayMs)
+      })
+    }
     if (row.is_test_mode && !allowTestDrafts) {
       continue
     }
@@ -277,7 +301,11 @@ export async function processMinimaxAccountingOutbox(input: {
             documentStage: mode === "draft" ? "draft" : "issued",
           }
         }
-      } else if (!adapter.sandboxMode && typeof maybeLookup === "function") {
+      } else if (
+        (row.attempts > 0 || Boolean(row.external_request_started_at)) &&
+        !adapter.sandboxMode &&
+        typeof maybeLookup === "function"
+      ) {
         existingIssued = await maybeLookup.call(adapter, externalRef)
         if (existingIssued) {
           await input.sql(

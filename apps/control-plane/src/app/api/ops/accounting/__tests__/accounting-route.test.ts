@@ -166,4 +166,29 @@ describe("/api/ops/accounting (S34 + Sprint G1)", () => {
     expect(res.status).toBe(409)
     expect(mockExecuteModOpsCommand).not.toHaveBeenCalled()
   })
+
+  it("STAR-131: retry preserves external_request_started_at and records accounting.retry audit command", async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [{ id: "00000000-0000-4000-8000-000000000004" }],
+    })
+    const req = new NextRequest("http://localhost:3003/api/ops/accounting", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "retry",
+        outboxId: "00000000-0000-4000-8000-000000000004",
+      }),
+    })
+    const res = await POST(req)
+    expect(res.status).toBe(200)
+    const updateCall = mockQuery.mock.calls[0]?.[0] as string
+    expect(updateCall).toContain("SET status = 'pending'")
+    expect(updateCall).not.toContain("external_request_started_at")
+    const auditCall = mockQuery.mock.calls[1]
+    expect(auditCall?.[0]).toContain("INSERT INTO ops.command")
+    expect(auditCall?.[0]).toContain("'accounting.retry'")
+    expect(auditCall?.[1]?.[1]).toBe("ops@geopodatki.si")
+    expect(auditCall?.[1]?.[2]).toBe(
+      JSON.stringify({ outboxId: "00000000-0000-4000-8000-000000000004" })
+    )
+  })
 })

@@ -613,7 +613,11 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
     }
 
     const issuedAtDate = new Date()
-    if (this.config.draftOnly || this.config.minimaxEnv === "test") {
+    if (
+      this.config.paymentMode !== "live" ||
+      this.config.draftOnly ||
+      this.config.minimaxEnv !== "live"
+    ) {
       return {
         providerId: this.providerId,
         mode: "draft",
@@ -642,6 +646,7 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
         paymentMethod: input.paymentMethod,
         fallbackInvoiceNumber:
           detail.invoiceNumber || input.fallbackDocumentNumber || undefined,
+        rowVersion: detail.rowVersion ?? null,
       })
       if (issued.pdfBase64) {
         this.pdfStore.set(String(numericId), base64ToBytes(issued.pdfBase64))
