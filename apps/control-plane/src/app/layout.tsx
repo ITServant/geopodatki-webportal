@@ -3,29 +3,7 @@ import "./globals.css"
 
 import { PwaRegister } from "@itservant/mod-admin-ui/shell"
 import type { Metadata, Viewport } from "next"
-import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google"
 import type { ReactNode } from "react"
-
-const fontPlusJakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-plus-jakarta",
-  display: "swap",
-})
-
-const fontInter = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-inter",
-  display: "swap",
-})
-
-const fontJetBrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-jetbrains-mono",
-  display: "swap",
-})
 
 export const metadata: Metadata = {
   title: "Nadzorna plošča | admin.geopodatki.si",
@@ -56,12 +34,7 @@ const THEME_INIT_SCRIPT =
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html
-      lang="sl"
-      data-theme="dark"
-      suppressHydrationWarning
-      className={`dark ${fontPlusJakarta.variable} ${fontInter.variable} ${fontJetBrainsMono.variable}`}
-    >
+    <html lang="sl" data-theme="dark" suppressHydrationWarning className="dark">
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
