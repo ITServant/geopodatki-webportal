@@ -1,5 +1,7 @@
 "use client"
 
+import "maplibre-gl/dist/maplibre-gl.css"
+
 import { addProtocol, Map, Marker, setWorkerUrl } from "maplibre-gl"
 import { Protocol } from "pmtiles"
 import { useEffect } from "react"
