@@ -36,6 +36,7 @@ import {
 } from "@itservant/mod-cadastre"
 
 import type { GeoParcelFound } from "./analiza-export-gate"
+import { formatBuildingsCountSl, formatDecimalSI } from "./format-si"
 import { getGeoPool } from "./geo-db"
 import {
   fetchAndCacheBuildingByKoAndSt,
@@ -65,6 +66,137 @@ export function formatRegimeCountSl(count: number): string {
   return `${String(abs)} zaznanih režimov`
 }
 
+export interface BuildingNaturalHazardItem {
+  kind: string
+  labelSl: string
+  source: string
+  detailSl?: string | null
+}
+
+export interface DrsvHazardCacheRow {
+  service_layer_key: string
+  hazard_domain: string
+  label_sl: string
+  detail_sl: string | null
+}
+
+/**
+ * Combine building-footprint landslides, cached parcel-level DRSV/GeoZS/ARSO
+ * hazard rows (VVO, flood Q10–Q500, landslide, seismic, erosion), and any
+ * hazard-domain protection regimes into a deduplicated list matching the
+ * summary PDF source of truth.
+ */
+const DRSV_HAZARD_DOMAIN_MAP: Record<string, { kind: string; source: string }> =
+  {
+    water_protection: { kind: "vvo", source: "DRSV" },
+    vvo: { kind: "vvo", source: "DRSV" },
+    flood: { kind: "flood", source: "DRSV" },
+    landslide: { kind: "landslide", source: "GeoZS/DRSV" },
+    seismic: { kind: "seismic", source: "ARSO" },
+    erosion: { kind: "erosion", source: "DRSV" },
+  }
+
+export function buildBuildingNaturalHazards(input: {
+  landslideRows: { verjetnost: string | null }[]
+  drsvCacheRows: DrsvHazardCacheRow[]
+  regimes?: Pick<
+    ProtectionRegimeRecord,
+    "source" | "kind" | "tier" | "nameSl"
+  >[]
+}): BuildingNaturalHazardItem[] {
+  const out: BuildingNaturalHazardItem[] = []
+  const seen = new Set<string>()
+  const pushUnique = (item: BuildingNaturalHazardItem) => {
+    const key = `${item.kind.toLowerCase()}:${item.labelSl.trim().toLowerCase()}`
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push(item)
+  }
+
+  for (const lr of input.landslideRows) {
+    const level = lr.verjetnost?.trim() || "zaznana"
+    pushUnique({
+      kind: "landslide",
+      labelSl: `Plazovitost — ${level} verjetnost`,
+      source: "GeoZS/DRSV",
+      detailSl: `Območje verjetnosti zemeljskih plazov (${level}).`,
+    })
+  }
+
+  for (const row of input.drsvCacheRows) {
+    const label = row.label_sl?.trim()
+    if (!label) continue
+    const domain = (row.hazard_domain ?? "").toLowerCase()
+    if (domain === "heritage") continue
+
+    const mappedDomain = DRSV_HAZARD_DOMAIN_MAP[domain]
+    if (!mappedDomain) continue
+    const { kind, source } = mappedDomain
+
+    pushUnique({
+      kind,
+      labelSl: label,
+      source,
+      detailSl: row.detail_sl?.trim() || null,
+    })
+  }
+
+  for (const r of input.regimes ?? []) {
+    const kind = r.kind.toLowerCase()
+    if (
+      kind !== "vvo" &&
+      kind !== "flood" &&
+      kind !== "landslide" &&
+      kind !== "seismic" &&
+      kind !== "erosion"
+    ) {
+      continue
+    }
+    const label =
+      kind === "vvo"
+        ? `Vodovarstveno območje (${r.tier ?? "VVO"})`
+        : kind === "flood"
+          ? r.nameSl.trim() || "Poplavna nevarnost"
+          : r.nameSl.trim()
+    if (!label) continue
+
+    pushUnique({
+      kind,
+      labelSl: label,
+      source: r.source,
+      detailSl:
+        r.nameSl.trim() && r.nameSl.trim().toLowerCase() !== label.toLowerCase()
+          ? r.nameSl.trim()
+          : null,
+    })
+  }
+
+  return out
+}
+
+/**
+ * Concise Slovenian micro-copy clarifying single-building FZ vs. whole-site
+ * FZ when multiple buildings share the same stavbišče.
+ */
+export function formatBuildingFzSiteNoteSl(input: {
+  buildingFzPct: number | null
+  siteTotalFzPct: number | null
+  siteBuildingCount: number
+}): string | null {
+  if (
+    input.buildingFzPct === null ||
+    input.siteTotalFzPct === null ||
+    input.siteBuildingCount <= 1 ||
+    Math.abs(input.siteTotalFzPct - input.buildingFzPct) < 0.05
+  ) {
+    return null
+  }
+  const countLabel = formatBuildingsCountSl(input.siteBuildingCount)
+  const fzLabel = formatDecimalSI(input.siteTotalFzPct, 1)
+
+  return `FZ samo za to stavbo; skupni FZ stavbišča (${countLabel}) je ${fzLabel} %.`
+}
+
 export interface CanonicalBuildingSubject {
   kind: "found"
   subjectKey: string
@@ -81,6 +213,8 @@ export interface CanonicalBuildingSubject {
   parcelAreaM2: number | null
   stavbisceParcels: { parcelNumber: string; areaOfficialM2: number }[]
   stavbisceTotalAreaM2: number | null
+  siteBuildingCount?: number
+  siteTotalFzPct?: number | null
   unitsCount: number
   isUserScopedBundle: boolean
   bundleParcelNumbers: string[]
@@ -581,54 +715,49 @@ export async function resolveBuildingSubject(
     bundleParcelIds: cleanBundle,
   })
 
-  const [buildingRegimes, parcelRegimes, drsvCacheRes, landslideRes] =
-    await Promise.all([
-      queryRegimesBySubjectKey(`building:${building.stavba_eid}`),
-      building.parcel_eid
-        ? queryRegimesBySubjectKey(`parcel:${building.parcel_eid}`)
-        : Promise.resolve([]),
-      stavbisceEids.length > 0
-        ? safeGeoQuery<{
-            service_layer_key: string
-            hazard_domain: string
-            label_sl: string
-            detail_sl: string | null
-          }>(
-            pool,
-            `SELECT service_layer_key, hazard_domain, label_sl, detail_sl
-             FROM cadastre.drsv_hazards_cache
-             WHERE parcel_eid = ANY($1::text[])
-               AND expires_at > now()
-               AND service_layer_key <> '__none__'`,
-            [stavbisceEids]
-          )
-        : Promise.resolve({ rows: [] }),
-      safeGeoQuery<{ verjetnost: string | null }>(
-        pool,
-        `SELECT DISTINCT l.verjetnost
-         FROM cadastre.geozs_landslide l
-         JOIN cadastre.buildings b ON b.stavba_eid = $1
-         WHERE b.geom IS NOT NULL AND ST_Intersects(l.geom, b.geom)
-         LIMIT 5`,
-        [building.stavba_eid]
-      ),
-    ])
-
-  const naturalHazards: {
-    kind: string
-    labelSl: string
-    source: string
-    detailSl?: string | null
-  }[] = []
-  for (const lr of landslideRes.rows) {
-    const level = lr.verjetnost?.trim() || "zaznana"
-    naturalHazards.push({
-      kind: "landslide",
-      labelSl: `Plazovitost — ${level} verjetnost`,
-      source: "GeoZS/DRSV",
-      detailSl: `Območje verjetnosti zemeljskih plazov (${level}).`,
-    })
-  }
+  const [
+    buildingRegimes,
+    parcelRegimes,
+    drsvCacheRes,
+    landslideRes,
+    siteBuildingsRes,
+  ] = await Promise.all([
+    queryRegimesBySubjectKey(`building:${building.stavba_eid}`),
+    building.parcel_eid
+      ? queryRegimesBySubjectKey(`parcel:${building.parcel_eid}`)
+      : Promise.resolve([]),
+    stavbisceEids.length > 0
+      ? safeGeoQuery<DrsvHazardCacheRow>(
+          pool,
+          `SELECT service_layer_key, hazard_domain, label_sl, detail_sl
+           FROM cadastre.drsv_hazards_cache
+           WHERE parcel_eid = ANY($1::text[])
+             AND expires_at > now()
+             AND service_layer_key <> '__none__'`,
+          [stavbisceEids]
+        )
+      : Promise.resolve({ rows: [] }),
+    safeGeoQuery<{ verjetnost: string | null }>(
+      pool,
+      `SELECT DISTINCT l.verjetnost
+       FROM cadastre.geozs_landslide l
+       JOIN cadastre.buildings b ON b.stavba_eid = $1
+       WHERE b.geom IS NOT NULL AND ST_Intersects(l.geom, b.geom)
+       LIMIT 5`,
+      [building.stavba_eid]
+    ),
+    stavbisceEids.length > 0
+      ? safeGeoQuery<{ cnt: number; total_footprint: number | null }>(
+          pool,
+          `SELECT count(DISTINCT stavba_eid)::int AS cnt,
+                  COALESCE(sum(footprint_area_m2), 0)::float8 AS total_footprint
+           FROM cadastre.buildings
+           WHERE parcel_eid = ANY($1::text[])
+              OR stavba_eid = $2`,
+          [stavbisceEids, building.stavba_eid]
+        )
+      : Promise.resolve({ rows: [] }),
+  ])
 
   const drsvMappedRegimes: ProtectionRegimeRecord[] = drsvCacheRes.rows
     .filter((r) => r.label_sl?.trim())
@@ -688,6 +817,12 @@ export async function resolveBuildingSubject(
     Array.from(mergedRegimeMap.values())
   )
 
+  const naturalHazards = buildBuildingNaturalHazards({
+    landslideRows: landslideRes.rows,
+    drsvCacheRows: drsvCacheRes.rows,
+    regimes: unified.regimes,
+  })
+
   const effectiveNrpCodes =
     buildingNrpCodes.length > 0 ? buildingNrpCodes : ["10110"]
   const classification = classifyPropertyArchetype({
@@ -703,6 +838,14 @@ export async function resolveBuildingSubject(
     building.footprint_area_m2,
     stavbisceAreas
   )
+  const siteBuildingCount = siteBuildingsRes.rows[0]?.cnt ?? 1
+  const siteTotalFootprint = siteBuildingsRes.rows[0]?.total_footprint ?? null
+  const siteTotalFzPct =
+    siteBuildingCount > 1 &&
+    siteTotalFootprint !== null &&
+    siteTotalFootprint > 0
+      ? computeAggregateBuildingFzPct(siteTotalFootprint, stavbisceAreas)
+      : existingFzPct
 
   const twoRowLegalization = evaluateTwoRowLegalization({
     archetype,
@@ -746,6 +889,8 @@ export async function resolveBuildingSubject(
     parcelAreaM2: stavbisceTotalAreaM2,
     stavbisceParcels,
     stavbisceTotalAreaM2,
+    siteBuildingCount,
+    siteTotalFzPct,
     unitsCount,
     isUserScopedBundle: cleanBundle.length > 0,
     bundleParcelNumbers: cleanBundle,

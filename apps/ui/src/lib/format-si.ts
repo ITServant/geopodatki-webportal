@@ -197,6 +197,14 @@ export function formatAreaGroupedM2(squareMeters: number): string {
   return `${formatter.format(squareMeters)} m²`
 }
 
+/**
+ * Format area in square meters with strict Slovenian thousands separator
+ * and a non-breaking space before `m²` (`1.848\u00a0m²`).
+ */
+export function formatAreaGroupedNbspM2(squareMeters: number): string {
+  return formatAreaGroupedM2(squareMeters).replace(" m²", "\u{A0}m²")
+}
+
 /** Format integer EUR amount with strict Slovenian thousands separator (`6.500 €`). */
 export function formatEurInt(amount: number): string {
   return `${formatIntSI(amount)} €`
