@@ -90,56 +90,94 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
   })
 
   it("executes OAuth2 token, B2B customer resolution, AddIssuedInvoice, issueAndGeneratepdf, and copytocreditnote", async () => {
-    const fetchMock = vi
-      .fn()
-      // 1. OAuth2 token
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ access_token: "tok_live", expires_in: 3600 }),
-      } as Response)
-      // 2. GET /customers/code(41827295)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ CustomerId: 777 }),
-      } as Response)
-      // 3. GET /report-templates?pageSize=100
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          Rows: [
-            { ReportTemplateId: 2203597, DisplayType: "IR", Default: "D" },
-          ],
-        }),
-      } as Response)
-      // 4. GET /items/code(paket)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ ItemId: 12113314 }),
-      } as Response)
-      // 5. POST /issuedinvoices
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ IssuedInvoiceId: 5001 }),
-      } as Response)
-      // 6. POST /issuedinvoices/5001/actions/issueAndGeneratepdf
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          IssuedInvoiceId: 5001,
-          InvoiceNumber: "WEB1-2026-0001",
-          ZOI: "zoi-abc-123",
-          EOR: "eor-xyz-999",
-          PdfBytesBase64: "JVBERi0xLjQK",
-        }),
-      } as Response)
-      // 7. POST /issuedinvoices/5001/actions/copytocreditnote
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          IssuedInvoiceId: 5002,
-          InvoiceNumber: "CR-WEB1-2026-0001",
-        }),
-      } as Response)
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes("/oauth20/token")) {
+        return {
+          ok: true,
+          json: async () => ({ access_token: "tok_live", expires_in: 3600 }),
+        } as Response
+      }
+      if (url.includes("/customers/code(41827295)")) {
+        return {
+          ok: true,
+          json: async () => ({ CustomerId: 777 }),
+        } as Response
+      }
+      if (url.includes("/report-templates?PageSize=50")) {
+        return {
+          ok: true,
+          json: async () => ({
+            Rows: [
+              { ReportTemplateId: 2203597, DisplayType: "IR", Default: "D" },
+            ],
+          }),
+        } as Response
+      }
+      if (url.includes("/currencies/code(EUR)")) {
+        return {
+          ok: true,
+          json: async () => ({ CurrencyId: 7 }),
+        } as Response
+      }
+      if (url.includes("/vatrates/code(N)")) {
+        return {
+          ok: true,
+          json: async () => ({ VatRateId: 30 }),
+        } as Response
+      }
+      if (url.includes("/countries/code(SI)")) {
+        return {
+          ok: true,
+          json: async () => ({ CountryId: 192 }),
+        } as Response
+      }
+      if (url.includes("/paymentMethods?PageSize=50")) {
+        return {
+          ok: true,
+          json: async () => ({
+            Rows: [
+              { PaymentMethodId: 11, Type: "K", Default: "D" },
+              { PaymentMethodId: 12, Type: "T", Default: "D" },
+            ],
+          }),
+        } as Response
+      }
+      if (url.includes("/items/code(paket)")) {
+        return {
+          ok: true,
+          json: async () => ({ ItemId: 12113314 }),
+        } as Response
+      }
+      if (url.endsWith("/issuedinvoices")) {
+        return {
+          ok: true,
+          json: async () => ({ IssuedInvoiceId: 5001 }),
+        } as Response
+      }
+      if (url.includes("/issuedinvoices/5001/actions/issueAndGeneratepdf")) {
+        return {
+          ok: true,
+          json: async () => ({
+            IssuedInvoiceId: 5001,
+            InvoiceNumber: "WEB1-2026-0001",
+            ZOI: "zoi-abc-123",
+            EOR: "eor-xyz-999",
+            PdfBytesBase64: "JVBERi0xLjQK",
+          }),
+        } as Response
+      }
+      if (url.includes("/issuedinvoices/5001/actions/copytocreditnote")) {
+        return {
+          ok: true,
+          json: async () => ({
+            IssuedInvoiceId: 5002,
+            InvoiceNumber: "CR-WEB1-2026-0001",
+          }),
+        } as Response
+      }
+
+      throw new Error(`Unexpected URL in test mock: ${url}`)
+    })
 
     const cfg = assertMinimaxLiveConfig(FULL_LIVE_ENV)
     const client = new MinimaxClient({
@@ -506,31 +544,86 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
       normalizeMinimaxInvoiceLine({ quantity: 1, unitPriceEur: 50 })
     ).toEqual({ quantity: 1, price: 50 })
 
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ access_token: "tok", expires_in: 3600 }),
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ ItemId: 101 }),
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ ItemId: 102 }),
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ IssuedInvoiceId: 7001 }),
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          IssuedInvoiceId: 7001,
-          InvoiceNumber: "SEPA-2026-0001",
-        }),
-      } as Response)
+    let capturedInvoiceBody: null | {
+      DateIssued: string
+      DateTransaction: string
+      DateDue: string
+      AddresseeName: string
+      AddresseeAddress: string
+      AddresseePostalCode: string
+      AddresseeCity: string
+      AddresseeCountry: { ID: number }
+      Currency: { ID: number }
+      PricesOnInvoice: string
+      InvoiceType: string
+      IssuedInvoiceReportTemplate: { ID: number }
+      IssuedInvoicePaymentMethods?: {
+        PaymentMethod: { ID: number }
+        Amount: number
+      }[]
+      IssuedInvoiceRows: {
+        Item: { ID: number }
+        Quantity: number
+        UnitOfMeasurement: string
+        Price: number
+        VatRate: { ID: number }
+      }[]
+    } = null
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/oauth20/token")) {
+        return {
+          ok: true,
+          json: async () => ({ access_token: "tok", expires_in: 3600 }),
+        } as Response
+      }
+      if (url.includes("/currencies/code(EUR)")) {
+        return { ok: true, json: async () => ({ CurrencyId: 9 }) } as Response
+      }
+      if (url.includes("/vatrates/code(N)")) {
+        return { ok: true, json: async () => ({ VatRateId: 33 }) } as Response
+      }
+      if (url.includes("/countries/code(SI)")) {
+        return { ok: true, json: async () => ({ CountryId: 200 }) } as Response
+      }
+      if (url.includes("/paymentMethods?PageSize=50")) {
+        return {
+          ok: true,
+          json: async () => ({
+            Rows: [
+              { PaymentMethodId: 71, Type: "K", Default: "D" },
+              { PaymentMethodId: 72, Type: "T", Default: "D" },
+            ],
+          }),
+        } as Response
+      }
+      if (url.includes("/items/code(GEO-UPG-PROPLUS)")) {
+        return { ok: true, json: async () => ({ ItemId: 101 }) } as Response
+      }
+      if (url.includes("/items/code(GEO-CR-PRO)")) {
+        return { ok: true, json: async () => ({ ItemId: 102 }) } as Response
+      }
+      if (url.endsWith("/issuedinvoices")) {
+        capturedInvoiceBody = JSON.parse(
+          String(init?.body)
+        ) as typeof capturedInvoiceBody
+
+        return {
+          ok: true,
+          json: async () => ({ IssuedInvoiceId: 7001 }),
+        } as Response
+      }
+      if (url.includes("issueAndGeneratepdf")) {
+        return {
+          ok: true,
+          json: async () => ({
+            IssuedInvoiceId: 7001,
+            InvoiceNumber: "SEPA-2026-0001",
+          }),
+        } as Response
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    })
 
     const client = new MinimaxClient({
       enabled: true,
@@ -573,27 +666,214 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
       },
     })
 
-    const postInvoiceCall = fetchMock.mock.calls[3] as [string, RequestInit]
-    const invoiceBody = JSON.parse(String(postInvoiceCall[1].body)) as {
-      InvoiceType: string
-      IssuedInvoiceReportTemplate: { ID: number }
-      IssuedInvoiceRows: {
-        Item: { ID: number }
-        Quantity: number
-        Price: number
-      }[]
-    }
+    expect(capturedInvoiceBody).not.toBeNull()
+    const invoiceBody = capturedInvoiceBody!
     expect(invoiceBody.InvoiceType).toBe("R")
+    expect(invoiceBody.DateIssued).toBe("2026-12-22")
+    expect(invoiceBody.DateTransaction).toBe("2026-12-22")
+    expect(invoiceBody.DateDue).toBe("2026-12-22")
+    expect(invoiceBody.AddresseeName).toBe("Test d.o.o.")
+    expect(invoiceBody.AddresseeAddress).toBe("Neznan")
+    expect(invoiceBody.AddresseePostalCode).toBe("1000")
+    expect(invoiceBody.AddresseeCity).toBe("Ljubljana")
+    expect(invoiceBody.AddresseeCountry).toEqual({ ID: 200 })
+    expect(invoiceBody.Currency).toEqual({ ID: 9 })
+    expect(invoiceBody.PricesOnInvoice).toBe("N")
     expect(invoiceBody.IssuedInvoiceReportTemplate).toEqual({ ID: 2203597 })
+    expect(invoiceBody.IssuedInvoicePaymentMethods).toEqual([
+      { PaymentMethod: { ID: 72 }, Amount: 30 },
+    ])
     expect(invoiceBody.IssuedInvoiceRows[0]).toMatchObject({
       Item: { ID: 101 },
       Quantity: 1,
+      UnitOfMeasurement: "kos",
       Price: 50,
+      VatRate: { ID: 33 },
     })
     expect(invoiceBody.IssuedInvoiceRows[1]).toMatchObject({
       Item: { ID: 102 },
       Quantity: -1,
+      UnitOfMeasurement: "kos",
       Price: 20,
+      VatRate: { ID: 33 },
+    })
+  })
+
+  it("parses 201 Created Location header with empty body, auto-creates B2C-GENERIC-SI, and preserves long error messages", async () => {
+    let createdB2cBody: Record<string, unknown> | null = null
+    let createdDraftBody: Record<string, unknown> | null = null
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/oauth20/token")) {
+        return Response.json(
+          { access_token: "tok", expires_in: 3600 },
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      }
+      if (url.includes("/customers/code(B2C-GENERIC-SI)")) {
+        return new Response("not found", { status: 404 })
+      }
+      if (url.includes("/countries/code(SI)")) {
+        return Response.json({ CountryId: 199 }, { status: 200 })
+      }
+      if (url.includes("/currencies/code(EUR)")) {
+        return Response.json({ CurrencyId: 8 }, { status: 200 })
+      }
+      if (url.includes("/vatrates/code(N)")) {
+        return Response.json({ VatRateId: 35 }, { status: 200 })
+      }
+      if (url.includes("/report-templates?PageSize=50")) {
+        return Response.json(
+          {
+            Rows: [
+              { ReportTemplateId: 9001, DisplayType: "IR", Default: "D" },
+              { ReportTemplateId: 9002, DisplayType: "PR", Default: "D" },
+              { ReportTemplateId: 9003, DisplayType: "DP", Default: "D" },
+            ],
+          },
+          { status: 200 }
+        )
+      }
+      if (url.includes("/paymentMethods?PageSize=50")) {
+        return Response.json(
+          {
+            Rows: [
+              { PaymentMethodId: 81, Type: "K", Default: "D" },
+              { PaymentMethodId: 82, Type: "T", Default: "D" },
+            ],
+          },
+          { status: 200 }
+        )
+      }
+      if (url.endsWith("/customers") && init?.method === "POST") {
+        createdB2cBody = JSON.parse(String(init.body)) as Record<
+          string,
+          unknown
+        >
+
+        return new Response("", {
+          status: 201,
+          headers: {
+            location:
+              "https://moj.minimax.si/SI/API/api/orgs/12345/customers/553199",
+          },
+        })
+      }
+      if (url.includes("/items/code(pdf_report)")) {
+        return new Response("not found", { status: 404 })
+      }
+      if (url.endsWith("/items") && init?.method === "POST") {
+        return new Response("", {
+          status: 201,
+          headers: {
+            location:
+              "https://moj.minimax.si/SI/API/api/orgs/12345/items/88801",
+          },
+        })
+      }
+      if (url.endsWith("/issuedinvoices") && init?.method === "POST") {
+        createdDraftBody = JSON.parse(String(init.body)) as Record<
+          string,
+          unknown
+        >
+
+        return new Response("", {
+          status: 201,
+          headers: {
+            location:
+              "https://moj.minimax.si/SI/API/api/orgs/12345/issuedinvoices/44402",
+          },
+        })
+      }
+      if (url.includes("/report-templates") && url.includes("fail")) {
+        return new Response("E".repeat(600), { status: 400 })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    })
+
+    const client = new MinimaxClient({
+      enabled: true,
+      config: assertMinimaxLiveConfig({
+        ...FULL_LIVE_ENV,
+        MINIMAX_DRAFT_ONLY: "true",
+      }),
+      fetchFn: fetchMock as unknown as typeof fetch,
+    })
+
+    const renderer = new NonVatInvoiceRenderer()
+    const payload = renderer.render({
+      invoiceNumber: "WEB1-2026-DRAFT",
+      issuedAt: "2026-12-30T10:00:00Z",
+      customerName: "Končni kupec",
+      lines: [
+        {
+          sku: "pdf_report",
+          description: "PDF poročilo",
+          quantity: 1,
+          unitPriceEur: 14.9,
+        },
+      ],
+    })
+
+    const draft = await client.addDraftIssuedInvoice({
+      payload,
+      paymentMethod: "card",
+      externalRef: "order-201-test",
+    })
+    expect(draft.invoiceId).toBe(44402)
+    expect(draft.customerCode).toBe("B2C-GENERIC-SI")
+    expect(createdB2cBody).toMatchObject({
+      Code: "B2C-GENERIC-SI",
+      Name: "Končni kupec",
+      Address: "Neznan",
+      PostalCode: "1000",
+      City: "Ljubljana",
+      Country: { ID: 199 },
+      Currency: { ID: 8 },
+      SubjectToVAT: "N",
+      Usage: "D",
+    })
+    expect(createdDraftBody).toMatchObject({
+      Customer: { ID: 553199 },
+      DateIssued: "2026-12-30",
+      DateTransaction: "2026-12-30",
+      DateDue: "2026-12-30",
+      AddresseeName: "Končni kupec",
+      AddresseeAddress: "Neznan",
+      AddresseePostalCode: "1000",
+      AddresseeCity: "Ljubljana",
+      AddresseeCountry: { ID: 199 },
+      Currency: { ID: 8 },
+      InvoiceType: "R",
+      IssuedInvoiceReportTemplate: { ID: 9001 },
+      PricesOnInvoice: "N",
+      IssuedInvoicePaymentMethods: [
+        { PaymentMethod: { ID: 81 }, Amount: 14.9 },
+      ],
+    })
+
+    expect(await client.resolveReportTemplateId("PR")).toBe(9002)
+    expect(await client.resolveReportTemplateId("DP")).toBe(9003)
+
+    // Verify error snippet truncation preserves > 240 chars (up to 1000 chars)
+    const longErr = "X".repeat(600)
+    const errClient = new MinimaxClient({
+      enabled: true,
+      config: assertMinimaxLiveConfig(FULL_LIVE_ENV),
+      fetchFn: vi.fn(async (url: string) => {
+        if (url.includes("/oauth20/token")) {
+          return Response.json(
+            { access_token: "tok", expires_in: 3600 },
+            { status: 200 }
+          )
+        }
+
+        return new Response(longErr, { status: 400 })
+      }) as unknown as typeof fetch,
+    })
+    await expect(errClient.ping()).resolves.toMatchObject({
+      ok: false,
+      detail: expect.stringContaining(longErr),
     })
   })
 })

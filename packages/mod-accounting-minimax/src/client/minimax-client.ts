@@ -282,6 +282,8 @@ export class MinimaxHttpError extends Error {
   }
 }
 
+export type MinimaxReportTemplateType = "IR" | "PR" | "DP"
+
 export interface MinimaxDraftInvoiceResult {
   mode: "draft"
   invoiceId: number
@@ -325,6 +327,8 @@ export class MinimaxClient {
   private readonly currencyIdCache = new Map<string, number>()
   private readonly vatRateIdCache = new Map<string, number>()
   private readonly countryIdCache = new Map<string, number>()
+  private readonly reportTemplateIdCache = new Map<string, number>()
+  private readonly paymentMethodIdCache = new Map<string, number>()
 
   constructor(options?: {
     enabled?: boolean
@@ -349,11 +353,26 @@ export class MinimaxClient {
         : null
   }
 
-  private async requestJson<T>(
+  private parseLocationId(headers?: Headers | null): number | null {
+    const location = headers?.get?.("location") ?? null
+    if (!location) {
+      return null
+    }
+    const match =
+      /\/(\d+)\/?$/.exec(location.trim()) ?? /(\d+)$/.exec(location.trim())
+    if (!match?.[1]) {
+      return null
+    }
+    const parsed = Number(match[1])
+
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
+  }
+
+  private async requestJsonWithLocation<T>(
     method: "GET" | "POST",
     orgRelativePath: string,
     body?: unknown
-  ): Promise<T> {
+  ): Promise<{ data: T; locationId: number | null; status: number }> {
     if (!this.tokenManager || !this.config.orgId) {
       throw new Error("Minimax client is not configured with OAuth2/OrgId")
     }
@@ -380,12 +399,52 @@ export class MinimaxClient {
         errText = ""
       }
       throw new MinimaxHttpError(
-        `Minimax API ${method} ${orgRelativePath} failed (${String(res.status)}): ${errText.slice(0, 240)}`,
+        `Minimax API ${method} ${orgRelativePath} failed (${String(res.status)}): ${errText.slice(0, 1000)}`,
         { status: res.status, method, path: orgRelativePath }
       )
     }
 
-    return (await res.json()) as T
+    const locationId = this.parseLocationId(res.headers)
+    if (res.status === 204) {
+      return { data: {} as T, locationId, status: res.status }
+    }
+
+    // Support both real Response objects and Vitest mocks providing only .json()
+    if (typeof res.text === "function") {
+      const rawText = await res.text()
+      if (!rawText.trim()) {
+        return { data: {} as T, locationId, status: res.status }
+      }
+      try {
+        return {
+          data: JSON.parse(rawText) as T,
+          locationId,
+          status: res.status,
+        }
+      } catch {
+        return { data: {} as T, locationId, status: res.status }
+      }
+    }
+
+    return {
+      data: (await res.json()) as T,
+      locationId,
+      status: res.status,
+    }
+  }
+
+  private async requestJson<T>(
+    method: "GET" | "POST",
+    orgRelativePath: string,
+    body?: unknown
+  ): Promise<T> {
+    const res = await this.requestJsonWithLocation<T>(
+      method,
+      orgRelativePath,
+      body
+    )
+
+    return res.data
   }
 
   private refCacheKey(code: string): string {
@@ -483,19 +542,21 @@ export class MinimaxClient {
     const countryCode = input.countryCode?.trim().toUpperCase() || "SI"
     const cleanTax = input.taxNumber?.replace(/^SI/i, "").trim()
     const subjectToVat: "D" | "N" = input.subjectToVat ?? (cleanTax ? "D" : "N")
-    if (!cleanTax && subjectToVat === "N") {
-      return { customerId: null, customerCode: GENERIC_B2C_CUSTOMER_CODE }
-    }
-    const vatId = normalizeVatIdentificationNumber(
-      input.vatIdentificationNumber || input.taxNumber,
-      countryCode
-    )
+    const isGenericB2c = !cleanTax && subjectToVat === "N"
+    const vatId = isGenericB2c
+      ? ""
+      : normalizeVatIdentificationNumber(
+          input.vatIdentificationNumber || input.taxNumber,
+          countryCode
+        )
     if (subjectToVat === "D" && !vatId) {
       throw new Error(
         "Minimax B2B customer (SubjectToVAT='D') requires VATIdentificationNumber"
       )
     }
-    const customerCode = cleanTax || vatId.replace(/^[A-Z]{2}/, "")
+    const customerCode = isGenericB2c
+      ? GENERIC_B2C_CUSTOMER_CODE
+      : cleanTax || vatId.replace(/^[A-Z]{2}/, "")
     if (!this.enabled) {
       return { customerId: null, customerCode }
     }
@@ -520,30 +581,55 @@ export class MinimaxClient {
       this.resolveCurrencyId("EUR"),
     ])
 
-    const payload: Record<string, unknown> = {
-      Code: customerCode,
-      Name: input.customerName,
-      TaxNumber: cleanTax || customerCode,
-      SubjectToVAT: subjectToVat,
-      Address: input.address ?? "",
-      PostalCode: input.postalCode ?? "",
-      City: input.city ?? "",
-      Country: { ID: countryId },
-      Currency: { ID: currencyId },
-    }
-    if (subjectToVat === "D") {
+    const payload: Record<string, unknown> = isGenericB2c
+      ? {
+          Code: GENERIC_B2C_CUSTOMER_CODE,
+          Name: "Končni kupec",
+          Address: "Neznan",
+          PostalCode: "1000",
+          City: "Ljubljana",
+          Country: { ID: countryId },
+          Currency: { ID: currencyId },
+          SubjectToVAT: "N",
+          Usage: "D",
+        }
+      : {
+          Code: customerCode,
+          Name: input.customerName,
+          TaxNumber: cleanTax || customerCode,
+          SubjectToVAT: subjectToVat,
+          Address: input.address ?? "",
+          PostalCode: input.postalCode ?? "",
+          City: input.city ?? "",
+          Country: { ID: countryId },
+          Currency: { ID: currencyId },
+        }
+    if (!isGenericB2c && subjectToVat === "D") {
       payload.VATIdentificationNumber = vatId
     }
 
-    const created = await this.requestJson<{ CustomerId?: number }>(
+    const created = await this.requestJsonWithLocation<{ CustomerId?: number }>(
       "POST",
       "/customers",
       payload
     )
+    let customerId =
+      typeof created.data.CustomerId === "number"
+        ? created.data.CustomerId
+        : created.locationId
+
+    if (customerId === null) {
+      const refetched = await this.requestJson<{ CustomerId?: number }>(
+        "GET",
+        `/customers/code(${encodeURIComponent(customerCode)})`
+      )
+      if (typeof refetched.CustomerId === "number") {
+        customerId = refetched.CustomerId
+      }
+    }
 
     return {
-      customerId:
-        typeof created.CustomerId === "number" ? created.CustomerId : null,
+      customerId,
       customerCode,
     }
   }
@@ -615,26 +701,49 @@ export class MinimaxClient {
       VatRate: { ID: vatRateId },
     }
 
-    const created = await this.requestJson<{ ItemId?: number }>(
+    const created = await this.requestJsonWithLocation<{ ItemId?: number }>(
       "POST",
       "/items",
       payload
     )
-    if (typeof created.ItemId !== "number") {
+    let itemId =
+      typeof created.data.ItemId === "number"
+        ? created.data.ItemId
+        : created.locationId
+
+    if (itemId === null) {
+      const refetched = await this.requestJson<{ ItemId?: number }>(
+        "GET",
+        `/items/code(${encodeURIComponent(code)})`
+      )
+      if (typeof refetched.ItemId === "number") {
+        itemId = refetched.ItemId
+      }
+    }
+
+    if (typeof itemId !== "number") {
       throw new TypeError(
         `Minimax POST /items did not return ItemId for ${code}`
       )
     }
 
-    return { itemId: created.ItemId, code }
+    return { itemId, code }
   }
 
-  async resolveIssuedInvoiceReportTemplateId(): Promise<number> {
-    if (this.config.reportTemplateIdIr) {
+  async resolveReportTemplateId(
+    displayType: MinimaxReportTemplateType = "IR"
+  ): Promise<number> {
+    if (displayType === "IR" && this.config.reportTemplateIdIr) {
       const parsed = Number(this.config.reportTemplateIdIr)
       if (Number.isSafeInteger(parsed) && parsed > 0) {
         return parsed
       }
+    }
+
+    const cacheKey = this.refCacheKey(displayType)
+    const cached = this.reportTemplateIdCache.get(cacheKey)
+    if (cached !== undefined) {
+      return cached
     }
 
     const res = await this.requestJson<{
@@ -643,18 +752,57 @@ export class MinimaxClient {
         DisplayType?: string
         Default?: string
       }[]
-    }>("GET", "/report-templates?pageSize=100")
+    }>("GET", "/report-templates?PageSize=50")
     const rows = res.Rows ?? []
     const match =
-      rows.find((r) => r.DisplayType === "IR" && r.Default === "D") ??
-      rows.find((r) => r.DisplayType === "IR")
+      rows.find((r) => r.DisplayType === displayType && r.Default === "D") ??
+      rows.find((r) => r.DisplayType === displayType)
     if (typeof match?.ReportTemplateId !== "number") {
       throw new TypeError(
-        "Minimax report template with DisplayType='IR' not found for issued invoice"
+        `Minimax report template with DisplayType='${displayType}' not found in org ${this.config.orgId}`
       )
     }
+    this.reportTemplateIdCache.set(cacheKey, match.ReportTemplateId)
 
     return match.ReportTemplateId
+  }
+
+  async resolveIssuedInvoiceReportTemplateId(): Promise<number> {
+    return this.resolveReportTemplateId("IR")
+  }
+
+  async resolvePaymentMethodId(type: "K" | "T"): Promise<number | null> {
+    const cacheKey = this.refCacheKey(type)
+    const cached = this.paymentMethodIdCache.get(cacheKey)
+    if (cached !== undefined) {
+      return cached
+    }
+
+    const res = await this.requestJson<{
+      Rows?: {
+        PaymentMethodId?: number
+        ID?: number
+        Type?: string
+        Default?: string
+      }[]
+    }>("GET", "/paymentMethods?PageSize=50")
+    const rows = res.Rows ?? []
+    const match =
+      rows.find((r) => r.Type === type && r.Default === "D") ??
+      rows.find((r) => r.Type === type)
+    const id =
+      typeof match?.PaymentMethodId === "number"
+        ? match.PaymentMethodId
+        : typeof match?.ID === "number"
+          ? match.ID
+          : null
+    if (id !== null && id > 0) {
+      this.paymentMethodIdCache.set(cacheKey, id)
+
+      return id
+    }
+
+    return null
   }
 
   /**
@@ -730,6 +878,13 @@ export class MinimaxClient {
   async addDraftIssuedInvoice(input: {
     payload: NonVatInvoicePayload
     customerId?: number | null
+    paymentMethod?: "card" | "bank_transfer"
+    invoiceType?: "R" | "P"
+    templateType?: MinimaxReportTemplateType
+    buyerAddress?: string | null
+    buyerPostalCode?: string | null
+    buyerCity?: string | null
+    buyerCountryCode?: string | null
     externalRef?: string | null
   }): Promise<MinimaxDraftInvoiceResult> {
     if (!this.enabled) {
@@ -744,14 +899,50 @@ export class MinimaxClient {
     }
     assertNonVatInvoicePayload(input.payload)
 
-    const reportTemplateId = await this.resolveIssuedInvoiceReportTemplateId()
+    const resolvedCustomer =
+      typeof input.customerId === "number" && input.customerId > 0
+        ? {
+            customerId: input.customerId,
+            customerCode:
+              input.payload.customerTaxNumber ?? GENERIC_B2C_CUSTOMER_CODE,
+          }
+        : await this.resolveCustomer({
+            taxNumber: input.payload.customerTaxNumber,
+            customerName: input.payload.customerName,
+            address: input.buyerAddress,
+            postalCode: input.buyerPostalCode,
+            city: input.buyerCity,
+            countryCode: input.buyerCountryCode,
+          })
+
+    const templateType =
+      input.templateType ?? (input.invoiceType === "P" ? "PR" : "IR")
+    const [
+      reportTemplateId,
+      currencyId,
+      vatRateId,
+      countryId,
+      paymentMethodId,
+    ] = await Promise.all([
+      this.resolveReportTemplateId(templateType),
+      this.resolveCurrencyId("EUR"),
+      this.resolveVatRateId("N"),
+      this.resolveCountryId(input.buyerCountryCode?.trim() || "SI"),
+      input.paymentMethod
+        ? this.resolvePaymentMethodId(
+            input.paymentMethod === "card" ? "K" : "T"
+          )
+        : Promise.resolve(null),
+    ])
+
     const resolvedRows: {
       Item: { ID: number }
       ItemName: string
       Quantity: number
+      UnitOfMeasurement: string
       Price: number
       VATPercent: number
-      VatRate: { Code: string }
+      VatRate: { ID: number }
     }[] = []
     for (const line of input.payload.lines) {
       const normalized = normalizeMinimaxInvoiceLine(line)
@@ -760,45 +951,60 @@ export class MinimaxClient {
         name: line.description,
         priceEur: normalized.price,
         currencyCode: "EUR",
-        vatRateCode: "N",
+        vatRateId,
       })
 
       resolvedRows.push({
         Item: { ID: item.itemId },
         ItemName: line.description,
         Quantity: normalized.quantity,
+        UnitOfMeasurement: "kos",
         Price: normalized.price,
         VATPercent: 0,
-        VatRate: { Code: "N" },
+        VatRate: { ID: vatRateId },
       })
     }
 
-    const created = await this.requestJson<{ IssuedInvoiceId?: number }>(
-      "POST",
-      "/issuedinvoices",
-      {
-        Customer: input.customerId
-          ? { ID: input.customerId }
-          : {
-              Code:
-                input.payload.customerTaxNumber ?? GENERIC_B2C_CUSTOMER_CODE,
-            },
-        DateIssued: input.payload.issuedAt.slice(0, 10),
-        DateDue: input.payload.issuedAt.slice(0, 10),
-        InvoiceType: "R",
-        IssuedInvoiceReportTemplate: { ID: reportTemplateId },
-        Notes: formatMinimaxInvoiceNotes(
-          input.payload.taxClause,
-          input.externalRef
-        ),
-        IssuedInvoiceRows: resolvedRows,
-      }
-    )
+    const invoiceDate = input.payload.issuedAt.slice(0, 10)
+    const invoicePayload: Record<string, unknown> = {
+      Customer: resolvedCustomer.customerId
+        ? { ID: resolvedCustomer.customerId }
+        : { Code: resolvedCustomer.customerCode },
+      DateIssued: invoiceDate,
+      DateTransaction: invoiceDate,
+      DateDue: invoiceDate,
+      AddresseeName: input.payload.customerName?.trim() || "Končni kupec",
+      AddresseeAddress: input.buyerAddress?.trim() || "Neznan",
+      AddresseePostalCode: input.buyerPostalCode?.trim() || "1000",
+      AddresseeCity: input.buyerCity?.trim() || "Ljubljana",
+      AddresseeCountry: { ID: countryId },
+      Currency: { ID: currencyId },
+      InvoiceType: input.invoiceType ?? "R",
+      IssuedInvoiceReportTemplate: { ID: reportTemplateId },
+      PricesOnInvoice: "N",
+      Notes: formatMinimaxInvoiceNotes(
+        input.payload.taxClause,
+        input.externalRef
+      ),
+      IssuedInvoiceRows: resolvedRows,
+    }
+    if (paymentMethodId !== null) {
+      invoicePayload.IssuedInvoicePaymentMethods = [
+        {
+          PaymentMethod: { ID: paymentMethodId },
+          Amount: Math.max(0, Number(input.payload.totalEur.toFixed(2))),
+        },
+      ]
+    }
+
+    const created = await this.requestJsonWithLocation<{
+      IssuedInvoiceId?: number
+    }>("POST", "/issuedinvoices", invoicePayload)
 
     const invoiceId =
-      typeof created.IssuedInvoiceId === "number"
-        ? created.IssuedInvoiceId
-        : null
+      typeof created.data.IssuedInvoiceId === "number"
+        ? created.data.IssuedInvoiceId
+        : created.locationId
     if (!invoiceId) {
       throw new Error(
         "Minimax draft POST /issuedinvoices did not return IssuedInvoiceId"
@@ -810,8 +1016,7 @@ export class MinimaxClient {
       invoiceId,
       invoiceNumber: input.payload.invoiceNumber,
       minimaxOrgId: this.config.orgId,
-      customerCode:
-        input.payload.customerTaxNumber ?? GENERIC_B2C_CUSTOMER_CODE,
+      customerCode: resolvedCustomer.customerCode,
     }
   }
 
@@ -820,6 +1025,12 @@ export class MinimaxClient {
     paymentMethod: "card" | "bank_transfer"
     isTestMode?: boolean
     customerId?: number | null
+    invoiceType?: "R" | "P"
+    templateType?: MinimaxReportTemplateType
+    buyerAddress?: string | null
+    buyerPostalCode?: string | null
+    buyerCity?: string | null
+    buyerCountryCode?: string | null
     externalRef?: string | null
   }): Promise<MinimaxIssuePdfResult> {
     if (input.isTestMode || !this.enabled) {
@@ -846,14 +1057,46 @@ export class MinimaxClient {
         ? this.config.numberingIdFiscal
         : this.config.numberingIdSepa
 
-    const reportTemplateId = await this.resolveIssuedInvoiceReportTemplateId()
+    const resolvedCustomer =
+      typeof input.customerId === "number" && input.customerId > 0
+        ? {
+            customerId: input.customerId,
+            customerCode:
+              input.payload.customerTaxNumber ?? GENERIC_B2C_CUSTOMER_CODE,
+          }
+        : await this.resolveCustomer({
+            taxNumber: input.payload.customerTaxNumber,
+            customerName: input.payload.customerName,
+            address: input.buyerAddress,
+            postalCode: input.buyerPostalCode,
+            city: input.buyerCity,
+            countryCode: input.buyerCountryCode,
+          })
+
+    const templateType =
+      input.templateType ?? (input.invoiceType === "P" ? "PR" : "IR")
+    const [
+      reportTemplateId,
+      currencyId,
+      vatRateId,
+      countryId,
+      paymentMethodId,
+    ] = await Promise.all([
+      this.resolveReportTemplateId(templateType),
+      this.resolveCurrencyId("EUR"),
+      this.resolveVatRateId("N"),
+      this.resolveCountryId(input.buyerCountryCode?.trim() || "SI"),
+      this.resolvePaymentMethodId(input.paymentMethod === "card" ? "K" : "T"),
+    ])
+
     const resolvedRows: {
       Item: { ID: number }
       ItemName: string
       Quantity: number
+      UnitOfMeasurement: string
       Price: number
       VATPercent: number
-      VatRate: { Code: string }
+      VatRate: { ID: number }
     }[] = []
     for (const line of input.payload.lines) {
       const normalized = normalizeMinimaxInvoiceLine(line)
@@ -862,56 +1105,69 @@ export class MinimaxClient {
         name: line.description,
         priceEur: normalized.price,
         currencyCode: "EUR",
-        vatRateCode: "N",
+        vatRateId,
       })
 
       resolvedRows.push({
         Item: { ID: item.itemId },
         ItemName: line.description,
         Quantity: normalized.quantity,
+        UnitOfMeasurement: "kos",
         Price: normalized.price,
         VATPercent: 0,
-        VatRate: { Code: "N" },
+        VatRate: { ID: vatRateId },
       })
     }
 
-    const created = await this.requestJson<{ IssuedInvoiceId?: number }>(
-      "POST",
-      "/issuedinvoices",
-      {
-        Customer: input.customerId
-          ? { ID: input.customerId }
-          : {
-              Code:
-                input.payload.customerTaxNumber ?? GENERIC_B2C_CUSTOMER_CODE,
-            },
-        DateIssued: input.payload.issuedAt.slice(0, 10),
-        DateDue: input.payload.issuedAt.slice(0, 10),
-        InvoiceType: "R",
-        IssuedInvoiceReportTemplate: { ID: reportTemplateId },
-        DocumentNumbering: numberingId
-          ? { ID: Number(numberingId) }
+    const invoiceDate = input.payload.issuedAt.slice(0, 10)
+    const invoicePayload: Record<string, unknown> = {
+      Customer: resolvedCustomer.customerId
+        ? { ID: resolvedCustomer.customerId }
+        : { Code: resolvedCustomer.customerCode },
+      DateIssued: invoiceDate,
+      DateTransaction: invoiceDate,
+      DateDue: invoiceDate,
+      AddresseeName: input.payload.customerName?.trim() || "Končni kupec",
+      AddresseeAddress: input.buyerAddress?.trim() || "Neznan",
+      AddresseePostalCode: input.buyerPostalCode?.trim() || "1000",
+      AddresseeCity: input.buyerCity?.trim() || "Ljubljana",
+      AddresseeCountry: { ID: countryId },
+      Currency: { ID: currencyId },
+      InvoiceType: input.invoiceType ?? "R",
+      IssuedInvoiceReportTemplate: { ID: reportTemplateId },
+      PricesOnInvoice: "N",
+      DocumentNumbering: numberingId ? { ID: Number(numberingId) } : undefined,
+      BusinessPremise:
+        input.paymentMethod === "card" && this.config.businessPremiseId
+          ? { ID: Number(this.config.businessPremiseId) }
           : undefined,
-        BusinessPremise:
-          input.paymentMethod === "card" && this.config.businessPremiseId
-            ? { ID: Number(this.config.businessPremiseId) }
-            : undefined,
-        CashRegister:
-          input.paymentMethod === "card" && this.config.cashRegisterId
-            ? { ID: Number(this.config.cashRegisterId) }
-            : undefined,
-        Notes: formatMinimaxInvoiceNotes(
-          input.payload.taxClause,
-          input.externalRef
-        ),
-        IssuedInvoiceRows: resolvedRows,
-      }
-    )
+      CashRegister:
+        input.paymentMethod === "card" && this.config.cashRegisterId
+          ? { ID: Number(this.config.cashRegisterId) }
+          : undefined,
+      Notes: formatMinimaxInvoiceNotes(
+        input.payload.taxClause,
+        input.externalRef
+      ),
+      IssuedInvoiceRows: resolvedRows,
+    }
+    if (paymentMethodId !== null) {
+      invoicePayload.IssuedInvoicePaymentMethods = [
+        {
+          PaymentMethod: { ID: paymentMethodId },
+          Amount: Math.max(0, Number(input.payload.totalEur.toFixed(2))),
+        },
+      ]
+    }
+
+    const created = await this.requestJsonWithLocation<{
+      IssuedInvoiceId?: number
+    }>("POST", "/issuedinvoices", invoicePayload)
 
     const invoiceId =
-      typeof created.IssuedInvoiceId === "number"
-        ? created.IssuedInvoiceId
-        : null
+      typeof created.data.IssuedInvoiceId === "number"
+        ? created.data.IssuedInvoiceId
+        : created.locationId
     if (!invoiceId) {
       throw new Error("Minimax AddIssuedInvoice did not return IssuedInvoiceId")
     }
@@ -941,8 +1197,7 @@ export class MinimaxClient {
       zoi: issued.ZOI ?? null,
       eor: issued.EOR ?? null,
       pdfBase64: issued.PdfBytesBase64 ?? null,
-      customerCode:
-        input.payload.customerTaxNumber ?? GENERIC_B2C_CUSTOMER_CODE,
+      customerCode: resolvedCustomer.customerCode,
     }
   }
 

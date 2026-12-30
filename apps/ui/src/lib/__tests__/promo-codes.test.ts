@@ -234,6 +234,74 @@ describe("DB-backed Promo Codes & 0 EUR Checkout", () => {
     fetchSpy.mockRestore()
   })
 
+  it("does not increment used_count when checkout fails with 409 duplicate active subscription", async () => {
+    const executedSqls: string[] = []
+
+    mockQuery.mockImplementation(async (sql: string) => {
+      executedSqls.push(sql)
+      if (sql.includes("FROM pricing.price_version")) {
+        return {
+          rows: [
+            {
+              id: "55555555-5555-5555-5555-555555555555",
+              amount_eur: 49,
+              tax_regime: "non_vat",
+            },
+          ],
+        }
+      }
+      if (sql.includes("FROM ops.promo_code")) {
+        return {
+          rows: [
+            {
+              id: "66666666-6666-6666-6666-666666666666",
+              code: "SAVE20",
+              discount_type: "percent",
+              discount_value: 20,
+              allowed_skus: null,
+              max_uses: 1,
+              used_count: 0,
+              max_unlocks: 3,
+              expires_at: null,
+              is_active: true,
+            },
+          ],
+        }
+      }
+      if (sql.includes("FROM ops.company")) {
+        return { rows: [{ id: "77777777-7777-7777-7777-777777777777" }] }
+      }
+      if (sql.includes("FROM ops.subscription")) {
+        return { rows: [{ id: "88888888-8888-8888-8888-888888888888" }] }
+      }
+
+      return { rows: [] }
+    })
+
+    const res = await checkoutPost(
+      new NextRequest("http://localhost/api/checkout", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          sku: "b2b_pro_annual",
+          billingCycle: "annual",
+          paymentMethod: "card",
+          billingMode: "company",
+          companyName: "Test d.o.o.",
+          taxNumber: "SI41827295",
+          buyerEmail: "buyer@example.si",
+          zvpot1WaiverAccepted: true,
+          promoCode: "SAVE20",
+        }),
+      })
+    )
+
+    expect(res.status).toBe(409)
+    expect(
+      executedSqls.some((sql) => sql.includes("UPDATE ops.promo_code"))
+    ).toBe(false)
+  })
+
   it("falls back to hardcoded codes only when DATABASE_URL_APP is unconfigured", async () => {
     delete process.env.DATABASE_URL_APP
     const ok = await validatePromoCode("PRIJATELJ100")

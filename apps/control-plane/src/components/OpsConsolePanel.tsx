@@ -92,12 +92,24 @@ interface SubscriptionRowItem {
 
 interface UmamiAnalyticsData {
   available: boolean
+  missingToken?: boolean
   windowDays: number
   visitors: number
   pageviews: number
+  visits?: number
   bounceRate: number
+  avgVisitDurationSec?: number
+  activeVisitors?: number
+  pageviews7d?: number
+  pageviews30d?: number
+  visitors30d?: number
+  visits30d?: number
   topPages: { x: string; y: number }[]
   referrers: { x: string; y: number }[]
+  languages?: { x: string; y: number }[]
+  events?: { x: string; y: number }[]
+  devices?: { x: string; y: number }[]
+  browsers?: { x: string; y: number }[]
 }
 
 interface AccountingOutboxItem {
@@ -1648,6 +1660,16 @@ export function OpsConsolePanel({
                                 HTTP {item.last_http_status}
                               </div>
                             ) : null}
+                            {item.last_error ? (
+                              <details className="mt-0.5 max-w-[260px] text-[10px] text-rose-400">
+                                <summary className="cursor-pointer truncate">
+                                  {item.last_error}
+                                </summary>
+                                <pre className="mt-1 max-h-40 overflow-auto rounded border border-rose-500/30 bg-rose-500/10 p-1.5 text-[10px] break-words whitespace-pre-wrap text-rose-200">
+                                  {item.last_error}
+                                </pre>
+                              </details>
+                            ) : null}
                           </td>
                           <td className="px-3 py-2 text-[10px] text-[var(--gp-ink-muted)]">
                             <div>
@@ -1757,21 +1779,66 @@ export function OpsConsolePanel({
 
             {analyticsData ? (
               <>
-                <div className="grid grid-cols-3 gap-3">
+                {analyticsData.missingToken ? (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 font-mono text-[11px] text-amber-200">
+                    Umami API žeton (<code>UMAMI_API_TOKEN</code>) ni nastavljen
+                    v okolju Control Plane — prikazani so privzeti ničelni
+                    podatki.
+                  </div>
+                ) : !analyticsData.available ? (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 font-mono text-[11px] text-amber-200">
+                    Umami API trenutno ni dosegljiv. Preverite{" "}
+                    <code>UMAMI_UPSTREAM_URL</code> /{" "}
+                    <code>UMAMI_INTERNAL_URL</code> in veljavnost{" "}
+                    <code>UMAMI_API_TOKEN</code>.
+                  </div>
+                ) : null}
+
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
                   <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
                     <div className="text-[var(--gp-ink-muted)]">
-                      Obiskovalci
+                      Aktivni zdaj
                     </div>
                     <div className="mt-1 font-mono text-lg font-semibold">
-                      {analyticsData.visitors.toLocaleString("sl-SI")}
+                      {(analyticsData.activeVisitors ?? 0).toLocaleString(
+                        "sl-SI"
+                      )}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
+                    <div className="text-[var(--gp-ink-muted)]">Ogledi 7d</div>
+                    <div className="mt-1 font-mono text-lg font-semibold">
+                      {(
+                        analyticsData.pageviews7d ?? analyticsData.pageviews
+                      ).toLocaleString("sl-SI")}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
+                    <div className="text-[var(--gp-ink-muted)]">Ogledi 30d</div>
+                    <div className="mt-1 font-mono text-lg font-semibold">
+                      {(
+                        analyticsData.pageviews30d ?? analyticsData.pageviews
+                      ).toLocaleString("sl-SI")}
                     </div>
                   </div>
                   <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
                     <div className="text-[var(--gp-ink-muted)]">
-                      Ogledi strani
+                      Edinstveni 30d
                     </div>
                     <div className="mt-1 font-mono text-lg font-semibold">
-                      {analyticsData.pageviews.toLocaleString("sl-SI")}
+                      {(
+                        analyticsData.visitors30d ?? analyticsData.visitors
+                      ).toLocaleString("sl-SI")}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
+                    <div className="text-[var(--gp-ink-muted)]">Obiski 30d</div>
+                    <div className="mt-1 font-mono text-lg font-semibold">
+                      {(
+                        analyticsData.visits30d ??
+                        analyticsData.visits ??
+                        0
+                      ).toLocaleString("sl-SI")}
                     </div>
                   </div>
                   <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
@@ -1782,48 +1849,77 @@ export function OpsConsolePanel({
                       {analyticsData.bounceRate} %
                     </div>
                   </div>
+                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
+                    <div className="text-[var(--gp-ink-muted)]">
+                      Povpr. trajanje
+                    </div>
+                    <div className="mt-1 font-mono text-lg font-semibold">
+                      {(() => {
+                        const sec = analyticsData.avgVisitDurationSec ?? 0
+                        const m = Math.floor(sec / 60)
+                        const s = sec % 60
+
+                        return m > 0 ? `${m}m ${s}s` : `${s}s`
+                      })()}
+                    </div>
+                  </div>
                 </div>
 
                 <div className="grid gap-4 md:grid-cols-2">
-                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
-                    <div className="mb-2 font-mono text-[var(--gp-ink-muted)]">
-                      Najbolj obiskane strani
+                  {[
+                    {
+                      title: "Najbolj obiskane strani",
+                      items: analyticsData.topPages,
+                    },
+                    {
+                      title: "Viri prometa",
+                      items: analyticsData.referrers,
+                    },
+                    {
+                      title: "Jeziki brskalnika",
+                      items: analyticsData.languages ?? [],
+                    },
+                    {
+                      title: "Dogodki po meri",
+                      items: analyticsData.events ?? [],
+                    },
+                    {
+                      title: "Naprave",
+                      items: analyticsData.devices ?? [],
+                    },
+                    {
+                      title: "Brskalniki",
+                      items: analyticsData.browsers ?? [],
+                    },
+                  ].map((card) => (
+                    <div
+                      key={card.title}
+                      className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3"
+                    >
+                      <div className="mb-2 font-mono text-[var(--gp-ink-muted)]">
+                        {card.title}
+                      </div>
+                      {card.items.length === 0 ? (
+                        <p className="text-[var(--gp-ink-muted)]">
+                          Ni podatkov.
+                        </p>
+                      ) : (
+                        <ul className="space-y-1 font-mono text-[11px]">
+                          {card.items.map((item) => (
+                            <li
+                              key={`${card.title}-${item.x}`}
+                              className="flex justify-between gap-2"
+                            >
+                              <span className="truncate">{item.x}</span>
+                              <span className="text-[var(--gp-ink-muted)]">
+                                {item.y.toLocaleString("sl-SI")}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
-                    {analyticsData.topPages.length === 0 ? (
-                      <p className="text-[var(--gp-ink-muted)]">Ni podatkov.</p>
-                    ) : (
-                      <ul className="space-y-1 font-mono text-[11px]">
-                        {analyticsData.topPages.map((p) => (
-                          <li key={p.x} className="flex justify-between gap-2">
-                            <span className="truncate">{p.x}</span>
-                            <span className="text-[var(--gp-ink-muted)]">
-                              {p.y}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-
-                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
-                    <div className="mb-2 font-mono text-[var(--gp-ink-muted)]">
-                      Viri prometa
-                    </div>
-                    {analyticsData.referrers.length === 0 ? (
-                      <p className="text-[var(--gp-ink-muted)]">Ni podatkov.</p>
-                    ) : (
-                      <ul className="space-y-1 font-mono text-[11px]">
-                        {analyticsData.referrers.map((r) => (
-                          <li key={r.x} className="flex justify-between gap-2">
-                            <span className="truncate">{r.x}</span>
-                            <span className="text-[var(--gp-ink-muted)]">
-                              {r.y}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
+                  ))}
                 </div>
               </>
             ) : (
@@ -2171,6 +2267,45 @@ function OpnRulesTabPanel() {
       }
     }
   }
+
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      try {
+        const res = await fetch("/api/ops/opn-rules")
+        if (!res.ok) return
+        const data = (await res.json()) as {
+          evidenceDistributionPct?: {
+            A: number
+            B: number
+            C: number
+            D: number
+          }
+          coverageByMunicipality?: {
+            municipality_code: string
+            municipality_name: string
+            eup_zones_count: number
+            articles_count: number
+          }[]
+        }
+        if (active) {
+          if (data.evidenceDistributionPct) {
+            setEvidenceDist(data.evidenceDistributionPct)
+          }
+          if (data.coverageByMunicipality) {
+            setCoverageRows(data.coverageByMunicipality)
+          }
+        }
+      } catch {
+        // Leave default telemetry values if endpoint is temporarily unreachable
+      }
+    }
+    void load()
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   return (
     <div className="space-y-4 text-xs">
