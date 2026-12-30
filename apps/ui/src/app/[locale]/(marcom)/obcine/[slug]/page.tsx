@@ -82,6 +82,14 @@ export async function generateMetadata({
       siteName: "geopodatki.si",
       title,
       description,
+      images: [
+        {
+          url: `/api/og?title=${encodeURIComponent(`${titlePrefix} ${staticMuni.obcinaName}`)}`,
+          width: 1200,
+          height: 630,
+          alt: title,
+        },
+      ],
     },
     twitter: {
       card: "summary_large_image",

@@ -53,6 +53,14 @@ export const metadata: Metadata = {
     siteName: "geopodatki.si",
     locale: "sl_SI",
     type: "website",
+    images: [
+      {
+        url: "/api/og?title=Kako%20deluje%20rentgen%20zemlji%C5%A1%C4%8Da",
+        width: 1200,
+        height: 630,
+        alt: "Kako deluje rentgen zemljišča | geopodatki.si",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",

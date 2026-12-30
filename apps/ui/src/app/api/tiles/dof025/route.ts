@@ -96,7 +96,8 @@ function rememberInMemory(key: string, data: Uint8Array): void {
 
 async function readDiskTile(relPath: string): Promise<Uint8Array | null> {
   try {
-    const buf = await fs.readFile(path.join(CACHE_ROOT, relPath))
+    const fullPath = path.join(/*turbopackIgnore: true*/ CACHE_ROOT, relPath)
+    const buf = await fs.readFile(/*turbopackIgnore: true*/ fullPath)
 
     return buf.byteLength > 0 ? new Uint8Array(buf) : null
   } catch {
@@ -106,15 +107,19 @@ async function readDiskTile(relPath: string): Promise<Uint8Array | null> {
 
 async function writeDiskTile(relPath: string, data: Uint8Array): Promise<void> {
   try {
-    const fullPath = path.join(CACHE_ROOT, relPath)
+    const fullPath = path.join(/*turbopackIgnore: true*/ CACHE_ROOT, relPath)
     await fs.mkdir(path.dirname(fullPath), { recursive: true })
-    await fs.writeFile(fullPath, data)
+    await fs.writeFile(/*turbopackIgnore: true*/ fullPath, data)
     writtenDiskKeys.push(relPath)
     if (writtenDiskKeys.length > MAX_DISK_CACHE_WRITES) {
       const oldest = writtenDiskKeys.shift()
       if (oldest && oldest !== relPath) {
         try {
-          await fs.unlink(path.join(CACHE_ROOT, oldest))
+          const oldPath = path.join(
+            /*turbopackIgnore: true*/ CACHE_ROOT,
+            oldest
+          )
+          await fs.unlink(/*turbopackIgnore: true*/ oldPath)
         } catch {
           // Ignore missing evicted cache file
         }

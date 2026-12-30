@@ -14,19 +14,28 @@ import { MapPortalClient } from "./zemljevid/_components/MapPortalClient"
 export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
-  title:
-    "geopodatki — Kataster, namenska raba, zazidljivost in omejitve na enem mestu",
+  title: "geopodatki.si — Kataster, namenska raba in omejitve parcel",
   description:
-    "Takojšen vpogled v slovenske parcele, hiše in stanovanja po naslovu: kataster nepremičnin, namenska raba OPN/OPPN, zazidljivost, zakonite predkupne pravice, varovalni pasovi, kulturna dediščina eVRD in tržne cene ETN.",
+    "Vpogled v slovenske parcele, hiše in stanovanja: kataster, namenska raba OPN, zazidljivost, predkupna pravica, dediščina eVRD in cene ETN.",
+  alternates: {
+    canonical: "https://geopodatki.si/",
+  },
   openGraph: {
     type: "website",
     locale: "sl_SI",
     siteName: "geopodatki.si",
     url: "https://geopodatki.si",
-    title:
-      "geopodatki — Kataster, namenska raba, zazidljivost in omejitve na enem mestu",
+    title: "geopodatki.si — Kataster, namenska raba in omejitve parcel",
     description:
-      "Takojšen vpogled v slovenske parcele, hiše in stanovanja po naslovu: kataster nepremičnin, namenska raba OPN/OPPN, zazidljivost, zakonite predkupne pravice, varovalni pasovi, kulturna dediščina eVRD in tržne cene ETN.",
+      "Vpogled v slovenske parcele, hiše in stanovanja: kataster, namenska raba OPN, zazidljivost, predkupna pravica, dediščina eVRD in cene ETN.",
+    images: [
+      {
+        url: "/api/og",
+        width: 1200,
+        height: 630,
+        alt: "geopodatki.si — Kataster, namenska raba in omejitve parcel",
+      },
+    ],
   },
 }
 
