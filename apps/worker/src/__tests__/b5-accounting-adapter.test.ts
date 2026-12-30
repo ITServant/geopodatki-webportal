@@ -125,4 +125,91 @@ describe("B5 — Decoupled AccountingErpAdapter worker wiring", () => {
       )
     ).toBe(false)
   })
+
+  it("accounting.issue_credit_note allows sequential partial refunds on the same charge with distinct cumulativeRefundCents", async () => {
+    vi.stubEnv("MINIMAX_SANDBOX_MODE", "true")
+    const seenKeys = new Set<string>()
+    const inserts: { text: string; params?: readonly unknown[] }[] = []
+
+    const sql = vi.fn(async (text: string, params?: readonly unknown[]) => {
+      if (text.includes("FROM ops.order_ext o")) {
+        return [
+          {
+            order_id: ORDER_ID,
+            payment_method: "card",
+            is_test_mode: false,
+          },
+        ]
+      }
+      if (text.includes("WHERE idempotency_key")) {
+        const key = String(params?.[0] ?? "")
+
+        return seenKeys.has(key) ? [{ id: `cn-${key}` }] : []
+      }
+      if (text.includes("INSERT INTO ops.accounting_outbox")) {
+        const key = String(params?.[1] ?? "")
+        seenKeys.add(key)
+        inserts.push({ text, params })
+
+        return []
+      }
+      if (text.includes("FROM accounting.issued_invoice")) {
+        return [
+          {
+            id: "orig-issued-uuid",
+            invoice_number: "CARD-2026-000001",
+            minimax_invoice_id: 99,
+          },
+        ]
+      }
+
+      return []
+    })
+
+    const runner = createWorkerRunner(sql as unknown as SqlExecutor)
+    const handler = getHandlers(runner).get("accounting.issue_credit_note")
+    expect(handler).toBeTruthy()
+
+    // First partial refund: 300 cents cumulative
+    await handler!(
+      {
+        orderId: ORDER_ID,
+        chargeId: "ch_partial",
+        refundAmountCents: 300,
+        cumulativeRefundCents: 300,
+        isFullRefund: false,
+      },
+      {}
+    )
+    // Duplicate delivery of first partial refund -> deduped
+    await handler!(
+      {
+        orderId: ORDER_ID,
+        chargeId: "ch_partial",
+        refundAmountCents: 300,
+        cumulativeRefundCents: 300,
+        isFullRefund: false,
+      },
+      {}
+    )
+    // Second partial refund on the same charge: 700 cents cumulative -> MUST insert
+    await handler!(
+      {
+        orderId: ORDER_ID,
+        chargeId: "ch_partial",
+        refundAmountCents: 400,
+        cumulativeRefundCents: 700,
+        isFullRefund: false,
+      },
+      {}
+    )
+
+    expect(inserts).toHaveLength(2)
+    expect(String(inserts[0]?.params?.[1])).toBe(
+      `credit_note:${ORDER_ID}:ch_partial:300`
+    )
+    expect(String(inserts[1]?.params?.[1])).toBe(
+      `credit_note:${ORDER_ID}:ch_partial:700`
+    )
+  })
 })

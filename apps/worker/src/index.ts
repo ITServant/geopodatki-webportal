@@ -1088,6 +1088,7 @@ export function createWorkerRunner(
         chargeId?: string
         disputeId?: string
         refundAmountCents?: number
+        cumulativeRefundCents?: number
         isFullRefund?: boolean
         reason?: string
       },
@@ -1127,9 +1128,13 @@ export function createWorkerRunner(
       }
 
       const refundAmountCents = Number(payload.refundAmountCents ?? 0)
+      const cumulativeRefundCents =
+        payload.cumulativeRefundCents != null
+          ? Number(payload.cumulativeRefundCents)
+          : refundAmountCents
       const chargeId = String(payload.chargeId ?? payload.disputeId ?? orderId)
       const ref = payload.disputeId ? `dispute:${payload.disputeId}` : chargeId
-      const idempotencyKey = `credit_note:${orderId}:${ref}`
+      const idempotencyKey = `credit_note:${orderId}:${ref}:${String(cumulativeRefundCents)}`
 
       // Dedupe pre-check: retries of an already-processed credit note are no-ops.
       const existing = await sql<{ id: string }>(
