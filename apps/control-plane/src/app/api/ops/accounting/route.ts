@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
       `SELECT id, order_id, idempotency_key, invoice_number,
               payment_method, tax_regime, amount_eur, sync_tier,
               eor_code, revolut_tx_id, status, attempts, last_error,
-              is_test_mode, minimax_org_id, document_stage,
+              is_test_mode, minimax_external_id, minimax_org_id, document_stage,
               last_http_status, last_attempt_at,
               created_at, synced_at
        FROM ops.accounting_outbox

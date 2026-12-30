@@ -295,6 +295,7 @@ export interface MinimaxDraftInvoiceResult {
 export interface MinimaxLookupInvoiceResult {
   invoiceId: number
   invoiceNumber: string
+  status?: string | null
   zoi: string | null
   eor: string | null
   pdfBase64: string | null
@@ -327,6 +328,7 @@ export class MinimaxClient {
   private readonly tokenManager: MinimaxTokenManager | null
   private readonly fetchFn: typeof fetch
   private readonly sql?: AccountingSqlExecutor
+  private readonly getRetryDelaysMs: readonly number[]
   private readonly currencyIdCache = new Map<string, number>()
   private readonly vatRateIdCache = new Map<string, number>()
   private readonly countryIdCache = new Map<string, number>()
@@ -338,11 +340,13 @@ export class MinimaxClient {
     config?: MinimaxLiveConfig
     fetchFn?: typeof fetch
     sql?: AccountingSqlExecutor
+    getRetryDelaysMs?: readonly number[]
   }) {
     this.config = options?.config ?? assertMinimaxLiveConfig()
     this.enabled = options?.enabled ?? this.config.enabled
     this.fetchFn = options?.fetchFn ?? fetch
     this.sql = options?.sql
+    this.getRetryDelaysMs = options?.getRetryDelaysMs ?? [700, 1800]
     this.tokenManager =
       this.enabled && this.config.clientId && this.config.clientSecret
         ? new MinimaxTokenManager({
@@ -383,16 +387,33 @@ export class MinimaxClient {
     const base = normalizeMinimaxApiBaseUrl(this.config.baseUrl)
     const url = `${base}/orgs/${encodeURIComponent(this.config.orgId)}${orgRelativePath}`
 
-    const res = await this.fetchFn(url, {
-      method,
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-        accept: "application/json",
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(12_000),
-    })
+    const maxAttempts = method === "GET" ? this.getRetryDelaysMs.length + 1 : 1
+    let res!: Response
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      res = await this.fetchFn(url, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(12_000),
+      })
+
+      if (
+        method === "GET" &&
+        (res.status === 429 || res.status === 503) &&
+        attempt < this.getRetryDelaysMs.length
+      ) {
+        const delayMs = this.getRetryDelaysMs[attempt] ?? 700
+        await new Promise((resolve) => {
+          setTimeout(resolve, delayMs)
+        })
+        continue
+      }
+      break
+    }
 
     if (!res.ok) {
       let errText: string
@@ -579,10 +600,9 @@ export class MinimaxClient {
       // Create customer only when GET returned 404 Not Found
     }
 
-    const [countryId, currencyId] = await Promise.all([
-      this.resolveCountryId(countryCode),
-      this.resolveCurrencyId("EUR"),
-    ])
+    // Run reference lookups sequentially to avoid Minimax 503 Too many concurrent requests.
+    const countryId = await this.resolveCountryId(countryCode)
+    const currencyId = await this.resolveCurrencyId("EUR")
 
     const payload: Record<string, unknown> = isGenericB2c
       ? {
@@ -809,9 +829,50 @@ export class MinimaxClient {
   }
 
   /**
+   * Read-only fetch of a single issued/draft invoice (`GET /issuedinvoices/{id}`).
+   * Used for crash recovery and verifying `Notes`, `Status`, `InvoiceNumber`,
+   * `ZOI`, `EOR`, and `PdfBytesBase64` (none of `Notes`/PDF are returned on list).
+   */
+  async getIssuedInvoice(
+    invoiceId: number
+  ): Promise<MinimaxLookupInvoiceResult | null> {
+    if (!this.enabled || !Number.isSafeInteger(invoiceId) || invoiceId <= 0) {
+      return null
+    }
+    const detail = await this.requestJson<{
+      IssuedInvoiceId?: number
+      InvoiceNumber?: string | null
+      Status?: string | null
+      ZOI?: string | null
+      EOR?: string | null
+      PdfBytesBase64?: string | null
+      Notes?: string | null
+    }>("GET", `/issuedinvoices/${String(invoiceId)}`)
+
+    return {
+      invoiceId:
+        typeof detail.IssuedInvoiceId === "number"
+          ? detail.IssuedInvoiceId
+          : invoiceId,
+      invoiceNumber: detail.InvoiceNumber ?? String(invoiceId),
+      status: detail.Status ?? null,
+      zoi: detail.ZOI ?? null,
+      eor: detail.EOR ?? null,
+      pdfBase64:
+        typeof detail.PdfBytesBase64 === "string" &&
+        detail.PdfBytesBase64.trim().length > 0
+          ? detail.PdfBytesBase64
+          : null,
+      notes: detail.Notes ?? null,
+    }
+  }
+
+  /**
    * Looks up an existing issued/draft invoice in Minimax by the deterministic
    * `[ref:<externalRef>]` marker written into `Notes` at creation time.
-   * Returns `null` when disabled or when no exact marker match is found.
+   * Note: Minimax's list endpoint ignores `SearchString` and omits `Notes`, so
+   * when no inline match is present we sequentially inspect recent candidates
+   * via `GET /issuedinvoices/{id}` (sorted by `IssuedInvoiceId` desc, cap 25).
    */
   async findIssuedInvoiceByExternalRef(
     externalRef: string
@@ -824,7 +885,8 @@ export class MinimaxClient {
     const res = await this.requestJson<{
       Rows?: {
         IssuedInvoiceId?: number
-        InvoiceNumber?: string
+        InvoiceNumber?: string | null
+        Status?: string | null
         ZOI?: string | null
         EOR?: string | null
         PdfBytesBase64?: string | null
@@ -832,27 +894,48 @@ export class MinimaxClient {
       }[]
     }>(
       "GET",
-      `/issuedinvoices?pageSize=25&searchString=${encodeURIComponent(marker)}`
+      `/issuedinvoices?PageSize=50&SearchString=${encodeURIComponent(marker)}`
     )
     const rows = res.Rows ?? []
-    const match = rows.find(
+    const inlineMatch = rows.find(
       (r) =>
         typeof r.IssuedInvoiceId === "number" &&
         typeof r.Notes === "string" &&
         r.Notes.includes(marker)
     )
-    if (!match || typeof match.IssuedInvoiceId !== "number") {
-      return null
+    if (inlineMatch && typeof inlineMatch.IssuedInvoiceId === "number") {
+      return {
+        invoiceId: inlineMatch.IssuedInvoiceId,
+        invoiceNumber:
+          inlineMatch.InvoiceNumber ?? String(inlineMatch.IssuedInvoiceId),
+        status: inlineMatch.Status ?? null,
+        zoi: inlineMatch.ZOI ?? null,
+        eor: inlineMatch.EOR ?? null,
+        pdfBase64: inlineMatch.PdfBytesBase64 ?? null,
+        notes: inlineMatch.Notes ?? null,
+      }
     }
 
-    return {
-      invoiceId: match.IssuedInvoiceId,
-      invoiceNumber: match.InvoiceNumber ?? String(match.IssuedInvoiceId),
-      zoi: match.ZOI ?? null,
-      eor: match.EOR ?? null,
-      pdfBase64: match.PdfBytesBase64 ?? null,
-      notes: match.Notes ?? null,
+    // Fallback: Minimax list endpoint omits `Notes` and ignores `SearchString`.
+    // Inspect the newest candidates sequentially (never Promise.all) to avoid 503.
+    const candidates = rows
+      .filter(
+        (r): r is typeof r & { IssuedInvoiceId: number } =>
+          typeof r.IssuedInvoiceId === "number" &&
+          r.IssuedInvoiceId > 0 &&
+          typeof r.Notes !== "string"
+      )
+      .sort((a, b) => b.IssuedInvoiceId - a.IssuedInvoiceId)
+      .slice(0, 25)
+
+    for (const candidate of candidates) {
+      const detail = await this.getIssuedInvoice(candidate.IssuedInvoiceId)
+      if (detail?.notes?.includes(marker)) {
+        return detail
+      }
     }
+
+    return null
   }
 
   /**
@@ -860,17 +943,60 @@ export class MinimaxClient {
    * when a list lookup omitted the PDF bytes (safe on retry; never re-issues).
    */
   async fetchIssuedInvoicePdfBase64(invoiceId: number): Promise<string | null> {
-    if (!this.enabled || !Number.isSafeInteger(invoiceId) || invoiceId <= 0) {
-      return null
-    }
-    const detail = await this.requestJson<{
-      PdfBytesBase64?: string | null
-    }>("GET", `/issuedinvoices/${String(invoiceId)}`)
+    const detail = await this.getIssuedInvoice(invoiceId)
 
-    return typeof detail.PdfBytesBase64 === "string" &&
-      detail.PdfBytesBase64.trim().length > 0
-      ? detail.PdfBytesBase64
-      : null
+    return detail?.pdfBase64 ?? null
+  }
+
+  /**
+   * Resumes fiscalization (`issueAndGeneratepdf`) on an already-created draft
+   * invoice (`Status === "O"`) without creating a duplicate invoice.
+   */
+  async issueExistingInvoiceAndFiscalize(input: {
+    invoiceId: number
+    paymentMethod: "card" | "bank_transfer"
+    fallbackInvoiceNumber?: string
+  }): Promise<MinimaxIssuePdfResult> {
+    if (!this.enabled) {
+      throw new Error(
+        "MinimaxClient.issueExistingInvoiceAndFiscalize requires enabled Minimax client"
+      )
+    }
+    if (this.config.draftOnly || this.config.minimaxEnv === "test") {
+      throw new Error(
+        "Safety guard: issueAndGeneratepdf is blocked when MINIMAX_DRAFT_ONLY=true or MINIMAX_ENV=test"
+      )
+    }
+    const issued = await this.requestJson<{
+      IssuedInvoiceId?: number
+      InvoiceNumber?: string
+      ZOI?: string
+      EOR?: string
+      PdfBytesBase64?: string
+    }>(
+      "POST",
+      `/issuedinvoices/${String(input.invoiceId)}/actions/issueAndGeneratepdf`
+    )
+
+    if (input.paymentMethod === "card") {
+      assertZdavprEorGate({
+        paymentMethod: "card",
+        eorCode: issued.EOR,
+      })
+    }
+
+    return {
+      mode: "live",
+      invoiceId: input.invoiceId,
+      invoiceNumber:
+        issued.InvoiceNumber ??
+        input.fallbackInvoiceNumber ??
+        String(input.invoiceId),
+      zoi: issued.ZOI ?? null,
+      eor: issued.EOR ?? null,
+      pdfBase64: issued.PdfBytesBase64 ?? null,
+      customerCode: "",
+    }
   }
 
   /**
@@ -921,23 +1047,18 @@ export class MinimaxClient {
 
     const templateType =
       input.templateType ?? (input.invoiceType === "P" ? "PR" : "IR")
-    const [
-      reportTemplateId,
-      currencyId,
-      vatRateId,
-      countryId,
-      paymentMethodId,
-    ] = await Promise.all([
-      this.resolveReportTemplateId(templateType),
-      this.resolveCurrencyId("EUR"),
-      this.resolveVatRateId("N"),
-      this.resolveCountryId(input.buyerCountryCode?.trim() || "SI"),
-      input.paymentMethod
-        ? this.resolvePaymentMethodId(
-            input.paymentMethod === "card" ? "K" : "T"
-          )
-        : Promise.resolve(null),
-    ])
+    // Sequential cold-cache lookups prevent Minimax HTTP 503 concurrency bursts.
+    const reportTemplateId = await this.resolveReportTemplateId(templateType)
+    const currencyId = await this.resolveCurrencyId("EUR")
+    const vatRateId = await this.resolveVatRateId("N")
+    const countryId = await this.resolveCountryId(
+      input.buyerCountryCode?.trim() || "SI"
+    )
+    const paymentMethodId = input.paymentMethod
+      ? await this.resolvePaymentMethodId(
+          input.paymentMethod === "card" ? "K" : "T"
+        )
+      : null
 
     const resolvedRows: {
       Item: { ID: number }
@@ -1040,6 +1161,10 @@ export class MinimaxClient {
     buyerCountryCode?: string | null
     externalRef?: string | null
     alreadyPaid?: "D" | "N"
+    onInvoiceCreated?: (info: {
+      invoiceId: number
+      minimaxOrgId: string
+    }) => Promise<void>
   }): Promise<MinimaxIssuePdfResult> {
     if (input.isTestMode || !this.enabled) {
       return {
@@ -1083,19 +1208,16 @@ export class MinimaxClient {
 
     const templateType =
       input.templateType ?? (input.invoiceType === "P" ? "PR" : "IR")
-    const [
-      reportTemplateId,
-      currencyId,
-      vatRateId,
-      countryId,
-      paymentMethodId,
-    ] = await Promise.all([
-      this.resolveReportTemplateId(templateType),
-      this.resolveCurrencyId("EUR"),
-      this.resolveVatRateId("N"),
-      this.resolveCountryId(input.buyerCountryCode?.trim() || "SI"),
-      this.resolvePaymentMethodId(input.paymentMethod === "card" ? "K" : "T"),
-    ])
+    // Sequential cold-cache lookups prevent Minimax HTTP 503 concurrency bursts.
+    const reportTemplateId = await this.resolveReportTemplateId(templateType)
+    const currencyId = await this.resolveCurrencyId("EUR")
+    const vatRateId = await this.resolveVatRateId("N")
+    const countryId = await this.resolveCountryId(
+      input.buyerCountryCode?.trim() || "SI"
+    )
+    const paymentMethodId = await this.resolvePaymentMethodId(
+      input.paymentMethod === "card" ? "K" : "T"
+    )
 
     const resolvedRows: {
       Item: { ID: number }
@@ -1185,6 +1307,13 @@ export class MinimaxClient {
         : created.locationId
     if (!invoiceId) {
       throw new Error("Minimax AddIssuedInvoice did not return IssuedInvoiceId")
+    }
+
+    if (input.onInvoiceCreated) {
+      await input.onInvoiceCreated({
+        invoiceId,
+        minimaxOrgId: this.config.orgId,
+      })
     }
 
     const issued = await this.requestJson<{

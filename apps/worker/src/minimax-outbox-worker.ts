@@ -45,6 +45,8 @@ interface OutboxRow {
   is_test_mode?: boolean
   external_ref?: string | null
   external_request_started_at?: string | null
+  minimax_external_id?: string | null
+  minimax_org_id?: string | null
   billing_snapshot_json?: Record<string, unknown> | null
   buyer_email?: string | null
   sku?: string | null
@@ -122,6 +124,8 @@ export async function processMinimaxAccountingOutbox(input: {
             COALESCE(ab.is_test_mode, false) AS is_test_mode,
             ab.external_ref,
             ab.external_request_started_at,
+            ab.minimax_external_id,
+            ab.minimax_org_id,
             oe.billing_snapshot_json,
             oe.buyer_email_normalized AS buyer_email,
             pv.sku,
@@ -205,8 +209,8 @@ export async function processMinimaxAccountingOutbox(input: {
       >
 
       const externalRef = row.external_ref?.trim() || row.order_id
-      const isRetry =
-        Boolean(row.external_request_started_at) || row.attempts > 0
+      const existingMinimaxId = row.minimax_external_id?.trim() || null
+      const existingMinimaxOrgId = row.minimax_org_id?.trim() || orgId || null
 
       // Persist deterministic external_ref + request-started timestamp before
       // calling the external ERP so retries can safely lookup-before-create.
@@ -225,10 +229,84 @@ export async function processMinimaxAccountingOutbox(input: {
           ) => Promise<Awaited<ReturnType<typeof adapter.issueInvoice>> | null>
         }
       ).lookupByExternalRef
-      const existingIssued =
-        isRetry && typeof maybeLookup === "function"
-          ? await maybeLookup.call(adapter, externalRef)
-          : null
+
+      // Guard (a): if minimax_external_id is already persisted on the outbox
+      // row, skip creation and reuse it directly. In live mode, if invoice_number
+      // (or EOR for card) is still missing, resume fiscalization on that existing
+      // Minimax ID via GET /issuedinvoices/{id} (+ issueAndGeneratepdf if Status="O").
+      // Guard (b): otherwise query Minimax for an existing [ref:<externalRef>]
+      // invoice/draft before calling POST /issuedinvoices, and immediately
+      // persist its ID if found.
+      let existingIssued: Awaited<
+        ReturnType<typeof adapter.issueInvoice>
+      > | null = null
+      const maybeResume = adapter.resumeExistingInvoice
+      if (existingMinimaxId) {
+        const isDraftMode = draftOnly || row.is_test_mode
+        const hasInvoiceNumber = Boolean(row.invoice_number?.trim())
+        const hasRequiredEor =
+          row.payment_method !== "card" || Boolean(row.eor_code?.trim())
+        const needsLiveResume =
+          !isDraftMode &&
+          !adapter.sandboxMode &&
+          (!hasInvoiceNumber || !hasRequiredEor)
+
+        if (needsLiveResume) {
+          if (typeof maybeResume !== "function") {
+            throw new TypeError(
+              `Cannot resume live invoice ${existingMinimaxId}: adapter lacks resumeExistingInvoice`
+            )
+          }
+          existingIssued = await maybeResume.call(adapter, {
+            externalDocumentId: existingMinimaxId,
+            paymentMethod: row.payment_method,
+            fallbackDocumentNumber: row.invoice_number?.trim() || null,
+          })
+        } else {
+          const mode = isDraftMode ? "draft" : "live"
+          existingIssued = {
+            providerId: adapter.providerId,
+            mode,
+            externalDocumentId: existingMinimaxId,
+            documentNumber: row.invoice_number?.trim() || existingMinimaxId,
+            zoi: row.zois_code ?? null,
+            eor: row.eor_code ?? null,
+            pdfBase64: null,
+            issuedAt: currentDate.toISOString(),
+            minimaxOrgId: existingMinimaxOrgId,
+            documentStage: mode === "draft" ? "draft" : "issued",
+          }
+        }
+      } else if (!adapter.sandboxMode && typeof maybeLookup === "function") {
+        existingIssued = await maybeLookup.call(adapter, externalRef)
+        if (existingIssued) {
+          await input.sql(
+            `UPDATE ops.accounting_outbox
+             SET minimax_external_id = COALESCE(minimax_external_id, $2),
+                 minimax_org_id = COALESCE(minimax_org_id, $3),
+                 invoice_number = COALESCE(invoice_number, $4)
+             WHERE id = $1`,
+            [
+              row.id,
+              existingIssued.externalDocumentId,
+              existingIssued.minimaxOrgId ?? orgId ?? null,
+              existingIssued.documentNumber,
+            ]
+          )
+          const isDraftMode = draftOnly || row.is_test_mode
+          const needsLiveResumeAfterLookup =
+            !isDraftMode &&
+            (existingIssued.status === "O" ||
+              (row.payment_method === "card" && !existingIssued.eor?.trim()))
+          if (needsLiveResumeAfterLookup && typeof maybeResume === "function") {
+            existingIssued = await maybeResume.call(adapter, {
+              externalDocumentId: existingIssued.externalDocumentId,
+              paymentMethod: row.payment_method,
+              fallbackDocumentNumber: existingIssued.documentNumber,
+            })
+          }
+        }
+      }
 
       const issued =
         existingIssued ??
@@ -237,6 +315,21 @@ export async function processMinimaxAccountingOutbox(input: {
           paymentMethod: row.payment_method,
           requiresFursFiscalization: row.payment_method === "card",
           amountChargedCents: Math.round(amountNum * 100),
+          onExternalDocumentCreated: async (created) => {
+            await input.sql(
+              `UPDATE ops.accounting_outbox
+               SET minimax_external_id = COALESCE(minimax_external_id, $2),
+                   minimax_org_id = COALESCE(minimax_org_id, $3),
+                   invoice_number = COALESCE(invoice_number, $4)
+               WHERE id = $1`,
+              [
+                row.id,
+                created.externalDocumentId,
+                created.minimaxOrgId ?? orgId ?? null,
+                created.documentNumber,
+              ]
+            )
+          },
           buyer: {
             legalName:
               typeof snapshot.legalName === "string"
