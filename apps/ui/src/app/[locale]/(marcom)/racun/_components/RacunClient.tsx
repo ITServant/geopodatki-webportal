@@ -1,6 +1,12 @@
 "use client"
 
-import { formatShortOrderId, formatVpogledCountSI } from "@itservant/mod-ops"
+import {
+  classifyPlanChangeDetails,
+  formatShortOrderId,
+  formatVpogledCountSI,
+  getAllPlanChangeSpecs,
+  getPlanChangeSpec,
+} from "@itservant/mod-ops"
 import {
   Building2,
   Check,
@@ -129,6 +135,8 @@ interface WorkspacePlan {
   currentPeriodEnd: string | null
   cancelAtPeriodEnd: boolean
   hasStripeCustomer: boolean
+  pendingSku?: string | null
+  scheduledChangeAt?: string | null
 }
 
 interface PartnerBrandState {
@@ -224,6 +232,8 @@ export function RacunClient({
   const [newPassword, setNewPassword] = useState("")
   const [showNewPassword, setShowNewPassword] = useState(false)
   const [planChangeOpen, setPlanChangeOpen] = useState(false)
+  const [planSwitchOpen, setPlanSwitchOpen] = useState(false)
+  const [selectedSwitchSku, setSelectedSwitchSku] = useState<string>("")
   const [company, setCompany] = useState<WorkspaceCompany | null>(null)
   const [inviteEmail, setInviteEmail] = useState("")
   const [inviteRole, setInviteRole] = useState<AssignableTeamRole>("member")
@@ -693,6 +703,45 @@ export function RacunClient({
       window.location.assign(data.url)
     } catch {
       setPlanError("Omrežna napaka pri odpiranju portala Stripe.")
+    } finally {
+      setSubActionBusy(false)
+    }
+  }
+
+  const handleSwitchSubscription = async (targetSku: string) => {
+    setSubActionBusy(true)
+    setPlanError(null)
+    setPlanResult(null)
+    try {
+      const res = await fetch("/api/account/subscription/change", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ targetSku }),
+      })
+      const data = (await res.json()) as {
+        ok?: boolean
+        changeType?: "upgrade" | "downgrade"
+        effectiveAt?: string | null
+        message?: string
+        error?: string
+      }
+      if (!res.ok || !data.ok) {
+        setPlanError(data.error ?? "Sprememba paketa ni uspela.")
+
+        return
+      }
+      const effectiveSuffix =
+        data.changeType === "downgrade" && data.effectiveAt
+          ? ` (velja od ${formatDateSI(data.effectiveAt)})`
+          : ""
+      setPlanResult(
+        (data.message ?? "Paket je bil uspešno posodobljen.") + effectiveSuffix
+      )
+      setPlanSwitchOpen(false)
+      setSelectedSwitchSku("")
+      await loadWorkspace()
+    } catch {
+      setPlanError("Omrežna napaka pri spremembi paketa.")
     } finally {
       setSubActionBusy(false)
     }
@@ -1513,6 +1562,19 @@ export function RacunClient({
                       Preklic zakazan ob koncu obdobja
                     </p>
                   ) : null}
+                  {activePlan.pendingSku ? (
+                    <p className="mt-2 text-xs font-medium text-[var(--gp-accent)]">
+                      Zakazano znižanje na{" "}
+                      <strong>
+                        {getPlanChangeSpec(activePlan.pendingSku)?.nameSl ??
+                          activePlan.pendingSku}
+                      </strong>
+                      {activePlan.scheduledChangeAt
+                        ? ` (stopi v veljavo ${formatDateSI(activePlan.scheduledChangeAt)})`
+                        : " ob koncu trenutnega obračunskega obdobja"}
+                      .
+                    </p>
+                  ) : null}
                   {isNonOwnerMember && company ? (
                     <div className="mt-3 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-2 text-xs text-[var(--gp-ink-muted)]">
                       Dostopate prek podjetja{" "}
@@ -1547,6 +1609,19 @@ export function RacunClient({
                             : "Upravljaj naročnino (Stripe)"}
                         </button>
                       ) : null}
+                      {activePlan.hasStripeCustomer &&
+                      getPlanChangeSpec(activePlan.code) ? (
+                        <button
+                          type="button"
+                          disabled={subActionBusy}
+                          onClick={() => {
+                            setPlanSwitchOpen((prev) => !prev)
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-accent)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent)] transition hover:bg-[var(--gp-accent)] hover:text-white disabled:opacity-50"
+                        >
+                          Zamenjaj paket
+                        </button>
+                      ) : null}
                       {!activePlan.cancelAtPeriodEnd &&
                       activePlan.subscriptionStatus === "active" ? (
                         <button
@@ -1560,6 +1635,138 @@ export function RacunClient({
                           Prekliči naročnino ob koncu obdobja
                         </button>
                       ) : null}
+                    </div>
+                  ) : null}
+                  {canManageBilling && planSwitchOpen ? (
+                    <div className="mt-3 space-y-2.5 rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-surface)] p-3 text-xs">
+                      <p className="font-semibold text-[var(--gp-ink)]">
+                        Zamenjava paketa ali obračunskega cikla
+                      </p>
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {getAllPlanChangeSpecs().map((spec) => {
+                          const isCurrent = spec.sku === activePlan.code
+                          const canCancelScheduled =
+                            isCurrent && Boolean(activePlan.pendingSku)
+                          const { direction } = classifyPlanChangeDetails(
+                            activePlan.code,
+                            spec.sku
+                          )
+                          const isSelected = selectedSwitchSku === spec.sku
+
+                          return (
+                            <button
+                              key={spec.sku}
+                              type="button"
+                              disabled={
+                                (isCurrent && !canCancelScheduled) ||
+                                subActionBusy
+                              }
+                              onClick={() => {
+                                setSelectedSwitchSku(spec.sku)
+                              }}
+                              className={`flex flex-col items-start rounded-lg border p-2 text-left transition ${
+                                isCurrent && !canCancelScheduled
+                                  ? "cursor-default border-[var(--gp-line)] bg-[var(--gp-surface-muted)] opacity-60"
+                                  : isSelected
+                                    ? "border-[var(--gp-accent-strong)] bg-[var(--gp-bg)] ring-1 ring-[var(--gp-accent-strong)]"
+                                    : "border-[var(--gp-line)] hover:border-[var(--gp-accent)]"
+                              }`}
+                            >
+                              <span className="font-semibold text-[var(--gp-ink)]">
+                                {spec.nameSl}
+                                {isCurrent ? " (trenutni)" : ""}
+                              </span>
+                              <span className="gp-num text-[11px] text-[var(--gp-ink-muted)]">
+                                {formatEur(spec.amountEur)} /{" "}
+                                {spec.billingPeriod === "annual"
+                                  ? "leto"
+                                  : "mesec"}
+                              </span>
+                              {canCancelScheduled ? (
+                                <span className="mt-0.5 text-[10px] font-semibold text-[var(--gp-accent)]">
+                                  Prekliči zakazano spremembo
+                                </span>
+                              ) : !isCurrent ? (
+                                <span
+                                  className={`mt-0.5 text-[10px] font-semibold ${
+                                    direction === "upgrade"
+                                      ? "text-[var(--gp-status-ok)]"
+                                      : "text-[var(--gp-ink-muted)]"
+                                  }`}
+                                >
+                                  {direction === "upgrade"
+                                    ? "Takojšnja nadgradnja"
+                                    : "Ob koncu obdobja"}
+                                </span>
+                              ) : null}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      {selectedSwitchSku
+                        ? (() => {
+                            const selectedClassification =
+                              classifyPlanChangeDetails(
+                                activePlan.code,
+                                selectedSwitchSku
+                              )
+                            const isCancelScheduled =
+                              selectedClassification.direction === "same" &&
+                              Boolean(activePlan.pendingSku)
+                            const isCycleSwitch =
+                              selectedClassification.changeReason ===
+                              "tier_upgrade_cycle_switch"
+
+                            return (
+                              <div className="space-y-2 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-bg)] p-2.5">
+                                <p className="text-[11px] leading-snug text-[var(--gp-ink-muted)]">
+                                  {isCancelScheduled
+                                    ? "Zakazana sprememba paketa bo preklicana in ostajate na trenutnem paketu."
+                                    : selectedClassification.direction ===
+                                        "upgrade"
+                                      ? "Takojšnja nadgradnja — zaračuna se samo sorazmerna razlika."
+                                      : isCycleSwitch
+                                        ? "Sprememba paketa / obračunskega obdobja stopi v veljavo ob koncu trenutnega obdobja (brez vračil / dobropisov)."
+                                        : "Znižanje paketa stopi v veljavo ob koncu trenutnega obračunskega obdobja (brez vračil / dobropisov)."}
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={subActionBusy}
+                                    onClick={() => {
+                                      void handleSwitchSubscription(
+                                        selectedSwitchSku
+                                      )
+                                    }}
+                                    className="rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)] disabled:opacity-50"
+                                  >
+                                    {subActionBusy
+                                      ? "Posodabljam..."
+                                      : isCancelScheduled
+                                        ? "Potrdi preklic zakazane spremembe"
+                                        : selectedClassification.direction ===
+                                            "upgrade"
+                                          ? "Potrdi takojšnjo nadgradnjo"
+                                          : isCycleSwitch
+                                            ? "Potrdi spremembo ob koncu obdobja"
+                                            : "Potrdi znižanje ob koncu obdobja"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={subActionBusy}
+                                    onClick={() => {
+                                      setPlanSwitchOpen(false)
+                                      setSelectedSwitchSku("")
+                                    }}
+                                    className="rounded-lg border border-[var(--gp-line)] px-3 py-1.5 font-medium text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
+                                  >
+                                    Prekliči
+                                  </button>
+                                </div>
+                              </div>
+                            )
+                          })()
+                        : null}
                     </div>
                   ) : null}
                   {cancelConfirmOpen ? (

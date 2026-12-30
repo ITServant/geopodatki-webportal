@@ -9,6 +9,7 @@ import {
   getDeepOpnEligibility,
   type ProtectionRegimeRecord,
 } from "@itservant/mod-cadastre"
+import { getAppDb } from "@repo/db"
 import { CheckCircle2, Download, FileDown, Lock } from "lucide-react"
 import type { Metadata } from "next"
 import { cookies, headers } from "next/headers"
@@ -364,6 +365,122 @@ export default async function AnalizaPage({
   ])
   const analysis = parcelReport.legacyReport
   const unlocked = entitlement.allowed
+
+  let creditsRemaining: number | null = null
+  let standardAlreadyUnlocked = false
+  let hasDeepOpnSubscription = false
+  let existingSingleOrder: null | {
+    orderId: string
+    sku: "pdf_report" | "dxf_only" | "bundle_pdf_dxf"
+    amountEur: number
+  } = null
+
+  if (sessionUserId) {
+    const conn = process.env.DATABASE_URL_APP?.trim()
+    if (conn) {
+      try {
+        const db = getAppDb(conn) as unknown as {
+          $client?: {
+            query: <T = Record<string, unknown>>(
+              text: string,
+              params?: readonly unknown[]
+            ) => Promise<{ rows: T[] }>
+          }
+          session?: {
+            client?: {
+              query: <T = Record<string, unknown>>(
+                text: string,
+                params?: readonly unknown[]
+              ) => Promise<{ rows: T[] }>
+            }
+          }
+        }
+        const client = db.$client ?? db.session?.client
+        if (client) {
+          const memberRes = await client.query<{ company_id: string }>(
+            `SELECT company_id
+             FROM ops.company_member
+             WHERE user_id = $1 AND status = 'active'
+             ORDER BY (role = 'owner') DESC, accepted_at ASC NULLS FIRST
+             LIMIT 1`,
+            [sessionUserId]
+          )
+          const activeCompanyId = memberRes.rows[0]?.company_id ?? null
+          const scopeKey = activeCompanyId
+            ? `company:${activeCompanyId}`
+            : `user:${sessionUserId}`
+
+          const [packRes, unlockRes, prevOrderRes, deepSubRes] =
+            await Promise.all([
+              client.query<{ credits_remaining: string | number | null }>(
+                `SELECT COALESCE(SUM(credits_remaining), 0)::int AS credits_remaining
+                 FROM ops.credit_pack_balance
+                 WHERE (company_id = $1 OR (company_id IS NULL AND user_id = $2))
+                   AND credits_remaining > 0
+                   AND (expires_at IS NULL OR expires_at > now())
+                   AND COALESCE(is_test_mode, false) = false`,
+                [activeCompanyId, sessionUserId]
+              ),
+              client.query<{ tier_includes_deep_opn: boolean }>(
+                `SELECT tier_includes_deep_opn
+                 FROM ops.parcel_unlock
+                 WHERE scope_key = $1 AND parcel_eid = $2
+                 LIMIT 1`,
+                [scopeKey, summary.eid]
+              ),
+              client.query<{
+                order_id: string
+                sku: "pdf_report" | "dxf_only" | "bundle_pdf_dxf"
+                amount_eur: number
+              }>(
+                `SELECT o.order_id, pv.sku, pv.amount::float8 AS amount_eur
+                 FROM ops.order_ext o
+                 JOIN pricing.price_version pv ON pv.id = o.price_version_id
+                 WHERE o.parcel_eid = $1
+                   AND o.payment_state = 'paid'
+                   AND pv.sku IN ('pdf_report', 'dxf_only', 'bundle_pdf_dxf')
+                   AND o.created_at >= now() - interval '7 days'
+                   AND (o.user_id = $2 OR o.claimed_user_id = $2)
+                 ORDER BY pv.amount DESC, o.created_at DESC
+                 LIMIT 1`,
+                [summary.eid, sessionUserId]
+              ),
+              activeCompanyId
+                ? client.query<{ sku: string }>(
+                    `SELECT pv.sku
+                     FROM ops.order_ext o
+                     JOIN pricing.price_version pv ON pv.id = o.price_version_id
+                     WHERE o.company_id = $1
+                       AND o.payment_state = 'paid'
+                       AND o.access_revoked_at IS NULL
+                       AND (o.subscription_status IS NULL OR o.subscription_status IN ('active', 'trialing'))
+                       AND (o.current_period_end IS NULL OR o.current_period_end > now())
+                       AND pv.sku IN ('b2b_pro_plus_monthly', 'b2b_pro_plus_annual', 'b2b_studio_monthly', 'b2b_studio_annual')
+                       AND o.created_at >= now() - interval '366 days'
+                     LIMIT 1`,
+                    [activeCompanyId]
+                  )
+                : Promise.resolve({ rows: [] as { sku: string }[] }),
+            ])
+
+          creditsRemaining = Number(packRes.rows[0]?.credits_remaining ?? 0)
+          standardAlreadyUnlocked =
+            unlockRes.rows[0]?.tier_includes_deep_opn === false
+          hasDeepOpnSubscription = deepSubRes.rows.length > 0
+          const prevOrd = prevOrderRes.rows[0]
+          if (prevOrd) {
+            existingSingleOrder = {
+              orderId: prevOrd.order_id,
+              sku: prevOrd.sku,
+              amountEur: prevOrd.amount_eur,
+            }
+          }
+        }
+      } catch {
+        // Non-fatal: UI still renders cleanly without pre-fetched balance
+      }
+    }
+  }
   const pdfUnlocked = pdfEntitlement.allowed
   const cadUnlocked = cadEntitlement.allowed
   const deepOpnUnlocked = deepOpnEntitlement.allowed
@@ -639,11 +756,17 @@ export default async function AnalizaPage({
             )}
           </p>
 
-          {!unlocked ? (
+          {!unlocked ||
+          (hasDeepOpnCoverage &&
+            !deepOpnEntitlement.allowed &&
+            standardAlreadyUnlocked) ? (
             <OnParcelRedeemButton
               parcelEid={summary.eid}
               deepOpnEligible={hasDeepOpnCoverage}
               signedIn={Boolean(sessionUserId)}
+              creditsRemaining={creditsRemaining}
+              standardAlreadyUnlocked={standardAlreadyUnlocked}
+              hasDeepOpnSubscription={hasDeepOpnSubscription}
             />
           ) : null}
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
@@ -2004,6 +2127,7 @@ export default async function AnalizaPage({
               parcelEid={summary.eid}
               unlockOptions={unlockOptions}
               initialSku={initialSku}
+              existingSingleOrder={existingSingleOrder}
             />
             <ReportTrustBox showSampleLink />
             <p className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-4 text-xs leading-relaxed text-[var(--gp-ink-muted)]">

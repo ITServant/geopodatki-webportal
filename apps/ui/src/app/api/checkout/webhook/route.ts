@@ -2,13 +2,18 @@ import { createHmac, timingSafeEqual } from "node:crypto"
 
 import {
   enqueueEmailJob,
+  extractStripeSubscriptionPeriod,
+  isPlanChangeSku,
   markOrderPaid,
+  resolvePlanChangeSkuFromAmount,
   runInPaymentTransaction,
   type MinimalPgQueryClient,
   type PaymentPoolLike,
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
+
+type NullableNumeric = number | string | null
 
 interface DrizzleSessionClient extends PaymentPoolLike {
   query: <T = Record<string, unknown>>(
@@ -149,6 +154,7 @@ export async function POST(req: NextRequest) {
         customer_details?: null | { email?: string | null }
         subscription?: string | null
         cancel_at_period_end?: boolean
+        current_period_start?: number
         current_period_end?: number
         amount?: number
         amount_total?: number
@@ -156,14 +162,41 @@ export async function POST(req: NextRequest) {
         amount_refunded?: number
         billing_reason?: string | null
         period_end?: number
+        subscription_details?: null | {
+          metadata?: {
+            target_sku?: string
+            pending_sku?: string
+            change_type?: string
+          }
+        }
         lines?: {
           data?: {
+            amount?: number
             period?: { end?: number }
+            price?: null | {
+              unit_amount?: number | null
+              recurring?: null | { interval?: string | null }
+            }
+          }[]
+        }
+        items?: {
+          data?: {
+            current_period_start?: number
+            current_period_end?: number
+            price?: null | {
+              unit_amount?: number | null
+              recurring?: null | { interval?: string | null }
+            }
           }[]
         }
         refunded?: boolean
         currency?: string
-        metadata?: { order_id?: string }
+        metadata?: {
+          order_id?: string
+          target_sku?: string
+          pending_sku?: string
+          change_type?: string
+        }
       }
     }
   }
@@ -208,17 +241,33 @@ export async function POST(req: NextRequest) {
     rawOrderId && UUID_RE.test(rawOrderId) ? rawOrderId : null
   const eventCreatedSec =
     typeof payload.created === "number" ? payload.created : null
+  const eventSubscriptionId =
+    payload.type === "customer.subscription.updated" ||
+    payload.type === "customer.subscription.deleted"
+      ? typeof obj?.id === "string"
+        ? obj.id
+        : null
+      : typeof obj?.subscription === "string"
+        ? obj.subscription
+        : null
 
   if (payload.id) {
     const dedupeRes = await client.query<{ status: string }>(
       `INSERT INTO ops.stripe_webhook_event (
-         event_id, event_type, order_id, status, stripe_created_at
+         event_id, event_type, order_id, stripe_subscription_id, status, stripe_created_at
        )
-       VALUES ($1, $2, $3, 'received', CASE WHEN $4::bigint IS NOT NULL THEN to_timestamp($4::bigint) ELSE NULL END)
+       VALUES ($1, $2, $3, $4, 'received', CASE WHEN $5::bigint IS NOT NULL THEN to_timestamp($5::bigint) ELSE NULL END)
        ON CONFLICT (event_id) DO UPDATE
-         SET event_id = EXCLUDED.event_id
+         SET event_id = EXCLUDED.event_id,
+             stripe_subscription_id = COALESCE(ops.stripe_webhook_event.stripe_subscription_id, EXCLUDED.stripe_subscription_id)
        RETURNING status`,
-      [payload.id, payload.type ?? "unknown", validOrderId, eventCreatedSec]
+      [
+        payload.id,
+        payload.type ?? "unknown",
+        validOrderId,
+        eventSubscriptionId,
+        eventCreatedSec,
+      ]
     )
     if (dedupeRes.rows[0]?.status === "processed") {
       return NextResponse.json({ received: true, deduplicated: true })
@@ -308,12 +357,13 @@ export async function POST(req: NextRequest) {
         const subId = obj?.id
         if (!subId) break
 
+        // Stale-event guard keyed on `stripe_subscription_id` + `stripe_created_at`
+        // (never `e.order_id`, which is NULL on Stripe subscription events).
         if (eventCreatedSec !== null) {
           const newerRes = await client.query<{ cnt: string | number }>(
             `SELECT COUNT(*)::int AS cnt
              FROM ops.stripe_webhook_event e
-             JOIN ops.order_ext o ON o.order_id = e.order_id
-             WHERE o.stripe_subscription_id = $1
+             WHERE e.stripe_subscription_id = $1
                AND e.event_type IN ('customer.subscription.updated', 'customer.subscription.deleted')
                AND e.status = 'processed'
                AND e.stripe_created_at > to_timestamp($2::bigint)`,
@@ -329,28 +379,88 @@ export async function POST(req: NextRequest) {
         }
 
         const status = mapStripeSubStatus(obj.status)
-        const periodEndSec =
-          typeof obj.current_period_end === "number"
-            ? obj.current_period_end
-            : null
+        const { periodEndSec } = extractStripeSubscriptionPeriod(obj)
+        // Primary source of truth: actual Stripe subscription item price.
+        // Fall back to metadata.target_sku only if item price does not map.
+        const firstSubPrice = obj.items?.data?.[0]?.price
+        const itemDerivedSku = resolvePlanChangeSkuFromAmount(
+          firstSubPrice?.unit_amount,
+          firstSubPrice?.recurring?.interval
+        )
+        const metadataTargetSku =
+          typeof obj.metadata?.target_sku === "string"
+            ? obj.metadata.target_sku.trim()
+            : ""
+        const resolvedSubSku =
+          itemDerivedSku ??
+          (isPlanChangeSku(metadataTargetSku) ? metadataTargetSku : null)
+        const isConfirmedUpgradeMetadata =
+          obj.metadata?.change_type === "upgrade" &&
+          Boolean(resolvedSubSku) &&
+          metadataTargetSku === resolvedSubSku
+
+        let resolvedSubPriceVersionId: string | null = null
+        if (resolvedSubSku) {
+          const pvRes = await client.query<{ id: string }>(
+            `SELECT id
+             FROM pricing.price_version
+             WHERE sku = $1 AND effective_from <= now()
+             ORDER BY effective_from DESC
+             LIMIT 1`,
+            [resolvedSubSku]
+          )
+          resolvedSubPriceVersionId = pvRes.rows[0]?.id ?? null
+        }
 
         await client.query(
           `UPDATE ops.order_ext
            SET subscription_status = $2,
                cancel_at_period_end = COALESCE($3, cancel_at_period_end),
-               current_period_end = COALESCE(to_timestamp($4), current_period_end)
-           WHERE stripe_subscription_id = $1`,
-          [subId, status, obj.cancel_at_period_end ?? null, periodEndSec]
+               current_period_end = COALESCE(to_timestamp($4), current_period_end),
+               price_version_id = COALESCE($5::uuid, price_version_id)
+           WHERE stripe_subscription_id = $1
+             AND parent_order_id IS NULL`,
+          [
+            subId,
+            status,
+            obj.cancel_at_period_end ?? null,
+            periodEndSec,
+            resolvedSubPriceVersionId,
+          ]
         )
         await client.query(
           `UPDATE ops.subscription
            SET status = $2,
+               cancel_at_period_end = COALESCE($3, cancel_at_period_end),
+               current_period_end = COALESCE(to_timestamp($4), current_period_end),
+               sku = COALESCE($5, sku),
+               pending_sku = CASE
+                 WHEN $5::text IS NOT NULL AND pending_sku = $5::text THEN NULL
+                 WHEN $6::boolean = true THEN NULL
+                 ELSE pending_sku
+               END,
+               scheduled_change_at = CASE
+                 WHEN $5::text IS NOT NULL AND pending_sku = $5::text THEN NULL
+                 WHEN $6::boolean = true THEN NULL
+                 ELSE scheduled_change_at
+               END,
                updated_at = now()
            WHERE stripe_subscription_id = $1`,
-          [subId, status]
+          [
+            subId,
+            status,
+            obj.cancel_at_period_end ?? null,
+            periodEndSec,
+            resolvedSubSku,
+            isConfirmedUpgradeMetadata,
+          ]
         )
 
-        responseBody = { received: true, updatedSubscription: subId }
+        responseBody = {
+          received: true,
+          updatedSubscription: subId,
+          ...(resolvedSubSku && { sku: resolvedSubSku }),
+        }
         break
       }
 
@@ -445,10 +555,128 @@ export async function POST(req: NextRequest) {
 
         if (isRenewal && parentOrder && invoiceId) {
           const amountPaidCents =
-            typeof obj?.amount_paid === "number"
-              ? obj.amount_paid
-              : Number(parentOrder.amount_charged_cents ?? 0)
-          const amountEur = (Math.max(0, amountPaidCents) / 100).toFixed(2)
+            typeof obj?.amount_paid === "number" ? obj.amount_paid : 0
+
+          // Hard guard: NEVER enqueue a 0.00 EUR Minimax invoice.
+          if (amountPaidCents <= 0) {
+            responseBody = {
+              received: true,
+              paidSubscription: subId,
+              renewal: isRenewal,
+              skippedZeroAmountInvoice: true,
+            }
+            break
+          }
+
+          let renewalPriceVersionId = parentOrder.price_version_id
+          let resolvedTargetSku: string | null = null
+
+          // Always inspect positive-amount invoice line items first so an
+          // `invoice.paid` arriving before `customer.subscription.updated`
+          // resolves the NEW plan SKU (never line 0's negative proration credit).
+          const positiveLinePrice = obj?.lines?.data?.find(
+            (l) =>
+              (l.amount ?? 0) > 0 && typeof l.price?.unit_amount === "number"
+          )?.price
+          const lineDerivedSku = resolvePlanChangeSkuFromAmount(
+            positiveLinePrice?.unit_amount,
+            positiveLinePrice?.recurring?.interval
+          )
+
+          if (billingReason === "subscription_update") {
+            const subDetailsMetaTarget =
+              typeof obj?.subscription_details?.metadata?.target_sku ===
+              "string"
+                ? obj.subscription_details.metadata.target_sku.trim()
+                : ""
+            const invoiceMetaTarget =
+              typeof obj?.metadata?.target_sku === "string"
+                ? obj.metadata.target_sku.trim()
+                : ""
+            if (isPlanChangeSku(subDetailsMetaTarget)) {
+              resolvedTargetSku = subDetailsMetaTarget
+            } else if (lineDerivedSku) {
+              resolvedTargetSku = lineDerivedSku
+            } else if (isPlanChangeSku(invoiceMetaTarget)) {
+              resolvedTargetSku = invoiceMetaTarget
+            } else {
+              const subSkuRes = await client.query<{ sku: string }>(
+                `SELECT sku
+                 FROM ops.subscription
+                 WHERE stripe_subscription_id = $1
+                 LIMIT 1`,
+                [subId]
+              )
+              const dbSubSku = subSkuRes.rows[0]?.sku
+              if (dbSubSku && isPlanChangeSku(dbSubSku)) {
+                resolvedTargetSku = dbSubSku
+              }
+            }
+          } else if (billingReason === "subscription_cycle") {
+            const pendingRes = await client.query<{
+              pending_sku: string | null
+              scheduled_change_at: string | null
+            }>(
+              `SELECT pending_sku, scheduled_change_at
+               FROM ops.subscription
+               WHERE stripe_subscription_id = $1
+                 AND pending_sku IS NOT NULL
+                 AND (scheduled_change_at IS NULL OR scheduled_change_at <= now())
+               LIMIT 1`,
+              [subId]
+            )
+            const pendingSku = pendingRes.rows[0]?.pending_sku
+            if (lineDerivedSku) {
+              resolvedTargetSku = lineDerivedSku
+              if (pendingSku) {
+                await client.query(
+                  `UPDATE ops.subscription
+                   SET sku = $2,
+                       pending_sku = NULL,
+                       scheduled_change_at = NULL,
+                       updated_at = now()
+                   WHERE stripe_subscription_id = $1`,
+                  [subId, lineDerivedSku]
+                )
+              }
+            } else if (pendingSku && isPlanChangeSku(pendingSku)) {
+              resolvedTargetSku = pendingSku
+              await client.query(
+                `UPDATE ops.subscription
+                 SET sku = $2,
+                     pending_sku = NULL,
+                     scheduled_change_at = NULL,
+                     updated_at = now()
+                 WHERE stripe_subscription_id = $1`,
+                [subId, pendingSku]
+              )
+            }
+          }
+
+          if (resolvedTargetSku) {
+            const pvRes = await client.query<{ id: string }>(
+              `SELECT id
+               FROM pricing.price_version
+               WHERE sku = $1 AND effective_from <= now()
+               ORDER BY effective_from DESC
+               LIMIT 1`,
+              [resolvedTargetSku]
+            )
+            if (pvRes.rows[0]?.id) {
+              renewalPriceVersionId = pvRes.rows[0].id
+              if (billingReason === "subscription_cycle") {
+                await client.query(
+                  `UPDATE ops.order_ext
+                   SET price_version_id = $2
+                   WHERE stripe_subscription_id = $1
+                     AND parent_order_id IS NULL`,
+                  [subId, renewalPriceVersionId]
+                )
+              }
+            }
+          }
+
+          const amountEur = (amountPaidCents / 100).toFixed(2)
           const isTestMode =
             payload.livemode === false ||
             configuredMode === "test" ||
@@ -473,7 +701,7 @@ export async function POST(req: NextRequest) {
              RETURNING order_id`,
             [
               parentOrder.order_id,
-              parentOrder.price_version_id,
+              renewalPriceVersionId,
               parentOrder.user_id,
               parentOrder.claimed_user_id,
               parentOrder.company_id,
@@ -541,7 +769,7 @@ export async function POST(req: NextRequest) {
         const failedOrderInfo = await client.query<{
           order_id?: string
           buyer_email?: string | null
-          amount_cents?: number | string | null
+          amount_cents?: NullableNumeric
         }>(
           `SELECT o.order_id,
                   o.acquisition->>'buyerEmail' AS buyer_email,
@@ -598,7 +826,7 @@ export async function POST(req: NextRequest) {
             obj.amount_refunded >= obj.amount) ||
           (typeof obj?.amount !== "number" && obj?.refunded !== false)
 
-        const refundAmountCents =
+        const cumulativeRefundCents =
           typeof obj?.amount_refunded === "number"
             ? obj.amount_refunded
             : typeof obj?.amount === "number"
@@ -620,21 +848,61 @@ export async function POST(req: NextRequest) {
           ]
         )
 
-        const chargeId = typeof obj?.id === "string" ? obj.id : targetOrderId
-        await client.query(
-          `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
-           VALUES ('accounting.issue_credit_note', $1, $2::jsonb, now(), 5)
-           ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
-          [
-            `accounting.issue_credit_note:${chargeId}:${String(refundAmountCents)}`,
-            JSON.stringify({
-              orderId: targetOrderId,
-              chargeId,
-              refundAmountCents,
-              isFullRefund,
-            }),
-          ]
+        const chargeId =
+          (typeof obj?.id === "string" && obj.id.trim()) || targetOrderId
+        // Compute incremental refund delta across BOTH in-flight `core.job_queue`
+        // AND completed `core.job_archive` (`outcome = 'done'`, excluding `'dead'`)
+        // so sequential partial refunds or admin void_and_reissue credit notes
+        // never over-credit.
+        const prevRefundRes = await client.query<{
+          prev_cents: number | string
+        }>(
+          `SELECT COALESCE(SUM(refund_cents), 0) AS prev_cents
+           FROM (
+             SELECT (payload->>'refundAmountCents')::int AS refund_cents
+             FROM core.job_queue
+             WHERE queue = 'accounting.issue_credit_note'
+               AND (
+                 payload->>'chargeId' = $1
+                 OR payload->>'orderId' = $2
+               )
+             UNION ALL
+             SELECT (payload->>'refundAmountCents')::int AS refund_cents
+             FROM core.job_archive
+             WHERE queue = 'accounting.issue_credit_note'
+               AND outcome = 'done'
+               AND (
+                 payload->>'chargeId' = $1
+                 OR payload->>'orderId' = $2
+               )
+           ) prev_credits`,
+          [chargeId, targetOrderId]
         )
+        const previouslyRefundedCents = Number(
+          prevRefundRes.rows[0]?.prev_cents ?? 0
+        )
+        const incrementalRefundCents = Math.max(
+          0,
+          cumulativeRefundCents - previouslyRefundedCents
+        )
+
+        if (incrementalRefundCents > 0) {
+          await client.query(
+            `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
+             VALUES ('accounting.issue_credit_note', $1, $2::jsonb, now(), 5)
+             ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+            [
+              `accounting.issue_credit_note:${chargeId}:${String(cumulativeRefundCents)}`,
+              JSON.stringify({
+                orderId: targetOrderId,
+                chargeId,
+                refundAmountCents: incrementalRefundCents,
+                cumulativeRefundCents,
+                isFullRefund,
+              }),
+            ]
+          )
+        }
 
         if (isFullRefund) {
           const refundOrderRes = await client.query<{
@@ -659,7 +927,10 @@ export async function POST(req: NextRequest) {
                   template: "order_refunded",
                   orderId: targetOrderId,
                   amountEurCents: Number(
-                    refundAmountCents || refundOrder.amount_cents || 0
+                    incrementalRefundCents ||
+                      cumulativeRefundCents ||
+                      refundOrder.amount_cents ||
+                      0
                   ),
                   reasonSl: "Vračilo kupnine preko Stripe",
                 },

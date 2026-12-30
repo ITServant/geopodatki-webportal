@@ -429,6 +429,7 @@ export const opsAccountingOutbox = ops.table("accounting_outbox", {
 export const opsStripeWebhookEvent = ops.table("stripe_webhook_event", {
   eventId: text("event_id").primaryKey(),
   eventType: text("event_type").notNull(),
+  stripeSubscriptionId: text("stripe_subscription_id"),
   orderId: uuid("order_id").references(() => opsOrderExt.orderId, {
     onDelete: "set null",
   }),
@@ -563,6 +564,8 @@ export const opsSubscription = ops.table("subscription", {
   }),
   stripeSubscriptionId: text("stripe_subscription_id").unique(),
   sku: text("sku").notNull(),
+  pendingSku: text("pending_sku"),
+  scheduledChangeAt: timestamp("scheduled_change_at", { withTimezone: true }),
   status: text("status")
     .$type<"active" | "past_due" | "canceled" | "incomplete" | "trialing">()
     .notNull()

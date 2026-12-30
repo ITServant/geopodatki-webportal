@@ -672,9 +672,17 @@ export async function POST(req: NextRequest) {
         amountEur = row.amount_eur
       }
 
-      // 7-day Bundle Delta Upgrade: pdf_report (14.90) or dxf_only (9.90) -> bundle_pdf_dxf (19.90)
+      // 7-day Bundle Delta Upgrade:
+      // - pdf_report (14.90) or dxf_only (9.90) -> bundle_pdf_dxf (19.90)
+      // - bundle_pdf_dxf (19.90) -> bundle_deep_opn (39.90) for exact 20.00 EUR delta
       // D4: Ownership check via user_id, claimed_user_id, or signed order token ONLY (never buyerEmail).
-      if (sku === "bundle_pdf_dxf" && parcelEid?.trim() && upgradeFromOrderId) {
+      const allowedUpgradeFromSkus =
+        sku === "bundle_pdf_dxf"
+          ? ["pdf_report", "dxf_only"]
+          : sku === "bundle_deep_opn"
+            ? ["bundle_pdf_dxf"]
+            : null
+      if (allowedUpgradeFromSkus && parcelEid?.trim() && upgradeFromOrderId) {
         const hasValidOrderToken = Boolean(
           orderToken &&
           verifyOrderAccessToken(
@@ -684,25 +692,28 @@ export async function POST(req: NextRequest) {
           )
         )
         const prevRes = await client.query(
-          `SELECT o.order_id, pv.sku, pv.amount::float8 AS prev_amount
+          `SELECT o.order_id,
+                  pv.sku,
+                  COALESCE(o.amount_charged_cents / 100.0, pv.amount::float8) AS prev_amount
            FROM ops.order_ext o
            JOIN pricing.price_version pv ON pv.id = o.price_version_id
            WHERE o.parcel_eid = $1
              AND o.payment_state = 'paid'
-             AND pv.sku IN ('pdf_report', 'dxf_only')
+             AND pv.sku = ANY($5::text[])
              AND o.created_at >= now() - interval '7 days'
              AND o.order_id = $2::uuid
              AND (
                ($3::text IS NOT NULL AND (o.user_id = $3 OR o.claimed_user_id = $3))
                OR $4::boolean = true
              )
-           ORDER BY pv.amount DESC, o.created_at DESC
+           ORDER BY COALESCE(o.amount_charged_cents / 100.0, pv.amount::float8) DESC, o.created_at DESC
            LIMIT 1`,
           [
             parcelEid.trim(),
             upgradeFromOrderId,
             sessionUserId,
             hasValidOrderToken,
+            allowedUpgradeFromSkus,
           ]
         )
         const prev = prevRes.rows[0] as
