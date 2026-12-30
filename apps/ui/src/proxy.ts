@@ -15,6 +15,51 @@ import { withSecurityHeaders } from "@/lib/proxies/securityHeaders"
 // https://next-intl-docs.vercel.app/docs/getting-started/app-router
 const intlProxy = createMiddleware(routing)
 
+/**
+ * Collapses repeated leading slashes or backslashes so malformed paths such as
+ * "//b" or "///evil.com" are normalized to a safe single-leading-slash path and
+ * can never be interpreted as protocol-relative external redirects.
+ */
+export function collapseLeadingSlashes(pathname: string): string {
+  const stripped = pathname.replace(/^[\\/]+/, "")
+
+  return `/${stripped}`
+}
+
+function hasRepeatedLeadingSlashes(req: NextRequest): boolean {
+  if (/^[\\/]{2,}/.test(req.nextUrl.pathname)) {
+    return true
+  }
+
+  // Also guard the raw request URL in case NextURL partially normalized it.
+  const rawPathMatch = /^https?:\/\/[^/]+([\\/]{2,})/i.exec(req.url)
+
+  return Boolean(rawPathMatch)
+}
+
+export function normalizeLeadingSlashes(req: NextRequest): NextResponse | null {
+  if (!hasRepeatedLeadingSlashes(req)) {
+    return null
+  }
+
+  const normalized = collapseLeadingSlashes(req.nextUrl.pathname)
+  const hasLocalePrefix =
+    normalized === `/${routing.defaultLocale}` ||
+    normalized.startsWith(`/${routing.defaultLocale}/`)
+  const isApiPath = normalized === "/api" || normalized.startsWith("/api/")
+  const targetPathname =
+    hasLocalePrefix || isApiPath
+      ? normalized
+      : normalized === "/"
+        ? `/${routing.defaultLocale}`
+        : `/${routing.defaultLocale}${normalized}`
+
+  const safeUrl = new URL(targetPathname, req.nextUrl.origin)
+  safeUrl.search = req.nextUrl.search
+
+  return NextResponse.rewrite(safeUrl)
+}
+
 const SUBPARCEL_SLASH_RE =
   /^(\/(?:sl|de|en))?\/(povzetek|analiza)\/(\d+)\/([^/]+)\/([^/]+)(\/(?:pdf|dokument\.pdf|skica\.dxf|skica\.gpkg))?\/?$/
 
@@ -99,6 +144,7 @@ const proxies: ((
 ) => NextResponse | null | Promise<NextResponse | null>)[] = [
   maintenanceProxy,
   basicAuth,
+  normalizeLeadingSlashes,
   httpsRedirect,
   normalizeSubparcelSlash,
   disabledModulesProxy,

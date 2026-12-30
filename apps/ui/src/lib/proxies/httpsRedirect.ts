@@ -19,8 +19,10 @@ export const httpsRedirect = (req: NextRequest): NextResponse | null => {
     !isDev &&
     (xForwardedProto === null || !xForwardedProto.includes("https"))
   ) {
+    const safePathname = `/${req.nextUrl.pathname.replace(/^[\\/]+/, "")}`
+
     return NextResponse.redirect(
-      `https://${req.headers.get("host")}${req.nextUrl.pathname}${req.nextUrl.search}`,
+      `https://${req.headers.get("host")}${safePathname}${req.nextUrl.search}`,
       301
     )
   }

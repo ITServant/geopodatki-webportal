@@ -82,17 +82,17 @@
 
   "errors": {
     "global": {
-      "title": "Prišlo je do neznane napake",
-      "tryAgain": "Poskusite znova",
+      "title": "Pri nalaganju strani je prišlo do napake",
+      "tryAgain": "Poskusi znova",
       "invalidContent": "Te vsebine ni mogoče prikazati",
-      "somethingWentWrong": "Prišlo je do napake"
+      "somethingWentWrong": "Pri nalaganju strani je prišlo do napake"
     },
 
     "notFound": {
-      "title": "Stran ni najdena",
-      "description": "Strani, ki jo iščete, ni mogoče najti.",
-      "solution": "Preverite, ali ste vnesli pravilen naslov, ali se vrnite na zemljevid.",
-      "redirect": "Pojdite na domačo stran"
+      "title": "Stran ali parcela ni bila najdena",
+      "description": "Naslov, ki ste ga odprli, ne obstaja, je nepopoln ali je bil premaknjen.",
+      "solution": "Nadaljujte na zemljevidu ali poiščite parcelo prek iskalnika.",
+      "redirect": "Nazaj na domačo stran"
     },
 
     "forms": {

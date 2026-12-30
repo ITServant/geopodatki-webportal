@@ -26,14 +26,21 @@ export default async function MaintenancePage({
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden bg-[var(--gp-bg)] text-[var(--gp-ink)]">
       <MarcomHeader />
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 py-16 text-center sm:px-6">
-        <div className="w-full space-y-6 rounded-3xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-8 shadow-sm sm:p-10">
-          <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3.5 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
+      <main
+        className="mx-auto flex w-full flex-1 flex-col items-center justify-center px-4 py-16 text-center sm:px-6"
+        style={{
+          backgroundImage:
+            "linear-gradient(to right, rgba(148, 163, 184, 0.16) 1px, transparent 1px), linear-gradient(to bottom, rgba(148, 163, 184, 0.16) 1px, transparent 1px)",
+          backgroundSize: "40px 40px",
+        }}
+      >
+        <div className="w-full max-w-2xl space-y-6 rounded-3xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-8 shadow-sm sm:p-10">
+          <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3.5 py-1 font-mono text-xs font-semibold tracking-wide text-amber-700 dark:text-amber-300">
             <span
               className="h-2 w-2 animate-pulse rounded-full bg-amber-500"
               aria-hidden="true"
             />
-            Načrtovano vzdrževanje sistema
+            503 · NAČRTOVANO VZDRŽEVANJE
           </div>
 
           <div className="space-y-2">
@@ -64,6 +71,16 @@ export default async function MaintenancePage({
               Nazaj na zemljevid
             </Link>
           </div>
+
+          <p className="text-xs text-[var(--gp-ink-muted)]">
+            ECO-VIVO d.o.o. · Podpora:{" "}
+            <a
+              href="mailto:podpora@geopodatki.si"
+              className="font-semibold text-[var(--gp-ink)] underline-offset-4 hover:text-[var(--gp-accent)] hover:underline"
+            >
+              podpora@geopodatki.si
+            </a>
+          </p>
         </div>
       </main>
       <MarcomFooter />
