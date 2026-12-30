@@ -48,6 +48,7 @@ export interface MarkedOrderRow {
   unit_amount_cents: number | string | null
   buyer_email: string | null
   sku: string | null
+  promo_code_id?: string | null
 }
 
 export type MarkOrderPaidFailureReason =
@@ -134,7 +135,8 @@ export async function markOrderPaid(
             o.amount_charged_cents,
             COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
             o.acquisition->>'buyerEmail' AS buyer_email,
-            pv.sku
+            pv.sku,
+            o.promo_code_id
      FROM ops.order_ext o
      LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
      WHERE o.order_id = $1
@@ -317,6 +319,27 @@ export async function markOrderPaid(
     })
 
     return { transitioned: false, reason: "INVALID_STATE", order }
+  }
+
+  // Consume promo code only once the order is actually paid (card/SEPA).
+  if (order.promo_code_id) {
+    try {
+      await tx.query("SAVEPOINT promo_consume_sp")
+      await tx.query(
+        `UPDATE ops.promo_code
+         SET used_count = used_count + 1
+         WHERE id = $1
+           AND (max_uses IS NULL OR used_count < max_uses)`,
+        [order.promo_code_id]
+      )
+      await tx.query("RELEASE SAVEPOINT promo_consume_sp")
+    } catch {
+      try {
+        await tx.query("ROLLBACK TO SAVEPOINT promo_consume_sp")
+      } catch {
+        // Ignore savepoint rollback error in mocked/non-PG clients
+      }
+    }
   }
 
   if (order.sku && CREDIT_PACK_SKUS.has(order.sku)) {

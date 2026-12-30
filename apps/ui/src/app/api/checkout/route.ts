@@ -752,28 +752,8 @@ export async function POST(req: NextRequest) {
             { status: 400 }
           )
         }
-        const promoRes = await validatePromoCode(promoCode, {
-          sku,
-          consume: true,
-          client,
-        })
-        if (!promoRes.valid) {
-          return NextResponse.json(
-            {
-              error:
-                promoRes.errorMessage ??
-                "Promocijska koda ni veljavna ali je potekla.",
-              code: "INVALID_PROMO_CODE",
-            },
-            { status: 400 }
-          )
-        }
-        appliedPromo = promoRes
-        amountEur = computePromoDiscountedAmount(
-          amountEur,
-          promoRes.discountType ?? "free_100",
-          promoRes.discountValue ?? 100
-        )
+        appliedPromo = promoPreview
+        amountEur = previewAmountEur
       }
 
       // Resolve/upsert company for Level 1/2/3 billing snapshot
@@ -994,6 +974,26 @@ export async function POST(req: NextRequest) {
       if (createdOrder.paymentReferenceRf) {
         sepaReferenceRf = createdOrder.paymentReferenceRf
       }
+      // Consume 100% promo codes immediately only after createCheckoutOrder succeeds.
+      // Partial promos (card/SEPA) are consumed in markOrderPaid once payment settles.
+      if (isZeroEurPromo && appliedPromo?.promoCodeId && promoCode?.trim()) {
+        const consumedPromo = await validatePromoCode(promoCode, {
+          sku,
+          consume: true,
+          client,
+        })
+        if (!consumedPromo.valid) {
+          return NextResponse.json(
+            {
+              error:
+                consumedPromo.errorMessage ??
+                "Promocijska koda je že porabljena ali je potekla.",
+              code: "INVALID_PROMO_CODE",
+            },
+            { status: 400 }
+          )
+        }
+      }
     } catch (err) {
       const pgErr = err as {
         code?: string
@@ -1050,27 +1050,8 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       )
     }
-    const promoRes = await validatePromoCode(promoCode, {
-      sku,
-      consume: true,
-    })
-    if (!promoRes.valid) {
-      return NextResponse.json(
-        {
-          error:
-            promoRes.errorMessage ??
-            "Promocijska koda ni veljavna ali je potekla.",
-          code: "INVALID_PROMO_CODE",
-        },
-        { status: 400 }
-      )
-    }
-    appliedPromo = promoRes
-    amountEur = computePromoDiscountedAmount(
-      amountEur,
-      promoRes.discountType ?? "free_100",
-      promoRes.discountValue ?? 100
-    )
+    appliedPromo = promoPreview
+    amountEur = previewAmountEur
   }
 
   if (appliedPromo && amountEur <= 0) {

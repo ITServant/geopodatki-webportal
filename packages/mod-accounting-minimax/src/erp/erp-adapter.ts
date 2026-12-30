@@ -24,7 +24,6 @@ import {
 } from "../client/minimax-auth.js"
 import {
   buildMinimaxOrderCallPlan,
-  GENERIC_B2C_CUSTOMER_CODE,
   MinimaxClient,
 } from "../client/minimax-client.js"
 import {
@@ -304,25 +303,24 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
           : input.buyer?.subjectToVat === true
             ? "D"
             : undefined
-      const customer =
-        taxNumber && input.buyer
-          ? await this.client.resolveCustomer({
-              taxNumber,
-              subjectToVat: buyerSubjectToVat,
-              customerName: buyerName,
-              address: input.buyer.address?.trim() || null,
-              postalCode: input.buyer.postalCode?.trim() || null,
-              city: input.buyer.city?.trim() || null,
-              countryCode: input.buyer.countryCode?.trim() || null,
-            })
-          : {
-              customerId: null as number | null,
-              customerCode: GENERIC_B2C_CUSTOMER_CODE,
-            }
+      const customer = await this.client.resolveCustomer({
+        taxNumber,
+        subjectToVat: buyerSubjectToVat,
+        customerName: buyerName,
+        address: input.buyer?.address?.trim() || null,
+        postalCode: input.buyer?.postalCode?.trim() || null,
+        city: input.buyer?.city?.trim() || null,
+        countryCode: input.buyer?.countryCode?.trim() || null,
+      })
 
       const draft = await this.client.addDraftIssuedInvoice({
         payload,
         customerId: customer.customerId,
+        paymentMethod: input.paymentMethod,
+        buyerAddress: input.buyer?.address?.trim() || null,
+        buyerPostalCode: input.buyer?.postalCode?.trim() || null,
+        buyerCity: input.buyer?.city?.trim() || null,
+        buyerCountryCode: input.buyer?.countryCode?.trim() || null,
         externalRef: input.externalRef,
       })
 
@@ -374,27 +372,25 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
         : input.buyer?.subjectToVat === true
           ? "D"
           : undefined
-    const customer =
-      taxNumber && input.buyer
-        ? await this.client.resolveCustomer({
-            taxNumber,
-            subjectToVat: buyerSubjectToVat,
-            customerName: buyerName,
-            address: input.buyer.address?.trim() || null,
-            postalCode: input.buyer.postalCode?.trim() || null,
-            city: input.buyer.city?.trim() || null,
-            countryCode: input.buyer.countryCode?.trim() || null,
-          })
-        : {
-            customerId: null as number | null,
-            customerCode: GENERIC_B2C_CUSTOMER_CODE,
-          }
+    const customer = await this.client.resolveCustomer({
+      taxNumber,
+      subjectToVat: buyerSubjectToVat,
+      customerName: buyerName,
+      address: input.buyer?.address?.trim() || null,
+      postalCode: input.buyer?.postalCode?.trim() || null,
+      city: input.buyer?.city?.trim() || null,
+      countryCode: input.buyer?.countryCode?.trim() || null,
+    })
 
     const result = await this.client.addIssuedInvoiceAndFiscalize({
       payload,
       paymentMethod: input.paymentMethod,
       isTestMode: false,
       customerId: customer.customerId,
+      buyerAddress: input.buyer?.address?.trim() || null,
+      buyerPostalCode: input.buyer?.postalCode?.trim() || null,
+      buyerCity: input.buyer?.city?.trim() || null,
+      buyerCountryCode: input.buyer?.countryCode?.trim() || null,
       externalRef: input.externalRef,
     })
 

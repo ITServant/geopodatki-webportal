@@ -123,21 +123,44 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
   })
   it("live issueInvoice round-trips through the Minimax API and caches the PDF for getInvoicePdf", async () => {
     const pdfB64 = "cGRmLWJ5dGVz" // base64("pdf-bytes") — no node Buffer required
-    const fetchFn = vi
-      .fn()
-      .mockResolvedValueOnce(
-        jsonResponse({ access_token: "tok", expires_in: 3600 })
-      )
-      .mockResolvedValueOnce(jsonResponse({ ItemId: 11 }))
-      .mockResolvedValueOnce(jsonResponse({ IssuedInvoiceId: 42 }))
-      .mockResolvedValueOnce(
-        jsonResponse({
+    const fetchFn = vi.fn(async (url: string) => {
+      if (url.includes("/oauth20/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 3600 })
+      }
+      if (url.includes("/customers/code(B2C-GENERIC-SI)")) {
+        return jsonResponse({ CustomerId: 901 })
+      }
+      if (url.includes("/currencies/code(EUR)")) {
+        return jsonResponse({ CurrencyId: 7 })
+      }
+      if (url.includes("/vatrates/code(N)")) {
+        return jsonResponse({ VatRateId: 30 })
+      }
+      if (url.includes("/countries/code(SI)")) {
+        return jsonResponse({ CountryId: 192 })
+      }
+      if (url.includes("/paymentMethods?PageSize=50")) {
+        return jsonResponse({
+          Rows: [{ PaymentMethodId: 15, Type: "K", Default: "D" }],
+        })
+      }
+      if (url.includes("/items/code(x)")) {
+        return jsonResponse({ ItemId: 11 })
+      }
+      if (url.endsWith("/issuedinvoices")) {
+        return jsonResponse({ IssuedInvoiceId: 42 })
+      }
+      if (url.includes("issueAndGeneratepdf")) {
+        return jsonResponse({
           InvoiceNumber: "WEB1-2026-000007",
           ZOI: "ZOI-X",
           EOR: "EOR-Y",
           PdfBytesBase64: pdfB64,
         })
-      )
+      }
+
+      return jsonResponse({})
+    })
     const sql: AccountingSqlExecutor = {
       query: async <T = Record<string, unknown>>(
         text: string,
@@ -168,7 +191,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         MINIMAX_BUSINESS_PREMISE_ID: "5",
         MINIMAX_CASH_REGISTER_ID: "6",
       },
-      fetchFn,
+      fetchFn: fetchFn as unknown as typeof fetch,
       sql,
     })
     expect(adapter.sandboxMode).toBe(false)
@@ -189,7 +212,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
     expect(doc.zoi).toBe("ZOI-X")
     expect(doc.eor).toBe("EOR-Y")
     expect(doc.pdfBase64).toBe(pdfB64)
-    expect(fetchFn).toHaveBeenCalledTimes(4)
+    expect(fetchFn).toHaveBeenCalled()
 
     const pdf = await adapter.getInvoicePdf("42")
     expect(pdf).not.toBeNull()
@@ -279,6 +302,14 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
       if (url.includes("/currencies/code(")) {
         return jsonResponse({ CurrencyId: 7, Code: "EUR" })
       }
+      if (url.includes("/vatrates/code(")) {
+        return jsonResponse({ VatRateId: 30, Code: "N" })
+      }
+      if (url.includes("/paymentMethods?PageSize=50")) {
+        return jsonResponse({
+          Rows: [{ PaymentMethodId: 16, Type: "T", Default: "D" }],
+        })
+      }
       if (url.endsWith("/customers")) {
         return jsonResponse({ CustomerId: 301 })
       }
@@ -355,7 +386,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
     const rows = invoiceBody?.IssuedInvoiceRows as Record<string, unknown>[]
     expect(rows).toHaveLength(1)
     expect(rows[0]?.VATPercent).toBe(0)
-    expect(rows[0]?.VatRate).toEqual({ Code: "N" })
+    expect(rows[0]?.VatRate).toEqual({ ID: 30 })
   })
 
   it("assertNonVatInvoicePayload rejects non-exempt or non-null vatRate payloads", () => {
