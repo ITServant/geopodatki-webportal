@@ -20,6 +20,10 @@ import { getGeoPool } from "@/lib/geo-db"
 import { getMergedFreeParcelSummary } from "@/lib/geo-summary"
 import { loadParcelSpatialExtras } from "@/lib/parcel-spatial-extras"
 import {
+  computePdfInvestorMetrics,
+  resolveAllowedPartnerBrandMode,
+} from "@/lib/pdf-v4/entitlement-helpers"
+import {
   REPORT_V4_RENDERER_VERSION,
   computeReportPayloadKey,
 } from "@/lib/pdf-v4/report-cache"
@@ -157,6 +161,8 @@ async function loadPartnerBrand(
       [userId]
     )
     if (tierRes.rows.length === 0) return fallback
+    const activeSku =
+      (tierRes.rows[0] as undefined | { sku?: string | null })?.sku ?? null
 
     const res = await client.query(
       `SELECT mode, display_name, subtitle, footer_contact, accent_hex, logo_s3_key, updated_at
@@ -183,7 +189,8 @@ async function loadPartnerBrand(
           logo_s3_key?: string | null
           updated_at?: string | null
         }
-    if (!row || (row.mode !== "co_brand" && row.mode !== "white_label")) {
+    const effectiveMode = resolveAllowedPartnerBrandMode(activeSku, row?.mode)
+    if (!row || effectiveMode === "standard") {
       return fallback
     }
 
@@ -192,7 +199,7 @@ async function loadPartnerBrand(
       : null
 
     const brand: PartnerBrandPdfConfig = {
-      mode: row.mode,
+      mode: effectiveMode,
       displayName: row.display_name ?? null,
       subtitle: row.subtitle ?? null,
       footerContact: row.footer_contact ?? null,
@@ -203,7 +210,7 @@ async function loadPartnerBrand(
     const brandHash = createHash("sha256")
       .update(
         JSON.stringify({
-          mode: row.mode,
+          mode: effectiveMode,
           displayName: row.display_name ?? "",
           subtitle: row.subtitle ?? "",
           footerContact: row.footer_contact ?? "",
@@ -311,6 +318,7 @@ export async function GET(
   const [
     partnerInfo,
     deepOpnEntitlement,
+    investorEntitlement,
     dofSnapshot,
     atlasSnapshots,
     spatialExtras,
@@ -332,12 +340,29 @@ export async function GET(
       "deep_opn",
       summary.eid
     ),
+    assertEntitlement(
+      {
+        orderId,
+        orderToken,
+        parcelKey: `${String(summary.koId)}:${summary.parcelNumber}`,
+        alternateParcelEids: targetEids,
+        entitlementCookie: req.cookies.get(BETA_ENTITLEMENT_COOKIE)?.value,
+        sessionUserId,
+        sessionEmail,
+        sessionEmailVerified,
+        consumeQuota: false,
+      },
+      "pdf_report_investor",
+      summary.eid,
+      "STANOVANJE"
+    ),
     fetchDofParcelSnapshot(summary),
     fetchAtlasLayerSnapshots(summary),
     loadParcelSpatialExtras(summary),
     fetchRegisterProvenanceMap(),
   ])
   const deepOpnUnlocked = deepOpnEntitlement.allowed
+  const investorUnlocked = investorEntitlement.allowed
   const parcelReport = await buildParcelReportFromSummary(summary, {
     zkgjiFeatures: atlasSnapshots.zkgjiFeatures,
   })
@@ -347,6 +372,7 @@ export async function GET(
     .update(
       JSON.stringify({
         deepOpnUnlocked,
+        investorUnlocked,
         brandMode: partnerInfo.brand.mode,
       })
     )
@@ -776,6 +802,12 @@ export async function GET(
           }
         : null,
       registerProvenance,
+    })
+    v4Input.investorMetrics = computePdfInvestorMetrics({
+      investorUnlocked,
+      archetype: v4Input.archetype,
+      etnSales: v4Input.etnSales,
+      etnRentals: v4Input.etnRentals,
     })
 
     let timer: ReturnType<typeof setTimeout> | null = null

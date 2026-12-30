@@ -217,7 +217,7 @@ export function validateScopedApiKey(
 
 /**
  * Atomically consumes 1 monthly report unit in PostgreSQL with zero monthly rollover
- * (`periodKey` = `YYYY-MM`). Rejects once `used >= limit` (`5 / 15 / 40`).
+ * (`periodKey` = `YYYY-MM`). Rejects once `used >= limit` (`7 / 25 / 70`).
  */
 export async function consumeMonthlyReportQuota(
   sql: OpsSqlExecutor,
