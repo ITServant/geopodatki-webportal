@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from "vitest"
 
 import type { AccountingSqlExecutor } from "../db/schema.js"
 import {
+  assertMinimaxLiveConfig,
   assertNonVatInvoicePayload,
   createAccountingErpAdapter,
+  MinimaxClient,
   NON_VAT_INVOICE_CLAUSE,
   type NonVatInvoicePayload,
 } from "../index.js"
@@ -408,5 +410,211 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         lines: [],
       } as unknown as NonVatInvoicePayload)
     ).toThrow(/Non-VAT guard/)
+  })
+
+  it("STAR-130: card payments in draft-only mode succeed without EOR gate error and invoke onExternalDocumentCreated immediately", async () => {
+    const onExternalDocumentCreated = vi.fn(async () => {})
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/oauth20/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 3600 })
+      }
+      if (url.includes("/customers/code(B2C-GENERIC-SI)")) {
+        return jsonResponse({ CustomerId: 901 })
+      }
+      if (url.includes("/report-templates?PageSize=50")) {
+        return jsonResponse({
+          Rows: [
+            { ReportTemplateId: 2203597, DisplayType: "IR", Default: "D" },
+          ],
+        })
+      }
+      if (url.includes("/currencies/code(EUR)")) {
+        return jsonResponse({ CurrencyId: 7 })
+      }
+      if (url.includes("/vatrates/code(N)")) {
+        return jsonResponse({ VatRateId: 30 })
+      }
+      if (url.includes("/countries/code(SI)")) {
+        return jsonResponse({ CountryId: 192 })
+      }
+      if (url.includes("/paymentMethods?PageSize=50")) {
+        return jsonResponse({
+          Rows: [{ PaymentMethodId: 15, Type: "K", Default: "D" }],
+        })
+      }
+      if (url.includes("/items/code(bundle_pdf_dxf)")) {
+        return jsonResponse({ ItemId: 11 })
+      }
+      if (url.endsWith("/issuedinvoices") && init?.method === "POST") {
+        return jsonResponse({ IssuedInvoiceId: 54473037 })
+      }
+      throw new Error(
+        `Unexpected Minimax call in draft mode: ${init?.method} ${url}`
+      )
+    })
+
+    const adapter = createAccountingErpAdapter({
+      env: {
+        PAYMENT_MODE: "test",
+        MINIMAX_ENABLED: "true",
+        MINIMAX_ENV: "test",
+        MINIMAX_DRAFT_ONLY: "true",
+        MINIMAX_CLIENT_ID: "cid",
+        MINIMAX_CLIENT_SECRET: "cs",
+        MINIMAX_ORG_ID: "246370",
+      },
+      fetchFn: fetchFn as unknown as typeof fetch,
+    })
+
+    const doc = await adapter.issueInvoice({
+      externalRef: "99ae52b7-f872-455f-adda-d0551b565975",
+      paymentMethod: "card",
+      requiresFursFiscalization: true,
+      amountChargedCents: 3990,
+      isTestMode: true,
+      lines: [
+        {
+          sku: "bundle_pdf_dxf",
+          description: "Komplet (PDF + DXF/GPKG)",
+          quantity: 1,
+          unitPriceEur: 39.9,
+        },
+      ],
+      onExternalDocumentCreated,
+    })
+
+    expect(doc.mode).toBe("draft")
+    expect(doc.externalDocumentId).toBe("54473037")
+    expect(doc.minimaxOrgId).toBe("246370")
+    expect(doc.eor).toBeNull()
+    expect(onExternalDocumentCreated).toHaveBeenCalledTimes(1)
+    expect(onExternalDocumentCreated).toHaveBeenCalledWith({
+      externalDocumentId: "54473037",
+      minimaxOrgId: "246370",
+      documentNumber: doc.documentNumber,
+      mode: "draft",
+    })
+  })
+
+  it("STAR-130: findIssuedInvoiceByExternalRef inspects recent detail rows sequentially when list omits Notes", async () => {
+    const ref = "99ae52b7-f872-455f-adda-d0551b565975"
+    const calledUrls: string[] = []
+    const fetchFn = vi.fn(async (url: string) => {
+      calledUrls.push(url)
+      if (url.includes("/oauth20/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 3600 })
+      }
+      if (url.includes("/issuedinvoices?PageSize=50")) {
+        return jsonResponse({
+          Rows: [
+            { IssuedInvoiceId: 100, Status: "O", InvoiceNumber: null },
+            { IssuedInvoiceId: 200, Status: "O", InvoiceNumber: null },
+          ],
+        })
+      }
+      if (url.endsWith("/issuedinvoices/200")) {
+        return jsonResponse({
+          IssuedInvoiceId: 200,
+          Status: "O",
+          InvoiceNumber: null,
+          Notes: `${NON_VAT_INVOICE_CLAUSE} [ref:${ref}]`,
+        })
+      }
+      if (url.endsWith("/issuedinvoices/100")) {
+        throw new Error("Should stop after finding newer match 200")
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    })
+
+    const client = new MinimaxClient({
+      enabled: true,
+      config: assertMinimaxLiveConfig({
+        PAYMENT_MODE: "test",
+        MINIMAX_ENABLED: "true",
+        MINIMAX_ENV: "test",
+        MINIMAX_DRAFT_ONLY: "true",
+        MINIMAX_CLIENT_ID: "cid",
+        MINIMAX_CLIENT_SECRET: "cs",
+        MINIMAX_ORG_ID: "246370",
+      }),
+      fetchFn: fetchFn as unknown as typeof fetch,
+      getRetryDelaysMs: [0, 0],
+    })
+
+    const found = await client.findIssuedInvoiceByExternalRef(ref)
+    expect(found?.invoiceId).toBe(200)
+    expect(found?.status).toBe("O")
+    expect(calledUrls.some((u) => u.endsWith("/issuedinvoices/200"))).toBe(true)
+    expect(calledUrls.some((u) => u.endsWith("/issuedinvoices/100"))).toBe(
+      false
+    )
+  })
+
+  it("STAR-130: retries GET on HTTP 503/429 (max 2 retries) and never retries POST on 503", async () => {
+    let getCalls = 0
+    let postCalls = 0
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/oauth20/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 3600 })
+      }
+      if (url.includes("/issuedinvoices/77") && init?.method === "GET") {
+        getCalls += 1
+        if (getCalls === 1) {
+          return new Response("busy", { status: 503 })
+        }
+        if (getCalls === 2) {
+          return new Response("rate limit", { status: 429 })
+        }
+
+        return jsonResponse({
+          IssuedInvoiceId: 77,
+          Status: "I",
+          InvoiceNumber: "WEB1-2026-000077",
+        })
+      }
+      if (
+        url.includes("/issuedinvoices/77/actions/issueAndGeneratepdf") &&
+        init?.method === "POST"
+      ) {
+        postCalls += 1
+
+        return new Response("busy", { status: 503 })
+      }
+      throw new Error(`Unexpected call: ${init?.method} ${url}`)
+    })
+
+    const client = new MinimaxClient({
+      enabled: true,
+      config: assertMinimaxLiveConfig({
+        PAYMENT_MODE: "live",
+        MINIMAX_ENABLED: "true",
+        MINIMAX_ENV: "live",
+        MINIMAX_DRAFT_ONLY: "false",
+        MINIMAX_CLIENT_ID: "cid",
+        MINIMAX_CLIENT_SECRET: "cs",
+        MINIMAX_ORG_ID: "org1",
+        MINIMAX_NUMBERING_ID_FISCAL: "10",
+        MINIMAX_NUMBERING_ID_SEPA: "20",
+        MINIMAX_NUMBERING_ID_CREDIT_FISCAL: "30",
+        MINIMAX_NUMBERING_ID_CREDIT_SEPA: "40",
+        MINIMAX_BUSINESS_PREMISE_ID: "5",
+        MINIMAX_CASH_REGISTER_ID: "6",
+        MINIMAX_EMPLOYEE_ID: "7",
+      }),
+      fetchFn: fetchFn as unknown as typeof fetch,
+      getRetryDelaysMs: [0, 0],
+    })
+
+    const detail = await client.getIssuedInvoice(77)
+    expect(detail?.invoiceNumber).toBe("WEB1-2026-000077")
+    expect(getCalls).toBe(3)
+
+    await expect(
+      client.issueExistingInvoiceAndFiscalize({
+        invoiceId: 77,
+        paymentMethod: "card",
+      })
+    ).rejects.toThrow(/503/)
+    expect(postCalls).toBe(1)
   })
 })

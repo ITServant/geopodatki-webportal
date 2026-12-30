@@ -131,7 +131,10 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
       if (url.includes("/oauth20/token")) {
         return jsonResponse({ access_token: "tok", expires_in: 3600 })
       }
-      if (init?.method === "GET" && url.includes("searchString=")) {
+      if (
+        init?.method === "GET" &&
+        url.toLowerCase().includes("searchstring=")
+      ) {
         return jsonResponse({
           Rows: [
             {
@@ -233,7 +236,10 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
       if (url.includes("/oauth20/token")) {
         return jsonResponse({ access_token: "tok", expires_in: 3600 })
       }
-      if (init?.method === "GET" && url.includes("searchString=")) {
+      if (
+        init?.method === "GET" &&
+        url.toLowerCase().includes("searchstring=")
+      ) {
         return jsonResponse({
           Rows: [
             {
@@ -314,5 +320,281 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     expect(insert?.params[6]).toMatch(
       /^invoices\/\d{4}\/WEB1-2026-000099\.pdf$/
     )
+  })
+
+  it("STAR-130: retry after a post-creation failure persists minimax_external_id immediately and reuses existing [ref:<orderId>] invoice without calling POST /issuedinvoices again", async () => {
+    process.env.PAYMENT_MODE = "test"
+    process.env.MINIMAX_ENABLED = "true"
+    process.env.MINIMAX_ENV = "test"
+    process.env.MINIMAX_DRAFT_ONLY = "true"
+    process.env.MINIMAX_SANDBOX_MODE = "false"
+    process.env.MINIMAX_CLIENT_ID = "cid"
+    process.env.MINIMAX_CLIENT_SECRET = "cs"
+    process.env.MINIMAX_ORG_ID = "246370"
+
+    const orderId = "99ae52b7-f872-455f-adda-d0551b565975"
+    let postCount = 0
+    let failDraftFinalizeOnce = true
+    let persistedExternalId: string | null = null
+    let persistedOrgId: string | null = null
+
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/oauth20/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 3600 })
+      }
+      if (
+        init?.method === "GET" &&
+        url.toLowerCase().includes("searchstring=")
+      ) {
+        if (postCount === 0) {
+          return jsonResponse({ Rows: [] })
+        }
+
+        return jsonResponse({
+          Rows: [
+            {
+              IssuedInvoiceId: 54473037,
+              InvoiceNumber: "WEB1-2026-99AE52",
+              Notes: `DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1. [ref:${orderId}]`,
+            },
+          ],
+        })
+      }
+      if (url.includes("/customers/code(B2C-GENERIC-SI)")) {
+        return jsonResponse({ CustomerId: 901 })
+      }
+      if (url.includes("/report-templates?PageSize=50")) {
+        return jsonResponse({
+          Rows: [
+            { ReportTemplateId: 2203597, DisplayType: "IR", Default: "D" },
+          ],
+        })
+      }
+      if (url.includes("/currencies/code(EUR)")) {
+        return jsonResponse({ CurrencyId: 7 })
+      }
+      if (url.includes("/vatrates/code(N)")) {
+        return jsonResponse({ VatRateId: 30 })
+      }
+      if (url.includes("/countries/code(SI)")) {
+        return jsonResponse({ CountryId: 192 })
+      }
+      if (url.includes("/paymentMethods?PageSize=50")) {
+        return jsonResponse({
+          Rows: [{ PaymentMethodId: 15, Type: "K", Default: "D" }],
+        })
+      }
+      if (url.includes("/items/code(bundle_pdf_dxf)")) {
+        return jsonResponse({ ItemId: 11 })
+      }
+      if (url.endsWith("/issuedinvoices") && init?.method === "POST") {
+        postCount += 1
+
+        return jsonResponse({ IssuedInvoiceId: 54473037 })
+      }
+      throw new Error(`Unexpected call: ${init?.method} ${url}`)
+    })
+
+    const sql = vi.fn(async (text: string, params: readonly unknown[] = []) => {
+      if (text.includes("SELECT ab.id")) {
+        return [
+          {
+            id: "94be0678-a849-4f58-be87-022ed7a5ea74",
+            order_id: orderId,
+            idempotency_key: "idem-99ae52b7",
+            invoice_number: null,
+            payment_method: "card",
+            tax_regime: "non_vat",
+            amount_eur: "39.90",
+            eor_code: null,
+            zois_code: null,
+            attempts: 0,
+            is_test_mode: true,
+            external_ref: orderId,
+            external_request_started_at: null,
+            minimax_external_id: persistedExternalId,
+            minimax_org_id: persistedOrgId,
+            billing_snapshot_json: { legalName: "Končni kupec" },
+            sku: "bundle_pdf_dxf",
+            product_name_sl: "Komplet (PDF + DXF/GPKG)",
+          },
+        ]
+      }
+      if (text.includes("SET minimax_external_id = COALESCE")) {
+        persistedExternalId = String(params[1])
+        persistedOrgId = params[2] ? String(params[2]) : null
+
+        return []
+      }
+      if (
+        text.includes("SET status = 'draft_created'") &&
+        failDraftFinalizeOnce
+      ) {
+        failDraftFinalizeOnce = false
+        throw new Error(
+          "Simulated transient DB failure after POST /issuedinvoices"
+        )
+      }
+
+      return []
+    })
+
+    // First attempt: creates draft, persists minimax_external_id immediately, then fails post-creation.
+    const first = await processMinimaxAccountingOutbox({
+      sql: sql as unknown as Parameters<
+        typeof processMinimaxAccountingOutbox
+      >[0]["sql"],
+      fetchFn: fetchFn as unknown as typeof fetch,
+      logger: { info: vi.fn(), warn: vi.fn() },
+    })
+    expect(first.failed).toBe(1)
+    expect(postCount).toBe(1)
+    expect(persistedExternalId).toBe("54473037")
+    expect(persistedOrgId).toBe("246370")
+
+    // Second attempt: reuses persisted minimax_external_id without calling POST /issuedinvoices again.
+    const second = await processMinimaxAccountingOutbox({
+      sql: sql as unknown as Parameters<
+        typeof processMinimaxAccountingOutbox
+      >[0]["sql"],
+      fetchFn: fetchFn as unknown as typeof fetch,
+      logger: { info: vi.fn(), warn: vi.fn() },
+    })
+    expect(second.draftCreated).toBe(1)
+    expect(second.failed).toBe(0)
+    expect(postCount).toBe(1)
+
+    // Third attempt (simulating missing DB minimax_external_id): adopts existing [ref:<orderId>] draft via SearchString.
+    persistedExternalId = null
+    persistedOrgId = null
+    const third = await processMinimaxAccountingOutbox({
+      sql: sql as unknown as Parameters<
+        typeof processMinimaxAccountingOutbox
+      >[0]["sql"],
+      fetchFn: fetchFn as unknown as typeof fetch,
+      logger: { info: vi.fn(), warn: vi.fn() },
+    })
+    expect(third.draftCreated).toBe(1)
+    expect(third.failed).toBe(0)
+    expect(postCount).toBe(1)
+    expect(persistedExternalId).toBe("54473037")
+    expect(persistedOrgId).toBe("246370")
+  })
+
+  it("STAR-130: live-mode retry resumes issueAndGeneratepdf on existing minimax_external_id (Status='O') without calling POST /issuedinvoices again", async () => {
+    process.env.PAYMENT_MODE = "live"
+    process.env.MINIMAX_ENABLED = "true"
+    process.env.MINIMAX_ENV = "live"
+    process.env.MINIMAX_DRAFT_ONLY = "false"
+    process.env.MINIMAX_SANDBOX_MODE = "false"
+    process.env.MINIMAX_CLIENT_ID = "cid"
+    process.env.MINIMAX_CLIENT_SECRET = "cs"
+    process.env.MINIMAX_ORG_ID = "org1"
+    process.env.MINIMAX_NUMBERING_ID_FISCAL = "10"
+    process.env.MINIMAX_NUMBERING_ID_SEPA = "20"
+    process.env.MINIMAX_NUMBERING_ID_CREDIT_FISCAL = "30"
+    process.env.MINIMAX_NUMBERING_ID_CREDIT_SEPA = "40"
+    process.env.MINIMAX_BUSINESS_PREMISE_ID = "5"
+    process.env.MINIMAX_CASH_REGISTER_ID = "6"
+    process.env.MINIMAX_EMPLOYEE_ID = "7"
+
+    const orderId = "44444444-4444-4444-8444-444444444444"
+    let createPostCount = 0
+    let issuePostCount = 0
+
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/oauth20/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 3600 })
+      }
+      if (init?.method === "POST" && url.endsWith("/issuedinvoices")) {
+        createPostCount += 1
+        throw new Error("Must NOT create a second invoice when resuming")
+      }
+      if (init?.method === "GET" && url.endsWith("/issuedinvoices/555123")) {
+        return jsonResponse({
+          IssuedInvoiceId: 555123,
+          Status: "O",
+          InvoiceNumber: null,
+          ZOI: null,
+          EOR: null,
+          PdfBytesBase64: null,
+          Notes: `DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1. [ref:${orderId}]`,
+        })
+      }
+      if (
+        init?.method === "POST" &&
+        url.endsWith("/issuedinvoices/555123/actions/issueAndGeneratepdf")
+      ) {
+        issuePostCount += 1
+
+        return jsonResponse({
+          IssuedInvoiceId: 555123,
+          InvoiceNumber: "WEB1-2026-000555",
+          ZOI: "ZOI-555",
+          EOR: "EOR-555",
+          PdfBytesBase64: VALID_PDF_BASE64,
+        })
+      }
+      throw new Error(`Unexpected call: ${init?.method} ${url}`)
+    })
+
+    const queries: { sql: string; params: readonly unknown[] }[] = []
+    const sql = vi.fn(async (text: string, params: readonly unknown[] = []) => {
+      if (text.includes("SELECT ab.id")) {
+        return [
+          {
+            id: "outbox-live-resume-1",
+            order_id: orderId,
+            idempotency_key: "idem-live-resume-1",
+            invoice_number: null,
+            payment_method: "card",
+            tax_regime: "non_vat",
+            amount_eur: "39.90",
+            eor_code: null,
+            zois_code: null,
+            attempts: 1,
+            is_test_mode: false,
+            external_ref: orderId,
+            external_request_started_at: "2026-12-30T18:00:00.000Z",
+            minimax_external_id: "555123",
+            minimax_org_id: "org1",
+            billing_snapshot_json: { legalName: "Kupec d.o.o." },
+            buyer_email: "kupec@example.com",
+          },
+        ]
+      }
+      queries.push({ sql: text, params })
+
+      return []
+    })
+
+    const archivePdf = vi.fn(async (req) => ({
+      archived: true,
+      objectKey: req.objectKey,
+      sha256: "deadbeef",
+    }))
+
+    const result = await processMinimaxAccountingOutbox({
+      sql: sql as unknown as Parameters<
+        typeof processMinimaxAccountingOutbox
+      >[0]["sql"],
+      fetchFn: fetchFn as unknown as typeof fetch,
+      archivePdf,
+      logger: { info: vi.fn(), warn: vi.fn() },
+    })
+
+    expect(result.synced).toBe(1)
+    expect(result.failed).toBe(0)
+    expect(createPostCount).toBe(0)
+    expect(issuePostCount).toBe(1)
+    expect(archivePdf).toHaveBeenCalledTimes(1)
+
+    const insert = queries.find((q) =>
+      q.sql.includes("INSERT INTO accounting.issued_invoice")
+    )
+    expect(insert?.params[1]).toBe("WEB1-2026-000555")
+    expect(insert?.params[3]).toBe("ZOI-555")
+    expect(insert?.params[4]).toBe("EOR-555")
+    expect(insert?.params[5]).toBe("555123")
   })
 })

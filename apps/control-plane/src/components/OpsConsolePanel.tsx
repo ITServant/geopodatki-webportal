@@ -126,6 +126,7 @@ interface AccountingOutboxItem {
   attempts: number
   last_error: string | null
   is_test_mode?: boolean
+  minimax_external_id?: string | null
   minimax_org_id?: string | null
   document_stage?: string | null
   last_http_status?: number | null
@@ -319,6 +320,7 @@ export function OpsConsolePanel({
   const [accountingData, setAccountingData] = useState<AccountingData | null>(
     null
   )
+  const [accountingRefreshing, setAccountingRefreshing] = useState(false)
   const [eorInputs, setEorInputs] = useState<Record<string, string>>({})
 
   const loadOrders = useCallback(
@@ -395,11 +397,30 @@ export function OpsConsolePanel({
   }, [])
 
   const loadAccounting = useCallback(async () => {
-    const res = await fetch("/api/ops/accounting")
-    if (res.ok) {
-      setAccountingData((await res.json()) as AccountingData)
+    setAccountingRefreshing(true)
+    try {
+      const res = await fetch("/api/ops/accounting")
+      if (res.ok) {
+        setAccountingData((await res.json()) as AccountingData)
+      }
+    } finally {
+      setAccountingRefreshing(false)
     }
   }, [])
+
+  const hasPendingAccountingRows =
+    accountingData?.items.some((item) => item.status === "pending") ?? false
+
+  useEffect(() => {
+    if (tab !== "accounting" || !hasPendingAccountingRows) return
+    const timer = setInterval(() => {
+      void loadAccounting()
+    }, 30_000)
+
+    return () => {
+      clearInterval(timer)
+    }
+  }, [tab, hasPendingAccountingRows, loadAccounting])
 
   const loadContacts = useCallback(
     async (
@@ -1597,11 +1618,21 @@ export function OpsConsolePanel({
                     {accountingData.sandboxMode ? "TESTNI NAČIN" : "PRODUKCIJA"}
                     ) · ECO-VIVO d.o.o. · {accountingData.nonVatClause}
                   </span>
-                  <span className="text-[var(--gp-ink-muted)]">
-                    Čakajoča: {accountingData.counts.pending ?? 0} · Brez EOR:{" "}
-                    {accountingData.counts.awaiting_eor ?? 0} · Sinhronizirana:{" "}
-                    {accountingData.counts.synced ?? 0}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-[var(--gp-ink-muted)]">
+                      Čakajoča: {accountingData.counts.pending ?? 0} · Brez EOR:{" "}
+                      {accountingData.counts.awaiting_eor ?? 0} ·
+                      Sinhronizirana: {accountingData.counts.synced ?? 0}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={accountingRefreshing}
+                      onClick={() => void loadAccounting()}
+                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 text-[11px] disabled:opacity-60"
+                    >
+                      {accountingRefreshing ? "Osvežujem..." : "Osveži"}
+                    </button>
+                  </div>
                 </div>
                 <div className="overflow-x-auto rounded-xl border border-[var(--gp-border)]">
                   <table className="w-full text-left font-mono text-[11px]">
@@ -1706,13 +1737,25 @@ export function OpsConsolePanel({
                               </div>
                             ) : item.status === "failed" ||
                               item.status === "dead_letter" ? (
-                              <button
-                                type="button"
-                                onClick={() => void retryAccounting(item.id)}
-                                className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px]"
-                              >
-                                Ponovi
-                              </button>
+                              <div className="flex flex-col gap-1">
+                                <button
+                                  type="button"
+                                  title={
+                                    item.minimax_external_id
+                                      ? `Nadaljuj na obstoječem Minimax dokumentu (ID: ${item.minimax_external_id}) brez ponovne izdaje.`
+                                      : "Ponovno pošlji v Minimax"
+                                  }
+                                  onClick={() => void retryAccounting(item.id)}
+                                  className="w-fit rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px]"
+                                >
+                                  Ponovi
+                                </button>
+                                {item.minimax_external_id ? (
+                                  <span className="text-[9px] text-amber-300">
+                                    ID: {item.minimax_external_id}
+                                  </span>
+                                ) : null}
+                              </div>
                             ) : (
                               <span className="text-[var(--gp-ink-muted)]">
                                 {item.eor_code ??

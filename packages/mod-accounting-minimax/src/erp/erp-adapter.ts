@@ -24,6 +24,7 @@ import {
 } from "../client/minimax-auth.js"
 import {
   buildMinimaxOrderCallPlan,
+  evaluateMinimaxTier,
   MinimaxClient,
 } from "../client/minimax-client.js"
 import {
@@ -66,6 +67,17 @@ export interface CanonicalInvoiceRequest {
   buyer?: ErpBuyerSnapshot
   lines: ErpLineItem[]
   isTestMode?: boolean
+  /**
+   * Called immediately after the ERP creates the external document (e.g.
+   * `POST /issuedinvoices`), before any follow-up PDF/fiscalization/email step
+   * that could fail and trigger a retry.
+   */
+  onExternalDocumentCreated?: (info: {
+    externalDocumentId: string
+    minimaxOrgId: string | null
+    documentNumber: string
+    mode: ErpMode
+  }) => Promise<void>
 }
 
 export interface CanonicalCreditNoteRequest {
@@ -93,6 +105,7 @@ export interface ErpIssuedDocument {
   eor: string | null
   pdfBase64: string | null
   issuedAt: string
+  status?: string | null
   minimaxOrgId?: string | null
   documentStage?: "draft" | "issued" | "sandbox"
   /** Exact env/config reason when mode === "sandbox_noop". */
@@ -117,6 +130,15 @@ export interface AccountingErpAdapter {
   ) => Promise<ErpIssuedDocument | null>
   /** Read-only fallback to fetch PDF bytes for an already-issued document when lookup omitted them. */
   fetchInvoicePdfBase64?: (externalDocumentId: string) => Promise<string | null>
+  /**
+   * Resumes live fiscalization on an already-created Minimax invoice/draft
+   * (`GET /issuedinvoices/{id}`, calling `issueAndGeneratepdf` if still `Status="O"`).
+   */
+  resumeExistingInvoice?: (input: {
+    externalDocumentId: string
+    paymentMethod: "card" | "bank_transfer"
+    fallbackDocumentNumber?: string | null
+  }) => Promise<ErpIssuedDocument>
   /** Returns the PDF captured at issuance (live `issueAndGeneratepdf` / seeded store). */
   getInvoicePdf: (
     externalDocumentId: string
@@ -326,9 +348,18 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
         externalRef: input.externalRef,
       })
 
-      const plan = buildMinimaxOrderCallPlan(payload, {
-        paymentMethod: input.paymentMethod,
-      })
+      if (input.onExternalDocumentCreated) {
+        await input.onExternalDocumentCreated({
+          externalDocumentId: String(draft.invoiceId),
+          minimaxOrgId: draft.minimaxOrgId,
+          documentNumber: draft.invoiceNumber,
+          mode: "draft",
+        })
+      }
+
+      // Drafts (Osnutek) are unissued and never fiscalized; do NOT call
+      // buildMinimaxOrderCallPlan/assertZdavprEorGate for card payments here.
+      const tier = evaluateMinimaxTier(0)
 
       return {
         providerId: this.providerId,
@@ -341,7 +372,7 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
         issuedAt: payload.issuedAt,
         minimaxOrgId: draft.minimaxOrgId,
         documentStage: "draft",
-        routing: { tier: plan.tier, customerCode: customer.customerCode },
+        routing: { tier, customerCode: customer.customerCode },
       }
     }
 
@@ -394,6 +425,16 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
       buyerCity: input.buyer?.city?.trim() || null,
       buyerCountryCode: input.buyer?.countryCode?.trim() || null,
       externalRef: input.externalRef,
+      onInvoiceCreated: input.onExternalDocumentCreated
+        ? async ({ invoiceId, minimaxOrgId }) => {
+            await input.onExternalDocumentCreated?.({
+              externalDocumentId: String(invoiceId),
+              minimaxOrgId: minimaxOrgId || null,
+              documentNumber: payload.invoiceNumber,
+              mode: "live",
+            })
+          }
+        : undefined,
     })
 
     const plan = buildMinimaxOrderCallPlan(
@@ -541,8 +582,105 @@ export class MinimaxErpAdapter implements AccountingErpAdapter {
       eor: found.eor,
       pdfBase64: found.pdfBase64,
       issuedAt: issuedAtDate.toISOString(),
+      status: found.status ?? null,
       minimaxOrgId: this.config.orgId || null,
       documentStage: mode === "draft" ? "draft" : "issued",
+    }
+  }
+
+  async resumeExistingInvoice(input: {
+    externalDocumentId: string
+    paymentMethod: "card" | "bank_transfer"
+    fallbackDocumentNumber?: string | null
+  }): Promise<ErpIssuedDocument> {
+    if (this.sandboxMode) {
+      throw new Error(
+        "MinimaxErpAdapter.resumeExistingInvoice is unavailable in sandbox mode"
+      )
+    }
+    const numericId = Number(input.externalDocumentId)
+    if (!Number.isSafeInteger(numericId) || numericId <= 0) {
+      throw new Error(
+        `Invalid existing Minimax invoice ID: '${input.externalDocumentId}'`
+      )
+    }
+
+    const detail = await this.client.getIssuedInvoice(numericId)
+    if (!detail) {
+      throw new Error(
+        `Existing Minimax invoice ${String(numericId)} could not be fetched`
+      )
+    }
+
+    const issuedAtDate = new Date()
+    if (this.config.draftOnly || this.config.minimaxEnv === "test") {
+      return {
+        providerId: this.providerId,
+        mode: "draft",
+        externalDocumentId: String(detail.invoiceId),
+        documentNumber:
+          detail.invoiceNumber ||
+          input.fallbackDocumentNumber ||
+          String(detail.invoiceId),
+        status: detail.status ?? null,
+        zoi: detail.zoi,
+        eor: detail.eor,
+        pdfBase64: detail.pdfBase64,
+        issuedAt: issuedAtDate.toISOString(),
+        minimaxOrgId: this.config.orgId || null,
+        documentStage: "draft",
+      }
+    }
+
+    const needsFiscalize =
+      detail.status === "O" ||
+      (input.paymentMethod === "card" && !detail.eor?.trim())
+
+    if (needsFiscalize) {
+      const issued = await this.client.issueExistingInvoiceAndFiscalize({
+        invoiceId: numericId,
+        paymentMethod: input.paymentMethod,
+        fallbackInvoiceNumber:
+          detail.invoiceNumber || input.fallbackDocumentNumber || undefined,
+      })
+      if (issued.pdfBase64) {
+        this.pdfStore.set(String(numericId), base64ToBytes(issued.pdfBase64))
+      }
+
+      return {
+        providerId: this.providerId,
+        mode: "live",
+        externalDocumentId: String(numericId),
+        documentNumber: issued.invoiceNumber,
+        status: "I",
+        zoi: issued.zoi,
+        eor: issued.eor,
+        pdfBase64: issued.pdfBase64,
+        issuedAt: issuedAtDate.toISOString(),
+        minimaxOrgId: this.config.orgId || null,
+        documentStage: "issued",
+      }
+    }
+
+    if (detail.pdfBase64) {
+      this.pdfStore.set(String(numericId), base64ToBytes(detail.pdfBase64))
+    }
+
+    return {
+      providerId: this.providerId,
+      mode: "live",
+      externalDocumentId: String(detail.invoiceId),
+      documentNumber:
+        detail.invoiceNumber ||
+        input.fallbackDocumentNumber ||
+        String(detail.invoiceId),
+      status: detail.status ?? null,
+      zoi: detail.zoi,
+      eor: detail.eor,
+      pdfBase64: detail.pdfBase64,
+      issuedAt: issuedAtDate.toISOString(),
+      minimaxOrgId: this.config.orgId || null,
+      documentStage: "issued",
     }
   }
 
