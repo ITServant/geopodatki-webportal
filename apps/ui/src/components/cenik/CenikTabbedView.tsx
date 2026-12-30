@@ -209,7 +209,7 @@ export function CenikTabbedView({
                 const isPdfReport = item.sku === "pdf_report"
                 const featuresToShow = isPdfReport
                   ? [
-                      "EIz, ZCes-2 cestni varovalni pasovi in PVGIS sončni potencial",
+                      "EIz (v pripravi / ob uvozu), ZCes-2 cestni varovalni pasovi in PVGIS sončni potencial",
                       "eVRD kulturna dediščina, ETN primerljivi posli in predkupne pravice 212 občin",
                       ...item.featuresSl,
                     ]
