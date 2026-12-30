@@ -337,6 +337,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     let failDraftFinalizeOnce = true
     let persistedExternalId: string | null = null
     let persistedOrgId: string | null = null
+    let currentAttempts = 0
 
     const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes("/oauth20/token")) {
@@ -408,7 +409,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
             amount_eur: "39.90",
             eor_code: null,
             zois_code: null,
-            attempts: 0,
+            attempts: currentAttempts,
             is_test_mode: true,
             external_ref: orderId,
             external_request_started_at: null,
@@ -431,6 +432,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
         failDraftFinalizeOnce
       ) {
         failDraftFinalizeOnce = false
+        currentAttempts += 1
         throw new Error(
           "Simulated transient DB failure after POST /issuedinvoices"
         )
@@ -596,5 +598,216 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     expect(insert?.params[3]).toBe("ZOI-555")
     expect(insert?.params[4]).toBe("EOR-555")
     expect(insert?.params[5]).toBe("555123")
+  })
+
+  it("STAR-131: uses atomic UPDATE ... RETURNING claim honoring next_attempt_at and 10-min stale processing recovery", async () => {
+    process.env.PAYMENT_MODE = "test"
+    process.env.MINIMAX_ENABLED = "false"
+
+    let claimSql = ""
+    const sql = vi.fn(async (text: string) => {
+      claimSql = text
+
+      return []
+    })
+
+    await processMinimaxAccountingOutbox({
+      sql: sql as unknown as Parameters<
+        typeof processMinimaxAccountingOutbox
+      >[0]["sql"],
+      logger: { info: vi.fn(), warn: vi.fn() },
+    })
+
+    expect(claimSql).toContain("UPDATE ops.accounting_outbox")
+    expect(claimSql).toContain("SET status = 'processing'")
+    expect(claimSql).toContain("next_attempt_at <= now()")
+    expect(claimSql).toContain("status = 'processing'")
+    expect(claimSql).toContain("interval '10 minutes'")
+    expect(claimSql).toContain("FOR UPDATE SKIP LOCKED")
+    expect(claimSql).toContain("RETURNING *")
+  })
+
+  it("STAR-131: Guard (b) runs when attempts===0 and external_request_started_at is set (post-Ponovi), and skips when both are empty", async () => {
+    process.env.PAYMENT_MODE = "live"
+    process.env.MINIMAX_ENABLED = "true"
+    process.env.MINIMAX_ENV = "live"
+    process.env.MINIMAX_DRAFT_ONLY = "false"
+    process.env.MINIMAX_SANDBOX_MODE = "false"
+    process.env.MINIMAX_CLIENT_ID = "cid"
+    process.env.MINIMAX_CLIENT_SECRET = "cs"
+    process.env.MINIMAX_ORG_ID = "org1"
+    process.env.MINIMAX_NUMBERING_ID_FISCAL = "10"
+    process.env.MINIMAX_NUMBERING_ID_SEPA = "20"
+    process.env.MINIMAX_NUMBERING_ID_CREDIT_FISCAL = "30"
+    process.env.MINIMAX_NUMBERING_ID_CREDIT_SEPA = "40"
+    process.env.MINIMAX_BUSINESS_PREMISE_ID = "5"
+    process.env.MINIMAX_CASH_REGISTER_ID = "6"
+    process.env.MINIMAX_EMPLOYEE_ID = "7"
+
+    const orderId = "55555555-5555-4555-8555-555555555555"
+    let searchCalls = 0
+    let createPostCalls = 0
+
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/oauth20/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 3600 })
+      }
+      if (
+        init?.method === "GET" &&
+        url.toLowerCase().includes("searchstring=")
+      ) {
+        searchCalls += 1
+
+        return jsonResponse({
+          Rows: [
+            {
+              IssuedInvoiceId: 777,
+              InvoiceNumber: "WEB1-2026-000777",
+              Status: "I",
+              ZOI: "ZOI-777",
+              EOR: "EOR-777",
+              PdfBytesBase64: VALID_PDF_BASE64,
+              Notes: `DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1. [ref:${orderId}]`,
+            },
+          ],
+        })
+      }
+      if (init?.method === "POST" && url.endsWith("/issuedinvoices")) {
+        createPostCalls += 1
+
+        return jsonResponse({ IssuedInvoiceId: 778 })
+      }
+      if (url.includes("/customers/code(")) {
+        return jsonResponse({ CustomerId: 901 })
+      }
+      if (url.includes("/report-templates?PageSize=50")) {
+        return jsonResponse({
+          Rows: [{ ReportTemplateId: 1, DisplayType: "IR", Default: "D" }],
+        })
+      }
+      if (url.includes("/currencies/code(EUR)")) {
+        return jsonResponse({ CurrencyId: 7 })
+      }
+      if (url.includes("/vatrates/code(N)")) {
+        return jsonResponse({ VatRateId: 30 })
+      }
+      if (url.includes("/countries/code(SI)")) {
+        return jsonResponse({ CountryId: 192 })
+      }
+      if (url.includes("/paymentMethods?PageSize=50")) {
+        return jsonResponse({
+          Rows: [{ PaymentMethodId: 15, Type: "K", Default: "D" }],
+        })
+      }
+      if (url.includes("/items/code(")) {
+        return jsonResponse({ ItemId: 11 })
+      }
+      if (url.includes("/actions/issueAndGeneratepdf")) {
+        return jsonResponse({
+          IssuedInvoiceId: 778,
+          InvoiceNumber: "WEB1-2026-000778",
+          ZOI: "ZOI-778",
+          EOR: "EOR-778",
+          PdfBytesBase64: VALID_PDF_BASE64,
+        })
+      }
+      throw new Error(`Unexpected call: ${init?.method} ${url}`)
+    })
+
+    // Case 1: attempts === 0 AND external_request_started_at is set -> Guard (b) MUST run
+    const sqlRetry = vi.fn(async (text: string) => {
+      if (
+        text.includes("UPDATE ops.accounting_outbox") &&
+        text.includes("RETURNING *")
+      ) {
+        return [
+          {
+            id: "outbox-ponovi-1",
+            order_id: orderId,
+            idempotency_key: "idem-ponovi-1",
+            invoice_number: null,
+            payment_method: "card",
+            tax_regime: "non_vat",
+            amount_eur: "19.90",
+            eor_code: "EOR-777",
+            zois_code: "ZOI-777",
+            attempts: 0,
+            is_test_mode: false,
+            external_ref: orderId,
+            external_request_started_at: "2026-12-30T19:00:00.000Z",
+            minimax_external_id: null,
+            billing_snapshot_json: { legalName: "Končni kupec" },
+          },
+        ]
+      }
+
+      return []
+    })
+
+    const retryRes = await processMinimaxAccountingOutbox({
+      sql: sqlRetry as unknown as Parameters<
+        typeof processMinimaxAccountingOutbox
+      >[0]["sql"],
+      fetchFn: fetchFn as unknown as typeof fetch,
+      archivePdf: vi.fn(async (req) => ({
+        archived: true,
+        objectKey: req.objectKey,
+        sha256: "abc",
+      })),
+      logger: { info: vi.fn(), warn: vi.fn() },
+    })
+    expect(retryRes.synced).toBe(1)
+    expect(searchCalls).toBe(1)
+    expect(createPostCalls).toBe(0)
+
+    // Case 2: attempts === 0 AND external_request_started_at is null -> Guard (b) MUST skip
+    searchCalls = 0
+    const sqlFresh = vi.fn(async (text: string) => {
+      if (
+        text.includes("UPDATE ops.accounting_outbox") &&
+        text.includes("RETURNING *")
+      ) {
+        return [
+          {
+            id: "outbox-fresh-1",
+            order_id: "66666666-6666-4666-8666-666666666666",
+            idempotency_key: "idem-fresh-1",
+            invoice_number: null,
+            payment_method: "card",
+            tax_regime: "non_vat",
+            amount_eur: "19.90",
+            eor_code: null,
+            zois_code: null,
+            attempts: 0,
+            is_test_mode: false,
+            external_ref: "66666666-6666-4666-8666-666666666666",
+            external_request_started_at: null,
+            minimax_external_id: null,
+            billing_snapshot_json: { legalName: "Končni kupec" },
+          },
+        ]
+      }
+      if (text.includes("SELECT next_number")) {
+        return [{ next_number: 1 }]
+      }
+
+      return []
+    })
+
+    const freshRes = await processMinimaxAccountingOutbox({
+      sql: sqlFresh as unknown as Parameters<
+        typeof processMinimaxAccountingOutbox
+      >[0]["sql"],
+      fetchFn: fetchFn as unknown as typeof fetch,
+      archivePdf: vi.fn(async (req) => ({
+        archived: true,
+        objectKey: req.objectKey,
+        sha256: "abc",
+      })),
+      logger: { info: vi.fn(), warn: vi.fn() },
+    })
+    expect(freshRes.synced).toBe(1)
+    expect(searchCalls).toBe(0)
+    expect(createPostCalls).toBe(1)
   })
 })

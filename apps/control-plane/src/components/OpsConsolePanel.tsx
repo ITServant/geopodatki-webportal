@@ -136,9 +136,60 @@ interface AccountingOutboxItem {
 
 interface AccountingData {
   items: AccountingOutboxItem[]
+  totalCount?: number
+  limit?: number
+  offset?: number
   counts: Record<string, number>
   nonVatClause: string
   sandboxMode: boolean
+}
+
+interface OrderSummaryCounters {
+  paidProdCount: number
+  pendingSepaCount: number
+  refundedCount: number
+  activeSubsCount: number
+  pastDueSubsCount: number
+}
+
+function getStatusPillClass(status: string | null | undefined): string {
+  const key = (status ?? "").trim().toLowerCase()
+  if (key === "paid" || key === "synced") {
+    return "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+  }
+  if (key === "draft_created") {
+    return "border border-sky-500/40 bg-sky-500/15 text-sky-300"
+  }
+  if (key === "pending" || key === "awaiting_bank_transfer") {
+    return "border border-amber-500/40 bg-amber-500/15 text-amber-300"
+  }
+  if (key === "awaiting_eor") {
+    return "border border-orange-500/40 bg-orange-500/15 text-orange-300"
+  }
+  if (key === "failed" || key === "dead_letter") {
+    return "border border-red-500/40 bg-red-500/15 text-red-300"
+  }
+  if (["refunded", "voided", "storno", "dismissed"].includes(key)) {
+    return "border border-purple-500/40 bg-purple-500/15 text-purple-300"
+  }
+
+  return "border border-zinc-600/40 bg-zinc-800 text-zinc-300"
+}
+
+function formatStatusPillLabel(status: string | null | undefined): string {
+  const key = (status ?? "").trim().toLowerCase()
+  if (key === "draft_created") return "Osnutek"
+  if (key === "pending") return "V vrsti"
+  if (key === "awaiting_bank_transfer") return "Čaka SEPA"
+  if (key === "awaiting_eor") return "Čaka EOR"
+  if (key === "failed") return "Napaka"
+  if (key === "dead_letter") return "Neuspešno"
+  if (key === "synced") return "Sinhronizirano"
+  if (key === "paid") return "Plačano"
+  if (key === "refunded") return "Vračilo / Dobropis"
+  if (key === "dismissed") return "Opuščeno"
+
+  return formatOrderStatusSl(status)
 }
 
 type ConsoleTab =
@@ -155,6 +206,8 @@ type ConsoleTab =
   | "sql"
   | "services"
 
+type OpsModeFilter = "live" | "test" | "all"
+
 const formatEur = formatEurSl
 const formatSlDate = formatDateSl
 
@@ -166,17 +219,20 @@ const CONTACT_STATUS_LABELS: Record<ContactMessageItem["status"], string> = {
 }
 
 async function fetchInitialConsoleSnapshot() {
-  const [ordersRes, companiesRes, contactsRes, analyticsRes] =
+  const [ordersRes, companiesRes, contactsRes, analyticsRes, accountingRes] =
     await Promise.all([
       fetch("/api/ops/orders?include_test=false"),
       fetch("/api/ops/companies"),
       fetch("/api/ops/contacts?status=all&category=all"),
       fetch("/api/ops/analytics?range=30d"),
+      fetch("/api/ops/accounting?mode=all&limit=50"),
     ])
 
   const orders = ordersRes.ok
     ? ((await ordersRes.json()) as {
         orders?: OrderRowItem[]
+        totalCount?: number
+        summary?: OrderSummaryCounters
         ytdEur?: number
         vatThresholdEur?: number
         alertPct?: number
@@ -203,11 +259,17 @@ async function fetchInitialConsoleSnapshot() {
     ? ((await analyticsRes.json()) as UmamiAnalyticsData)
     : null
 
-  return { orders, companies, contacts, analytics }
+  const accounting = accountingRes.ok
+    ? ((await accountingRes.json()) as AccountingData)
+    : null
+
+  return { orders, companies, contacts, analytics, accounting }
 }
 
 function normalizeOrdersPayload(json: {
   orders?: OrderRowItem[]
+  totalCount?: number
+  summary?: OrderSummaryCounters
   ytdEur?: number
   vatThresholdEur?: number
   alertPct?: number
@@ -216,6 +278,8 @@ function normalizeOrdersPayload(json: {
 }) {
   return {
     orders: json.orders ?? [],
+    totalCount: Number(json.totalCount ?? json.orders?.length ?? 0),
+    summary: json.summary,
     ytdEur: Number(json.ytdEur ?? 0),
     vatThresholdEur: Number(json.vatThresholdEur ?? 60_000),
     alertPct: Number(json.alertPct ?? 80),
@@ -266,9 +330,17 @@ export function OpsConsolePanel({
 
   // Orders & Sandbox toggle
   const [includeTestOrders, setIncludeTestOrders] = useState(false)
+  const [ordersMode, setOrdersMode] = useState<OpsModeFilter>("live")
+  const [ordersSearch, setOrdersSearch] = useState("")
+  const [ordersStatusFilter, setOrdersStatusFilter] = useState("all")
+  const [ordersPaymentFilter, setOrdersPaymentFilter] = useState("all")
+  const [ordersOffset, setOrdersOffset] = useState(0)
+  const ORDERS_PAGE_LIMIT = 50
   const [ordersLoading, setOrdersLoading] = useState(true)
   const [ordersData, setOrdersData] = useState<{
     orders: OrderRowItem[]
+    totalCount?: number
+    summary?: OrderSummaryCounters
     ytdEur: number
     vatThresholdEur: number
     alertPct: number
@@ -276,12 +348,19 @@ export function OpsConsolePanel({
     criticalAlertTriggered?: boolean
   }>({
     orders: [],
+    totalCount: 0,
     ytdEur: 0,
     vatThresholdEur: 60_000,
     alertPct: 80,
     alertTriggered: false,
     criticalAlertTriggered: false,
   })
+  const [sepaConfirmOrder, setSepaConfirmOrder] = useState<null | {
+    orderId: string
+    reference: string
+    amountCents: number
+    bankNote: string
+  }>(null)
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(
     null
   )
@@ -321,16 +400,52 @@ export function OpsConsolePanel({
     null
   )
   const [accountingRefreshing, setAccountingRefreshing] = useState(false)
+  const [accountingMode, setAccountingMode] = useState<OpsModeFilter>("all")
+  const [accountingSearch, setAccountingSearch] = useState("")
+  const [accountingStatusFilter, setAccountingStatusFilter] = useState("all")
+  const [accountingPaymentFilter, setAccountingPaymentFilter] = useState("all")
+  const [accountingOffset, setAccountingOffset] = useState(0)
+  const ACCOUNTING_PAGE_LIMIT = 50
   const [eorInputs, setEorInputs] = useState<Record<string, string>>({})
 
   const loadOrders = useCallback(
-    async (includeTest = includeTestOrders) => {
-      const res = await fetch(
-        `/api/ops/orders?include_test=${String(includeTest)}`
-      )
+    async (opts?: {
+      mode?: "live" | "test" | "all"
+      search?: string
+      status?: string
+      paymentMethod?: string
+      offset?: number
+      includeTest?: boolean
+    }) => {
+      const effectiveMode =
+        opts?.mode ??
+        (opts?.includeTest !== undefined
+          ? opts.includeTest
+            ? "all"
+            : "live"
+          : ordersMode)
+      const effectiveSearch = opts?.search ?? ordersSearch
+      const effectiveStatus = opts?.status ?? ordersStatusFilter
+      const effectivePayment = opts?.paymentMethod ?? ordersPaymentFilter
+      const effectiveOffset = opts?.offset ?? ordersOffset
+
+      const params = new URLSearchParams()
+      params.set("mode", effectiveMode)
+      params.set("include_test", String(effectiveMode !== "live"))
+      params.set("limit", String(ORDERS_PAGE_LIMIT))
+      params.set("offset", String(effectiveOffset))
+      if (effectiveSearch.trim()) params.set("search", effectiveSearch.trim())
+      if (effectiveStatus !== "all") params.set("status", effectiveStatus)
+      if (effectivePayment !== "all") {
+        params.set("paymentMethod", effectivePayment)
+      }
+
+      const res = await fetch(`/api/ops/orders?${params.toString()}`)
       if (res.ok) {
         const json = (await res.json()) as {
           orders?: OrderRowItem[]
+          totalCount?: number
+          summary?: OrderSummaryCounters
           ytdEur?: number
           vatThresholdEur?: number
           alertPct?: number
@@ -339,6 +454,8 @@ export function OpsConsolePanel({
         }
         setOrdersData({
           orders: json.orders ?? [],
+          totalCount: Number(json.totalCount ?? json.orders?.length ?? 0),
+          summary: json.summary,
           ytdEur: Number(json.ytdEur ?? 0),
           vatThresholdEur: Number(json.vatThresholdEur ?? 60_000),
           alertPct: Number(json.alertPct ?? 80),
@@ -348,7 +465,13 @@ export function OpsConsolePanel({
       }
       setOrdersLoading(false)
     },
-    [includeTestOrders]
+    [
+      ordersMode,
+      ordersSearch,
+      ordersStatusFilter,
+      ordersPaymentFilter,
+      ordersOffset,
+    ]
   )
 
   const loadCompanies = useCallback(
@@ -396,17 +519,48 @@ export function OpsConsolePanel({
     }
   }, [])
 
-  const loadAccounting = useCallback(async () => {
-    setAccountingRefreshing(true)
-    try {
-      const res = await fetch("/api/ops/accounting")
-      if (res.ok) {
-        setAccountingData((await res.json()) as AccountingData)
+  const loadAccounting = useCallback(
+    async (opts?: {
+      mode?: "live" | "test" | "all"
+      search?: string
+      status?: string
+      paymentMethod?: string
+      offset?: number
+    }) => {
+      setAccountingRefreshing(true)
+      try {
+        const effectiveMode = opts?.mode ?? accountingMode
+        const effectiveSearch = opts?.search ?? accountingSearch
+        const effectiveStatus = opts?.status ?? accountingStatusFilter
+        const effectivePayment = opts?.paymentMethod ?? accountingPaymentFilter
+        const effectiveOffset = opts?.offset ?? accountingOffset
+
+        const params = new URLSearchParams()
+        params.set("mode", effectiveMode)
+        params.set("limit", String(ACCOUNTING_PAGE_LIMIT))
+        params.set("offset", String(effectiveOffset))
+        if (effectiveSearch.trim()) params.set("search", effectiveSearch.trim())
+        if (effectiveStatus !== "all") params.set("status", effectiveStatus)
+        if (effectivePayment !== "all") {
+          params.set("paymentMethod", effectivePayment)
+        }
+
+        const res = await fetch(`/api/ops/accounting?${params.toString()}`)
+        if (res.ok) {
+          setAccountingData((await res.json()) as AccountingData)
+        }
+      } finally {
+        setAccountingRefreshing(false)
       }
-    } finally {
-      setAccountingRefreshing(false)
-    }
-  }, [])
+    },
+    [
+      accountingMode,
+      accountingSearch,
+      accountingStatusFilter,
+      accountingPaymentFilter,
+      accountingOffset,
+    ]
+  )
 
   const hasPendingAccountingRows =
     accountingData?.items.some((item) => item.status === "pending") ?? false
@@ -490,6 +644,10 @@ export function OpsConsolePanel({
           setAnalyticsData(res.analytics)
           setVisitors30dKpi(res.analytics.visitors)
         }
+
+        if (res.accounting) {
+          setAccountingData(res.accounting)
+        }
       }
     }
     run()
@@ -520,18 +678,10 @@ export function OpsConsolePanel({
   async function markOrderPaid(
     orderId: string,
     expectedAmountCents: number,
-    defaultRef?: string | null
+    bankReference: string
   ) {
-    const bankReference =
-      typeof window !== "undefined"
-        ? window
-            .prompt(
-              "Vnesite bančno referenco / Revolut ID nakazila:",
-              defaultRef ?? `SI00 ${orderId.slice(0, 8).toUpperCase()}`
-            )
-            ?.trim()
-        : (defaultRef ?? `SI00 ${orderId.slice(0, 8).toUpperCase()}`)
-    if (!bankReference) return
+    const cleanRef = bankReference.trim()
+    if (!cleanRef) return
 
     setConfirmingOrderId(orderId)
     setOrderFeedback(null)
@@ -543,12 +693,16 @@ export function OpsConsolePanel({
           orderId,
           action: "mark_paid",
           expectedAmountCents,
-          bankReference,
+          bankReference: cleanRef,
         }),
       })
       if (res.ok) {
-        setOrderFeedback("Naročilo je označeno kot plačano.")
+        setOrderFeedback(
+          "SEPA plačilo je potrjeno in račun je v čakalni vrsti."
+        )
+        setSepaConfirmOrder(null)
         await loadOrders()
+        await loadAccounting()
       } else {
         let errMessage = "Naročila ni bilo mogoče označiti."
         try {
@@ -733,26 +887,47 @@ export function OpsConsolePanel({
     }
   }
 
-  const visibleOrders = includeTestOrders
-    ? ordersData.orders
-    : ordersData.orders.filter((o) => !o.is_test_mode)
+  const visibleOrders =
+    ordersMode === "live"
+      ? ordersData.orders.filter((o) => !o.is_test_mode)
+      : ordersMode === "test"
+        ? ordersData.orders.filter((o) => o.is_test_mode)
+        : ordersData.orders
 
-  const pendingSepaCount = visibleOrders.filter(
-    (o) =>
-      o.payment_method === "bank_transfer" &&
-      o.payment_state === "awaiting_bank_transfer"
-  ).length
-  const visibleSubscriptions = includeTestOrders
-    ? subscriptions
-    : subscriptions.filter((s) => !s.is_test_mode)
+  const paidProdOrdersCount =
+    ordersData.summary?.paidProdCount ??
+    ordersData.orders.filter(
+      (o) => !o.is_test_mode && o.payment_state === "paid"
+    ).length
+  const pendingSepaCount =
+    ordersData.summary?.pendingSepaCount ??
+    visibleOrders.filter(
+      (o) =>
+        o.payment_method === "bank_transfer" &&
+        o.payment_state === "awaiting_bank_transfer"
+    ).length
+  const visibleSubscriptions =
+    ordersMode === "live"
+      ? subscriptions.filter((s) => !s.is_test_mode)
+      : subscriptions
   const activeSubsCount = (
     visibleSubscriptions.length > 0
       ? visibleSubscriptions.filter((s) => s.status === "active")
       : visibleOrders.filter((o) => o.subscription_status === "active")
   ).length
-  const refundsCount = visibleOrders.filter(
-    (o) => o.payment_state === "refunded"
-  ).length
+  const pastDueSubsCount =
+    visibleSubscriptions.length > 0
+      ? visibleSubscriptions.filter((s) => s.status === "past_due").length
+      : (ordersData.summary?.pastDueSubsCount ?? 0)
+  const refundsCount =
+    ordersData.summary?.refundedCount ??
+    visibleOrders.filter((o) => o.payment_state === "refunded").length
+  const accountingAttentionCount =
+    (accountingData?.counts.failed ?? 0) +
+    (accountingData?.counts.dead_letter ?? 0) +
+    (accountingData?.counts.awaiting_eor ?? 0)
+  const nowDate = new Date()
+  const currentYear = nowDate.getFullYear()
   const ytdPct =
     ordersData.vatThresholdEur > 0
       ? Math.min(100, (ordersData.ytdEur / ordersData.vatThresholdEur) * 100)
@@ -760,12 +935,32 @@ export function OpsConsolePanel({
 
   const activeContact = contacts.find((c) => c.id === selectedContactId) ?? null
 
-  const mainTabs: { id: ConsoleTab; label: string; badge?: number }[] = [
-    { id: "orders", label: "Naročila in računi", badge: pendingSepaCount },
+  const mainTabs: {
+    id: ConsoleTab
+    label: string
+    badge?: number
+    badgeTone?: "amber" | "red"
+  }[] = [
+    {
+      id: "orders",
+      label: "Naročila in računi",
+      badge: pendingSepaCount,
+      badgeTone: "amber",
+    },
     { id: "companies", label: "Podjetja in stranke" },
-    { id: "contacts", label: "Sporočila", badge: unreadContactsCount },
+    {
+      id: "contacts",
+      label: "Sporočila",
+      badge: unreadContactsCount,
+      badgeTone: "amber",
+    },
     { id: "promo_codes", label: "Promocijske kode" },
-    { id: "accounting", label: "Računovodstvo (Minimax)" },
+    {
+      id: "accounting",
+      label: "Računovodstvo (Minimax)",
+      badge: accountingAttentionCount,
+      badgeTone: "red",
+    },
     { id: "opn_rules", label: "OPN in zakonodaja" },
     { id: "users", label: "Uporabniki" },
     { id: "emails", label: "Odposlana e-pošta" },
@@ -789,12 +984,12 @@ export function OpsConsolePanel({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-4">
           <p className="text-[11px] font-medium text-[var(--gp-ink-muted)]">
-            Naročila
+            Naročila (plačana)
           </p>
           <p className="mt-1 font-mono text-xl font-semibold text-[var(--gp-ink)]">
-            {ordersLoading && visibleOrders.length === 0
+            {ordersLoading && ordersData.orders.length === 0
               ? "0"
-              : visibleOrders.length}
+              : paidProdOrdersCount}
           </p>
           {pendingSepaCount > 0 ? (
             <p className="mt-1 font-mono text-[10px] text-amber-300">
@@ -802,7 +997,7 @@ export function OpsConsolePanel({
             </p>
           ) : (
             <p className="mt-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-              {includeTestOrders ? "Vključno s testnimi" : "Samo produkcija"}
+              Samo plačana produkcijska
             </p>
           )}
         </div>
@@ -814,9 +1009,15 @@ export function OpsConsolePanel({
           <p className="mt-1 font-mono text-xl font-semibold text-[var(--gp-ink)]">
             {activeSubsCount}
           </p>
-          <p className="mt-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-            Aktivne B2B naročnine
-          </p>
+          {pastDueSubsCount > 0 ? (
+            <p className="mt-1 font-mono text-[10px] text-amber-300">
+              Aktivne B2B · Zapadle: {pastDueSubsCount}
+            </p>
+          ) : (
+            <p className="mt-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
+              Aktivne B2B naročnine
+            </p>
+          )}
         </div>
 
         <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-4">
@@ -833,7 +1034,7 @@ export function OpsConsolePanel({
 
         <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-4">
           <p className="text-[11px] font-medium text-[var(--gp-ink-muted)]">
-            Tekoči 12-mesečni promet
+            Letni promet (koledarsko leto {currentYear})
           </p>
           <p className="mt-1 font-mono text-xl font-semibold text-[var(--gp-ink)]">
             {formatEur(ordersData.ytdEur)}
@@ -847,8 +1048,8 @@ export function OpsConsolePanel({
                   : "text-[var(--gp-ink-muted)]"
             }`}
           >
-            {ytdPct.toFixed(1).replace(".", ",")} % od 60.000,00 € (94. člen
-            ZDDV-1 · prag 80 %: 48.000,00 €)
+            {ytdPct.toFixed(1).replace(".", ",")} % · 48.000 € (80 %) · 60.000 €
+            (prag) · 66.000 € (+10 % takojšnji DDV)
           </p>
         </div>
 
@@ -883,10 +1084,12 @@ export function OpsConsolePanel({
                 <span>{t.label}</span>
                 {t.badge && t.badge > 0 ? (
                   <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
                       tab === t.id
                         ? "bg-zinc-950/20 text-zinc-950"
-                        : "bg-amber-500/20 text-amber-300"
+                        : t.badgeTone === "red"
+                          ? "bg-red-500/20 text-red-300"
+                          : "bg-amber-500/20 text-amber-300"
                     }`}
                   >
                     {t.badge}
@@ -950,33 +1153,208 @@ export function OpsConsolePanel({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono">
               <div>
                 <span>
-                  Tekoči 12-mesečni promet: {formatEur(ordersData.ytdEur)} /{" "}
-                  {formatEur(ordersData.vatThresholdEur)} (94. člen ZDDV-1) ·
-                  Opozorilo pri {ordersData.alertPct} % (48.000,00 €):{" "}
+                  Letni promet (koledarsko leto {currentYear}):{" "}
+                  {formatEur(ordersData.ytdEur)} / 60.000,00 € (94. člen ZDDV-1)
+                  · 48.000 € (80 %) · 60.000 € (prag) · 66.000 € (+10 %
+                  takojšnji DDV) ·{" "}
                 </span>
                 <span
                   className={
-                    ordersData.alertTriggered
-                      ? "font-semibold text-amber-300"
-                      : "text-emerald-400"
+                    ordersData.criticalAlertTriggered
+                      ? "font-semibold text-red-400"
+                      : ordersData.alertTriggered
+                        ? "font-semibold text-amber-300"
+                        : "text-emerald-400"
                   }
                 >
-                  {ordersData.alertTriggered ? "SPROŽENO" : "V REDU"}
+                  {ordersData.criticalAlertTriggered
+                    ? "KRITIČNO"
+                    : ordersData.alertTriggered
+                      ? "OPOZORILO"
+                      : "V REDU"}
                 </span>
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[var(--gp-ink-muted)]">
-                <input
-                  type="checkbox"
-                  checked={includeTestOrders}
-                  onChange={(e) => {
-                    const next = e.target.checked
-                    setIncludeTestOrders(next)
-                    void loadOrders(next)
-                  }}
-                />
-                <span>Prikaži testna naročila (Sandbox)</span>
-              </label>
+              <div className="inline-flex rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-0.5 text-[11px]">
+                {(
+                  [
+                    { id: "live", label: "Samo produkcija" },
+                    { id: "test", label: "Testni" },
+                    { id: "all", label: "Vsi" },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setOrdersMode(m.id)
+                      setIncludeTestOrders(m.id !== "live")
+                      setOrdersOffset(0)
+                      void loadOrders({ mode: m.id, offset: 0 })
+                    }}
+                    className={`rounded-md px-2 py-1 ${
+                      ordersMode === m.id
+                        ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
+                        : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                value={ordersSearch}
+                onChange={(e) => {
+                  const q = e.target.value
+                  setOrdersSearch(q)
+                  setOrdersOffset(0)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") {
+                    return
+                  }
+
+                  e.preventDefault()
+                  void loadOrders({ search: ordersSearch, offset: 0 })
+                }}
+                placeholder="Išči naročilo, e-naslov, podjetje, RF/SI00 ali št. računa..."
+                className="min-w-60 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono text-xs"
+              />
+              <select
+                value={ordersPaymentFilter}
+                onChange={(e) => {
+                  const v = e.target.value
+                  setOrdersPaymentFilter(v)
+                  setOrdersOffset(0)
+                  void loadOrders({ paymentMethod: v, offset: 0 })
+                }}
+                className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono text-xs"
+              >
+                <option value="all">Vsi načini plačila</option>
+                <option value="card">Kartica</option>
+                <option value="bank_transfer">SEPA nakazilo</option>
+                <option value="promo_100">Promo 100 %</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void loadOrders({ offset: 0 })}
+                className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono text-xs"
+              >
+                Išči / Osveži
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+              {(
+                [
+                  { id: "all", label: "Vsi statusi" },
+                  { id: "paid", label: "Plačano" },
+                  { id: "awaiting_bank_transfer", label: "Čaka SEPA" },
+                  { id: "pending", label: "V vrsti" },
+                  { id: "refunded", label: "Vračilo / Dobropis" },
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => {
+                    setOrdersStatusFilter(pill.id)
+                    setOrdersOffset(0)
+                    void loadOrders({ status: pill.id, offset: 0 })
+                  }}
+                  className={`rounded-full px-2.5 py-1 transition ${
+                    ordersStatusFilter === pill.id
+                      ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
+                      : pill.id === "all"
+                        ? "border border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]"
+                        : getStatusPillClass(pill.id)
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+
+            {sepaConfirmOrder ? (
+              <div
+                role="dialog"
+                aria-modal="true"
+                className="space-y-3 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 font-mono"
+              >
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-semibold text-emerald-300">
+                    Potrdi SEPA plačilo · {sepaConfirmOrder.orderId.slice(0, 8)}
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setSepaConfirmOrder(null)}
+                    className="text-[11px] text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                  >
+                    Prekliči
+                  </button>
+                </div>
+                <div className="grid gap-2 text-[11px] sm:grid-cols-2">
+                  <div className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] p-2.5">
+                    <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                      Referenca (RF / SI00)
+                    </div>
+                    <div className="mt-0.5 font-semibold text-[var(--gp-ink)]">
+                      {sepaConfirmOrder.reference}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] p-2.5">
+                    <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                      Znesek za potrditev
+                    </div>
+                    <div className="mt-0.5 font-semibold text-emerald-300">
+                      {formatEur(sepaConfirmOrder.amountCents / 100)}
+                    </div>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={sepaConfirmOrder.bankNote}
+                  onChange={(e) =>
+                    setSepaConfirmOrder((prev) =>
+                      prev ? { ...prev, bankNote: e.target.value } : null
+                    )
+                  }
+                  placeholder="Bančna referenca / opomba nakazila"
+                  className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={
+                      confirmingOrderId === sepaConfirmOrder.orderId ||
+                      sepaConfirmOrder.bankNote.trim().length === 0
+                    }
+                    onClick={() =>
+                      void markOrderPaid(
+                        sepaConfirmOrder.orderId,
+                        sepaConfirmOrder.amountCents,
+                        sepaConfirmOrder.bankNote
+                      )
+                    }
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    {confirmingOrderId === sepaConfirmOrder.orderId
+                      ? "Potrjujem..."
+                      : "Potrdi SEPA plačilo"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSepaConfirmOrder(null)}
+                    className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs"
+                  >
+                    Prekliči
+                  </button>
+                </div>
+              </div>
+            ) : null}
 
             {orderFeedback ? (
               <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 font-mono text-[11px] text-emerald-300">
@@ -1033,7 +1411,7 @@ export function OpsConsolePanel({
                   onClick={() => void submitStornoAndReissue()}
                   className="rounded-lg bg-amber-500 px-3 py-1.5 font-mono text-xs font-semibold text-zinc-950 disabled:opacity-50"
                 >
-                  Potrdi storno in ponovno izdajo
+                  Potrdi: Storno / Dobropis
                 </button>
               </div>
             ) : null}
@@ -1121,23 +1499,25 @@ export function OpsConsolePanel({
                           </td>
                           <td className="px-3 py-2">
                             <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] ${
-                                ord.payment_state === "paid"
-                                  ? "bg-emerald-950/60 text-emerald-300"
-                                  : awaitingSepa
-                                    ? "bg-amber-950/60 text-amber-300"
-                                    : ord.payment_state === "refunded"
-                                      ? "bg-red-950/60 text-red-300"
-                                      : "bg-zinc-800 text-zinc-300"
-                              }`}
+                              className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${getStatusPillClass(ord.payment_state)}`}
                             >
-                              {formatOrderStatusSl(ord.payment_state)}
+                              {formatStatusPillLabel(ord.payment_state)}
                             </span>
                           </td>
                           <td className="px-3 py-2 text-[var(--gp-ink-muted)]">
-                            {ord.minimax_invoice_number ??
-                              ord.minimax_status ??
-                              "—"}
+                            {ord.minimax_invoice_number ? (
+                              <span className="text-[var(--gp-ink)]">
+                                {ord.minimax_invoice_number}
+                              </span>
+                            ) : ord.minimax_status ? (
+                              <span
+                                className={`inline-flex rounded-full px-2 py-0.5 text-[10px] ${getStatusPillClass(ord.minimax_status)}`}
+                              >
+                                {formatStatusPillLabel(ord.minimax_status)}
+                              </span>
+                            ) : (
+                              "—"
+                            )}
                           </td>
                           <td className="px-3 py-2">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -1147,17 +1527,20 @@ export function OpsConsolePanel({
                                   type="button"
                                   disabled={confirmingOrderId === ord.order_id}
                                   onClick={() =>
-                                    void markOrderPaid(
-                                      ord.order_id,
-                                      Number(ord.unit_amount_cents ?? 0),
-                                      ord.revolut_tx_id
-                                    )
+                                    setSepaConfirmOrder({
+                                      orderId: ord.order_id,
+                                      reference: ord.revolut_tx_id ?? si00,
+                                      amountCents: Number(
+                                        ord.unit_amount_cents ?? 0
+                                      ),
+                                      bankNote: ord.revolut_tx_id ?? si00,
+                                    })
                                   }
-                                  className="rounded bg-[var(--gp-accent)] px-2 py-1 text-[10px] font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent-strong)] disabled:opacity-50"
+                                  className="rounded bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
                                 >
                                   {confirmingOrderId === ord.order_id
                                     ? "Potrjujem..."
-                                    : "Označi kot plačano"}
+                                    : "Potrdi SEPA plačilo"}
                                 </button>
                               ) : null}
 
@@ -1217,6 +1600,41 @@ export function OpsConsolePanel({
                 </table>
               </div>
             )}
+            <div className="flex items-center justify-between font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              <span>
+                Prikazanih: {ordersData.orders.length} /{" "}
+                {ordersData.totalCount ?? ordersData.orders.length}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={ordersOffset === 0}
+                  onClick={() => {
+                    const next = Math.max(0, ordersOffset - ORDERS_PAGE_LIMIT)
+                    setOrdersOffset(next)
+                    void loadOrders({ offset: next })
+                  }}
+                  className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1 disabled:opacity-40"
+                >
+                  Prejšnja
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    ordersOffset + ORDERS_PAGE_LIMIT >=
+                    (ordersData.totalCount ?? ordersData.orders.length)
+                  }
+                  onClick={() => {
+                    const next = ordersOffset + ORDERS_PAGE_LIMIT
+                    setOrdersOffset(next)
+                    void loadOrders({ offset: next })
+                  }}
+                  className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1 disabled:opacity-40"
+                >
+                  Naslednja
+                </button>
+              </div>
+            </div>
           </div>
         ) : null}
 
@@ -1620,9 +2038,11 @@ export function OpsConsolePanel({
                   </span>
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="text-[var(--gp-ink-muted)]">
-                      Čakajoča: {accountingData.counts.pending ?? 0} · Brez EOR:{" "}
-                      {accountingData.counts.awaiting_eor ?? 0} ·
-                      Sinhronizirana: {accountingData.counts.synced ?? 0}
+                      V vrsti: {accountingData.counts.pending ?? 0} · Čaka EOR:{" "}
+                      {accountingData.counts.awaiting_eor ?? 0} · Napake:{" "}
+                      {(accountingData.counts.failed ?? 0) +
+                        (accountingData.counts.dead_letter ?? 0)}{" "}
+                      · Sinhronizirana: {accountingData.counts.synced ?? 0}
                     </span>
                     <button
                       type="button"
@@ -1633,6 +2053,103 @@ export function OpsConsolePanel({
                       {accountingRefreshing ? "Osvežujem..." : "Osveži"}
                     </button>
                   </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="search"
+                    value={accountingSearch}
+                    onChange={(e) => {
+                      setAccountingSearch(e.target.value)
+                      setAccountingOffset(0)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter") {
+                        return
+                      }
+
+                      e.preventDefault()
+                      void loadAccounting({
+                        search: accountingSearch,
+                        offset: 0,
+                      })
+                    }}
+                    placeholder="Išči naročilo, e-naslov, podjetje, RF/SI00 ali št. računa..."
+                    className="min-w-60 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono text-xs"
+                  />
+                  <select
+                    value={accountingPaymentFilter}
+                    onChange={(e) => {
+                      const v = e.target.value
+                      setAccountingPaymentFilter(v)
+                      setAccountingOffset(0)
+                      void loadAccounting({ paymentMethod: v, offset: 0 })
+                    }}
+                    className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono text-xs"
+                  >
+                    <option value="all">Vsi načini plačila</option>
+                    <option value="card">Kartica</option>
+                    <option value="bank_transfer">SEPA nakazilo</option>
+                  </select>
+                  <div className="inline-flex rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] p-0.5 font-mono text-[11px]">
+                    {(
+                      [
+                        { id: "live", label: "Samo produkcija" },
+                        { id: "test", label: "Testni" },
+                        { id: "all", label: "Vsi" },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setAccountingMode(m.id)
+                          setAccountingOffset(0)
+                          void loadAccounting({ mode: m.id, offset: 0 })
+                        }}
+                        className={`rounded-md px-2 py-1 ${
+                          accountingMode === m.id
+                            ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
+                            : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+                  {(
+                    [
+                      { id: "all", label: "Vsi statusi" },
+                      { id: "synced", label: "Sinhronizirano" },
+                      { id: "draft_created", label: "Osnutek" },
+                      { id: "pending", label: "V vrsti" },
+                      { id: "awaiting_eor", label: "Čaka EOR" },
+                      { id: "failed", label: "Napaka" },
+                      { id: "dead_letter", label: "Neuspešno" },
+                    ] as const
+                  ).map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => {
+                        setAccountingStatusFilter(pill.id)
+                        setAccountingOffset(0)
+                        void loadAccounting({ status: pill.id, offset: 0 })
+                      }}
+                      className={`rounded-full px-2.5 py-1 transition ${
+                        accountingStatusFilter === pill.id
+                          ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
+                          : pill.id === "all"
+                            ? "border border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]"
+                            : getStatusPillClass(pill.id)
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
                 </div>
                 <div className="overflow-x-auto rounded-xl border border-[var(--gp-border)]">
                   <table className="w-full text-left font-mono text-[11px]">
@@ -1685,7 +2202,11 @@ export function OpsConsolePanel({
                             {formatEur(Number(item.amount_eur))}
                           </td>
                           <td className="px-3 py-2">
-                            <div>{formatOrderStatusSl(item.status)}</div>
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${getStatusPillClass(item.status)}`}
+                            >
+                              {formatStatusPillLabel(item.status)}
+                            </span>
                             {item.last_http_status != null ? (
                               <div className="text-[10px] text-[var(--gp-ink-muted)]">
                                 HTTP {item.last_http_status}
@@ -1769,6 +2290,45 @@ export function OpsConsolePanel({
                       ))}
                     </tbody>
                   </table>
+                </div>
+                <div className="flex items-center justify-between font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                  <span>
+                    Prikazanih: {accountingData.items.length} /{" "}
+                    {accountingData.totalCount ?? accountingData.items.length}
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={accountingOffset === 0}
+                      onClick={() => {
+                        const next = Math.max(
+                          0,
+                          accountingOffset - ACCOUNTING_PAGE_LIMIT
+                        )
+                        setAccountingOffset(next)
+                        void loadAccounting({ offset: next })
+                      }}
+                      className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1 disabled:opacity-40"
+                    >
+                      Prejšnja
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        accountingOffset + ACCOUNTING_PAGE_LIMIT >=
+                        (accountingData.totalCount ??
+                          accountingData.items.length)
+                      }
+                      onClick={() => {
+                        const next = accountingOffset + ACCOUNTING_PAGE_LIMIT
+                        setAccountingOffset(next)
+                        void loadAccounting({ offset: next })
+                      }}
+                      className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1 disabled:opacity-40"
+                    >
+                      Naslednja
+                    </button>
+                  </div>
                 </div>
               </>
             ) : (

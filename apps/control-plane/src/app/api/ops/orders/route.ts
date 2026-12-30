@@ -38,12 +38,46 @@ export async function GET(req: NextRequest) {
     return authErrorResponse(auth)
   }
 
-  const includeTest = req.nextUrl.searchParams.get("include_test") === "true"
+  const sp = req.nextUrl.searchParams
+  const modeParam = sp.get("mode")?.trim().toLowerCase()
+  const includeTest =
+    modeParam === "all" ||
+    modeParam === "test" ||
+    sp.get("include_test") === "true"
+  const search = sp.get("search")?.trim() ?? ""
+  const statusFilter = sp.get("status")?.trim() ?? ""
+  const paymentMethodFilter = sp.get("paymentMethod")?.trim() ?? ""
+  const rawLimit = Number(sp.get("limit") ?? 50)
+  const limit = Number.isFinite(rawLimit)
+    ? Math.min(200, Math.max(1, Math.trunc(rawLimit)))
+    : 50
+  const rawOffset = Number(sp.get("offset") ?? 0)
+  const offset = Number.isFinite(rawOffset)
+    ? Math.max(0, Math.trunc(rawOffset))
+    : 0
+  const hasExtendedFilters =
+    Boolean(search) ||
+    (Boolean(statusFilter) && statusFilter !== "all") ||
+    (Boolean(paymentMethodFilter) && paymentMethodFilter !== "all") ||
+    modeParam === "test" ||
+    sp.has("limit") ||
+    sp.has("offset")
 
   const sql = getOpsSqlExecutor()
   if (!sql) {
     return NextResponse.json({
       orders: [],
+      totalCount: 0,
+      totalOrdersCount: 0,
+      limit,
+      offset,
+      summary: {
+        paidProdCount: 0,
+        pendingSepaCount: 0,
+        refundedCount: 0,
+        activeSubsCount: 0,
+        pastDueSubsCount: 0,
+      },
       ytdEur: 0,
       vatThresholdEur: 60_000,
       alertPct: 80,
@@ -53,8 +87,11 @@ export async function GET(req: NextRequest) {
     })
   }
 
-  const [ordersRes, ytdRes, policyRes] = await Promise.all([
-    sql.query(
+  let ordersRes: { rows: Record<string, unknown>[] }
+  let totalCount: number
+
+  if (!hasExtendedFilters) {
+    ordersRes = await sql.query(
       `SELECT o.order_id,
               o.tax_regime,
               o.payment_method,
@@ -70,9 +107,10 @@ export async function GET(req: NextRequest) {
               o.created_at,
               o.acquisition->>'buyerEmail' AS buyer_email,
               COALESCE(p.sku, pv.sku, o.price_version_id::text) AS sku,
-              COALESCE(ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
+              COALESCE(o.amount_charged_cents, ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
               ao.status AS minimax_status,
               ao.invoice_number AS minimax_invoice_number,
+              ao.minimax_external_id AS minimax_external_id,
               c.legal_name AS billing_company_name,
               c.tax_number AS billing_company_tax_number
        FROM ops.order_ext o
@@ -84,7 +122,98 @@ export async function GET(req: NextRequest) {
        ORDER BY o.created_at DESC
        LIMIT 60`,
       [includeTest]
-    ),
+    )
+    totalCount = ordersRes.rows.length
+  } else {
+    const whereClauses: string[] = []
+    const params: unknown[] = []
+    const addParam = (val: unknown) => {
+      params.push(val)
+
+      return `$${String(params.length)}`
+    }
+
+    if (modeParam === "test") {
+      whereClauses.push("COALESCE(o.is_test_mode, false) = true")
+    } else if (!includeTest) {
+      whereClauses.push("COALESCE(o.is_test_mode, false) = false")
+    }
+    if (statusFilter && statusFilter !== "all") {
+      whereClauses.push(`o.payment_state = ${addParam(statusFilter)}`)
+    }
+    if (paymentMethodFilter && paymentMethodFilter !== "all") {
+      if (paymentMethodFilter === "promo_100") {
+        whereClauses.push(
+          `(o.payment_method = 'promo_100' OR (o.promo_code IS NOT NULL AND COALESCE(o.amount_charged_cents, 0) = 0))`
+        )
+      } else {
+        whereClauses.push(`o.payment_method = ${addParam(paymentMethodFilter)}`)
+      }
+    }
+    if (search) {
+      const p = addParam(`%${search}%`)
+      whereClauses.push(
+        `(o.order_id::text ILIKE ${p}
+          OR COALESCE(o.acquisition->>'buyerEmail', '') ILIKE ${p}
+          OR COALESCE(c.legal_name, '') ILIKE ${p}
+          OR COALESCE(o.revolut_tx_id, '') ILIKE ${p}
+          OR COALESCE(ao.invoice_number, '') ILIKE ${p}
+          OR ('SI00 ' || UPPER(LEFT(o.order_id::text, 8))) ILIKE ${p})`
+      )
+    }
+
+    const whereSql =
+      whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : ""
+    const limitPh = `$${String(params.length + 1)}`
+    const offsetPh = `$${String(params.length + 2)}`
+
+    const [pagedRes, countRes] = await Promise.all([
+      sql.query(
+        `SELECT o.order_id,
+                o.tax_regime,
+                o.payment_method,
+                o.payment_state,
+                o.subscription_status,
+                o.revolut_tx_id,
+                o.paid_at,
+                o.proforma_status,
+                o.billing_company_id,
+                o.billing_snapshot_json,
+                COALESCE(o.is_test_mode, false) AS is_test_mode,
+                o.parent_order_id,
+                o.created_at,
+                o.acquisition->>'buyerEmail' AS buyer_email,
+                COALESCE(p.sku, pv.sku, o.price_version_id::text) AS sku,
+                COALESCE(o.amount_charged_cents, ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents,
+                ao.status AS minimax_status,
+                ao.invoice_number AS minimax_invoice_number,
+                ao.minimax_external_id AS minimax_external_id,
+                c.legal_name AS billing_company_name,
+                c.tax_number AS billing_company_tax_number
+         FROM ops.order_ext o
+         LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+         LEFT JOIN pricing.product p ON p.sku = pv.sku
+         LEFT JOIN ops.accounting_outbox ao ON ao.order_id = o.order_id
+         LEFT JOIN ops.company c ON c.id = o.billing_company_id
+         ${whereSql}
+         ORDER BY o.created_at DESC
+         LIMIT ${limitPh} OFFSET ${offsetPh}`,
+        [...params, limit, offset]
+      ),
+      sql.query<{ total: string | number }>(
+        `SELECT COUNT(*)::int AS total
+         FROM ops.order_ext o
+         LEFT JOIN ops.accounting_outbox ao ON ao.order_id = o.order_id
+         LEFT JOIN ops.company c ON c.id = o.billing_company_id
+         ${whereSql}`,
+        params
+      ),
+    ])
+    ordersRes = pagedRes
+    totalCount = Number(countRes.rows[0]?.total ?? pagedRes.rows.length)
+  }
+
+  const [ytdRes, policyRes, summaryRes] = await Promise.all([
     (async () => {
       try {
         return await sql.query<{ ytd_eur: string | number }>(
@@ -113,6 +242,20 @@ export async function GET(req: NextRequest) {
        FROM ops.policy
        WHERE key IN ('vat_threshold_eur', 'vat_threshold_alert_pct')`
     ),
+    sql.query<{
+      paid_prod_count: string | number
+      pending_sepa_count: string | number
+      refunded_count: string | number
+      active_subs_count: string | number
+      past_due_subs_count: string | number
+    }>(
+      `SELECT COUNT(*) FILTER (WHERE COALESCE(is_test_mode, false) = false AND payment_state = 'paid')::int AS paid_prod_count,
+              COUNT(*) FILTER (WHERE payment_method = 'bank_transfer' AND payment_state = 'awaiting_bank_transfer')::int AS pending_sepa_count,
+              COUNT(*) FILTER (WHERE payment_state = 'refunded')::int AS refunded_count,
+              COUNT(*) FILTER (WHERE subscription_status = 'active')::int AS active_subs_count,
+              COUNT(*) FILTER (WHERE subscription_status = 'past_due')::int AS past_due_subs_count
+       FROM ops.order_ext`
+    ),
   ])
 
   const ytdEur = Number(ytdRes.rows[0]?.ytd_eur ?? 0)
@@ -134,9 +277,22 @@ export async function GET(req: NextRequest) {
             ? "48k"
             : "none"
 
+  const summaryRow = summaryRes.rows[0]
+  const summary = {
+    paidProdCount: Number(summaryRow?.paid_prod_count ?? 0),
+    pendingSepaCount: Number(summaryRow?.pending_sepa_count ?? 0),
+    refundedCount: Number(summaryRow?.refunded_count ?? 0),
+    activeSubsCount: Number(summaryRow?.active_subs_count ?? 0),
+    pastDueSubsCount: Number(summaryRow?.past_due_subs_count ?? 0),
+  }
+
   return NextResponse.json({
     orders: ordersRes.rows,
-    totalOrdersCount: ordersRes.rows.length,
+    totalCount,
+    totalOrdersCount: totalCount,
+    limit,
+    offset,
+    summary,
     ytdEur,
     vatThresholdEur: threshold,
     alertPct,
@@ -458,6 +614,7 @@ export async function POST(req: NextRequest) {
       snapshot = {
         companyId: comp.id,
         legalName: comp.legal_name,
+        taxNumber: comp.tax_number,
         taxId: comp.tax_number,
         registrationNo: comp.registration_number,
         isVatPayer: comp.is_vat_payer,
@@ -511,11 +668,14 @@ export async function POST(req: NextRequest) {
     payment_state: string
     is_test_mode: boolean
     billing_company_id: string | null
+    unit_amount_cents: number | string
   }>(
-    `SELECT order_id, paid_at, payment_state, COALESCE(is_test_mode, false) AS is_test_mode,
-            billing_company_id
-     FROM ops.order_ext
-     WHERE order_id = $1
+    `SELECT o.order_id, o.paid_at, o.payment_state, COALESCE(o.is_test_mode, false) AS is_test_mode,
+            o.billing_company_id,
+            COALESCE(o.amount_charged_cents, ROUND(pv.amount * 100)::int, 0) AS unit_amount_cents
+     FROM ops.order_ext o
+     LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+     WHERE o.order_id = $1
      LIMIT 1`,
     [data.orderId]
   )
@@ -583,6 +743,7 @@ export async function POST(req: NextRequest) {
       `accounting.issue_credit_note:admin:${data.orderId}:${cmd.commandId}`,
       JSON.stringify({
         orderId: data.orderId,
+        refundAmountCents: Number(order.unit_amount_cents ?? 0),
         isFullRefund: true,
         reason: data.reason,
         commandId: cmd.commandId,

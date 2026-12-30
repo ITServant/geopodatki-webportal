@@ -617,4 +617,113 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
     ).rejects.toThrow(/503/)
     expect(postCalls).toBe(1)
   })
+
+  it("STAR-131: PAYMENT_MODE=test blocks issueAndGeneratepdf even when minimaxEnv='live' and draftOnly=false", async () => {
+    const fetchFn = vi.fn()
+    const client = new MinimaxClient({
+      enabled: true,
+      config: {
+        ...assertMinimaxLiveConfig({
+          PAYMENT_MODE: "test",
+          MINIMAX_ENABLED: "true",
+          MINIMAX_ENV: "live",
+          MINIMAX_DRAFT_ONLY: "false",
+          MINIMAX_CLIENT_ID: "cid",
+          MINIMAX_CLIENT_SECRET: "cs",
+          MINIMAX_ORG_ID: "org1",
+        }),
+        paymentMode: "test",
+        minimaxEnv: "live",
+        draftOnly: false,
+      },
+      fetchFn: fetchFn as unknown as typeof fetch,
+      getRetryDelaysMs: [0, 0],
+    })
+
+    await expect(
+      client.issueExistingInvoiceAndFiscalize({
+        invoiceId: 77,
+        paymentMethod: "card",
+      })
+    ).rejects.toThrow(/PAYMENT_MODE=live/)
+
+    await expect(
+      client.copyToCreditNote({
+        originalInvoiceId: 77,
+        paymentMethod: "bank_transfer",
+        isTestMode: false,
+      })
+    ).rejects.toThrow(/PAYMENT_MODE=live/)
+
+    expect(fetchFn).not.toHaveBeenCalled()
+  })
+
+  it("STAR-131: live bank_transfer credit note calls issueAndGeneratepdf without requiring EOR", async () => {
+    let issueCalls = 0
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/oauth20/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 3600 })
+      }
+      if (
+        init?.method === "POST" &&
+        url.endsWith("/issuedinvoices/101/actions/copytocreditnote")
+      ) {
+        return jsonResponse({
+          IssuedInvoiceId: 202,
+          InvoiceNumber: null,
+        })
+      }
+      if (
+        init?.method === "POST" &&
+        url.endsWith("/issuedinvoices/202/actions/issueAndGeneratepdf")
+      ) {
+        issueCalls += 1
+
+        return jsonResponse({
+          IssuedInvoiceId: 202,
+          InvoiceNumber: "DOP-2026-000202",
+          ZOI: null,
+          EOR: null,
+          PdfBytesBase64: "JVBERi0xLjQKJSUlRU9G",
+        })
+      }
+      throw new Error(`Unexpected call: ${init?.method} ${url}`)
+    })
+
+    const client = new MinimaxClient({
+      enabled: true,
+      config: assertMinimaxLiveConfig({
+        PAYMENT_MODE: "live",
+        MINIMAX_ENABLED: "true",
+        MINIMAX_ENV: "live",
+        MINIMAX_DRAFT_ONLY: "false",
+        MINIMAX_CLIENT_ID: "cid",
+        MINIMAX_CLIENT_SECRET: "cs",
+        MINIMAX_ORG_ID: "org1",
+        MINIMAX_NUMBERING_ID_FISCAL: "10",
+        MINIMAX_NUMBERING_ID_SEPA: "20",
+        MINIMAX_NUMBERING_ID_CREDIT_FISCAL: "30",
+        MINIMAX_NUMBERING_ID_CREDIT_SEPA: "40",
+        MINIMAX_BUSINESS_PREMISE_ID: "5",
+        MINIMAX_CASH_REGISTER_ID: "6",
+        MINIMAX_EMPLOYEE_ID: "7",
+      }),
+      fetchFn: fetchFn as unknown as typeof fetch,
+      getRetryDelaysMs: [0, 0],
+    })
+
+    const res = await client.copyToCreditNote({
+      originalInvoiceId: 101,
+      paymentMethod: "bank_transfer",
+      isTestMode: false,
+      isFullRefund: true,
+    })
+
+    expect(issueCalls).toBe(1)
+    expect(res.mode).toBe("live")
+    expect(res.creditNoteInvoiceId).toBe(202)
+    expect(res.creditNoteNumber).toBe("DOP-2026-000202")
+    expect(res.eor).toBeNull()
+    expect(res.pdfBase64).toBe("JVBERi0xLjQKJSUlRU9G")
+  })
 })
