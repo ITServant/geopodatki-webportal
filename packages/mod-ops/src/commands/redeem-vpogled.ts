@@ -148,6 +148,9 @@ export async function redeemVpogledInTx(
        JOIN pricing.price_version pv ON pv.id = o.price_version_id
        WHERE o.company_id = $1
          AND o.payment_state = 'paid'
+         AND o.access_revoked_at IS NULL
+         AND (o.subscription_status IS NULL OR o.subscription_status IN ('active', 'trialing'))
+         AND (o.current_period_end IS NULL OR o.current_period_end > now())
          AND pv.sku = ANY($2)
          AND o.created_at >= now() - interval '366 days'
        ORDER BY o.created_at DESC

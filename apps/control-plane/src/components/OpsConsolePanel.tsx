@@ -1715,7 +1715,10 @@ export function OpsConsolePanel({
                               </button>
                             ) : (
                               <span className="text-[var(--gp-ink-muted)]">
-                                {item.eor_code ?? "Potrjeno"}
+                                {item.eor_code ??
+                                  (item.status === "pending"
+                                    ? "V vrsti"
+                                    : "Potrjeno")}
                               </span>
                             )}
                           </td>

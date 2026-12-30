@@ -152,7 +152,15 @@ export async function POST(req: NextRequest) {
         current_period_end?: number
         amount?: number
         amount_total?: number
+        amount_paid?: number
         amount_refunded?: number
+        billing_reason?: string | null
+        period_end?: number
+        lines?: {
+          data?: {
+            period?: { end?: number }
+          }[]
+        }
         refunded?: boolean
         currency?: string
         metadata?: { order_id?: string }
@@ -374,6 +382,46 @@ export async function POST(req: NextRequest) {
         if (!subId) break
 
         const invoiceId = typeof obj?.id === "string" ? obj.id : null
+        const billingReason =
+          typeof obj?.billing_reason === "string" ? obj.billing_reason : null
+        const isRenewal =
+          billingReason === "subscription_cycle" ||
+          billingReason === "subscription_update"
+        const periodEndSec =
+          typeof obj?.lines?.data?.[0]?.period?.end === "number"
+            ? obj.lines.data[0].period.end
+            : typeof obj?.period_end === "number"
+              ? obj.period_end
+              : typeof obj?.current_period_end === "number"
+                ? obj.current_period_end
+                : null
+
+        const parentRes = await client.query<{
+          order_id: string
+          price_version_id: string | null
+          user_id: string | null
+          claimed_user_id: string | null
+          company_id: string | null
+          billing_company_id: string | null
+          billing_snapshot_json: Record<string, unknown> | null
+          buyer_email_normalized: string | null
+          tax_regime: string | null
+          amount_charged_cents: number | null
+          is_test_mode: boolean | null
+        }>(
+          `SELECT order_id, price_version_id, user_id, claimed_user_id,
+                  company_id, billing_company_id, billing_snapshot_json,
+                  buyer_email_normalized, tax_regime, amount_charged_cents,
+                  COALESCE(is_test_mode, false) AS is_test_mode
+           FROM ops.order_ext
+           WHERE stripe_subscription_id = $1
+             AND parent_order_id IS NULL
+           ORDER BY created_at DESC
+           LIMIT 1`,
+          [subId]
+        )
+        const parentOrder = parentRes.rows[0]
+
         await client.query(
           `UPDATE ops.order_ext
            SET payment_state = CASE
@@ -382,9 +430,10 @@ export async function POST(req: NextRequest) {
                END,
                subscription_status = 'active',
                dunning_stage = 0,
-               stripe_invoice_id = COALESCE($2, stripe_invoice_id)
+               stripe_invoice_id = COALESCE($2, stripe_invoice_id),
+               current_period_end = COALESCE(to_timestamp($3::bigint), current_period_end)
            WHERE stripe_subscription_id = $1`,
-          [subId, invoiceId]
+          [subId, invoiceId, periodEndSec]
         )
         await client.query(
           `UPDATE ops.subscription
@@ -394,7 +443,77 @@ export async function POST(req: NextRequest) {
           [subId]
         )
 
-        responseBody = { received: true, paidSubscription: subId }
+        if (isRenewal && parentOrder && invoiceId) {
+          const amountPaidCents =
+            typeof obj?.amount_paid === "number"
+              ? obj.amount_paid
+              : Number(parentOrder.amount_charged_cents ?? 0)
+          const amountEur = (Math.max(0, amountPaidCents) / 100).toFixed(2)
+          const isTestMode =
+            payload.livemode === false ||
+            configuredMode === "test" ||
+            Boolean(parentOrder.is_test_mode)
+          const renewalOrderRes = await client.query<{ order_id: string }>(
+            `INSERT INTO ops.order_ext (
+               parent_order_id, price_version_id, user_id, claimed_user_id,
+               company_id, billing_company_id, billing_snapshot_json,
+               buyer_email_normalized, tax_regime, payment_method,
+               payment_state, paid_at, stripe_subscription_id,
+               stripe_invoice_id, subscription_status, current_period_end,
+               amount_charged_cents, is_test_mode
+             ) VALUES (
+               $1, $2, $3, $4,
+               $5, $6, $7::jsonb,
+               $8, COALESCE($9, 'non_vat'), 'card',
+               'paid', now(), $10,
+               $11, 'active', to_timestamp($12::bigint),
+               $13, $14
+             )
+             ON CONFLICT DO NOTHING
+             RETURNING order_id`,
+            [
+              parentOrder.order_id,
+              parentOrder.price_version_id,
+              parentOrder.user_id,
+              parentOrder.claimed_user_id,
+              parentOrder.company_id,
+              parentOrder.billing_company_id,
+              parentOrder.billing_snapshot_json
+                ? JSON.stringify(parentOrder.billing_snapshot_json)
+                : null,
+              parentOrder.buyer_email_normalized,
+              parentOrder.tax_regime,
+              subId,
+              invoiceId,
+              periodEndSec,
+              amountPaidCents,
+              isTestMode,
+            ]
+          )
+          const renewalOrderId = renewalOrderRes.rows[0]?.order_id
+          if (renewalOrderId) {
+            await client.query(
+              `INSERT INTO ops.accounting_outbox (
+                 order_id, idempotency_key, payment_method, tax_regime,
+                 amount_eur, is_test_mode, status
+               ) VALUES ($1, $2, 'card', COALESCE($3, 'non_vat'), $4, $5, 'pending')
+               ON CONFLICT (idempotency_key) DO NOTHING`,
+              [
+                renewalOrderId,
+                `invoice:${renewalOrderId}:${invoiceId}`,
+                parentOrder.tax_regime,
+                amountEur,
+                isTestMode,
+              ]
+            )
+          }
+        }
+
+        responseBody = {
+          received: true,
+          paidSubscription: subId,
+          renewal: isRenewal,
+        }
         break
       }
 

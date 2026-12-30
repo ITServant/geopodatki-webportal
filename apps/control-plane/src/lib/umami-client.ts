@@ -164,6 +164,7 @@ async function fetchUmamiActiveVisitors(
 }
 
 type UmamiMetricType =
+  | "path"
   | "url"
   | "referrer"
   | "language"
@@ -249,7 +250,7 @@ export async function fetchUmamiAnalyticsReport(
     activeVisitors,
     stats7d,
     stats30d,
-    topPages,
+    topPagesByPath,
     referrers,
     languages,
     events,
@@ -263,7 +264,7 @@ export async function fetchUmamiAnalyticsReport(
       baseUrl,
       websiteId,
       apiToken,
-      "url",
+      "path",
       startAt,
       endAt,
       fetchFn
@@ -314,6 +315,19 @@ export async function fetchUmamiAnalyticsReport(
       fetchFn
     ),
   ])
+
+  const topPages =
+    topPagesByPath.length > 0
+      ? topPagesByPath
+      : await fetchUmamiMetrics(
+          baseUrl,
+          websiteId,
+          apiToken,
+          "url",
+          startAt,
+          endAt,
+          fetchFn
+        )
 
   const selectedStats = windowDays === 7 ? stats7d : stats30d
   if (!selectedStats && !stats7d && !stats30d) return fallback

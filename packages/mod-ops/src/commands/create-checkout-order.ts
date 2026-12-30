@@ -33,10 +33,11 @@ export const CREDIT_PACK_TOTAL_BY_SKU: Readonly<Record<string, number>> = {
   credit_pack_50: 50,
 }
 
-/** Recurring B2B subscription SKUs (card or SEPA). Prepaid 6M is a one-off. */
+/** B2B subscription SKUs (card or SEPA, including 6-month prepaid). */
 export const B2B_SUBSCRIPTION_SKUS: ReadonlySet<string> = new Set([
   "b2b_pro_monthly",
   "b2b_pro_annual",
+  "b2b_pro_prepaid_6m",
   "b2b_pro_plus_monthly",
   "b2b_pro_plus_annual",
   "b2b_studio_monthly",

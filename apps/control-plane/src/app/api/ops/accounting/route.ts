@@ -34,6 +34,11 @@ export async function GET(req: NextRequest) {
     return authErrorResponse(auth)
   }
 
+  const sandboxMode =
+    process.env.PAYMENT_MODE?.trim().toLowerCase() !== "live" ||
+    process.env.MINIMAX_SANDBOX_MODE === "true" ||
+    process.env.MINIMAX_ENABLED?.trim().toLowerCase() !== "true"
+
   const sql = getOpsSqlExecutor()
   if (!sql) {
     return NextResponse.json({
@@ -41,7 +46,7 @@ export async function GET(req: NextRequest) {
       counts: {},
       reconciliation: null,
       nonVatClause: NON_VAT_INVOICE_CLAUSE,
-      sandboxMode: process.env.MINIMAX_SANDBOX_MODE === "true",
+      sandboxMode,
     })
   }
 
@@ -108,7 +113,7 @@ export async function GET(req: NextRequest) {
     counts,
     reconciliation,
     nonVatClause: NON_VAT_INVOICE_CLAUSE,
-    sandboxMode: process.env.MINIMAX_SANDBOX_MODE === "true",
+    sandboxMode,
   })
 }
 

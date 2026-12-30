@@ -72,6 +72,7 @@ import {
 } from "./outbox-worker.js"
 import { runPisrsWatchdog } from "./pisrs-watch.js"
 import { reconcileRevolutSepaTransactions } from "./revolut-sepa-reconciler.js"
+import { archiveInvoicePdfToS3 } from "./s3-invoice-archive.js"
 import {
   computePublicRoadFrontage,
   ingestGursValuationRen,
@@ -751,49 +752,54 @@ export function createWorkerRunner(
           0
       )
 
+      const isLiveMode =
+        process.env.PAYMENT_MODE?.trim().toLowerCase() === "live"
       const isB2bOrder = Boolean(order.company_id && order.company_name)
 
-      // Attach the non-fiscalized Invoice PDF (Račun) to ALL paid orders
-      // (including B2C card payments) so buyers always receive their invoice.
+      // In test mode only, attach the internal non-fiscal preview PDF (`R-...`).
+      // In live mode, official fiscalized/SEPA invoices come strictly from Minimax
+      // via `invoice_minimax_issued`.
       let attachments: EmailAttachment[] | undefined
-      try {
-        const invoiceNumber = proformaNumberFromReference(
-          order.payment_reference_rf ?? "",
-          orderId
-        ).replace(/^PR-/, "R-")
-        const invoice = await buildInvoicePdf({
-          documentNumber: invoiceNumber,
-          orderId,
-          orderShortId: formatShortOrderId(orderId),
-          issuedAtSl: formatLjubljanaDateSl(new Date()),
-          buyerName: order.company_name ?? undefined,
-          buyerEmail,
-          buyerTaxNumber: order.company_tax_number ?? undefined,
-          reference: order.payment_reference_rf ?? "",
-          paymentMethod: order.payment_method,
-          isPaid: true,
-          items: [
+      if (!isLiveMode) {
+        try {
+          const invoiceNumber = proformaNumberFromReference(
+            order.payment_reference_rf ?? "",
+            orderId
+          ).replace(/^PR-/, "R-")
+          const invoice = await buildInvoicePdf({
+            documentNumber: invoiceNumber,
+            orderId,
+            orderShortId: formatShortOrderId(orderId),
+            issuedAtSl: formatLjubljanaDateSl(new Date()),
+            buyerName: order.company_name ?? undefined,
+            buyerEmail,
+            buyerTaxNumber: order.company_tax_number ?? undefined,
+            reference: order.payment_reference_rf ?? "",
+            paymentMethod: order.payment_method,
+            isPaid: true,
+            items: [
+              {
+                labelSl: lookupSkuLabelSl(order.sku),
+                unitLabelSl: "paketna enota",
+                qty: 1,
+                unitAmountEur: amountEurCents / 100,
+              },
+            ],
+            amountEurCents,
+          })
+          attachments = [
             {
-              labelSl: lookupSkuLabelSl(order.sku),
-              unitLabelSl: "paketna enota",
-              qty: 1,
-              unitAmountEur: amountEurCents / 100,
+              filename: `${invoiceNumber}.pdf`,
+              content: invoice.pdfBytes,
+              contentType: "application/pdf",
             },
-          ],
-          amountEurCents,
-        })
-        attachments = [
-          {
-            filename: `${invoiceNumber}.pdf`,
-            content: invoice.pdfBytes,
-            contentType: "application/pdf",
-          },
-        ]
-      } catch (err) {
-        logger.warn("email.order_paid failed to build invoice PDF", {
-          orderId,
-          error: err instanceof Error ? err.message : String(err),
-        })
+          ]
+        } catch (err) {
+          logger.warn("email.order_paid failed to build invoice PDF", {
+            orderId,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        }
       }
 
       const invoiceLinkSecret =
@@ -1100,10 +1106,12 @@ export function createWorkerRunner(
         order_id: string
         payment_method: string
         is_test_mode: boolean | null
+        amount_charged_cents: number | string | null
       }>(
         `SELECT o.order_id,
                 o.payment_method,
-                COALESCE(o.is_test_mode, false) AS is_test_mode
+                COALESCE(o.is_test_mode, false) AS is_test_mode,
+                o.amount_charged_cents
          FROM ops.order_ext o
          WHERE o.order_id = $1
          LIMIT 1`,
@@ -1178,9 +1186,31 @@ export function createWorkerRunner(
         paymentMethod:
           order.payment_method === "bank_transfer" ? "bank_transfer" : "card",
         amountCents: refundAmountCents,
+        originalTotalCents:
+          order.amount_charged_cents != null
+            ? Number(order.amount_charged_cents)
+            : null,
+        isFullRefund: payload.isFullRefund,
         reason: payload.reason ?? null,
         isTestMode: Boolean(order.is_test_mode),
       })
+
+      let creditNotePdfObjectKey: string | null = null
+      if (issued.mode === "live" && issued.pdfBase64) {
+        const now = new Date()
+        const year = now.getFullYear()
+        const targetKey = `invoices/${String(year)}/${issued.documentNumber}.pdf`
+        const archiveRes = await archiveInvoicePdfToS3({
+          objectKey: targetKey,
+          // eslint-disable-next-line unicorn/prefer-uint8array-base64 -- TS lib target lacks Uint8Array.fromBase64
+          pdfBytes: Buffer.from(issued.pdfBase64, "base64"),
+          invoiceNumber: issued.documentNumber,
+          orderId,
+        })
+        if (archiveRes.archived && archiveRes.objectKey) {
+          creditNotePdfObjectKey = archiveRes.objectKey
+        }
+      }
 
       // Durable, idempotent audit entry on the ORDER (outbox payload now carries
       // the real ERP ref — not a stub marker).
@@ -1216,14 +1246,20 @@ export function createWorkerRunner(
       if (issued.mode === "live" && original?.id) {
         await sql(
           `INSERT INTO accounting.issued_invoice (
-             order_id, invoice_number, invoice_series,
-             minimax_invoice_id, credit_note_of, is_test_mode
-           ) VALUES ($1, $2, 'DOP', NULLIF($3, '')::bigint, $4::uuid, $5)
-           ON CONFLICT (invoice_number) DO NOTHING`,
+             order_id, invoice_number, invoice_series, zoi, eor,
+             minimax_invoice_id, pdf_object_key, credit_note_of, is_test_mode
+           ) VALUES ($1, $2, 'DOP', $3, $4, NULLIF($5, '')::bigint, $6, $7::uuid, $8)
+           ON CONFLICT (invoice_number) DO UPDATE SET
+             zoi = COALESCE(accounting.issued_invoice.zoi, EXCLUDED.zoi),
+             eor = COALESCE(accounting.issued_invoice.eor, EXCLUDED.eor),
+             pdf_object_key = COALESCE(accounting.issued_invoice.pdf_object_key, EXCLUDED.pdf_object_key)`,
           [
             orderId,
             issued.documentNumber,
+            issued.zoi,
+            issued.eor,
             issued.externalDocumentId,
+            creditNotePdfObjectKey,
             original.id,
             Boolean(order.is_test_mode),
           ]

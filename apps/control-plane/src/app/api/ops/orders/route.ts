@@ -88,15 +88,24 @@ export async function GET(req: NextRequest) {
     (async () => {
       try {
         return await sql.query<{ ytd_eur: string | number }>(
-          `SELECT COALESCE(SUM(COALESCE(o.amount_charged_cents, ROUND(pv.amount * 100)::int)), 0)::numeric / 100.0 AS ytd_eur
-           FROM ops.order_ext o
-           LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
-           WHERE o.payment_state = 'paid'
-             AND COALESCE(o.is_test_mode, false) = false
-             AND COALESCE(o.paid_at, o.created_at) >= now() - interval '12 months'`
+          `SELECT COALESCE(ytd_eur, 0) AS ytd_eur
+           FROM ops.revenue_ytd
+           LIMIT 1`
         )
       } catch {
-        return { rows: [] }
+        try {
+          return await sql.query<{ ytd_eur: string | number }>(
+            `SELECT COALESCE(SUM(COALESCE(o.amount_charged_cents, ROUND(pv.amount * 100)::int)), 0)::numeric / 100.0 AS ytd_eur
+             FROM ops.order_ext o
+             LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
+             WHERE o.payment_state = 'paid'
+               AND COALESCE(o.is_test_mode, false) = false
+               AND COALESCE(o.paid_at, o.created_at) >= date_trunc('year', now() AT TIME ZONE 'Europe/Ljubljana')
+               AND COALESCE(o.paid_at, o.created_at) < date_trunc('year', now() AT TIME ZONE 'Europe/Ljubljana') + interval '1 year'`
+          )
+        } catch {
+          return { rows: [] }
+        }
       }
     })(),
     sql.query<{ key: string; value: number }>(
@@ -114,6 +123,16 @@ export async function GET(req: NextRequest) {
     policyRes.rows.find((p) => p.key === "vat_threshold_alert_pct")?.value ?? 80
   )
   const pctUsed = threshold > 0 ? (ytdEur / threshold) * 100 : 0
+  const thresholdLevel: "none" | "48k" | "54k" | "60k" | "66k" =
+    ytdEur >= 66_000
+      ? "66k"
+      : ytdEur >= 60_000
+        ? "60k"
+        : ytdEur >= 54_000
+          ? "54k"
+          : ytdEur >= 48_000
+            ? "48k"
+            : "none"
 
   return NextResponse.json({
     orders: ordersRes.rows,
@@ -121,8 +140,9 @@ export async function GET(req: NextRequest) {
     ytdEur,
     vatThresholdEur: threshold,
     alertPct,
-    alertTriggered: pctUsed >= alertPct,
-    criticalAlertTriggered: pctUsed >= 90,
+    thresholdLevel,
+    alertTriggered: pctUsed >= alertPct || ytdEur >= 48_000,
+    criticalAlertTriggered: pctUsed >= 90 || ytdEur >= 54_000,
     includeTest,
   })
 }
@@ -553,6 +573,22 @@ export async function POST(req: NextRequest) {
      SET payment_state = 'refunded'
      WHERE order_id = $1`,
     [data.orderId]
+  )
+
+  await sql.query(
+    `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
+     VALUES ('accounting.issue_credit_note', $1, $2::jsonb, now(), 5)
+     ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+    [
+      `accounting.issue_credit_note:admin:${data.orderId}:${cmd.commandId}`,
+      JSON.stringify({
+        orderId: data.orderId,
+        isFullRefund: true,
+        reason: data.reason,
+        commandId: cmd.commandId,
+        newBillingCompanyId: data.newBillingCompanyId ?? null,
+      }),
+    ]
   )
 
   return NextResponse.json({
