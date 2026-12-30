@@ -369,6 +369,53 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
     expect(postBody.VatRate).toEqual({ Code: "N" })
   })
 
+  it("resolveItem fails loudly when Currency, VatRate code, or vatRateId is explicitly invalid", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ access_token: "tok", expires_in: 3600 }),
+      } as Response)
+      .mockResolvedValue({
+        ok: false,
+        status: 404,
+        text: async () => "not found",
+      } as Response)
+
+    const client = new MinimaxClient({
+      enabled: true,
+      config: assertMinimaxLiveConfig(FULL_LIVE_ENV),
+      fetchFn: fetchMock as unknown as typeof fetch,
+    })
+
+    await expect(
+      client.resolveItem({
+        code: "GEO-BAD-CUR",
+        name: "Test item",
+        priceEur: 19.9,
+        currencyCode: " ".repeat(3),
+      })
+    ).rejects.toThrow(/Currency code/)
+
+    await expect(
+      client.resolveItem({
+        code: "GEO-BAD-VAT-CODE",
+        name: "Test item",
+        priceEur: 19.9,
+        vatRateCode: "",
+      })
+    ).rejects.toThrow(/VatRate code/)
+
+    await expect(
+      client.resolveItem({
+        code: "GEO-BAD-VAT-ID",
+        name: "Test item",
+        priceEur: 19.9,
+        vatRateId: 0,
+      })
+    ).rejects.toThrow(/vatRateId/)
+  })
+
   it("normalizes negative proration lines to negative Quantity + positive Price and includes InvoiceType/ReportTemplate/Item", async () => {
     expect(
       normalizeMinimaxInvoiceLine({ quantity: 1, unitPriceEur: -20 })

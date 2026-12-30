@@ -482,8 +482,35 @@ export class MinimaxClient {
       // Create service item only when GET returned 404 Not Found
     }
 
-    const currencyCode = input.currencyCode?.trim().toUpperCase() || "EUR"
-    const vatRateCode = input.vatRateCode?.trim() || "N"
+    const currencyCode =
+      input.currencyCode === undefined
+        ? "EUR"
+        : input.currencyCode.trim().toUpperCase()
+    if (!currencyCode) {
+      throw new TypeError(
+        `Minimax resolveItem requires a non-empty Currency code for ${code}`
+      )
+    }
+
+    let vatRateRef: { ID: number } | { Code: string }
+    if (input.vatRateId !== undefined) {
+      if (!Number.isSafeInteger(input.vatRateId) || input.vatRateId <= 0) {
+        throw new TypeError(
+          `Minimax resolveItem received invalid vatRateId for ${code}`
+        )
+      }
+      vatRateRef = { ID: input.vatRateId }
+    } else {
+      const vatRateCode =
+        input.vatRateCode === undefined ? "N" : input.vatRateCode.trim()
+      if (!vatRateCode) {
+        throw new TypeError(
+          `Minimax resolveItem requires a non-empty VatRate code for ${code}`
+        )
+      }
+      vatRateRef = { Code: vatRateCode }
+    }
+
     const payload: Record<string, unknown> = {
       Code: code,
       Name: input.name,
@@ -492,10 +519,7 @@ export class MinimaxClient {
       UnitOfMeasurement: input.unitOfMeasurement ?? "kos",
       Price: Math.abs(input.priceEur),
       Currency: { Code: currencyCode },
-      VatRate:
-        typeof input.vatRateId === "number"
-          ? { ID: input.vatRateId }
-          : { Code: vatRateCode },
+      VatRate: vatRateRef,
     }
 
     const created = await this.requestJson<{ ItemId?: number }>(
