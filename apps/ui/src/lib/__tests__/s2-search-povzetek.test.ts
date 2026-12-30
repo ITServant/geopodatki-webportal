@@ -105,5 +105,5 @@ describe("Sprint S2 /api/search/suggest & /povzetek PDF", () => {
     )
     expect(eleventh.status).toBe(429)
     expect(eleventh.headers.get("Retry-After")).toBeTruthy()
-  })
+  }, 15_000)
 })

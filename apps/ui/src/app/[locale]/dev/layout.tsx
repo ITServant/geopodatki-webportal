@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic"
 export default async function Layout({
   children,
 }: LayoutProps<"/[locale]/dev">) {
-  if (isProduction()) {
+  if (isProduction() || process.env.NODE_ENV === "production") {
     notFound()
   }
 

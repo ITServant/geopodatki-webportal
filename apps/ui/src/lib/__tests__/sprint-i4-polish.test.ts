@@ -111,7 +111,9 @@ describe("Sprint I4: polish, cache/rate-limit, manifest, robots AI bots, llms.tx
     const { default: robots } = await import("@/app/robots")
     const out = robots()
     const rules = Array.isArray(out.rules) ? out.rules : [out.rules]
-    const aiRule = rules.find((r) => Array.isArray(r.userAgent))
+    const aiRule = rules.find(
+      (r) => Array.isArray(r.userAgent) && r.userAgent.includes("OAI-SearchBot")
+    )
     expect(aiRule).toBeDefined()
     for (const bot of [
       "Googlebot",

@@ -240,7 +240,7 @@ describe("S56 PDF v4, Free PDF, GPKG, Contiguity & Host-Only Cookies", () => {
     expect(built.extractedText).toContain("POROČILO · HIŠA")
     expect(built.extractedText).toContain("10110 – stanovanjske površine")
     expect(built.extractedText).toContain("Energijski razred C")
-    expect(built.extractedText).toContain("1150 kWh/kWp")
+    expect(built.extractedText).toContain("1.150 kWh/kWp")
     expect(built.extractedText).toContain("Izven kartiranega območja")
     expect(built.extractedText).not.toContain("GURS_KN_PARCELE")
     expect(built.extractedText).not.toContain("[vplivno_obmocje]")

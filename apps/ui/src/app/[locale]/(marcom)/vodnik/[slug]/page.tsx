@@ -121,11 +121,22 @@ export async function generateMetadata({
   return {
     title: `${guide.title} | geopodatki.si`,
     description: guide.description,
+    alternates: {
+      canonical: `https://geopodatki.si/vodnik/${guide.slug}`,
+    },
     openGraph: {
       title: `${guide.title} | geopodatki.si`,
       description: guide.description,
       url: `https://geopodatki.si/vodnik/${guide.slug}`,
       type: "article",
+      images: [
+        {
+          url: `/api/og?title=${encodeURIComponent(guide.title)}`,
+          width: 1200,
+          height: 630,
+          alt: guide.title,
+        },
+      ],
     },
   }
 }

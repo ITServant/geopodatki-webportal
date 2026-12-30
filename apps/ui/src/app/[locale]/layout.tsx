@@ -25,19 +25,25 @@ import { cn } from "@/lib/styles"
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://geopodatki.si"),
-  title:
-    "geopodatki — Kataster, namenska raba, zazidljivost in omejitve na enem mestu",
+  title: "geopodatki.si — Kataster, namenska raba in omejitve parcel",
   description:
-    "Kataster nepremičnin za slovenske parcele, hiše in stanovanja: namenska raba OPN/OPPN, zazidljivost, zakonite predkupne pravice, varovalni pasovi, kulturna dediščina eVRD in tržne cene ETN.",
+    "Vpogled v slovenske parcele, hiše in stanovanja: kataster, namenska raba OPN, zazidljivost, predkupna pravica, dediščina eVRD in cene ETN.",
   openGraph: {
     type: "website",
     locale: "sl_SI",
     siteName: "geopodatki.si",
     url: "https://geopodatki.si",
-    title:
-      "geopodatki — Kataster, namenska raba, zazidljivost in omejitve na enem mestu",
+    title: "geopodatki.si — Kataster, namenska raba in omejitve parcel",
     description:
-      "Kataster nepremičnin za slovenske parcele, hiše in stanovanja: namenska raba OPN/OPPN, zazidljivost, zakonite predkupne pravice, varovalni pasovi, kulturna dediščina eVRD in tržne cene ETN.",
+      "Vpogled v slovenske parcele, hiše in stanovanja: kataster, namenska raba OPN, zazidljivost, predkupna pravica, dediščina eVRD in cene ETN.",
+    images: [
+      {
+        url: "/api/og",
+        width: 1200,
+        height: 630,
+        alt: "geopodatki.si — Kataster, namenska raba in omejitve parcel",
+      },
+    ],
   },
   appleWebApp: {
     capable: true,

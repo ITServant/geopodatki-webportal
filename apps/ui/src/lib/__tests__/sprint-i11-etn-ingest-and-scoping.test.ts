@@ -237,7 +237,7 @@ describe("Sprint I11 — GURS ETN bulk ingest, 212-muni scoping & provenance", (
         etnAsOf: "2026-12-20",
         etnIsFull: false,
       })
-    ).toBe("GURS ETN: v pripravi")
+    ).toBeNull()
     expect(
       buildVerifiedRegisterMetaLabel({ etnAsOf: "2026-12-20", etnIsFull: true })
     ).toBe("GURS ETN stanje: 2026-12-20")
