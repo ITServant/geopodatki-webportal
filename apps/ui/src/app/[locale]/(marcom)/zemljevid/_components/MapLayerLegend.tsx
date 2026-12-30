@@ -1,9 +1,24 @@
 "use client"
 
 import { ChevronDown, ChevronUp, Layers } from "lucide-react"
-import { useState } from "react"
+import { useState, useSyncExternalStore } from "react"
 
 import type { MapMode } from "./map-style"
+
+function subscribeSmMedia(cb: () => void) {
+  const mq = window.matchMedia("(min-width: 640px)")
+  mq.addEventListener("change", cb)
+
+  return () => mq.removeEventListener("change", cb)
+}
+
+function getSmMediaSnapshot() {
+  return window.matchMedia("(min-width: 640px)").matches
+}
+
+function getSmMediaServerSnapshot() {
+  return false
+}
 
 export interface ActiveDrsvOverlaysState {
   flood: boolean
@@ -177,14 +192,22 @@ interface MapLayerLegendProps {
   mapMode: MapMode
   activeDrsvOverlays: ActiveDrsvOverlaysState
   hiddenOnMobile?: boolean
+  embedded?: boolean
 }
 
 export function MapLayerLegend({
   mapMode,
   activeDrsvOverlays,
   hiddenOnMobile = false,
+  embedded = false,
 }: MapLayerLegendProps) {
-  const [isOpen, setIsOpen] = useState(true)
+  const isSmUp = useSyncExternalStore(
+    subscribeSmMedia,
+    getSmMediaSnapshot,
+    getSmMediaServerSnapshot
+  )
+  const [userToggle, setUserToggle] = useState<boolean | null>(null)
+  const isOpen = userToggle ?? isSmUp
 
   const activeOverlays = OVERLAY_LEGENDS.filter(
     (entry) => activeDrsvOverlays[entry.key]
@@ -194,9 +217,13 @@ export function MapLayerLegend({
     ...activeOverlays.map((entry) => entry.section),
   ]
 
+  const positionClass = embedded
+    ? "relative w-fit max-w-full sm:max-w-[320px]"
+    : "absolute right-4 bottom-5 z-20 max-w-[min(320px,calc(100vw-2rem))]"
+
   return (
     <div
-      className={`gp-map-overlay pointer-events-auto absolute right-4 bottom-5 z-20 max-w-[320px] rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)]/95 text-xs shadow-md backdrop-blur-md ${
+      className={`gp-map-overlay pointer-events-auto rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)]/95 text-xs shadow-md backdrop-blur-md ${positionClass} ${
         hiddenOnMobile ? "hidden md:block" : ""
       }`}
     >
@@ -204,9 +231,9 @@ export function MapLayerLegend({
         type="button"
         aria-expanded={isOpen}
         onClick={() => {
-          setIsOpen((prev) => !prev)
+          setUserToggle(!isOpen)
         }}
-        className="flex w-full items-center justify-between gap-2 px-3 py-2 font-semibold text-[var(--gp-ink)] hover:text-[var(--gp-accent)]"
+        className="flex w-full items-center justify-between gap-2 px-3 py-2 font-semibold whitespace-nowrap text-[var(--gp-ink)] hover:text-[var(--gp-accent)]"
       >
         <span className="inline-flex items-center gap-1.5">
           <Layers

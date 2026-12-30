@@ -2068,9 +2068,21 @@ export function MapPortalClient({
     const tokens = readMapThemeTokens()
 
     const init = initialMountRef.current
+    const isTouchOrMobile =
+      window.matchMedia("(pointer: coarse)").matches ||
+      window.matchMedia("(max-width: 767px)").matches
     const map = new mapRuntime.Map({
       container,
       style: buildOpenMapTilesStyle(tilesBaseUrl, glyphsUrl, tokens),
+      cooperativeGestures: isTouchOrMobile,
+      locale: {
+        "CooperativeGesturesHandler.MobileHelpText":
+          "Uporabite dva prsta za premik zemljevida",
+        "CooperativeGesturesHandler.WindowsHelpText":
+          "Uporabite Ctrl + kolešček za povečavo zemljevida",
+        "CooperativeGesturesHandler.MacHelpText":
+          "Uporabite ⌘ + kolešček za povečavo zemljevida",
+      },
       ...(init.hasExplicitCoords
         ? { center: toWgs84([init.initialLon, init.initialLat]), zoom: 16.8 }
         : init.initialSample
@@ -4159,7 +4171,7 @@ export function MapPortalClient({
   return (
     <div
       data-map-moving={isMapMoving ? "true" : "false"}
-      className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--gp-bg)] text-[var(--gp-ink)]"
+      className="flex w-full flex-col bg-[var(--gp-bg)] text-[var(--gp-ink)] md:h-dvh md:overflow-hidden"
     >
       <MarcomHeader />
 
@@ -4192,16 +4204,22 @@ export function MapPortalClient({
         </aside>
 
         {/* Map Canvas */}
-        <main className="relative min-h-0 flex-1">
+        <main
+          className={`relative flex flex-1 flex-col md:min-h-0 ${
+            shouldMountMap ? "min-h-[72dvh]" : "min-h-[540px]"
+          }`}
+        >
           {shouldMountMap && <MapLibreLoader onReady={handleMapRuntimeReady} />}
           <div
             ref={mapContainerRef}
             role="region"
-            className="absolute inset-0 h-full w-full"
+            className={`absolute inset-0 h-full w-full ${
+              shouldMountMap ? "" : "pointer-events-none"
+            }`}
             aria-label="Interaktivni katastrski zemljevid Slovenije"
           />
           {!shouldMountMap && (
-            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-[var(--gp-bg)] px-6 text-center md:hidden">
+            <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-4 bg-[var(--gp-bg)] px-6 pt-20 pb-10 text-center md:hidden">
               <div className="max-w-sm space-y-2 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 shadow-sm">
                 <h1 className="text-lg font-bold tracking-tight text-[var(--gp-ink)]">
                   Katastrski zemljevid Slovenije
@@ -4245,257 +4263,288 @@ export function MapPortalClient({
                 {renderHouseNumberSubBar()}
               </div>
 
-              <div
-                role="group"
-                aria-label="Sloji zemljevida"
-                className={`gp-map-overlay pointer-events-auto inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm ${
-                  isMapMoving ? "" : "backdrop-blur-md"
-                }`}
-              >
-                <Layers
-                  className="mx-1.5 h-4 w-4 text-[var(--gp-ink-muted)]"
-                  aria-hidden="true"
-                />
-                {MAP_MODES.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    aria-pressed={mapMode === m.id}
-                    onClick={() => {
-                      setMapMode(m.id)
-                    }}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                      mapMode === m.id
-                        ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
-                        : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+              {shouldMountMap ? (
+                <>
+                  <div
+                    role="group"
+                    aria-label="Sloji zemljevida"
+                    className={`gp-map-overlay pointer-events-auto inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm ${
+                      isMapMoving ? "" : "backdrop-blur-md"
                     }`}
                   >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                aria-pressed={mergeMode}
-                onClick={() => {
-                  if (mergeMode) {
-                    setMergeMode(false)
-                    setShowMergedSummary(false)
-                    setMergedParcels([])
-                    syncSelectedFeatureStates([])
-                  } else {
-                    if (matchedParcel) {
-                      const seeded: MergedParcelItem = {
-                        id: Number.isFinite(Number(matchedParcel.eid))
-                          ? Number(matchedParcel.eid)
-                          : matchedParcel.eid,
-                        ko: String(matchedParcel.koId),
-                        st: matchedParcel.parcelNumber,
-                        area: matchedParcel.areaOfficialM2,
-                        buildingFootprintM2:
-                          matchedBuildings?.reduce(
-                            (acc, b) => acc + (b.areaM2 ?? 0),
-                            0
-                          ) ?? 0,
-                      }
-                      setMergedParcels([seeded])
-                      setShowMergedSummary(true)
-                      setSheetState("peek")
-                    }
-                    setMergeMode(true)
-                  }
-                }}
-                className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
-                  mergeMode
-                    ? "border-[var(--gp-accent-strong)] bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
-                    : "gp-map-overlay border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
-                }`}
-              >
-                <Combine className="h-3.5 w-3.5" aria-hidden="true" />
-                Združi parcele
-              </button>
-
-              <div
-                ref={extraLayersRef}
-                className="gp-map-overlay pointer-events-auto relative flex items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm"
-              >
-                <div className="flex max-w-[420px] items-center gap-1 overflow-x-auto sm:max-w-none">
-                  {DRSV_OVERLAYS.slice(0, 2).map((ov) => {
-                    const active = isDrsvActive(ov.id)
-
-                    return (
+                    <Layers
+                      className="mx-1.5 h-4 w-4 text-[var(--gp-ink-muted)]"
+                      aria-hidden="true"
+                    />
+                    {MAP_MODES.map((m) => (
                       <button
-                        key={ov.id}
+                        key={m.id}
                         type="button"
-                        aria-pressed={active}
+                        aria-pressed={mapMode === m.id}
                         onClick={() => {
-                          toggleDrsvOverlay(ov.id)
+                          setMapMode(m.id)
                         }}
-                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition ${
-                          active
+                        className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                          mapMode === m.id
                             ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
                             : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
                         }`}
                       >
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: ov.swatch }}
-                          aria-hidden="true"
-                        />
-                        {ov.label}
+                        {m.label}
                       </button>
-                    )
-                  })}
-                </div>
-                <button
-                  type="button"
-                  aria-expanded={extraLayersOpen}
-                  onClick={() => {
-                    setExtraLayersOpen((prev) => !prev)
-                  }}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                    activeDrsvOverlays.landslide || activeDrsvOverlays.seismic
-                      ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
-                      : "text-[var(--gp-ink)] hover:bg-[var(--gp-surface-muted)]"
-                  }`}
-                >
-                  Dodatni sloji
-                  {(activeDrsvOverlays.landslide ? 1 : 0) +
-                    (activeDrsvOverlays.seismic ? 1 : 0) >
-                  0 ? (
-                    <span className="py-0.2 rounded-full bg-white/20 px-1.5 text-[10px]">
-                      {(activeDrsvOverlays.landslide ? 1 : 0) +
-                        (activeDrsvOverlays.seismic ? 1 : 0)}
-                    </span>
-                  ) : null}
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 transition-transform ${
-                      extraLayersOpen ? "rotate-180" : ""
-                    }`}
-                    aria-hidden="true"
-                  />
-                </button>
-                {extraLayersOpen ? (
-                  <div className="absolute top-full right-0 z-40 mt-1.5 w-72 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-2 shadow-lg">
-                    {DRSV_OVERLAYS.slice(2).map((ov) => {
-                      const active = isDrsvActive(ov.id)
+                    ))}
+                  </div>
 
-                      return (
-                        <button
-                          key={ov.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => {
-                            toggleDrsvOverlay(ov.id)
-                          }}
-                          className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
-                            active
-                              ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
-                              : "text-[var(--gp-ink)] hover:bg-[var(--gp-surface-muted)]"
-                          }`}
-                        >
-                          <span className="inline-flex min-w-0 items-center gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={mergeMode}
+                    onClick={() => {
+                      if (mergeMode) {
+                        setMergeMode(false)
+                        setShowMergedSummary(false)
+                        setMergedParcels([])
+                        syncSelectedFeatureStates([])
+                      } else {
+                        if (matchedParcel) {
+                          const seeded: MergedParcelItem = {
+                            id: Number.isFinite(Number(matchedParcel.eid))
+                              ? Number(matchedParcel.eid)
+                              : matchedParcel.eid,
+                            ko: String(matchedParcel.koId),
+                            st: matchedParcel.parcelNumber,
+                            area: matchedParcel.areaOfficialM2,
+                            buildingFootprintM2:
+                              matchedBuildings?.reduce(
+                                (acc, b) => acc + (b.areaM2 ?? 0),
+                                0
+                              ) ?? 0,
+                          }
+                          setMergedParcels([seeded])
+                          setShowMergedSummary(true)
+                          setSheetState("peek")
+                        }
+                        setMergeMode(true)
+                      }
+                    }}
+                    className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
+                      mergeMode
+                        ? "border-[var(--gp-accent-strong)] bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
+                        : "gp-map-overlay border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink)] hover:border-[var(--gp-accent)]"
+                    }`}
+                  >
+                    <Combine className="h-3.5 w-3.5" aria-hidden="true" />
+                    Združi parcele
+                  </button>
+
+                  <div
+                    ref={extraLayersRef}
+                    className="gp-map-overlay pointer-events-auto relative flex max-w-full items-center gap-1 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-1 shadow-sm"
+                  >
+                    <div className="flex max-w-full min-w-0 items-center gap-1 overflow-x-auto sm:max-w-none">
+                      {DRSV_OVERLAYS.slice(0, 2).map((ov) => {
+                        const active = isDrsvActive(ov.id)
+
+                        return (
+                          <button
+                            key={ov.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              toggleDrsvOverlay(ov.id)
+                            }}
+                            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition ${
+                              active
+                                ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
+                                : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                            }`}
+                          >
                             <span
-                              className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/15"
+                              className="h-2 w-2 rounded-full"
                               style={{ backgroundColor: ov.swatch }}
                               aria-hidden="true"
                             />
-                            <span className="truncate">{ov.label}</span>
-                          </span>
-                          <span
-                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] leading-none font-semibold ${
-                              active
-                                ? "bg-white/20 text-[var(--gp-accent-contrast)]"
-                                : "border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] text-[var(--gp-ink)]"
-                            }`}
-                          >
-                            {active ? "Vklopljeno" : "Izklopljeno"}
-                          </span>
-                        </button>
-                      )
-                    })}
+                            {ov.label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      aria-expanded={extraLayersOpen}
+                      onClick={() => {
+                        setExtraLayersOpen((prev) => !prev)
+                      }}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                        activeDrsvOverlays.landslide ||
+                        activeDrsvOverlays.seismic
+                          ? "bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
+                          : "text-[var(--gp-ink)] hover:bg-[var(--gp-surface-muted)]"
+                      }`}
+                    >
+                      Dodatni sloji
+                      {(activeDrsvOverlays.landslide ? 1 : 0) +
+                        (activeDrsvOverlays.seismic ? 1 : 0) >
+                      0 ? (
+                        <span className="py-0.2 rounded-full bg-white/20 px-1.5 text-[10px]">
+                          {(activeDrsvOverlays.landslide ? 1 : 0) +
+                            (activeDrsvOverlays.seismic ? 1 : 0)}
+                        </span>
+                      ) : null}
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 transition-transform ${
+                          extraLayersOpen ? "rotate-180" : ""
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    {extraLayersOpen ? (
+                      <div className="absolute top-full right-0 z-40 mt-1.5 w-72 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-2 shadow-lg">
+                        {DRSV_OVERLAYS.slice(2).map((ov) => {
+                          const active = isDrsvActive(ov.id)
+
+                          return (
+                            <button
+                              key={ov.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => {
+                                toggleDrsvOverlay(ov.id)
+                              }}
+                              className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
+                                active
+                                  ? "bg-[var(--gp-accent-strong)] text-[var(--gp-accent-contrast)]"
+                                  : "text-[var(--gp-ink)] hover:bg-[var(--gp-surface-muted)]"
+                              }`}
+                            >
+                              <span className="inline-flex min-w-0 items-center gap-2">
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/15"
+                                  style={{ backgroundColor: ov.swatch }}
+                                  aria-hidden="true"
+                                />
+                                <span className="truncate">{ov.label}</span>
+                              </span>
+                              <span
+                                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] leading-none font-semibold ${
+                                  active
+                                    ? "bg-white/20 text-[var(--gp-accent-contrast)]"
+                                    : "border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] text-[var(--gp-ink)]"
+                                }`}
+                              >
+                                {active ? "Vklopljeno" : "Izklopljeno"}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    ) : null}
                   </div>
-                ) : null}
-              </div>
+                </>
+              ) : null}
             </div>
 
             {/* Secondary Overlay Row: Floating Hint, Merge Banner, Loading Status */}
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {matchedParcel === null &&
-              pendingLocation === null &&
-              !isResolvingParcel ? (
-                <div className="hidden rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)]/90 px-4 py-1.5 text-xs font-medium text-[var(--gp-ink)] shadow-sm backdrop-blur-md md:block">
-                  Kliknite parcelo na zemljevidu za brezplačen vpogled
-                </div>
-              ) : null}
+            {shouldMountMap ? (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {matchedParcel === null &&
+                pendingLocation === null &&
+                !isResolvingParcel ? (
+                  <div className="hidden rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)]/90 px-4 py-1.5 text-xs font-medium text-[var(--gp-ink)] shadow-sm backdrop-blur-md md:block">
+                    Kliknite parcelo na zemljevidu za brezplačen vpogled
+                  </div>
+                ) : null}
 
-              {mergeMode ? (
-                <div className="gp-map-overlay pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[var(--gp-accent)]/40 bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-ink)] shadow-md backdrop-blur-md">
-                  <Combine
-                    className="h-3.5 w-3.5 text-[var(--gp-accent)]"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    Kliknite sosednje parcele za združitev (
-                    {String(mergedParcels.length)}/5)
-                  </span>
-                </div>
-              ) : null}
+                {mergeMode ? (
+                  <div className="gp-map-overlay pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[var(--gp-accent)]/40 bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-ink)] shadow-md backdrop-blur-md">
+                    <Combine
+                      className="h-3.5 w-3.5 text-[var(--gp-accent)]"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Kliknite sosednje parcele za združitev (
+                      {String(mergedParcels.length)}/5)
+                    </span>
+                  </div>
+                ) : null}
 
-              {pmtilesFallbackActive &&
-              DRSV_OVERLAYS.some((o) => activeDrsvOverlays[o.id]) ? (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="gp-map-overlay inline-flex items-center gap-2 rounded-full border border-amber-500/40 bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-medium text-[var(--gp-ink)] shadow-sm backdrop-blur-md"
-                >
-                  <span
-                    className="h-2 w-2 rounded-full bg-amber-500"
-                    aria-hidden="true"
-                  />
-                  Vektorski sloji začasno preklopili na rezervni vir
-                </div>
-              ) : null}
+                {pmtilesFallbackActive &&
+                DRSV_OVERLAYS.some((o) => activeDrsvOverlays[o.id]) ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="gp-map-overlay inline-flex items-center gap-2 rounded-full border border-amber-500/40 bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-medium text-[var(--gp-ink)] shadow-sm backdrop-blur-md"
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full bg-amber-500"
+                      aria-hidden="true"
+                    />
+                    Vektorski sloji začasno preklopili na rezervni vir
+                  </div>
+                ) : null}
 
-              {overlayUpstreamError &&
-              DRSV_OVERLAYS.some((o) => activeDrsvOverlays[o.id]) ? (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="gp-map-overlay inline-flex items-center gap-2 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-medium text-[var(--gp-ink-muted)] shadow-sm backdrop-blur-md"
-                >
-                  <span
-                    className="h-2 w-2 rounded-full bg-[var(--gp-ink-muted)]"
-                    aria-hidden="true"
-                  />
-                  Izbrani zunanji sloj je trenutno nedosegljiv
-                </div>
-              ) : null}
+                {overlayUpstreamError &&
+                DRSV_OVERLAYS.some((o) => activeDrsvOverlays[o.id]) ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="gp-map-overlay inline-flex items-center gap-2 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-medium text-[var(--gp-ink-muted)] shadow-sm backdrop-blur-md"
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full bg-[var(--gp-ink-muted)]"
+                      aria-hidden="true"
+                    />
+                    Izbrani zunanji sloj je trenutno nedosegljiv
+                  </div>
+                ) : null}
 
-              {isResolvingParcel || isPreparingPdf ? (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="gp-map-overlay inline-flex items-center gap-2 rounded-full border border-[var(--gp-accent)]/40 bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-ink)] shadow-md backdrop-blur-md"
-                >
-                  <span
-                    className="h-2 w-2 animate-pulse rounded-full bg-[var(--gp-accent)]"
-                    aria-hidden="true"
-                  />
-                  {isPreparingPdf
-                    ? "Pripravljam dokument ..."
-                    : "Pridobivam podatke GURS..."}
-                </div>
-              ) : null}
-            </div>
+                {isResolvingParcel || isPreparingPdf ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="gp-map-overlay inline-flex items-center gap-2 rounded-full border border-[var(--gp-accent)]/40 bg-[var(--gp-surface)]/95 px-3.5 py-1.5 text-xs font-semibold text-[var(--gp-ink)] shadow-md backdrop-blur-md"
+                  >
+                    <span
+                      className="h-2 w-2 animate-pulse rounded-full bg-[var(--gp-accent)]"
+                      aria-hidden="true"
+                    />
+                    {isPreparingPdf
+                      ? "Pripravljam dokument ..."
+                      : "Pridobivam podatke GURS..."}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
-          <MapLayerLegend
-            mapMode={mapMode}
-            activeDrsvOverlays={activeDrsvOverlays}
-            hiddenOnMobile={sheetState !== "closed"}
-          />
+          {/* Bottom HUD Row: guarantees Odprite pregled and Legenda slojev never overlap */}
+          {shouldMountMap ? (
+            <div className="pointer-events-none absolute right-3 bottom-4 left-3 z-20 flex flex-wrap-reverse items-end justify-between gap-2 sm:right-4 sm:bottom-5 sm:left-4">
+              {sheetState === "closed" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSheetState("peek")
+                  }}
+                  className="pointer-events-auto inline-flex min-h-[44px] max-w-full shrink-0 items-center gap-2 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-4 py-2 text-sm font-semibold text-[var(--gp-ink)] shadow-lg md:hidden"
+                >
+                  <ChevronUp
+                    className="h-4 w-4 shrink-0 text-[var(--gp-accent)]"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">Odprite pregled</span>
+                </button>
+              ) : (
+                <span className="hidden md:block" aria-hidden="true" />
+              )}
+
+              <MapLayerLegend
+                mapMode={mapMode}
+                activeDrsvOverlays={activeDrsvOverlays}
+                hiddenOnMobile={sheetState !== "closed"}
+                embedded
+              />
+            </div>
+          ) : null}
 
           {/* Floating GPU Hover Pill (zero DB queries) */}
           {hoveredParcel ? (
@@ -4518,25 +4567,6 @@ export function MapPortalClient({
           ) : null}
 
           {/* Redundant bottom-right merge bar removed so it never overlaps Legenda slojev */}
-
-          {/* Mobile Reopen Button */}
-          {sheetState === "closed" ? (
-            <div className="absolute right-4 bottom-5 left-4 z-30 flex justify-center md:hidden">
-              <button
-                type="button"
-                onClick={() => {
-                  setSheetState("peek")
-                }}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-5 py-2 text-sm font-semibold text-[var(--gp-ink)] shadow-lg"
-              >
-                <ChevronUp
-                  className="h-4 w-4 text-[var(--gp-accent)]"
-                  aria-hidden="true"
-                />
-                Odprite pregled
-              </button>
-            </div>
-          ) : null}
 
           {/* Mobile 3-State Bottom Sheet */}
           {sheetState !== "closed" ? (
