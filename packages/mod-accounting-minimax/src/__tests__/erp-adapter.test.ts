@@ -273,6 +273,12 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
           text: async (): Promise<string> => "not found",
         } as unknown as Response
       }
+      if (url.includes("/countries/code(")) {
+        return jsonResponse({ CountryId: 192, Code: "SI" })
+      }
+      if (url.includes("/currencies/code(")) {
+        return jsonResponse({ CurrencyId: 7, Code: "EUR" })
+      }
       if (url.endsWith("/customers")) {
         return jsonResponse({ CustomerId: 301 })
       }

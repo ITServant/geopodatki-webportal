@@ -322,6 +322,9 @@ export class MinimaxClient {
   private readonly tokenManager: MinimaxTokenManager | null
   private readonly fetchFn: typeof fetch
   private readonly sql?: AccountingSqlExecutor
+  private readonly currencyIdCache = new Map<string, number>()
+  private readonly vatRateIdCache = new Map<string, number>()
+  private readonly countryIdCache = new Map<string, number>()
 
   constructor(options?: {
     enabled?: boolean
@@ -385,6 +388,88 @@ export class MinimaxClient {
     return (await res.json()) as T
   }
 
+  private refCacheKey(code: string): string {
+    return `${this.config.orgId}:${code}`
+  }
+
+  private async resolveCurrencyId(currencyCode = "EUR"): Promise<number> {
+    const code = currencyCode.trim().toUpperCase()
+    if (!code) {
+      throw new TypeError(
+        "Minimax resolveCurrencyId requires a non-empty Currency code"
+      )
+    }
+    const cacheKey = this.refCacheKey(code)
+    const cached = this.currencyIdCache.get(cacheKey)
+    if (cached !== undefined) {
+      return cached
+    }
+    const res = await this.requestJson<{ CurrencyId?: number }>(
+      "GET",
+      `/currencies/code(${encodeURIComponent(code)})`
+    )
+    if (typeof res.CurrencyId !== "number" || res.CurrencyId <= 0) {
+      throw new Error(
+        `Minimax currency '${code}' could not be resolved in org ${this.config.orgId}`
+      )
+    }
+    this.currencyIdCache.set(cacheKey, res.CurrencyId)
+
+    return res.CurrencyId
+  }
+
+  private async resolveVatRateId(vatRateCode = "N"): Promise<number> {
+    const code = vatRateCode.trim().toUpperCase()
+    if (!code) {
+      throw new TypeError(
+        "Minimax resolveVatRateId requires a non-empty VatRate code"
+      )
+    }
+    const cacheKey = this.refCacheKey(code)
+    const cached = this.vatRateIdCache.get(cacheKey)
+    if (cached !== undefined) {
+      return cached
+    }
+    const res = await this.requestJson<{ VatRateId?: number }>(
+      "GET",
+      `/vatrates/code(${encodeURIComponent(code)})`
+    )
+    if (typeof res.VatRateId !== "number" || res.VatRateId <= 0) {
+      throw new Error(
+        `Minimax VAT rate '${code}' could not be resolved in org ${this.config.orgId}`
+      )
+    }
+    this.vatRateIdCache.set(cacheKey, res.VatRateId)
+
+    return res.VatRateId
+  }
+
+  private async resolveCountryId(countryCode = "SI"): Promise<number> {
+    const code = countryCode.trim().toUpperCase()
+    if (!code) {
+      throw new TypeError(
+        "Minimax resolveCountryId requires a non-empty Country code"
+      )
+    }
+    const cacheKey = this.refCacheKey(code)
+    const cached = this.countryIdCache.get(cacheKey)
+    if (cached !== undefined) {
+      return cached
+    }
+    const res = await this.requestJson<{ CountryId?: number }>(
+      "GET",
+      `/countries/code(${encodeURIComponent(code)})`
+    )
+    if (typeof res.CountryId !== "number" || res.CountryId <= 0) {
+      throw new Error(
+        `Minimax country '${code}' could not be resolved in org ${this.config.orgId}`
+      )
+    }
+    this.countryIdCache.set(cacheKey, res.CountryId)
+
+    return res.CountryId
+  }
+
   async resolveCustomer(input: {
     taxNumber?: string | null
     vatIdentificationNumber?: string | null
@@ -430,6 +515,11 @@ export class MinimaxClient {
       // Create customer only when GET returned 404 Not Found
     }
 
+    const [countryId, currencyId] = await Promise.all([
+      this.resolveCountryId(countryCode),
+      this.resolveCurrencyId("EUR"),
+    ])
+
     const payload: Record<string, unknown> = {
       Code: customerCode,
       Name: input.customerName,
@@ -438,7 +528,8 @@ export class MinimaxClient {
       Address: input.address ?? "",
       PostalCode: input.postalCode ?? "",
       City: input.city ?? "",
-      Country: { Code: countryCode },
+      Country: { ID: countryId },
+      Currency: { ID: currencyId },
     }
     if (subjectToVat === "D") {
       payload.VATIdentificationNumber = vatId
@@ -492,14 +583,16 @@ export class MinimaxClient {
       )
     }
 
-    let vatRateRef: { ID: number } | { Code: string }
+    const currencyId = await this.resolveCurrencyId(currencyCode)
+
+    let vatRateId: number
     if (input.vatRateId !== undefined) {
       if (!Number.isSafeInteger(input.vatRateId) || input.vatRateId <= 0) {
         throw new TypeError(
           `Minimax resolveItem received invalid vatRateId for ${code}`
         )
       }
-      vatRateRef = { ID: input.vatRateId }
+      vatRateId = input.vatRateId
     } else {
       const vatRateCode =
         input.vatRateCode === undefined ? "N" : input.vatRateCode.trim()
@@ -508,7 +601,7 @@ export class MinimaxClient {
           `Minimax resolveItem requires a non-empty VatRate code for ${code}`
         )
       }
-      vatRateRef = { Code: vatRateCode }
+      vatRateId = await this.resolveVatRateId(vatRateCode)
     }
 
     const payload: Record<string, unknown> = {
@@ -518,8 +611,8 @@ export class MinimaxClient {
       ItemType: "S",
       UnitOfMeasurement: input.unitOfMeasurement ?? "kos",
       Price: Math.abs(input.priceEur),
-      Currency: { Code: currencyCode },
-      VatRate: vatRateRef,
+      Currency: { ID: currencyId },
+      VatRate: { ID: vatRateId },
     }
 
     const created = await this.requestJson<{ ItemId?: number }>(

@@ -1860,7 +1860,7 @@ export async function bootstrapWorker(
 
   const minimaxTimer = setInterval(
     async () => {
-      if (!(await cronJobQueue.acquireCronSlot("minimax.sync_outbox", 300))) {
+      if (!(await cronJobQueue.acquireCronSlot("minimax.sync_outbox", 240))) {
         return
       }
       try {

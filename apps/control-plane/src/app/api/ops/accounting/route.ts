@@ -50,6 +50,8 @@ export async function GET(req: NextRequest) {
       `SELECT id, order_id, idempotency_key, invoice_number,
               payment_method, tax_regime, amount_eur, sync_tier,
               eor_code, revolut_tx_id, status, attempts, last_error,
+              is_test_mode, minimax_org_id, document_stage,
+              last_http_status, last_attempt_at,
               created_at, synced_at
        FROM ops.accounting_outbox
        ORDER BY created_at DESC
@@ -143,15 +145,27 @@ export async function POST(req: NextRequest) {
   }
 
   if (parsed.data.action === "retry") {
-    await sql.query(
+    const updated = await sql.query(
       `UPDATE ops.accounting_outbox
        SET status = 'pending',
-           last_error = NULL
-       WHERE id = $1`,
+           attempts = 0,
+           last_error = NULL,
+           last_http_status = NULL,
+           next_attempt_at = now(),
+           updated_at = now()
+       WHERE id = $1
+       RETURNING id`,
       [parsed.data.outboxId]
     )
 
-    return NextResponse.json({ ok: true, status: "pending" })
+    if (updated.rows.length === 0) {
+      return NextResponse.json(
+        { error: "Outbox row not found" },
+        { status: 404 }
+      )
+    }
+
+    return NextResponse.json({ ok: true, status: "pending", attempts: 0 })
   }
 
   if (parsed.data.action === "dismiss") {
