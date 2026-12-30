@@ -563,8 +563,20 @@ export function CenikTabbedView({
                 </div>
 
                 <p className="text-xs text-[var(--gp-ink-muted)]">
-                  Potrebujete občinski OPN (globinska določila EUP) na vseh
-                  paketih ali letno licenco? Izberite posamični paket{" "}
+                  Poraba kreditov:{" "}
+                  <strong className="font-semibold text-[var(--gp-ink)]">
+                    1 kredit
+                  </strong>{" "}
+                  = Celoten paket (PDF, DXF, GPKG) ·{" "}
+                  <strong className="font-semibold text-[var(--gp-ink)]">
+                    2 kredita
+                  </strong>{" "}
+                  = Celoten paket z globinskim OPN (ali{" "}
+                  <strong className="font-semibold text-[var(--gp-ink)]">
+                    +1 kredit
+                  </strong>{" "}
+                  za nadgradnjo obstoječega). Posamični nakup paketa z
+                  globinskim OPN ostaja{" "}
                   <strong className="font-semibold text-[var(--gp-ink)]">
                     39,90 €
                   </strong>

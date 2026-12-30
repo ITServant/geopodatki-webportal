@@ -72,6 +72,8 @@ export async function GET(req: NextRequest) {
     currentPeriodEnd: string | null
     cancelAtPeriodEnd: boolean
     hasStripeCustomer: boolean
+    pendingSku: string | null
+    scheduledChangeAt: string | null
   } = {
     code: "free",
     tier: "free",
@@ -83,6 +85,8 @@ export async function GET(req: NextRequest) {
     currentPeriodEnd: null,
     cancelAtPeriodEnd: false,
     hasStripeCustomer: false,
+    pendingSku: null,
+    scheduledChangeAt: null,
   }
 
   let brandSummary: null | {
@@ -282,7 +286,7 @@ export async function GET(req: NextRequest) {
           ),
           safeQuery(
             "billing_company",
-            `SELECT billing_company_id
+            `SELECT billing_company_id, pending_sku, scheduled_change_at, cancel_at_period_end
                FROM ops.subscription
                WHERE user_id = $1
                  AND status IN ('active', 'trialing', 'past_due')
@@ -293,12 +297,15 @@ export async function GET(req: NextRequest) {
         ])
 
         hasPassword = passwordRes.rows.length > 0
-        billingCompanyId =
-          (
-            billingSubRes.rows[0] as
-              | undefined
-              | { billing_company_id?: string | null }
-          )?.billing_company_id ?? null
+        const subMetaRow = billingSubRes.rows[0] as
+          | undefined
+          | {
+              billing_company_id?: string | null
+              pending_sku?: string | null
+              scheduled_change_at?: string | null
+              cancel_at_period_end?: boolean | null
+            }
+        billingCompanyId = subMetaRow?.billing_company_id ?? null
 
         const orderRows = ordersRes.rows as {
           order_id: string
@@ -498,8 +505,12 @@ export async function GET(req: NextRequest) {
             seatsLimit: ENTITLEMENT_MATRIX[tier].seats,
             subscriptionStatus: activeSub.subscription_status ?? "active",
             currentPeriodEnd: activeSub.current_period_end,
-            cancelAtPeriodEnd: Boolean(activeSub.cancel_at_period_end),
+            cancelAtPeriodEnd: Boolean(
+              activeSub.cancel_at_period_end || subMetaRow?.cancel_at_period_end
+            ),
             hasStripeCustomer: Boolean(activeSub.stripe_customer_id),
+            pendingSku: subMetaRow?.pending_sku ?? null,
+            scheduledChangeAt: subMetaRow?.scheduled_change_at ?? null,
           }
         } else if (memberRow) {
           // B2B membership without a paid subscription: keep the free plan but

@@ -108,7 +108,7 @@ export function AnalizaUnlockClient({
   readonly initialSku?: string | null
   readonly existingSingleOrder?: null | {
     orderId: string
-    sku: "pdf_report" | "dxf_only"
+    sku: "pdf_report" | "dxf_only" | "bundle_pdf_dxf"
     amountEur: number
   }
 }) {
@@ -176,8 +176,14 @@ export function AnalizaUnlockClient({
     }
   }, [koId, unlockOptions])
 
-  const isDeltaUpgradeEligible =
-    Boolean(existingSingleOrder) && activeOption?.sku === "bundle_pdf_dxf"
+  const isDeltaUpgradeEligible = Boolean(
+    existingSingleOrder &&
+    ((activeOption?.sku === "bundle_pdf_dxf" &&
+      (existingSingleOrder.sku === "pdf_report" ||
+        existingSingleOrder.sku === "dxf_only")) ||
+      (activeOption?.sku === "bundle_deep_opn" &&
+        existingSingleOrder.sku === "bundle_pdf_dxf"))
+  )
   const baseEffectivePrice =
     isDeltaUpgradeEligible && existingSingleOrder && activeOption
       ? Math.max(
@@ -607,8 +613,12 @@ export function AnalizaUnlockClient({
           </p>
           {isDeltaUpgradeEligible && existingSingleOrder ? (
             <div className="rounded-xl border border-[var(--gp-status-ok)]/40 bg-[var(--gp-bg)] px-3 py-2 text-xs text-[var(--gp-ink)]">
-              7-dnevna nadgradnja na Celoten paket: odštejemo že plačani znesek
-              ({formatEur(existingSingleOrder.amountEur)}), doplačate le razliko{" "}
+              7-dnevna nadgradnja na{" "}
+              {activeOption?.sku === "bundle_deep_opn"
+                ? "Celoten paket z globinskim OPN"
+                : "Celoten paket"}
+              : odštejemo že plačani znesek (
+              {formatEur(existingSingleOrder.amountEur)}), doplačate le razliko{" "}
               <span className="gp-num font-bold">
                 {formatEur(effectivePrice)}
               </span>

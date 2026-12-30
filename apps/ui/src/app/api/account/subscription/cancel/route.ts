@@ -7,6 +7,27 @@ interface DrizzleSessionClient {
   query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>
 }
 
+interface StripeSubscriptionScheduleSnapshot {
+  schedule?: null | string | { id?: string }
+}
+
+function extractScheduleId(
+  schedule: StripeSubscriptionScheduleSnapshot["schedule"]
+): string | null {
+  if (typeof schedule === "string" && schedule.trim()) {
+    return schedule.trim()
+  }
+  if (
+    schedule &&
+    typeof schedule === "object" &&
+    typeof schedule.id === "string"
+  ) {
+    return schedule.id.trim() || null
+  }
+
+  return null
+}
+
 export async function POST(req: NextRequest) {
   let session: Awaited<ReturnType<typeof getSessionSSR>>
   try {
@@ -79,11 +100,66 @@ export async function POST(req: NextRequest) {
 
   const stripeSecret = process.env.STRIPE_SECRET_KEY?.trim()
   if (stripeSecret) {
+    const encodedSubId = encodeURIComponent(sub.stripe_subscription_id)
+    let stripeSub: StripeSubscriptionScheduleSnapshot
+    try {
+      const getRes = await fetch(
+        `https://api.stripe.com/v1/subscriptions/${encodedSubId}`,
+        {
+          method: "GET",
+          headers: { authorization: `Bearer ${stripeSecret}` },
+          signal: AbortSignal.timeout(8000),
+        }
+      )
+      if (!getRes.ok) {
+        return NextResponse.json(
+          { error: "Branje naročnine v sistemu Stripe ni uspelo." },
+          { status: 502 }
+        )
+      }
+      stripeSub = (await getRes.json()) as StripeSubscriptionScheduleSnapshot
+    } catch {
+      return NextResponse.json(
+        { error: "Branje naročnine v sistemu Stripe ni uspelo." },
+        { status: 502 }
+      )
+    }
+
+    const existingScheduleId = extractScheduleId(stripeSub.schedule)
+    if (existingScheduleId) {
+      try {
+        const relRes = await fetch(
+          `https://api.stripe.com/v1/subscription_schedules/${encodeURIComponent(existingScheduleId)}/release`,
+          {
+            method: "POST",
+            headers: { authorization: `Bearer ${stripeSecret}` },
+            signal: AbortSignal.timeout(8000),
+          }
+        )
+        if (!relRes.ok) {
+          return NextResponse.json(
+            {
+              error:
+                "Sproščanje zakazane spremembe v sistemu Stripe ni uspelo.",
+            },
+            { status: 502 }
+          )
+        }
+      } catch {
+        return NextResponse.json(
+          {
+            error: "Sproščanje zakazane spremembe v sistemu Stripe ni uspelo.",
+          },
+          { status: 502 }
+        )
+      }
+    }
+
     const body = new URLSearchParams({
       cancel_at_period_end: "true",
     })
     const stripeRes = await fetch(
-      `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(sub.stripe_subscription_id)}`,
+      `https://api.stripe.com/v1/subscriptions/${encodedSubId}`,
       {
         method: "POST",
         headers: {
@@ -107,6 +183,15 @@ export async function POST(req: NextRequest) {
      SET cancel_at_period_end = true
      WHERE order_id = $1`,
     [sub.order_id]
+  )
+  await client.query(
+    `UPDATE ops.subscription
+     SET cancel_at_period_end = true,
+         pending_sku = NULL,
+         scheduled_change_at = NULL,
+         updated_at = now()
+     WHERE stripe_subscription_id = $1`,
+    [sub.stripe_subscription_id]
   )
 
   return NextResponse.json({

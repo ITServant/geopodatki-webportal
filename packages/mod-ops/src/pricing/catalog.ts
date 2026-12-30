@@ -121,7 +121,7 @@ export const CREDIT_PACK_RATE_CARD: readonly PriceVersionDisplay[] = [
   {
     sku: "pack_5",
     segment: "credits",
-    nameSl: "Projektna zaloga 5× Celoten paket",
+    nameSl: "Projektna zaloga 5 kreditov",
     amountEur: 79,
     taxRegime: "non_vat",
     vatRate: null,
@@ -129,16 +129,16 @@ export const CREDIT_PACK_RATE_CARD: readonly PriceVersionDisplay[] = [
     creditsTotal: 5,
     validityMonths: 12,
     featuresSl: [
-      "5× Celoten paket (Poročilo PDF, DXF in GPKG, brez občinskega OPN)",
+      "1 kredit = Celoten paket (PDF, DXF, GPKG)",
+      "2 kredita = Celoten paket z globinskim OPN (ali +1 kredit za nadgradnjo obstoječega)",
       "79,00 € namesto 99,50 € (5× 19,90 €) · prihranek 20,50 €",
-      "Veljavnost 12 mesecev od plačila",
-      "Enkraten nakup brez naročnine · enoten račun",
+      "Veljavnost 12 mesecev od plačila · enoten račun brez naročnine",
     ],
   },
   {
     sku: "pack_10",
     segment: "credits",
-    nameSl: "Projektna zaloga 10× Celoten paket",
+    nameSl: "Projektna zaloga 10 kreditov",
     amountEur: 139,
     taxRegime: "non_vat",
     vatRate: null,
@@ -148,9 +148,10 @@ export const CREDIT_PACK_RATE_CARD: readonly PriceVersionDisplay[] = [
     creditsTotal: 10,
     validityMonths: 12,
     featuresSl: [
-      "10× Celoten paket (Poročilo PDF, DXF in GPKG, brez občinskega OPN)",
+      "1 kredit = Celoten paket (PDF, DXF, GPKG)",
+      "2 kredita = Celoten paket z globinskim OPN (ali +1 kredit za nadgradnjo obstoječega)",
       "139,00 € namesto 199,00 € (10× 19,90 €) · prihranek 60,00 €",
-      "Veljavnost 12 mesecev od plačila · enoten račun",
+      "Veljavnost 12 mesecev od plačila · enoten račun brez naročnine",
     ],
   },
 ]

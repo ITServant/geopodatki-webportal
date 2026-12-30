@@ -37,6 +37,23 @@ export {
   type PriceVersionDisplay,
 } from "./pricing/catalog.js"
 export {
+  classifyPlanChange,
+  classifyPlanChangeDetails,
+  extractStripeSubscriptionPeriod,
+  getAllPlanChangeSpecs,
+  getPlanChangeSpec,
+  isPlanChangeSku,
+  PLAN_CHANGE_SKUS,
+  resolvePlanChangeSkuFromAmount,
+  TIER_RANK,
+  type PlanChangeClassification,
+  type PlanChangeDirection,
+  type PlanChangeReason,
+  type PlanChangeSku,
+  type PlanChangeSpec,
+  type StripePeriodSource,
+} from "./pricing/subscription-change.js"
+export {
   FEATURE_ENTITLEMENT_SEED,
   getFeatureLimit,
   isFeatureEnabled,
