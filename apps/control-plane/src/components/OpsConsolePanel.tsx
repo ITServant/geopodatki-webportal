@@ -2203,6 +2203,11 @@ export function OpsConsolePanel({
                           </td>
                           <td className="px-3 py-2">
                             <span
+                              title={
+                                item.minimax_external_id
+                                  ? `Org: ${item.minimax_org_id ?? "—"} · ID: ${item.minimax_external_id}`
+                                  : undefined
+                              }
                               className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${getStatusPillClass(item.status)}`}
                             >
                               {formatStatusPillLabel(item.status)}
@@ -2272,18 +2277,35 @@ export function OpsConsolePanel({
                                   Ponovi
                                 </button>
                                 {item.minimax_external_id ? (
-                                  <span className="text-[9px] text-amber-300">
+                                  <a
+                                    href={`https://moj.minimax.si/SI/VA/WebUI/IzdanRacun/IzdanRacunView.aspx?iracid=${encodeURIComponent(item.minimax_external_id)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="w-fit text-[9px] text-amber-300 underline decoration-amber-300/40 underline-offset-2 hover:text-amber-200"
+                                  >
                                     ID: {item.minimax_external_id}
-                                  </span>
+                                  </a>
                                 ) : null}
                               </div>
                             ) : (
-                              <span className="text-[var(--gp-ink-muted)]">
-                                {item.eor_code ??
-                                  (item.status === "pending"
-                                    ? "V vrsti"
-                                    : "Potrjeno")}
-                              </span>
+                              <div className="flex flex-col gap-0.5">
+                                <span className="text-[var(--gp-ink-muted)]">
+                                  {item.eor_code ??
+                                    (item.status === "pending"
+                                      ? "V vrsti"
+                                      : "Potrjeno")}
+                                </span>
+                                {item.minimax_external_id ? (
+                                  <a
+                                    href={`https://moj.minimax.si/SI/VA/WebUI/IzdanRacun/IzdanRacunView.aspx?iracid=${encodeURIComponent(item.minimax_external_id)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="w-fit text-[9px] text-[var(--gp-accent)] underline decoration-[var(--gp-accent)]/40 underline-offset-2 hover:opacity-80"
+                                  >
+                                    ID: {item.minimax_external_id}
+                                  </a>
+                                ) : null}
+                              </div>
                             )}
                           </td>
                         </tr>
