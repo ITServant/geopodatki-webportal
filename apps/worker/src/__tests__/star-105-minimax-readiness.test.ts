@@ -125,6 +125,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     process.env.MINIMAX_BUSINESS_PREMISE_ID = "5"
     process.env.MINIMAX_CASH_REGISTER_ID = "6"
     process.env.MINIMAX_EMPLOYEE_ID = "7"
+    process.env.INVOICE_LINK_SECRET = "test-invoice-link-secret-32-chars"
 
     const orderId = "22222222-2222-4222-8222-222222222222"
     const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
@@ -230,6 +231,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     process.env.MINIMAX_BUSINESS_PREMISE_ID = "5"
     process.env.MINIMAX_CASH_REGISTER_ID = "6"
     process.env.MINIMAX_EMPLOYEE_ID = "7"
+    process.env.INVOICE_LINK_SECRET = "test-invoice-link-secret-32-chars"
 
     const orderId = "33333333-3333-4333-8333-333333333333"
     const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
@@ -499,6 +501,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     process.env.MINIMAX_BUSINESS_PREMISE_ID = "5"
     process.env.MINIMAX_CASH_REGISTER_ID = "6"
     process.env.MINIMAX_EMPLOYEE_ID = "7"
+    process.env.INVOICE_LINK_SECRET = "test-invoice-link-secret-32-chars"
 
     const orderId = "44444444-4444-4444-8444-444444444444"
     let createPostCount = 0
@@ -643,6 +646,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     process.env.MINIMAX_BUSINESS_PREMISE_ID = "5"
     process.env.MINIMAX_CASH_REGISTER_ID = "6"
     process.env.MINIMAX_EMPLOYEE_ID = "7"
+    process.env.INVOICE_LINK_SECRET = "test-invoice-link-secret-32-chars"
 
     const orderId = "55555555-5555-4555-8555-555555555555"
     let searchCalls = 0
@@ -809,5 +813,35 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     expect(freshRes.synced).toBe(1)
     expect(searchCalls).toBe(0)
     expect(createPostCalls).toBe(1)
+  })
+
+  it("STAR-136: fails closed in live mode when neither INVOICE_LINK_SECRET nor BETTER_AUTH_SECRET is set", async () => {
+    process.env.PAYMENT_MODE = "live"
+    process.env.MINIMAX_ENABLED = "true"
+    process.env.MINIMAX_ENV = "live"
+    process.env.MINIMAX_DRAFT_ONLY = "false"
+    process.env.MINIMAX_SANDBOX_MODE = "false"
+    process.env.MINIMAX_CLIENT_ID = "cid"
+    process.env.MINIMAX_CLIENT_SECRET = "cs"
+    process.env.MINIMAX_ORG_ID = "org1"
+    process.env.MINIMAX_NUMBERING_ID_FISCAL = "10"
+    process.env.MINIMAX_NUMBERING_ID_SEPA = "20"
+    process.env.MINIMAX_NUMBERING_ID_CREDIT_FISCAL = "30"
+    process.env.MINIMAX_NUMBERING_ID_CREDIT_SEPA = "40"
+    process.env.MINIMAX_BUSINESS_PREMISE_ID = "5"
+    process.env.MINIMAX_CASH_REGISTER_ID = "6"
+    process.env.MINIMAX_EMPLOYEE_ID = "7"
+    delete process.env.INVOICE_LINK_SECRET
+    delete process.env.BETTER_AUTH_SECRET
+
+    const sql = vi.fn(async () => [])
+    await expect(
+      processMinimaxAccountingOutbox({
+        sql: sql as unknown as Parameters<
+          typeof processMinimaxAccountingOutbox
+        >[0]["sql"],
+      })
+    ).rejects.toThrow(/INVOICE_LINK_SECRET/)
+    expect(sql).not.toHaveBeenCalled()
   })
 })

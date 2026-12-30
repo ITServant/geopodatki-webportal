@@ -3,7 +3,7 @@ import crypto from "node:crypto"
 import { getAppDb } from "@repo/db"
 
 export const BETA_ENTITLEMENT_COOKIE = "gp_beta_entitlement"
-const DEFAULT_BETA_CODES = "PRIJATELJ100,GEODET-TEST,ANZE-DEMO"
+const DEFAULT_BETA_CODES = ""
 const ENTITLEMENT_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
 interface DrizzleSessionClient {
@@ -360,7 +360,9 @@ export function verifyEntitlementCookieValue(
     return {
       valid: true,
       code: parsed.code,
-      godMode: parsed.code === "GEODET-TEST",
+      godMode:
+        parsed.code === "GEODET-TEST" &&
+        process.env.PAYMENT_MODE?.trim().toLowerCase() !== "live",
       unlockedParcels: unlocked,
       remainingUnlocks: Math.max(0, maxUnlocks - unlocked.length),
     }

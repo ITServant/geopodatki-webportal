@@ -58,16 +58,28 @@ describe("feat/j-alpha-1 entitlements, pricing parity & proforma IBAN", () => {
     expect(getFeatureLimit("pdf_v4_audited", "studio")).toBe(70)
     expect(getFeatureLimit("dxf_gpkg_export", "studio")).toBe(500)
 
-    // Demo fallback in pricing-loader.ts must match live Studio price (199 €)
+    // Demo fallback in pricing-loader.ts must match live Studio price (199 €) in non-live mode
+    // and be disabled when PAYMENT_MODE=live.
     const prevDbUrl = process.env.DATABASE_URL_APP
+    const prevPaymentMode = process.env.PAYMENT_MODE
     try {
       delete process.env.DATABASE_URL_APP
+      process.env.PAYMENT_MODE = "test"
       const demoOffer = await loadOfferByToken("demo-studio")
       expect(demoOffer?.lines[0]?.sku).toBe("b2b_studio_monthly")
       expect(demoOffer?.lines[0]?.unitAmountEur).toBe(199)
+
+      process.env.PAYMENT_MODE = "live"
+      const liveDemoOffer = await loadOfferByToken("demo-studio")
+      expect(liveDemoOffer).toBeNull()
     } finally {
       if (prevDbUrl !== undefined) {
         process.env.DATABASE_URL_APP = prevDbUrl
+      }
+      if (prevPaymentMode !== undefined) {
+        process.env.PAYMENT_MODE = prevPaymentMode
+      } else {
+        delete process.env.PAYMENT_MODE
       }
     }
   })

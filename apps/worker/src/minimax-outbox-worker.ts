@@ -101,11 +101,24 @@ export async function processMinimaxAccountingOutbox(input: {
     warn: (msg: string, meta?: Record<string, unknown>) => void
   }
 }): Promise<MinimaxOutboxBatchResult> {
-  if (process.env.PAYMENT_MODE?.trim().toLowerCase() === "live") {
+  const isLivePaymentMode =
+    process.env.PAYMENT_MODE?.trim().toLowerCase() === "live"
+  let invoiceLinkSecret =
+    process.env.INVOICE_LINK_SECRET?.trim() ||
+    process.env.BETTER_AUTH_SECRET?.trim() ||
+    ""
+  if (isLivePaymentMode) {
     // Hard fail-closed live-mode guard: throws if any required live ID
     // (NUMBERING_ID_FISCAL, NUMBERING_ID_SEPA, NUMBERING_ID_CREDIT_FISCAL,
     // NUMBERING_ID_CREDIT_SEPA, BUSINESS_PREMISE_ID, CASH_REGISTER_ID, EMPLOYEE_ID) is missing.
     assertMinimaxLiveConfig(process.env)
+    if (!invoiceLinkSecret) {
+      throw new Error(
+        "Fail-closed: PAYMENT_MODE=live requires INVOICE_LINK_SECRET (or BETTER_AUTH_SECRET) to sign invoice download links."
+      )
+    }
+  } else if (!invoiceLinkSecret) {
+    invoiceLinkSecret = "geopodatki-invoice"
   }
 
   const minimaxEnabled =
@@ -601,11 +614,7 @@ export async function processMinimaxAccountingOutbox(input: {
       try {
         const buyerEmail = row.buyer_email?.trim()
         if (buyerEmail) {
-          const signingSecret =
-            process.env.INVOICE_LINK_SECRET?.trim() ||
-            process.env.BETTER_AUTH_SECRET?.trim() ||
-            "geopodatki-invoice"
-          const token = signInvoiceLinkToken(row.order_id, signingSecret)
+          const token = signInvoiceLinkToken(row.order_id, invoiceLinkSecret)
           const baseUrl = (
             process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
           ).replace(/\/$/, "")
