@@ -480,6 +480,10 @@ type ZkgjiStatusValue = boolean | string | number | null
 interface RawZkgjiFeature {
   properties?: {
     GJI_TEMATIKE_NAZIV_SL?: string | null
+    GJI_TEMATIKE_SIFRA?: string | number | null
+    GJI_VRSTE_NAZIV_SL?: string | null
+    GJI_PODVRSTE_NAZIV_SL?: string | null
+    NAZIV_GJI?: string | null
     ID_UPRAVLJAVCA?: string | null
     GJI_OPUSCENOSTI_SIFRA?: number | null
     GJI_OPUSCENOSTI_NAZIV_SL?: string | null
@@ -1162,21 +1166,86 @@ export async function fetchTerrainFromGerk(
   }
 }
 
-function mapZkgjiKind(raw?: string | null): string {
-  const lower = (raw ?? "").toLowerCase()
-  if (lower.includes("vodovod") || lower.includes("pitn")) return "Vodovod"
-  if (lower.includes("kanal") || lower.includes("odpad")) return "Kanalizacija"
-  if (
-    lower.includes("elektronsk") ||
-    lower.includes("telekom") ||
-    lower.includes("komunikac")
-  ) {
-    return "Telekomunikacije"
+const ZKGJI_TOPIC_CODE_LABELS: Record<string, string> = {
+  "1": "Vodovod",
+  "2": "Kanalizacija",
+  "3": "Elektrika",
+  "4": "Plinovod",
+  "5": "Vročevod",
+  "6": "Telekomunikacije",
+  "7": "Javna cesta",
+  "8": "Železnica",
+  "9": "Naftovod",
+  "10": "Javna razsvetljava",
+  "11": "Ravnanje z odpadki",
+  "12": "Vodna infrastruktura",
+}
+
+function normalizeZkgjiLabel(raw: string): string {
+  const trimmed = raw.trim().replaceAll(/\s+/g, " ")
+  if (!trimmed) return "Komunalni vod"
+  const first = trimmed.charAt(0).toLocaleUpperCase("sl-SI")
+
+  return `${first}${trimmed.slice(1)}`
+}
+
+export function mapZkgjiKind(
+  raw?: string | null,
+  fallback?: string | number | null
+): string {
+  const candidates = [raw, fallback != null ? String(fallback) : null]
+    .map((v) => v?.trim() ?? "")
+    .filter(Boolean)
+
+  for (const candidate of candidates) {
+    const codeLabel = ZKGJI_TOPIC_CODE_LABELS[candidate]
+    if (codeLabel) return codeLabel
+
+    const lower = candidate.toLowerCase()
+    if (lower.includes("vodovod") || lower.includes("pitn")) return "Vodovod"
+    if (lower.includes("kanal") || lower.includes("odpadn")) {
+      return "Kanalizacija"
+    }
+    if (
+      lower.includes("elektronsk") ||
+      lower.includes("telekom") ||
+      lower.includes("komunikac")
+    ) {
+      return "Telekomunikacije"
+    }
+    if (lower.includes("razsvetljav")) return "Javna razsvetljava"
+    if (lower.includes("elektr")) return "Elektrika"
+    if (lower.includes("plin")) return "Plinovod"
+    if (
+      lower.includes("toplo") ||
+      lower.includes("vročevod") ||
+      lower.includes("vrocevod") ||
+      lower.includes("daljinsk")
+    ) {
+      return "Vročevod"
+    }
+    if (lower.includes("naft") || lower.includes("ogljikovod")) {
+      return "Naftovod"
+    }
+    if (lower.includes("železn") || lower.includes("zelezn")) {
+      return "Železnica"
+    }
+    if (lower.includes("odpadk")) return "Ravnanje z odpadki"
+    if (lower.includes("cest") || lower.includes("promet")) {
+      return "Javna cesta"
+    }
+    if (lower.includes("parkir")) return "Parkirišče"
+    if (lower.includes("letal")) return "Letališče"
+    if (lower.includes("vodn")) return "Vodna infrastruktura"
+    if (lower.includes("kolesar")) return "Kolesarska pot"
   }
-  if (lower.includes("elektr")) return "Elektrika"
-  if (lower.includes("plin")) return "Plinovod"
-  if (lower.includes("toplo") || lower.includes("vročevod")) return "Vročevod"
-  if (lower.includes("cest") || lower.includes("promet")) return "Javna cesta"
+
+  const descriptive = candidates.find(
+    (c) => !/^\d+$/.test(c) && /[a-zA-ZčšžČŠŽ]{3,}/.test(c)
+  )
+  if (descriptive) {
+    return normalizeZkgjiLabel(descriptive)
+  }
 
   return "Komunalni vod"
 }
@@ -1244,7 +1313,13 @@ async function fetchUtilitiesFromZkgji(
     const rawDist = minDistToCoords(feat.geometry?.coordinates, cx, cy)
     const dist = rawDist !== null ? Math.round(rawDist) : null
     const kind = mapZkgjiKind(
-      p.GJI_TEMATIKE_NAZIV_SL ?? p.VRSTA_OMREZJA ?? p.OMREZJE
+      p.GJI_PODVRSTE_NAZIV_SL ??
+        p.GJI_VRSTE_NAZIV_SL ??
+        p.GJI_TEMATIKE_NAZIV_SL ??
+        p.NAZIV_GJI ??
+        p.VRSTA_OMREZJA ??
+        p.OMREZJE,
+      p.GJI_TEMATIKE_SIFRA
     )
     const prev = bestByKind.get(kind)
     if (

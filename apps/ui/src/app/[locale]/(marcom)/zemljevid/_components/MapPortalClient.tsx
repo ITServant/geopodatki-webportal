@@ -56,7 +56,7 @@ import { TermHint } from "@/components/ui/TermHint"
 import { trackUmamiEvent } from "@/lib/analytics"
 import { authClient } from "@/lib/auth-client"
 import {
-  formatAreaM2,
+  formatAreaGroupedNbspM2,
   formatBuildingsCountSl,
   formatDecimalSI,
   formatEur,
@@ -2931,14 +2931,14 @@ export function MapPortalClient({
                 Skupna površina
               </p>
               <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
-                {formatAreaM2(sumOfficial)}
+                {formatAreaGroupedNbspM2(sumOfficial)}
               </p>
             </div>
             <div className="rounded-xl border border-[var(--gp-line)] bg-[var(--gp-bg)] p-3">
               <p className="text-xs text-[var(--gp-ink-muted)]">Obstoječi FZ</p>
               <p className="gp-num mt-1 text-sm font-semibold text-[var(--gp-ink)]">
                 {sumBuildings > 0
-                  ? `${formatAreaM2(sumBuildings)}${
+                  ? `${formatAreaGroupedNbspM2(sumBuildings)}${
                       combinedFzPct !== null
                         ? ` · FZ ${formatDecimalSI(combinedFzPct, 1)} %`
                         : ""
@@ -2959,7 +2959,7 @@ export function MapPortalClient({
                   className="inline-flex items-center gap-1.5 rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-2.5 py-1 text-xs font-medium text-[var(--gp-ink)]"
                 >
                   <span className="gp-num">
-                    k.o. {mp.ko} · {mp.st} ({formatAreaM2(mp.area)})
+                    k.o. {mp.ko} · {mp.st} ({formatAreaGroupedNbspM2(mp.area)})
                   </span>
                   <button
                     type="button"
@@ -3293,7 +3293,7 @@ export function MapPortalClient({
                 ({matchedLinkedParcels.map((p) => p.parcelNumber).join(", ")}) ·
                 Skupaj{" "}
                 <span className="gp-num font-semibold">
-                  {formatAreaM2(
+                  {formatAreaGroupedNbspM2(
                     matchedTotalAreaM2 ??
                       matchedLinkedParcels.reduce(
                         (acc, p) => acc + p.areaOfficialM2,
@@ -3347,7 +3347,7 @@ export function MapPortalClient({
                 </span>
               </p>
               <p className="gp-num mt-1 text-base font-bold text-[var(--gp-ink)]">
-                {formatAreaM2(
+                {formatAreaGroupedNbspM2(
                   showCombinedParcels && matchedTotalAreaM2
                     ? matchedTotalAreaM2
                     : matchedParcel.areaOfficialM2
@@ -4073,7 +4073,7 @@ export function MapPortalClient({
                       <p className="gp-num truncate text-[11px] text-[var(--gp-ink-muted)]">
                         {item.koName} ·{" "}
                         {item.areaOfficialM2 > 0
-                          ? formatAreaM2(item.areaOfficialM2)
+                          ? formatAreaGroupedNbspM2(item.areaOfficialM2)
                           : "Parcela"}
                       </p>
                     </div>
@@ -4536,9 +4536,9 @@ export function MapPortalClient({
             ) : null}
           </div>
 
-          {/* Bottom HUD Row: guarantees Odprite pregled and Legenda slojev never overlap */}
+          {/* Bottom HUD Row: guarantees Odprite pregled, Legenda slojev, and MapLibre attribution (i) never overlap */}
           {shouldMountMap ? (
-            <div className="pointer-events-none absolute right-3 bottom-4 left-3 z-20 flex flex-wrap-reverse items-end justify-between gap-2 sm:right-4 sm:bottom-5 sm:left-4">
+            <div className="pointer-events-none absolute right-3 bottom-11 left-3 z-20 flex flex-wrap-reverse items-end justify-between gap-2 sm:right-4 sm:bottom-12 sm:left-4">
               {sheetState === "closed" ? (
                 <button
                   type="button"
@@ -4580,7 +4580,7 @@ export function MapPortalClient({
               {hoveredParcel.area > 0 ? (
                 <span className="gp-num text-[var(--gp-ink-muted)]">
                   {" "}
-                  · {formatAreaM2(hoveredParcel.area)}
+                  · {formatAreaGroupedNbspM2(hoveredParcel.area)}
                 </span>
               ) : null}
             </div>

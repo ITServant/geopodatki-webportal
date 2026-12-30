@@ -68,7 +68,7 @@ export const XRAY_LAYERS: readonly XrayLayerDef[] = [
     id: 5,
     code: "05",
     title: "Trg (ETN) in legalizacija",
-    source: "GURS ETN · GURS KN / EV · GZ-1 / GZ-1B",
+    source: "GURS ETN · GURS KN / EV · GZ-1 / GZ-1B / GZ-1C",
     summary:
       "Primerljive prodajne cene (ETN, kjer je dovolj poslov), referenčna vrednost in osnovna triaža za legalizacijo.",
   },
@@ -222,7 +222,7 @@ export function InteractiveParcelXray() {
                     intent: intent.id,
                   })
                 }}
-                className={`relative isolate min-h-[44px] overflow-hidden rounded-full border px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+                className={`relative isolate min-h-[44px] overflow-hidden rounded-full border px-4 py-2 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gp-accent)] focus-visible:ring-offset-2 focus-visible:outline-none sm:text-sm ${
                   selected
                     ? "border-[var(--gp-accent)] bg-[var(--gp-accent)] text-[var(--gp-accent-contrast)]"
                     : "border-[var(--gp-line)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)] hover:border-[var(--gp-accent)] hover:text-[var(--gp-ink)]"
@@ -540,18 +540,24 @@ export function InteractiveParcelXray() {
             </div>
 
             <p className="mt-2.5 text-center font-mono text-[11px] text-[var(--gp-ink-muted)]">
-              {activeLayerMeta
-                ? `Izbran sloj: ${activeLayerMeta.title}`
-                : `Poudarjeni sloji za namen »${activeIntent.label}«: ${[
-                    ...activeIntent.highlightedLayers,
-                  ]
-                    .sort((a, b) => b - a)
-                    .map(
-                      (id) =>
-                        XRAY_LAYERS.find((l) => l.id === id)?.title ??
-                        String(id)
-                    )
-                    .join(" · ")}`}
+              {activeLayerMeta ? (
+                <span className="inline-flex flex-wrap items-center justify-center gap-1.5">
+                  <span>Izbran sloj: {activeLayerMeta.title}</span>
+                  <span className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--gp-ink-muted)]">
+                    ročni izbor
+                  </span>
+                </span>
+              ) : (
+                `Poudarjeni sloji za namen »${activeIntent.label}«: ${[
+                  ...activeIntent.highlightedLayers,
+                ]
+                  .sort((a, b) => b - a)
+                  .map(
+                    (id) =>
+                      XRAY_LAYERS.find((l) => l.id === id)?.title ?? String(id)
+                  )
+                  .join(" · ")}`
+              )}
             </p>
           </div>
 
@@ -571,7 +577,7 @@ export function InteractiveParcelXray() {
                     )
                   }}
                   aria-pressed={focused}
-                  className={`min-h-[44px] w-full rounded-xl border p-3.5 text-left transition duration-200 ${
+                  className={`min-h-[44px] w-full rounded-xl border p-3.5 text-left transition duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gp-accent)] focus-visible:ring-offset-2 focus-visible:outline-none ${
                     highlighted
                       ? focused
                         ? "border-l-2 border-[var(--gp-accent)] border-l-[var(--gp-accent)] bg-[var(--gp-accent-soft)]/65 ring-1 ring-[var(--gp-accent)]/35"
@@ -581,8 +587,13 @@ export function InteractiveParcelXray() {
                 >
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-[var(--gp-ink)]">
-                        {layer.title}
+                      <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-[var(--gp-ink)]">
+                        <span>{layer.title}</span>
+                        {focused ? (
+                          <span className="rounded-full border border-[var(--gp-accent)]/40 bg-[var(--gp-surface)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--gp-accent)]">
+                            ročni izbor
+                          </span>
+                        ) : null}
                       </p>
                       <p className="mt-1 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
                         {layer.summary}

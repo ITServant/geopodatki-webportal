@@ -30,8 +30,7 @@ import {
 import { getSessionSSR } from "@/lib/auth"
 import { findMunicipalityDecreeCanonical } from "@/lib/canonical-subject"
 import {
-  formatAreaGroupedM2,
-  formatAreaM2,
+  formatAreaGroupedNbspM2,
   formatDateSI,
   formatDecimalGroupedSI,
   formatDecimalSI,
@@ -672,11 +671,11 @@ export default async function AnalizaPage({
               <>
                 Skupna površina:{" "}
                 <span className="gp-num font-semibold text-[var(--gp-ink)]">
-                  {formatAreaM2(totalLinkedArea)}
+                  {formatAreaGroupedNbspM2(totalLinkedArea)}
                 </span>{" "}
                 (osnovna parcela:{" "}
                 <span className="gp-num">
-                  {formatAreaM2(analysis.parcel.areaOfficialM2)}
+                  {formatAreaGroupedNbspM2(analysis.parcel.areaOfficialM2)}
                 </span>
                 )
               </>
@@ -684,7 +683,7 @@ export default async function AnalizaPage({
               <>
                 Uradna površina:{" "}
                 <span className="gp-num font-semibold text-[var(--gp-ink)]">
-                  {formatAreaM2(analysis.parcel.areaOfficialM2)}
+                  {formatAreaGroupedNbspM2(analysis.parcel.areaOfficialM2)}
                 </span>
               </>
             )}{" "}
@@ -832,7 +831,7 @@ export default async function AnalizaPage({
                       className="rounded-full border border-[var(--gp-line)] bg-[var(--gp-bg)] px-3 py-1 text-xs font-medium"
                     >
                       Parcela {lp.parcelNumber} ·{" "}
-                      {formatAreaM2(lp.areaOfficialM2)}
+                      {formatAreaGroupedNbspM2(lp.areaOfficialM2)}
                     </span>
                   ))}
                 </div>
@@ -900,7 +899,7 @@ export default async function AnalizaPage({
                           </td>
                           <td className="gp-num py-2 pr-3">
                             {b.footprintAreaM2 !== null
-                              ? formatAreaM2(b.footprintAreaM2)
+                              ? formatAreaGroupedNbspM2(b.footprintAreaM2)
                               : "ni podatka"}
                           </td>
                           <td className="py-2">
@@ -1451,7 +1450,7 @@ export default async function AnalizaPage({
                           <strong>
                             {parcelReport.waveB.buildableHeadroom
                               .remainingFootprintM2 !== null
-                              ? formatAreaGroupedM2(
+                              ? formatAreaGroupedNbspM2(
                                   parcelReport.waveB.buildableHeadroom
                                     .remainingFootprintM2
                                 )
@@ -1461,7 +1460,7 @@ export default async function AnalizaPage({
                           <strong>
                             {parcelReport.waveB.buildableHeadroom
                               .remainingGfaM2 !== null
-                              ? formatAreaGroupedM2(
+                              ? formatAreaGroupedNbspM2(
                                   parcelReport.waveB.buildableHeadroom
                                     .remainingGfaM2
                                 )
@@ -1470,12 +1469,12 @@ export default async function AnalizaPage({
                         </p>
                         <p className="text-[11px] text-[var(--gp-ink-muted)]">
                           Obstoječi tloris:{" "}
-                          {formatAreaGroupedM2(
+                          {formatAreaGroupedNbspM2(
                             parcelReport.waveB.buildableHeadroom
                               .existingFootprintM2
                           )}{" "}
                           · Obstoječi BTP:{" "}
-                          {formatAreaGroupedM2(
+                          {formatAreaGroupedNbspM2(
                             parcelReport.waveB.buildableHeadroom.existingGfaM2
                           )}
                         </p>

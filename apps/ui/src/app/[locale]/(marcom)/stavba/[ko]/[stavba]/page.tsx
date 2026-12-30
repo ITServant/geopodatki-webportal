@@ -12,8 +12,11 @@ import {
   resolveBuildingLinkedParcels,
 } from "@/lib/analiza-export-gate"
 import { getSessionSSR } from "@/lib/auth"
-import { resolveBuildingSubject } from "@/lib/canonical-subject"
-import { formatAreaM2, formatDecimalSI } from "@/lib/format-si"
+import {
+  formatBuildingFzSiteNoteSl,
+  resolveBuildingSubject,
+} from "@/lib/canonical-subject"
+import { formatAreaGroupedNbspM2, formatDecimalSI } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
 import { BETA_ENTITLEMENT_COOKIE } from "@/lib/promo-entitlement"
 import { safeJsonLd } from "@/lib/safe-json-ld"
@@ -169,6 +172,20 @@ export default async function CanonicalBuildingPage({
     ],
   }
 
+  const existingFzValue =
+    subject.stavbisceTotalAreaM2 &&
+    subject.stavbisceTotalAreaM2 > 0 &&
+    subject.footprintM2 !== null
+      ? Math.round(
+          (subject.footprintM2 / subject.stavbisceTotalAreaM2) * 1000
+        ) / 10
+      : null
+  const fzSiteNoteSl = formatBuildingFzSiteNoteSl({
+    buildingFzPct: existingFzValue,
+    siteTotalFzPct: subject.siteTotalFzPct ?? null,
+    siteBuildingCount: subject.siteBuildingCount ?? 1,
+  })
+
   return (
     <div className="flex min-h-screen flex-col bg-[var(--gp-paper)] text-[var(--gp-ink)]">
       <script
@@ -259,6 +276,11 @@ export default async function CanonicalBuildingPage({
                   {kpi.labelSl}
                 </p>
                 <p className="mt-1 text-xl font-bold">{kpi.valueFormatted}</p>
+                {kpi.key === "existing_fz" && fzSiteNoteSl ? (
+                  <p className="mt-1 text-xs leading-snug text-[var(--gp-ink-muted)]">
+                    {fzSiteNoteSl}
+                  </p>
+                ) : null}
               </div>
             ))}
           </div>
@@ -286,7 +308,7 @@ export default async function CanonicalBuildingPage({
                 </dt>
                 <dd className="font-medium">
                   {subject.footprintM2 !== null
-                    ? formatAreaM2(subject.footprintM2)
+                    ? formatAreaGroupedNbspM2(subject.footprintM2)
                     : "—"}
                 </dd>
               </div>
@@ -298,16 +320,16 @@ export default async function CanonicalBuildingPage({
                 </dt>
                 <dd className="text-right font-medium">
                   {subject.stavbisceTotalAreaM2 !== null
-                    ? formatAreaM2(subject.stavbisceTotalAreaM2)
+                    ? formatAreaGroupedNbspM2(subject.stavbisceTotalAreaM2)
                     : subject.parcelAreaM2 !== null
-                      ? formatAreaM2(subject.parcelAreaM2)
+                      ? formatAreaGroupedNbspM2(subject.parcelAreaM2)
                       : "—"}
                   {subject.stavbisceParcels.length > 1 && (
                     <span className="block text-xs font-normal text-[var(--gp-ink-muted)]">
                       {subject.stavbisceParcels
                         .map(
                           (p) =>
-                            `${p.parcelNumber} (${formatAreaM2(p.areaOfficialM2)})`
+                            `${p.parcelNumber} (${formatAreaGroupedNbspM2(p.areaOfficialM2)})`
                         )
                         .join(" · ")}
                     </span>
@@ -377,7 +399,8 @@ export default async function CanonicalBuildingPage({
               </h3>
               {(subject.naturalHazards?.length ?? 0) === 0 ? (
                 <p className="mt-1 text-xs text-[var(--gp-ink-muted)]">
-                  Zemeljski plazovi (GeoZS/DRSV) na tlorisu stavbe niso zaznani.
+                  Poplavne ogroženosti (Q10–Q500), VVO in zemeljski plazovi
+                  (GeoZS/DRSV) na stavbišču niso zaznani.
                 </p>
               ) : (
                 <ul className="mt-2 space-y-1.5 text-xs">
