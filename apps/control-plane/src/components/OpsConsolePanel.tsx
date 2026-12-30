@@ -113,6 +113,11 @@ interface AccountingOutboxItem {
   status: string
   attempts: number
   last_error: string | null
+  is_test_mode?: boolean
+  minimax_org_id?: string | null
+  document_stage?: string | null
+  last_http_status?: number | null
+  last_attempt_at?: string | null
   created_at: string
 }
 
@@ -1591,10 +1596,12 @@ export function OpsConsolePanel({
                     <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
                       <tr>
                         <th className="px-3 py-2">Naročilo</th>
-                        <th className="px-3 py-2">Račun</th>
-                        <th className="px-3 py-2">Način</th>
+                        <th className="px-3 py-2">Način / Org</th>
+                        <th className="px-3 py-2">Račun / Faza</th>
+                        <th className="px-3 py-2">Plačilo</th>
                         <th className="px-3 py-2">Znesek (EUR)</th>
                         <th className="px-3 py-2">Stanje</th>
+                        <th className="px-3 py-2">Zadnji poskus</th>
                         <th className="px-3 py-2">Poskusi pošiljanja</th>
                       </tr>
                     </thead>
@@ -1605,7 +1612,28 @@ export function OpsConsolePanel({
                             {item.order_id.slice(0, 8)}
                           </td>
                           <td className="px-3 py-2">
-                            {item.invoice_number ?? "—"}
+                            <div className="flex flex-col gap-0.5">
+                              <span
+                                className={`inline-flex w-fit rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  item.is_test_mode
+                                    ? "bg-amber-500/15 text-amber-300"
+                                    : "bg-emerald-500/15 text-emerald-300"
+                                }`}
+                              >
+                                {item.is_test_mode ? "TEST" : "LIVE"}
+                              </span>
+                              <span className="text-[10px] text-[var(--gp-ink-muted)]">
+                                {item.minimax_org_id ?? "—"}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-3 py-2">
+                            <div>{item.invoice_number ?? "—"}</div>
+                            {item.document_stage ? (
+                              <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                                {item.document_stage}
+                              </div>
+                            ) : null}
                           </td>
                           <td className="px-3 py-2">
                             {formatPaymentMethodSl(item.payment_method)}
@@ -1614,7 +1642,20 @@ export function OpsConsolePanel({
                             {formatEur(Number(item.amount_eur))}
                           </td>
                           <td className="px-3 py-2">
-                            {formatOrderStatusSl(item.status)}
+                            <div>{formatOrderStatusSl(item.status)}</div>
+                            {item.last_http_status != null ? (
+                              <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                                HTTP {item.last_http_status}
+                              </div>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-2 text-[10px] text-[var(--gp-ink-muted)]">
+                            <div>
+                              {item.last_attempt_at
+                                ? formatSlDate(item.last_attempt_at)
+                                : "—"}
+                            </div>
+                            <div>Poskusi: {item.attempts}</div>
                           </td>
                           <td className="px-3 py-2">
                             {item.status === "awaiting_eor" ? (

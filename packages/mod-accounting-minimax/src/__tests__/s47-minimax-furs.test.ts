@@ -253,6 +253,14 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
       } as Response)
       .mockResolvedValueOnce({
         ok: true,
+        json: async () => ({ CountryId: 192, Code: "SI" }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ CurrencyId: 7, Code: "EUR" }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
         json: async () => ({ CustomerId: 901 }),
       } as Response)
 
@@ -277,7 +285,7 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
     })
     expect(res).toEqual({ customerId: 901, customerCode: "12345679" })
 
-    const postCall = fetchMock.mock.calls[2] as [string, RequestInit]
+    const postCall = fetchMock.mock.calls[4] as [string, RequestInit]
     const postBody = JSON.parse(String(postCall[1].body)) as Record<
       string,
       unknown
@@ -285,9 +293,11 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
     expect(postBody.SubjectToVAT).toBe("D")
     expect(postBody.TaxNumber).toBe("12345679")
     expect(postBody.VATIdentificationNumber).toBe("SI12345679")
+    expect(postBody.Country).toEqual({ ID: 192 })
+    expect(postBody.Currency).toEqual({ ID: 7 })
   })
 
-  it("creates missing service items using Name (not Title)", async () => {
+  it("creates missing service items using Name (not Title) and resolved Currency ID", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({
@@ -298,6 +308,10 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
         ok: false,
         status: 404,
         text: async () => "not found",
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ CurrencyId: 7, Code: "EUR" }),
       } as Response)
       .mockResolvedValueOnce({
         ok: true,
@@ -318,7 +332,7 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
     })
     expect(item).toEqual({ itemId: 555, code: "GEO-PDF" })
 
-    const postCall = fetchMock.mock.calls[2] as [string, RequestInit]
+    const postCall = fetchMock.mock.calls[3] as [string, RequestInit]
     const postBody = JSON.parse(String(postCall[1].body)) as Record<
       string,
       unknown
@@ -326,11 +340,11 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
     expect(postBody.Name).toBe("Geopodatki – PDF analiza")
     expect(postBody.Title).toBeUndefined()
     expect(postBody.ItemType).toBe("S")
-    expect(postBody.Currency).toEqual({ Code: "EUR" })
+    expect(postBody.Currency).toEqual({ ID: 7 })
     expect(postBody.VatRate).toEqual({ ID: 36 })
   })
 
-  it("resolveItem defaults Currency to EUR and VatRate to non-VAT Code 'N' when vatRateId is omitted", async () => {
+  it("resolveItem resolves and caches Currency EUR (ID 7) and VatRate N (ID 30) when vatRateId is omitted", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({
@@ -344,7 +358,25 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
       } as Response)
       .mockResolvedValueOnce({
         ok: true,
+        json: async () => ({ CurrencyId: 7, Code: "EUR" }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ VatRateId: 30, Code: "N" }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
         json: async () => ({ ItemId: 556 }),
+      } as Response)
+      // Second item should reuse cached Currency and VatRate IDs
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        text: async () => "not found",
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ ItemId: 557 }),
       } as Response)
 
     const client = new MinimaxClient({
@@ -360,26 +392,64 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
     })
     expect(item).toEqual({ itemId: 556, code: "geopodatki_order" })
 
-    const postCall = fetchMock.mock.calls[2] as [string, RequestInit]
+    const postCall = fetchMock.mock.calls[4] as [string, RequestInit]
     const postBody = JSON.parse(String(postCall[1].body)) as Record<
       string,
       unknown
     >
-    expect(postBody.Currency).toEqual({ Code: "EUR" })
-    expect(postBody.VatRate).toEqual({ Code: "N" })
+    expect(postBody.Currency).toEqual({ ID: 7 })
+    expect(postBody.VatRate).toEqual({ ID: 30 })
+
+    const item2 = await client.resolveItem({
+      code: "geopodatki_order_2",
+      name: "geopodatki.si digitalna storitev 2",
+      priceEur: 29.9,
+    })
+    expect(item2).toEqual({ itemId: 557, code: "geopodatki_order_2" })
+    expect(fetchMock).toHaveBeenCalledTimes(7)
   })
 
-  it("resolveItem fails loudly when Currency, VatRate code, or vatRateId is explicitly invalid", async () => {
+  it("resolveItem fails loudly when Currency, VatRate code, or vatRateId is explicitly invalid or missing in org", async () => {
     const fetchMock = vi
       .fn()
+      // 0: token
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({ access_token: "tok", expires_in: 3600 }),
       } as Response)
-      .mockResolvedValue({
+      // 1: GEO-BAD-CUR -> GET /items/code 404 (throws on empty currency)
+      .mockResolvedValueOnce({
         ok: false,
         status: 404,
         text: async () => "not found",
+      } as Response)
+      // 2: GEO-BAD-VAT-CODE -> GET /items/code 404
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        text: async () => "not found",
+      } as Response)
+      // 3: GEO-BAD-VAT-CODE -> GET /currencies/code(EUR) 200 (throws on empty vatRateCode)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ CurrencyId: 7, Code: "EUR" }),
+      } as Response)
+      // 4: GEO-BAD-VAT-ID -> GET /items/code 404 (uses cached EUR, throws on vatRateId=0)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        text: async () => "not found",
+      } as Response)
+      // 5: GEO-MISSING-CUR -> GET /items/code 404
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        text: async () => "not found",
+      } as Response)
+      // 6: GEO-MISSING-CUR -> GET /currencies/code(ZZZ) returns empty object
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({}),
       } as Response)
 
     const client = new MinimaxClient({
@@ -414,6 +484,15 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
         vatRateId: 0,
       })
     ).rejects.toThrow(/vatRateId/)
+
+    await expect(
+      client.resolveItem({
+        code: "GEO-MISSING-CUR",
+        name: "Test item",
+        priceEur: 19.9,
+        currencyCode: "ZZZ",
+      })
+    ).rejects.toThrow(/currency 'ZZZ'/)
   })
 
   it("normalizes negative proration lines to negative Quantity + positive Price and includes InvoiceType/ReportTemplate/Item", async () => {
