@@ -681,6 +681,7 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
       config: assertMinimaxLiveConfig({
         ...FULL_LIVE_ENV,
         MINIMAX_REPORT_TEMPLATE_ID_IR: "2203597",
+        MINIMAX_REPORT_TEMPLATE_ID_UP: "2203598",
       }),
       fetchFn: fetchMock as unknown as typeof fetch,
     })
@@ -730,7 +731,7 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
     expect(invoiceBody.AddresseeCountry).toEqual({ ID: 200 })
     expect(invoiceBody.Currency).toEqual({ ID: 9 })
     expect(invoiceBody.PricesOnInvoice).toBe("N")
-    expect(invoiceBody.IssuedInvoiceReportTemplate).toEqual({ ID: 2203597 })
+    expect(invoiceBody.IssuedInvoiceReportTemplate).toEqual({ ID: 2203598 })
     expect(invoiceBody.IssuedInvoicePaymentMethods).toEqual([
       { PaymentMethod: { ID: 72 }, Amount: 30, AlreadyPaid: "D" },
     ])

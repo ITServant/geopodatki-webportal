@@ -350,6 +350,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         MINIMAX_CLIENT_SECRET: "cs",
         MINIMAX_ORG_ID: "118512",
         MINIMAX_REPORT_TEMPLATE_ID_IR: "2203597",
+        MINIMAX_REPORT_TEMPLATE_ID_UP: "2203598",
         MINIMAX_NUMBERING_ID_FISCAL: "10",
         MINIMAX_NUMBERING_ID_SEPA: "20",
         MINIMAX_NUMBERING_ID_CREDIT_FISCAL: "30",
@@ -392,6 +393,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]?.VATPercent).toBe(0)
     expect(rows[0]?.VatRate).toEqual({ ID: 30 })
+    expect(invoiceBody?.IssuedInvoiceReportTemplate).toEqual({ ID: 2203598 })
   })
 
   it("assertNonVatInvoicePayload rejects non-exempt or non-null vatRate payloads", () => {
@@ -725,5 +727,209 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
     expect(res.creditNoteNumber).toBe("DOP-2026-000202")
     expect(res.eor).toBeNull()
     expect(res.pdfBase64).toBe("JVBERi0xLjQKJSUlRU9G")
+  })
+
+  it("binds IR/UP/DP report template IDs and forwards updated RowVersion on credit note issueAndGeneratepdf", async () => {
+    expect(() =>
+      assertMinimaxLiveConfig({
+        MINIMAX_REPORT_TEMPLATE_ID_UP: "abc",
+      })
+    ).toThrow(/reportTemplateIdUp/)
+    expect(() =>
+      assertMinimaxLiveConfig({
+        MINIMAX_REPORT_TEMPLATE_ID_DP: "0",
+      })
+    ).toThrow(/reportTemplateIdDp/)
+    expect(() =>
+      assertMinimaxLiveConfig({
+        PAYMENT_MODE: "test",
+      })
+    ).not.toThrow()
+
+    let capturedPutDraft: Record<string, unknown> | null = null
+    let issueUrl = ""
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/oauth20/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 3600 })
+      }
+      if (
+        init?.method === "PUT" &&
+        url.endsWith("/issuedinvoices/101/actions/copytocreditnote")
+      ) {
+        return jsonResponse({
+          IssuedInvoiceId: 303,
+          InvoiceNumber: null,
+          RowVersion: "rv-initial",
+        })
+      }
+      if (init?.method === "GET" && url.endsWith("/issuedinvoices/303")) {
+        return jsonResponse({
+          IssuedInvoiceId: 303,
+          RowVersion: "rv-initial",
+          IssuedInvoiceRows: [
+            { ItemName: "Paket Pro", Quantity: -1, Price: 50 },
+          ],
+          IssuedInvoicePaymentMethods: [
+            { PaymentMethod: { ID: 72 }, Amount: 50, AlreadyPaid: "D" },
+          ],
+        })
+      }
+      if (init?.method === "PUT" && url.endsWith("/issuedinvoices/303")) {
+        capturedPutDraft = JSON.parse(String(init.body)) as Record<
+          string,
+          unknown
+        >
+
+        return jsonResponse({
+          IssuedInvoiceId: 303,
+          RowVersion: "rv-updated-42",
+        })
+      }
+      if (
+        init?.method === "PUT" &&
+        url.includes("/issuedinvoices/303/actions/issueAndGeneratepdf")
+      ) {
+        issueUrl = url
+
+        return jsonResponse({
+          IssuedInvoiceId: 303,
+          InvoiceNumber: "DOP-2026-000303",
+          ZOI: null,
+          EOR: null,
+          PdfBytesBase64: "JVBERi0xLjQKJSUlRU9G",
+        })
+      }
+      throw new Error(`Unexpected call: ${init?.method} ${url}`)
+    })
+
+    const client = new MinimaxClient({
+      enabled: true,
+      config: assertMinimaxLiveConfig({
+        PAYMENT_MODE: "live",
+        MINIMAX_ENABLED: "true",
+        MINIMAX_ENV: "live",
+        MINIMAX_DRAFT_ONLY: "false",
+        MINIMAX_CLIENT_ID: "cid",
+        MINIMAX_CLIENT_SECRET: "cs",
+        MINIMAX_ORG_ID: "118512",
+        MINIMAX_REPORT_TEMPLATE_ID_IR: "9101",
+        MINIMAX_REPORT_TEMPLATE_ID_UP: "9102",
+        MINIMAX_REPORT_TEMPLATE_ID_DP: "9103",
+        MINIMAX_NUMBERING_ID_FISCAL: "10",
+        MINIMAX_NUMBERING_ID_SEPA: "20",
+        MINIMAX_NUMBERING_ID_CREDIT_FISCAL: "30",
+        MINIMAX_NUMBERING_ID_CREDIT_SEPA: "40",
+        MINIMAX_BUSINESS_PREMISE_ID: "5",
+        MINIMAX_CASH_REGISTER_ID: "6",
+        MINIMAX_EMPLOYEE_ID: "7",
+      }),
+      fetchFn: fetchFn as unknown as typeof fetch,
+      getRetryDelaysMs: [0, 0],
+    })
+
+    expect(await client.resolveReportTemplateId("IR")).toBe(9101)
+    expect(await client.resolveReportTemplateId("UP")).toBe(9102)
+    expect(await client.resolveReportTemplateId("DP")).toBe(9103)
+
+    const res = await client.copyToCreditNote({
+      originalInvoiceId: 101,
+      paymentMethod: "bank_transfer",
+      isTestMode: false,
+      isFullRefund: true,
+    })
+
+    expect(capturedPutDraft).toMatchObject({
+      IssuedInvoiceReportTemplate: { ID: 9103 },
+    })
+    expect(issueUrl).toContain("rowVersion=rv-updated-42")
+    expect(res.creditNoteInvoiceId).toBe(303)
+    expect(res.creditNoteNumber).toBe("DOP-2026-000303")
+  })
+
+  it("refetches credit note RowVersion via fallback GET when PUT omits RowVersion", async () => {
+    let getCount = 0
+    let issueUrl = ""
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/oauth20/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 3600 })
+      }
+      if (
+        init?.method === "PUT" &&
+        url.endsWith("/issuedinvoices/101/actions/copytocreditnote")
+      ) {
+        return jsonResponse({
+          IssuedInvoiceId: 404,
+          InvoiceNumber: null,
+          RowVersion: "rv-stale-pre-put",
+        })
+      }
+      if (init?.method === "GET" && url.endsWith("/issuedinvoices/404")) {
+        getCount += 1
+
+        return jsonResponse({
+          IssuedInvoiceId: 404,
+          RowVersion: getCount === 1 ? "rv-stale-pre-put" : "rv-refreshed-99",
+          IssuedInvoiceRows: [
+            { ItemName: "Paket Pro", Quantity: -1, Price: 50 },
+          ],
+          IssuedInvoicePaymentMethods: [
+            { PaymentMethod: { ID: 72 }, Amount: 50, AlreadyPaid: "D" },
+          ],
+        })
+      }
+      if (init?.method === "PUT" && url.endsWith("/issuedinvoices/404")) {
+        return jsonResponse({})
+      }
+      if (
+        init?.method === "PUT" &&
+        url.includes("/issuedinvoices/404/actions/issueAndGeneratepdf")
+      ) {
+        issueUrl = url
+
+        return jsonResponse({
+          IssuedInvoiceId: 404,
+          InvoiceNumber: "DOP-2026-000404",
+          ZOI: null,
+          EOR: null,
+          PdfBytesBase64: "JVBERi0xLjQKJSUlRU9G",
+        })
+      }
+      throw new Error(`Unexpected call: ${init?.method} ${url}`)
+    })
+
+    const client = new MinimaxClient({
+      enabled: true,
+      config: assertMinimaxLiveConfig({
+        PAYMENT_MODE: "live",
+        MINIMAX_ENABLED: "true",
+        MINIMAX_ENV: "live",
+        MINIMAX_DRAFT_ONLY: "false",
+        MINIMAX_CLIENT_ID: "cid",
+        MINIMAX_CLIENT_SECRET: "cs",
+        MINIMAX_ORG_ID: "118512",
+        MINIMAX_REPORT_TEMPLATE_ID_DP: "9103",
+        MINIMAX_NUMBERING_ID_FISCAL: "10",
+        MINIMAX_NUMBERING_ID_SEPA: "20",
+        MINIMAX_NUMBERING_ID_CREDIT_FISCAL: "30",
+        MINIMAX_NUMBERING_ID_CREDIT_SEPA: "40",
+        MINIMAX_BUSINESS_PREMISE_ID: "5",
+        MINIMAX_CASH_REGISTER_ID: "6",
+        MINIMAX_EMPLOYEE_ID: "7",
+      }),
+      fetchFn: fetchFn as unknown as typeof fetch,
+      getRetryDelaysMs: [0, 0],
+    })
+
+    const res = await client.copyToCreditNote({
+      originalInvoiceId: 101,
+      paymentMethod: "bank_transfer",
+      isTestMode: false,
+      isFullRefund: true,
+    })
+
+    expect(getCount).toBe(2)
+    expect(issueUrl).toContain("rowVersion=rv-refreshed-99")
+    expect(issueUrl).not.toContain("rv-stale-pre-put")
+    expect(res.creditNoteInvoiceId).toBe(404)
   })
 })

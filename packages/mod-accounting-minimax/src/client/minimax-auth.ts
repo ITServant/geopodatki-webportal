@@ -33,6 +33,8 @@ export interface MinimaxLiveConfig {
   password: string
   orgId: string
   reportTemplateIdIr: string
+  reportTemplateIdUp: string
+  reportTemplateIdDp: string
   numberingIdFiscal: string
   numberingIdSepa: string
   numberingIdCreditFiscal: string
@@ -76,6 +78,8 @@ export function assertMinimaxLiveConfig(
     orgId:
       env.MINIMAX_ORG_ID?.trim() || env.MINIMAX_ORGANISATION_ID?.trim() || "",
     reportTemplateIdIr: env.MINIMAX_REPORT_TEMPLATE_ID_IR?.trim() || "",
+    reportTemplateIdUp: env.MINIMAX_REPORT_TEMPLATE_ID_UP?.trim() || "",
+    reportTemplateIdDp: env.MINIMAX_REPORT_TEMPLATE_ID_DP?.trim() || "",
     numberingIdFiscal: env.MINIMAX_NUMBERING_ID_FISCAL?.trim() || "",
     numberingIdSepa: env.MINIMAX_NUMBERING_ID_SEPA?.trim() || "",
     numberingIdCreditFiscal:
@@ -84,6 +88,22 @@ export function assertMinimaxLiveConfig(
     businessPremiseId: env.MINIMAX_BUSINESS_PREMISE_ID?.trim() || "",
     cashRegisterId: env.MINIMAX_CASH_REGISTER_ID?.trim() || "",
     employeeId: env.MINIMAX_EMPLOYEE_ID?.trim() || "",
+  }
+
+  const reportTemplateIdFields: (keyof MinimaxLiveConfig)[] = [
+    "reportTemplateIdIr",
+    "reportTemplateIdUp",
+    "reportTemplateIdDp",
+  ]
+  const invalidTemplateIds = reportTemplateIdFields.filter((k) => {
+    const value = String(Reflect.get(cfg, k) ?? "").trim()
+
+    return value.length > 0 && !/^[1-9]\d*$/.test(value)
+  })
+  if (invalidTemplateIds.length > 0) {
+    throw new Error(
+      `Invalid Minimax report template IDs (must be positive integers): ${invalidTemplateIds.join(", ")}`
+    )
   }
 
   if (paymentMode === "live") {

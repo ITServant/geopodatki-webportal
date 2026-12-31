@@ -282,7 +282,7 @@ export class MinimaxHttpError extends Error {
   }
 }
 
-export type MinimaxReportTemplateType = "IR" | "PR" | "DP"
+export type MinimaxReportTemplateType = "IR" | "UP" | "PR" | "PUPN" | "DP"
 
 export interface MinimaxDraftInvoiceResult {
   mode: "draft"
@@ -769,8 +769,16 @@ export class MinimaxClient {
   async resolveReportTemplateId(
     displayType: MinimaxReportTemplateType = "IR"
   ): Promise<number> {
-    if (displayType === "IR" && this.config.reportTemplateIdIr) {
-      const parsed = Number(this.config.reportTemplateIdIr)
+    const configuredId =
+      displayType === "IR"
+        ? this.config.reportTemplateIdIr
+        : displayType === "UP"
+          ? this.config.reportTemplateIdUp
+          : displayType === "DP"
+            ? this.config.reportTemplateIdDp
+            : ""
+    if (configuredId) {
+      const parsed = Number(configuredId)
       if (Number.isSafeInteger(parsed) && parsed > 0) {
         return parsed
       }
@@ -1061,7 +1069,12 @@ export class MinimaxClient {
           })
 
     const templateType =
-      input.templateType ?? (input.invoiceType === "P" ? "PR" : "IR")
+      input.templateType ??
+      (input.invoiceType === "P"
+        ? "PR"
+        : input.paymentMethod === "bank_transfer"
+          ? "UP"
+          : "IR")
     // Sequential cold-cache lookups prevent Minimax HTTP 503 concurrency bursts.
     const reportTemplateId = await this.resolveReportTemplateId(templateType)
     const currencyId = await this.resolveCurrencyId("EUR")
@@ -1218,7 +1231,12 @@ export class MinimaxClient {
           })
 
     const templateType =
-      input.templateType ?? (input.invoiceType === "P" ? "PR" : "IR")
+      input.templateType ??
+      (input.invoiceType === "P"
+        ? "PR"
+        : input.paymentMethod === "bank_transfer"
+          ? "UP"
+          : "IR")
     // Sequential cold-cache lookups prevent Minimax HTTP 503 concurrency bursts.
     const reportTemplateId = await this.resolveReportTemplateId(templateType)
     const currencyId = await this.resolveCurrencyId("EUR")
@@ -1408,55 +1426,90 @@ export class MinimaxClient {
         input.originalTotalEur <= 0 ||
         input.refundAmountEur < input.originalTotalEur - 0.005)
 
-    if (creditNoteInvoiceId !== null && isPartialRefund) {
+    const configuredDpTemplateId = this.config.reportTemplateIdDp?.trim()
+      ? Number(this.config.reportTemplateIdDp.trim())
+      : null
+    const dpTemplateId =
+      configuredDpTemplateId !== null &&
+      Number.isSafeInteger(configuredDpTemplateId) &&
+      configuredDpTemplateId > 0
+        ? configuredDpTemplateId
+        : null
+
+    if (
+      creditNoteInvoiceId !== null &&
+      (isPartialRefund || dpTemplateId !== null)
+    ) {
       const draft = await this.requestJson<Record<string, unknown>>(
         "GET",
         `/issuedinvoices/${String(creditNoteInvoiceId)}`
       )
-      const existingRows = Array.isArray(draft.IssuedInvoiceRows)
-        ? (draft.IssuedInvoiceRows as Record<string, unknown>[])
-        : []
-      const targetRefundAbs = Math.abs(
-        Number((input.refundAmountEur ?? 0).toFixed(2))
-      )
-      if (existingRows.length > 0) {
-        const firstRow = existingRows[0]!
-        const adjustedRow: Record<string, unknown> = {
-          ...firstRow,
-          Quantity: -1,
-          Price: targetRefundAbs,
-          ItemName:
-            typeof input.reason === "string" && input.reason.trim()
-              ? `Delni dobropis: ${input.reason.trim()}`
-              : typeof firstRow.ItemName === "string"
-                ? `Delni dobropis: ${firstRow.ItemName}`
-                : "Delni dobropis",
-        }
-        const existingPaymentMethods = Array.isArray(
-          draft.IssuedInvoicePaymentMethods
+      const updatedDraft: Record<string, unknown> = {
+        ...draft,
+      }
+      if (dpTemplateId !== null) {
+        updatedDraft.IssuedInvoiceReportTemplate = { ID: dpTemplateId }
+      }
+      let shouldPutDraft = dpTemplateId !== null
+
+      if (isPartialRefund) {
+        const existingRows = Array.isArray(draft.IssuedInvoiceRows)
+          ? (draft.IssuedInvoiceRows as Record<string, unknown>[])
+          : []
+        const targetRefundAbs = Math.abs(
+          Number((input.refundAmountEur ?? 0).toFixed(2))
         )
-          ? (
-              draft.IssuedInvoicePaymentMethods as Record<string, unknown>[]
-            ).map((pm, idx) =>
-              idx === 0
-                ? { ...pm, Amount: targetRefundAbs, AlreadyPaid: "D" }
-                : pm
-            )
-          : undefined
-        const updatedDraft: Record<string, unknown> = {
-          ...draft,
-          IssuedInvoiceRows: [adjustedRow],
+        if (existingRows.length > 0) {
+          const firstRow = existingRows[0]!
+          const adjustedRow: Record<string, unknown> = {
+            ...firstRow,
+            Quantity: -1,
+            Price: targetRefundAbs,
+            ItemName:
+              typeof input.reason === "string" && input.reason.trim()
+                ? `Delni dobropis: ${input.reason.trim()}`
+                : typeof firstRow.ItemName === "string"
+                  ? `Delni dobropis: ${firstRow.ItemName}`
+                  : "Delni dobropis",
+          }
+          const existingPaymentMethods = Array.isArray(
+            draft.IssuedInvoicePaymentMethods
+          )
+            ? (
+                draft.IssuedInvoicePaymentMethods as Record<string, unknown>[]
+              ).map((pm, idx) =>
+                idx === 0
+                  ? { ...pm, Amount: targetRefundAbs, AlreadyPaid: "D" }
+                  : pm
+              )
+            : undefined
+          updatedDraft.IssuedInvoiceRows = [adjustedRow]
+          if (existingPaymentMethods) {
+            updatedDraft.IssuedInvoicePaymentMethods = existingPaymentMethods
+          }
+          shouldPutDraft = true
         }
-        if (existingPaymentMethods) {
-          updatedDraft.IssuedInvoicePaymentMethods = existingPaymentMethods
-        }
+      }
+
+      if (shouldPutDraft) {
         const putRes = await this.requestJson<{ RowVersion?: string | null }>(
           "PUT",
           `/issuedinvoices/${String(creditNoteInvoiceId)}`,
           updatedDraft
         )
-        if (putRes.RowVersion?.trim()) {
+        if (putRes?.RowVersion?.trim()) {
           creditNoteRowVersion = putRes.RowVersion.trim()
+        } else {
+          const refreshedDraft = await this.requestJson<{
+            RowVersion?: string | null
+          }>("GET", `/issuedinvoices/${String(creditNoteInvoiceId)}`)
+          const refreshedRowVersion = refreshedDraft?.RowVersion?.trim()
+          if (!refreshedRowVersion) {
+            throw new Error(
+              `Minimax credit note ${String(creditNoteInvoiceId)} missing RowVersion after PUT and fallback GET`
+            )
+          }
+          creditNoteRowVersion = refreshedRowVersion
         }
       }
     }
