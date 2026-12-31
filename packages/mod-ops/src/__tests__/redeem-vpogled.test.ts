@@ -17,7 +17,7 @@ interface FakeState {
   queries: string[]
 }
 
-function makeTx(state: FakeState): PaymentSqlClient {
+function makeTx(state: FakeState): PaymentPoolLike {
   const tx: PaymentSqlClient = {
     query: async <T = Record<string, unknown>>(
       text: string,
@@ -96,7 +96,11 @@ function makeTx(state: FakeState): PaymentSqlClient {
     },
   }
 
-  return tx
+  return {
+    ...tx,
+    withConnection: async <R>(fn: (pinned: PaymentSqlClient) => Promise<R>) =>
+      fn(tx),
+  }
 }
 
 function makeClient(state: FakeState): PaymentPoolLike {
@@ -207,8 +211,12 @@ describe("B2: atomic on-parcel vpogled redemption (D10/D11)", () => {
     }
   })
 
-  it("rejects when quota is exhausted (7/7 used)", async () => {
-    const state = base({ subSku: "b2b_pro_monthly", usageUsed: 7 })
+  it("rejects when quota is exhausted (7/7 used) and no credit pack exists", async () => {
+    const state = base({
+      subSku: "b2b_pro_monthly",
+      usageUsed: 7,
+      creditsRemaining: 0,
+    })
     const res = await redeemVpogled(makeClient(state), {
       userId: "u1",
       companyId: "c1",
@@ -218,6 +226,27 @@ describe("B2: atomic on-parcel vpogled redemption (D10/D11)", () => {
     expect(res.kind).toBe("error")
     expect(res.failure).toBe("quota_exceeded")
     expect(state.usageUsed).toBe(7)
+  })
+
+  it("falls through to ops.credit_pack_balance when active subscriber hits monthly cap", async () => {
+    const state = base({
+      subSku: "b2b_pro_monthly",
+      usageUsed: 7,
+      creditsRemaining: 5,
+    })
+    const res = await redeemVpogled(makeClient(state), {
+      userId: "u1",
+      companyId: "c1",
+      parcelEid: "1001000011",
+      needsDeepOpn: false,
+    })
+    expect(res.kind).toBe("unlocked")
+    expect(res.source).toBe("credit_pack")
+    expect(res.units).toBe(1)
+    expect(res.remainingCredits).toBe(4)
+    expect(state.usageUsed).toBe(7)
+    expect(state.creditsRemaining).toBe(4)
+    expect(state.ledgerDeltas).toEqual([-1])
   })
 
   it("fails closed when the caller is not an active company member", async () => {

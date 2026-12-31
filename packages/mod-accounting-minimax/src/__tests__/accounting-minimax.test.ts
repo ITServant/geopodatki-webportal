@@ -136,4 +136,53 @@ describe("mod-accounting-minimax non-VAT, circuit breaker & sequence", () => {
     expect(recon.ok).toBe(false)
     expect(recon.missingNumbers).toEqual([3])
   })
+
+  it("renders partial-discount promo invoice with negative discount line and cent-exact non-negative total", () => {
+    const renderer = new NonVatInvoiceRenderer()
+    const payload = renderer.render({
+      invoiceNumber: "GP-2026-000099",
+      customerName: "Marko Kovač",
+      lines: [
+        {
+          sku: "bundle_pdf_dxf",
+          description: "Paket PDF + DXF",
+          quantity: 1,
+          unitPriceEur: 19.9,
+        },
+        {
+          sku: "promo_TEST20",
+          description: "Popust (TEST20 - 20 %)",
+          quantity: 1,
+          unitPriceEur: -3.98,
+        },
+      ],
+    })
+
+    expect(payload.taxRegime).toBe("non_vat")
+    expect(payload.vatRate).toBeNull()
+    expect(payload.lines[1]?.unitPriceEur).toBe(-3.98)
+    expect(payload.lines[1]?.lineTotalEur).toBe(-3.98)
+    expect(payload.totalEur).toBe(15.92)
+
+    expect(() =>
+      renderer.render({
+        invoiceNumber: "GP-2026-000100",
+        customerName: "Marko Kovač",
+        lines: [
+          {
+            sku: "bundle_pdf_dxf",
+            description: "Paket PDF + DXF",
+            quantity: 1,
+            unitPriceEur: 19.9,
+          },
+          {
+            sku: "promo_OVER",
+            description: "Prevelik popust",
+            quantity: 1,
+            unitPriceEur: -25,
+          },
+        ],
+      })
+    ).toThrow()
+  })
 })

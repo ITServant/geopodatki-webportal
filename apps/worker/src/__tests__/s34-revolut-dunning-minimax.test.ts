@@ -91,8 +91,25 @@ describe("Sprint S34 worker pipelines", () => {
       ],
     }) as unknown as typeof fetch
 
+    const pool = {
+      query: async <T = Record<string, unknown>>(
+        text: string,
+        params?: readonly unknown[]
+      ) => ({ rows: [...(await sql<T>(text, params))] }),
+      connect: async () => ({
+        query: async <T = Record<string, unknown>>(
+          text: string,
+          params?: readonly unknown[]
+        ) => ({ rows: [...(await sql<T>(text, params))] }),
+        release: () => {
+          // noop in mock pool
+        },
+      }),
+    }
+
     const res = await reconcileRevolutSepaTransactions({
       sql,
+      pool,
       fetchFn: fetchMock,
     })
 

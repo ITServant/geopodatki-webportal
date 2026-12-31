@@ -7,8 +7,8 @@ export const NonVatInvoiceLineSchema = z.object({
   sku: z.string().min(1),
   description: z.string().min(1),
   quantity: z.number().int().positive(),
-  unitPriceEur: z.number().nonnegative(),
-  lineTotalEur: z.number().nonnegative(),
+  unitPriceEur: z.number().finite(),
+  lineTotalEur: z.number().finite(),
 })
 
 export const NonVatInvoicePayloadSchema = z.object({

@@ -88,6 +88,20 @@ describe("Sprint I4: PISRS API legislation & dataset freshness watchdogs", () =>
     expect(first.emailEnqueued).toBe(true)
     expect(advisoryInserts).toHaveLength(1)
     expect(emailInserts).toHaveLength(1)
+    const enqueuedPayload = JSON.parse(
+      String(emailInserts[0]?.[1] ?? "{}")
+    ) as {
+      templatePayload?: {
+        template?: string
+        alertKind?: string
+        titleSl?: string
+      }
+    }
+    expect(enqueuedPayload.templatePayload?.template).toBe("admin_ops_alert")
+    expect(enqueuedPayload.templatePayload?.alertKind).toBe(
+      "legislation_change"
+    )
+    expect(enqueuedPayload.templatePayload?.titleSl).toBeTruthy()
 
     // Second run with identical payload must NOT duplicate alerts or emails
     const second = await runPisrsApiLegislationWatch({

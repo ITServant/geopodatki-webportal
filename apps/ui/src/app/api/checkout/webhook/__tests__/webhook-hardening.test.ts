@@ -252,7 +252,12 @@ describe("Stripe webhook edge-case hardening (STAR-132)", () => {
     const renewalInsert = mockQuery.mock.calls.find((c) =>
       String(c[0]).includes("INSERT INTO ops.order_ext")
     )
-    expect(renewalInsert?.[1]?.[1]).toBe("pv-new-pro-plus")
+    expect(String(renewalInsert?.[0])).toContain("order_id")
+    expect(String(renewalInsert?.[1]?.[0])).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    )
+    expect(renewalInsert?.[1]?.[1]).toBe("00000000-0000-4000-8000-000000000001")
+    expect(renewalInsert?.[1]?.[2]).toBe("pv-new-pro-plus")
   })
 
   it("prefers actual Stripe item price over stale metadata.target_sku", async () => {

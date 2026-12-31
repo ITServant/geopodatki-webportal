@@ -273,4 +273,99 @@ describe("markOrderPaid (Sprint A Track A1)", () => {
     expect(lateRes.reason).toBe("INVALID_STATE")
     expect(db.orders.get(ORDER_1)!.payment_state).toBe("refunded")
   })
+
+  it("pins BEGIN/FOR UPDATE/SAVEPOINT/COMMIT via withConnection and fails closed without connect/withConnection", async () => {
+    const connLog: string[] = []
+    const pinnedClient = {
+      query: async <T = Record<string, unknown>>(text: string) => {
+        connLog.push(text.trim().split("\n", 1)[0] ?? "")
+
+        return { rows: [] as T[] }
+      },
+    }
+    const executorWithConnection = {
+      query: async () => {
+        throw new Error("unpinned pool.query MUST NOT be called")
+      },
+      withConnection: async <R>(fn: (c: typeof pinnedClient) => Promise<R>) =>
+        fn(pinnedClient),
+    }
+
+    await runInPaymentTransaction(executorWithConnection, async (tx) => {
+      await tx.query("SAVEPOINT job_queue_sp")
+      await tx.query("RELEASE SAVEPOINT job_queue_sp")
+    })
+
+    expect(connLog).toEqual([
+      "BEGIN",
+      "SAVEPOINT job_queue_sp",
+      "RELEASE SAVEPOINT job_queue_sp",
+      "COMMIT",
+    ])
+
+    await expect(
+      runInPaymentTransaction(
+        {
+          query: async () => ({ rows: [] }),
+        },
+        async () => "should-not-run"
+      )
+    ).rejects.toThrow(/withConnection|connect/)
+  })
+
+  it("activates ops.order_ext.subscription_status='active' for manual SEPA subscriptions", async () => {
+    const SUB_ORDER_ID = "33333333-3333-4333-8333-333333333333"
+    const executed: { sql: string; params?: readonly unknown[] }[] = []
+    const db = createInMemoryPaymentDb([
+      {
+        order_id: SUB_ORDER_ID,
+        user_id: "user-sub-1",
+        company_id: "comp-sub-1",
+        parcel_eid: null,
+        payment_method: "bank_transfer",
+        payment_state: "awaiting_bank_transfer",
+        stripe_session_id: null,
+        email_sent_at: null,
+        is_test_mode: false,
+        amount_charged_cents: 4900,
+        unit_amount_cents: 4900,
+        buyer_email: "sub@example.si",
+        sku: "b2b_pro_monthly",
+      },
+    ])
+    const wrappedPool: PaymentPoolLike = {
+      ...db.pool,
+      connect: async () => {
+        const client = await db.pool.connect!()
+
+        return {
+          query: async <T = Record<string, unknown>>(
+            text: string,
+            params?: readonly unknown[]
+          ) => {
+            executed.push({ sql: text, params })
+
+            return client.query<T>(text, params)
+          },
+          release: () => client.release?.(),
+        }
+      },
+    }
+
+    const res = await runInPaymentTransaction(wrappedPool, (tx) =>
+      markOrderPaid(tx, SUB_ORDER_ID, {
+        kind: "manual",
+        operator: "admin@geopodatki.si",
+        expectedAmountCents: 4900,
+        bankReference: "RF122026000001",
+      })
+    )
+
+    expect(res.transitioned).toBe(true)
+    const updateCall = executed.find((c) =>
+      c.sql.includes("UPDATE ops.order_ext")
+    )
+    expect(updateCall?.sql).toContain("WHEN $10::boolean THEN 'active'")
+    expect(updateCall?.params?.[9]).toBe(true)
+  })
 })

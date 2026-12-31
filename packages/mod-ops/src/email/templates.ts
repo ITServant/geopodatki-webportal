@@ -254,6 +254,7 @@ export type EmailTemplatePayload =
         | "eor_outage"
         | "sepa_mismatch"
         | "paid_no_artifact_sla"
+        | "legislation_change"
       titleSl: string
       detailsSl: string
       orderId?: string | null

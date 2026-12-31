@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto"
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto"
 
 import {
   enqueueEmailJob,
@@ -681,25 +681,27 @@ export async function POST(req: NextRequest) {
             payload.livemode === false ||
             configuredMode === "test" ||
             Boolean(parentOrder.is_test_mode)
+          const childOrderId = randomUUID()
           const renewalOrderRes = await client.query<{ order_id: string }>(
             `INSERT INTO ops.order_ext (
-               parent_order_id, price_version_id, user_id, claimed_user_id,
+               order_id, parent_order_id, price_version_id, user_id, claimed_user_id,
                company_id, billing_company_id, billing_snapshot_json,
                buyer_email_normalized, tax_regime, payment_method,
                payment_state, paid_at, stripe_subscription_id,
                stripe_invoice_id, subscription_status, current_period_end,
                amount_charged_cents, is_test_mode
              ) VALUES (
-               $1, $2, $3, $4,
-               $5, $6, $7::jsonb,
-               $8, COALESCE($9, 'non_vat'), 'card',
-               'paid', now(), $10,
-               $11, 'active', to_timestamp($12::bigint),
-               $13, $14
+               $1, $2, $3, $4, $5,
+               $6, $7, $8::jsonb,
+               $9, COALESCE($10, 'non_vat'), 'card',
+               'paid', now(), $11,
+               $12, 'active', to_timestamp($13::bigint),
+               $14, $15
              )
              ON CONFLICT DO NOTHING
              RETURNING order_id`,
             [
+              childOrderId,
               parentOrder.order_id,
               renewalPriceVersionId,
               parentOrder.user_id,

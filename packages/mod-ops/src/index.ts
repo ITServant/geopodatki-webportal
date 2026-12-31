@@ -83,6 +83,7 @@ export {
   ActiveSubscriptionExistsError,
   B2B_SUBSCRIPTION_SKUS,
   CREDIT_PACK_TOTAL_BY_SKU,
+  CreditPackAuthRequiredError,
   computeIso11649CheckDigits,
   createCheckoutOrder,
   formatRfReferenceDisplay,

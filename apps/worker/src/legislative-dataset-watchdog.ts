@@ -199,12 +199,11 @@ export async function runPisrsApiLegislationWatch(input: {
       {
         to: adminEmail,
         templatePayload: {
-          template: "admin_alert",
-          subject: alertTitle,
-          message: alertRationale,
-        } as unknown as Parameters<
-          typeof enqueueEmailJob
-        >[1]["templatePayload"],
+          template: "admin_ops_alert",
+          alertKind: "legislation_change",
+          titleSl: alertTitle,
+          detailsSl: alertRationale,
+        },
       },
       `pisrs-watch:${hash}`
     )

@@ -5,7 +5,10 @@ const mockQuery = vi.fn()
 
 vi.mock("@repo/db", () => ({
   getAppDb: vi.fn(() => ({
-    $client: { query: mockQuery },
+    $client: {
+      query: mockQuery,
+      connect: async () => ({ query: mockQuery, release: () => {} }),
+    },
   })),
 }))
 

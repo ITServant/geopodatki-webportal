@@ -21,6 +21,7 @@ vi.mock("@repo/db", () => ({
   getAppDb: () => ({
     $client: {
       query: mockAppQuery,
+      connect: async () => ({ query: mockAppQuery, release: () => {} }),
     },
   }),
 }))

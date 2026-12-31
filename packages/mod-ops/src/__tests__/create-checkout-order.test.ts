@@ -4,10 +4,22 @@ import {
   ActiveSubscriptionExistsError,
   computeIso11649CheckDigits,
   createCheckoutOrder,
+  CreditPackAuthRequiredError,
   formatRfReferenceDisplay,
   nextPaymentReferenceRf,
 } from "../commands/create-checkout-order.js"
-import type { PaymentSqlClient } from "../commands/mark-order-paid.js"
+import type {
+  PaymentPoolLike,
+  PaymentSqlClient,
+} from "../commands/mark-order-paid.js"
+
+function withPinnedPool(tx: PaymentSqlClient): PaymentPoolLike {
+  return {
+    query: tx.query,
+    withConnection: async <R>(fn: (pinned: PaymentSqlClient) => Promise<R>) =>
+      fn(tx),
+  }
+}
 
 function makeTxClient(): PaymentSqlClient & {
   queries: string[]
@@ -61,22 +73,19 @@ describe("createCheckoutOrder (Sprint B1 unified checkout)", () => {
 
   it("persists card order with pending incomplete subscription and amount_charged_cents", async () => {
     const tx = makeTxClient()
-    const result = await createCheckoutOrder(
-      { query: tx.query },
-      {
-        orderId: "11111111-1111-4111-8111-111111111111",
-        buyerType: "b2b",
-        paymentMethod: "card",
-        effectiveSku: "b2b_pro_plus_monthly",
-        priceVersionId: "pv-1",
-        amountChargedCents: 9900,
-        taxRegime: "non_vat",
-        isTestMode: false,
-        userId: "user-1",
-        companyId: "comp-1",
-        acquisition: { channel: "b2b_checkout_first" },
-      }
-    )
+    const result = await createCheckoutOrder(withPinnedPool(tx), {
+      orderId: "11111111-1111-4111-8111-111111111111",
+      buyerType: "b2b",
+      paymentMethod: "card",
+      effectiveSku: "b2b_pro_plus_monthly",
+      priceVersionId: "pv-1",
+      amountChargedCents: 9900,
+      taxRegime: "non_vat",
+      isTestMode: false,
+      userId: "user-1",
+      companyId: "comp-1",
+      acquisition: { channel: "b2b_checkout_first" },
+    })
 
     expect(result.paymentState).toBe("pending")
     expect(result.proformaStatus).toBeNull()
@@ -91,22 +100,19 @@ describe("createCheckoutOrder (Sprint B1 unified checkout)", () => {
 
   it("persists SEPA order with awaiting_payment proforma, RF reference and pending subscription", async () => {
     const tx = makeTxClient()
-    const result = await createCheckoutOrder(
-      { query: tx.query },
-      {
-        orderId: "22222222-2222-4222-8222-222222222222",
-        buyerType: "b2b",
-        paymentMethod: "bank_transfer",
-        effectiveSku: "b2b_pro_plus_annual",
-        priceVersionId: "pv-2",
-        amountChargedCents: 95040,
-        taxRegime: "non_vat",
-        isTestMode: false,
-        userId: "user-2",
-        companyId: "comp-2",
-        acquisition: { channel: "b2b_checkout_first" },
-      }
-    )
+    const result = await createCheckoutOrder(withPinnedPool(tx), {
+      orderId: "22222222-2222-4222-8222-222222222222",
+      buyerType: "b2b",
+      paymentMethod: "bank_transfer",
+      effectiveSku: "b2b_pro_plus_annual",
+      priceVersionId: "pv-2",
+      amountChargedCents: 95040,
+      taxRegime: "non_vat",
+      isTestMode: false,
+      userId: "user-2",
+      companyId: "comp-2",
+      acquisition: { channel: "b2b_checkout_first" },
+    })
 
     expect(result.paymentState).toBe("awaiting_bank_transfer")
     expect(result.proformaStatus).toBe("awaiting_payment")
@@ -133,22 +139,19 @@ describe("createCheckoutOrder (Sprint B1 unified checkout)", () => {
     }
 
     await expect(
-      createCheckoutOrder(
-        { query: tx.query },
-        {
-          orderId: "33333333-3333-4333-8333-333333333333",
-          buyerType: "b2b",
-          paymentMethod: "card",
-          effectiveSku: "b2b_pro_monthly",
-          priceVersionId: "pv-3",
-          amountChargedCents: 4900,
-          taxRegime: "non_vat",
-          isTestMode: true,
-          userId: "user-3",
-          companyId: "comp-3",
-          acquisition: { channel: "b2b_checkout_first" },
-        }
-      )
+      createCheckoutOrder(withPinnedPool(tx), {
+        orderId: "33333333-3333-4333-8333-333333333333",
+        buyerType: "b2b",
+        paymentMethod: "card",
+        effectiveSku: "b2b_pro_monthly",
+        priceVersionId: "pv-3",
+        amountChargedCents: 4900,
+        taxRegime: "non_vat",
+        isTestMode: true,
+        userId: "user-3",
+        companyId: "comp-3",
+        acquisition: { channel: "b2b_checkout_first" },
+      })
     ).rejects.toThrow(ActiveSubscriptionExistsError)
 
     expect(queries.some((q) => q.includes("INSERT INTO ops.order_ext"))).toBe(
@@ -170,22 +173,19 @@ describe("createCheckoutOrder (Sprint B1 unified checkout)", () => {
     }
 
     await expect(
-      createCheckoutOrder(
-        { query: tx.query },
-        {
-          orderId: "44444444-4444-4444-8444-444444444444",
-          buyerType: "b2b",
-          paymentMethod: "card",
-          effectiveSku: "b2b_pro_monthly",
-          priceVersionId: "pv-4",
-          amountChargedCents: 4900,
-          taxRegime: "non_vat",
-          isTestMode: false,
-          userId: "user-4",
-          companyId: null,
-          acquisition: { channel: "b2b_checkout_first" },
-        }
-      )
+      createCheckoutOrder(withPinnedPool(tx), {
+        orderId: "44444444-4444-4444-8444-444444444444",
+        buyerType: "b2b",
+        paymentMethod: "card",
+        effectiveSku: "b2b_pro_monthly",
+        priceVersionId: "pv-4",
+        amountChargedCents: 4900,
+        taxRegime: "non_vat",
+        isTestMode: false,
+        userId: "user-4",
+        companyId: null,
+        acquisition: { channel: "b2b_checkout_first" },
+      })
     ).rejects.toThrow(ActiveSubscriptionExistsError)
 
     expect(queries.some((q) => q.includes("company_id IS NULL"))).toBe(true)
@@ -193,22 +193,19 @@ describe("createCheckoutOrder (Sprint B1 unified checkout)", () => {
 
   it("settles promo_100 synchronously at 0 € with an ops.order_ext audit row", async () => {
     const tx = makeTxClient()
-    const result = await createCheckoutOrder(
-      { query: tx.query },
-      {
-        orderId: "33333333-3333-4333-8333-333333333333",
-        buyerType: "b2c",
-        paymentMethod: "promo_100",
-        effectiveSku: "bundle_pdf_dxf",
-        priceVersionId: "pv-3",
-        amountChargedCents: 0,
-        taxRegime: "non_vat",
-        isTestMode: true,
-        promoCodeId: "promo-1",
-        promoCode: "PRIJATELJ100",
-        acquisition: { channel: "promo_100", promoCode: "PRIJATELJ100" },
-      }
-    )
+    const result = await createCheckoutOrder(withPinnedPool(tx), {
+      orderId: "33333333-3333-4333-8333-333333333333",
+      buyerType: "b2c",
+      paymentMethod: "promo_100",
+      effectiveSku: "bundle_pdf_dxf",
+      priceVersionId: "pv-3",
+      amountChargedCents: 0,
+      taxRegime: "non_vat",
+      isTestMode: true,
+      promoCodeId: "promo-1",
+      promoCode: "PRIJATELJ100",
+      acquisition: { channel: "promo_100", promoCode: "PRIJATELJ100" },
+    })
 
     expect(result.paymentState).toBe("paid")
     expect(result.proformaStatus).toBe("not_applicable")
@@ -219,21 +216,18 @@ describe("createCheckoutOrder (Sprint B1 unified checkout)", () => {
 
   it("creates a pending credit-pack balance row (0 credits until paid) for pack_10", async () => {
     const tx = makeTxClient()
-    await createCheckoutOrder(
-      { query: tx.query },
-      {
-        orderId: "44444444-4444-4444-8444-444444444444",
-        buyerType: "b2c",
-        paymentMethod: "card",
-        effectiveSku: "pack_10",
-        priceVersionId: "pv-4",
-        amountChargedCents: 13900,
-        taxRegime: "non_vat",
-        isTestMode: false,
-        userId: "user-3",
-        creditsTotal: 10,
-      }
-    )
+    await createCheckoutOrder(withPinnedPool(tx), {
+      orderId: "44444444-4444-4444-8444-444444444444",
+      buyerType: "b2c",
+      paymentMethod: "card",
+      effectiveSku: "pack_10",
+      priceVersionId: "pv-4",
+      amountChargedCents: 13900,
+      taxRegime: "non_vat",
+      isTestMode: false,
+      userId: "user-3",
+      creditsTotal: 10,
+    })
 
     const balanceSql = tx.queries.find((q: string) =>
       q.includes("INSERT INTO ops.credit_pack_balance")
@@ -241,5 +235,27 @@ describe("createCheckoutOrder (Sprint B1 unified checkout)", () => {
     expect(balanceSql).toBeDefined()
     expect(balanceSql).toContain("credits_total")
     expect(balanceSql).toContain("ON CONFLICT (order_id) DO NOTHING")
+  })
+
+  it("rejects guest (!userId) credit-pack checkout with CreditPackAuthRequiredError", async () => {
+    const tx = makeTxClient()
+    await expect(
+      createCheckoutOrder(withPinnedPool(tx), {
+        orderId: "55555555-5555-4555-8555-555555555555",
+        buyerType: "b2c",
+        paymentMethod: "card",
+        effectiveSku: "pack_5",
+        priceVersionId: "pv-5",
+        amountChargedCents: 7900,
+        taxRegime: "non_vat",
+        isTestMode: false,
+        userId: null,
+        creditsTotal: 5,
+      })
+    ).rejects.toThrow(CreditPackAuthRequiredError)
+
+    expect(
+      tx.queries.some((q: string) => q.includes("INSERT INTO ops.order_ext"))
+    ).toBe(false)
   })
 })

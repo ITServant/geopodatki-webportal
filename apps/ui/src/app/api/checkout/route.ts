@@ -14,6 +14,7 @@ import {
   CONSUMER_RATE_CARD,
   CREDIT_PACK_RATE_CARD,
   CREDIT_PACK_TOTAL_BY_SKU,
+  CreditPackAuthRequiredError,
   createCheckoutOrder,
   enqueueEmailJob,
   NON_VAT_PRICE_LABEL,
@@ -1006,6 +1007,15 @@ export async function POST(req: NextRequest) {
         }
       }
     } catch (err) {
+      if (err instanceof CreditPackAuthRequiredError) {
+        return NextResponse.json(
+          {
+            error: err.message,
+            code: err.code,
+          },
+          { status: err.status }
+        )
+      }
       const pgErr = err as {
         code?: string
         constraint?: string

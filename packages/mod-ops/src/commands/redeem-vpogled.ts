@@ -125,6 +125,7 @@ export async function redeemVpogledInTx(
   // (pack delta = -1; subscriptions pay nothing extra on deep-opn tiers).
 
   // Tenant isolation: B2B scope requires an active membership (fail-closed).
+  let quotaExhaustedFallback: RedeemVpogledResult | null = null
   if (companyId) {
     const memberRes = await tx.query<{ id: string }>(
       `SELECT id
@@ -180,42 +181,45 @@ export async function redeemVpogledInTx(
         [companyId, periodYm]
       )
       const used = Number(lockRes.rows[0]?.reports_used ?? 0)
-      if (!isDeepOpnUpgrade) {
-        if (used >= limits.monthlyReports) {
-          return {
-            kind: "error",
-            failure: "quota_exceeded",
-            quotaUsed: used,
-            quotaLimit: limits.monthlyReports,
-            tier,
-          }
+      if (!isDeepOpnUpgrade && used >= limits.monthlyReports) {
+        // Fall through to ops.credit_pack_balance so stacked add-on credits
+        // (pack_5 / pack_10 / credit_pack_*) are consumed seamlessly.
+        quotaExhaustedFallback = {
+          kind: "error",
+          failure: "quota_exceeded",
+          quotaUsed: used,
+          quotaLimit: limits.monthlyReports,
+          tier,
         }
-        await tx.query(
-          `INSERT INTO ops.b2b_usage_monthly (company_id, period_ym, reports_used)
-           VALUES ($1, $2, 1)
-           ON CONFLICT (company_id, period_ym) DO UPDATE
-             SET reports_used = ops.b2b_usage_monthly.reports_used + 1,
-                 updated_at = now()`,
-          [companyId, periodYm]
-        )
-      }
-      await upsertParcelUnlock(tx, {
-        scopeKey,
-        companyId,
-        userId: null,
-        actorUserId: userId,
-        parcelEid,
-        tierIncludesDeepOpn: needsDeepOpn,
-        source: "subscription",
-      })
+      } else {
+        if (!isDeepOpnUpgrade) {
+          await tx.query(
+            `INSERT INTO ops.b2b_usage_monthly (company_id, period_ym, reports_used)
+             VALUES ($1, $2, 1)
+             ON CONFLICT (company_id, period_ym) DO UPDATE
+               SET reports_used = ops.b2b_usage_monthly.reports_used + 1,
+                   updated_at = now()`,
+            [companyId, periodYm]
+          )
+        }
+        await upsertParcelUnlock(tx, {
+          scopeKey,
+          companyId,
+          userId: null,
+          actorUserId: userId,
+          parcelEid,
+          tierIncludesDeepOpn: needsDeepOpn,
+          source: "subscription",
+        })
 
-      return {
-        kind: "unlocked",
-        source: "subscription",
-        units: isDeepOpnUpgrade ? 0 : 1,
-        tier,
-        quotaUsed: isDeepOpnUpgrade ? used : used + 1,
-        quotaLimit: limits.monthlyReports,
+        return {
+          kind: "unlocked",
+          source: "subscription",
+          units: isDeepOpnUpgrade ? 0 : 1,
+          tier,
+          quotaUsed: isDeepOpnUpgrade ? used : used + 1,
+          quotaLimit: limits.monthlyReports,
+        }
       }
     }
   }
@@ -239,6 +243,10 @@ export async function redeemVpogledInTx(
   )
   const pack = packRes.rows[0]
   if (!pack) {
+    if (quotaExhaustedFallback) {
+      return quotaExhaustedFallback
+    }
+
     return { kind: "error", failure: "no_entitlement" }
   }
   if (Number(pack.credits_remaining) < units) {

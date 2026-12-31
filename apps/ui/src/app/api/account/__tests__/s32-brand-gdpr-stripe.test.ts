@@ -27,6 +27,10 @@ vi.mock("@repo/db", () => ({
   getAppDb: () => ({
     $client: {
       query: (...args: unknown[]) => mockAppQuery(...args),
+      connect: async () => ({
+        query: (...args: unknown[]) => mockAppQuery(...args),
+        release: () => {},
+      }),
     },
     transaction: async (
       fn: (tx: { execute: typeof mockTxExecute }) => Promise<unknown>

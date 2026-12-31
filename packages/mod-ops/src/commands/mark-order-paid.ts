@@ -261,6 +261,8 @@ export async function markOrderPaid(
       ? evidence.customerEmail?.trim().toLowerCase() || null
       : null
   const revolutTxId = evidence.kind === "revolut_tx" ? evidence.txId : null
+  const isSubscriptionOrder =
+    stripeSubId !== null || B2B_SUBSCRIPTION_SKUS.has(order.sku ?? "")
 
   const updatedRes = await tx.query<{ order_id: string }>(
     `UPDATE ops.order_ext
@@ -292,7 +294,7 @@ export async function markOrderPaid(
            ELSE billing_snapshot_json
          END,
          subscription_status = CASE
-           WHEN $6 IS NOT NULL THEN 'active'
+           WHEN $10::boolean THEN 'active'
            ELSE subscription_status
          END
      WHERE order_id = $1
@@ -308,6 +310,7 @@ export async function markOrderPaid(
       stripePiId,
       revolutTxId,
       stripeCustomerEmail,
+      isSubscriptionOrder,
     ]
   )
 
@@ -499,46 +502,62 @@ export interface PaymentPoolClient extends PaymentSqlClient {
 
 export interface PaymentPoolLike extends PaymentSqlClient {
   connect?: () => Promise<PaymentPoolClient>
+  withConnection?: <R>(
+    fn: (pinnedSql: PaymentSqlClient) => Promise<R>
+  ) => Promise<R>
+}
+
+async function runTxOnPinnedClient<T>(
+  client: PaymentSqlClient,
+  fn: (tx: PaymentSqlClient) => Promise<T>
+): Promise<T> {
+  await client.query("BEGIN")
+  try {
+    const result = await fn(client)
+    await client.query("COMMIT")
+
+    return result
+  } catch (err) {
+    console.error("[runInPaymentTransaction] transaction rolled back", {
+      error: err instanceof Error ? err.message : String(err),
+    })
+    try {
+      await client.query("ROLLBACK")
+    } catch {
+      // Ignore rollback error
+    }
+    throw err
+  }
 }
 
 /**
- * Helper to execute `fn` inside a PostgreSQL transaction.
- * If passed a `pg.Pool` (having `.connect()`), checks out a dedicated client
- * so `BEGIN` / `FOR UPDATE` / `COMMIT` stay pinned to one connection.
+ * Helper to execute `fn` inside a PostgreSQL transaction pinned to a single
+ * connection. Prefers `withConnection` (e.g. `PinnedOpsSqlExecutor`), then
+ * `pg.Pool.connect()`. Fails closed if neither is available so `BEGIN` /
+ * `FOR UPDATE` / `SAVEPOINT` / `COMMIT` never scatter across pool connections.
  */
 export async function runInPaymentTransaction<T>(
   poolOrClient: PaymentPoolLike,
   fn: (tx: PaymentSqlClient) => Promise<T>
 ): Promise<T> {
-  const client =
-    typeof poolOrClient.connect === "function"
-      ? await poolOrClient.connect()
-      : poolOrClient
-  const shouldRelease =
-    typeof poolOrClient.connect === "function" &&
-    typeof (client as PaymentPoolClient).release === "function"
+  if (typeof poolOrClient.withConnection === "function") {
+    return poolOrClient.withConnection((pinned) =>
+      runTxOnPinnedClient(pinned, fn)
+    )
+  }
 
-  try {
-    await client.query("BEGIN")
+  if (typeof poolOrClient.connect === "function") {
+    const client = await poolOrClient.connect()
     try {
-      const result = await fn(client)
-      await client.query("COMMIT")
-
-      return result
-    } catch (err) {
-      console.error("[runInPaymentTransaction] transaction rolled back", {
-        error: err instanceof Error ? err.message : String(err),
-      })
-      try {
-        await client.query("ROLLBACK")
-      } catch {
-        // Ignore rollback error
+      return await runTxOnPinnedClient(client, fn)
+    } finally {
+      if (typeof client.release === "function") {
+        client.release()
       }
-      throw err
-    }
-  } finally {
-    if (shouldRelease) {
-      ;(client as PaymentPoolClient).release?.()
     }
   }
+
+  throw new Error(
+    "runInPaymentTransaction requires a pinned connection provider (withConnection() or connect())"
+  )
 }

@@ -21,6 +21,7 @@ const promoRateLimiter = new BoundedRateLimiter(10, 60_000)
 
 const PromoSchema = z.object({
   code: z.string().min(1).max(64),
+  sku: z.string().min(1).max(64).optional(),
   ko: z.number().int().positive().optional(),
   st: z.string().max(64).optional(),
 })
@@ -52,7 +53,11 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const preview = await validatePromoCode(parsed.data.code, { consume: false })
+  const effectiveSku = parsed.data.sku?.trim() || "bundle_pdf_dxf"
+  const preview = await validatePromoCode(parsed.data.code, {
+    sku: effectiveSku,
+    consume: false,
+  })
   if (!preview.valid) {
     return NextResponse.json(
       {
@@ -73,7 +78,10 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const check = await validatePromoCode(parsed.data.code, { consume: true })
+  const check = await validatePromoCode(parsed.data.code, {
+    sku: effectiveSku,
+    consume: true,
+  })
   if (!check.valid || check.discountPct < 100) {
     return NextResponse.json(
       {
@@ -124,9 +132,10 @@ export async function POST(req: NextRequest) {
         const pvRes = await client.query(
           `SELECT id
            FROM pricing.price_version
-           WHERE sku = 'bundle_pdf_dxf' AND effective_from <= now()
+           WHERE sku = $1 AND effective_from <= now()
            ORDER BY effective_from DESC
-           LIMIT 1`
+           LIMIT 1`,
+          [effectiveSku]
         )
         const priceVersionId = (
           (pvRes.rows[0] ?? undefined) as undefined | { id?: string }
@@ -136,7 +145,7 @@ export async function POST(req: NextRequest) {
             orderId: promoOrderId,
             buyerType: "b2c",
             paymentMethod: "promo_100",
-            effectiveSku: "bundle_pdf_dxf",
+            effectiveSku,
             priceVersionId,
             amountChargedCents: 0,
             taxRegime: "non_vat",

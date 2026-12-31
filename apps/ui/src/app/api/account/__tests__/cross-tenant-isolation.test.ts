@@ -17,7 +17,10 @@ vi.mock("@repo/db", async (importOriginal) => {
   return {
     ...actual,
     getAppDb: () => ({
-      $client: { query: mockQuery },
+      $client: {
+        query: mockQuery,
+        connect: async () => ({ query: mockQuery, release: () => {} }),
+      },
       execute: mockExecute,
       transaction: mockTransaction,
     }),

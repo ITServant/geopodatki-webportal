@@ -59,6 +59,18 @@ export class ActiveSubscriptionExistsError extends Error {
   }
 }
 
+export class CreditPackAuthRequiredError extends Error {
+  readonly code = "AUTH_REQUIRED"
+  readonly status = 401
+
+  constructor(
+    message = "Za nakup paketa kreditov se morate najprej prijaviti."
+  ) {
+    super(message)
+    this.name = "CreditPackAuthRequiredError"
+  }
+}
+
 export type CheckoutPaymentMethod = "card" | "bank_transfer" | "promo_100"
 
 export interface CreateCheckoutOrderInput {
@@ -245,6 +257,10 @@ async function createCheckoutOrderInTx(
   }
 
   const isCreditPack = Object.hasOwn(CREDIT_PACK_TOTAL_BY_SKU, effectiveSku)
+
+  if (isCreditPack && !userId) {
+    throw new CreditPackAuthRequiredError()
+  }
 
   // SEPA / card business subscriptions get a pending `ops.subscription`;
   // promo_100 business unlocks keep the legacy behavior (order-level

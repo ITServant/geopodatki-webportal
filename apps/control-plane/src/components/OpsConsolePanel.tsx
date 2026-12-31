@@ -3058,6 +3058,22 @@ interface PromoCodeItem {
 
 const PROMO_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
+const PROMO_SKU_OPTIONS: readonly { sku: string; label: string }[] = [
+  { sku: "pdf_report", label: "PDF poročilo" },
+  { sku: "dxf_plan", label: "DXF načrt" },
+  { sku: "bundle_pdf_dxf", label: "Paket PDF + DXF" },
+  { sku: "bundle_deep_opn", label: "Paket + poglobljeni OPN" },
+  { sku: "pack_5", label: "Zaloga 5 kreditov" },
+  { sku: "pack_10", label: "Zaloga 10 kreditov" },
+  { sku: "b2b_pro_monthly", label: "B2B Pro (mesečno)" },
+  { sku: "b2b_pro_annual", label: "B2B Pro (letno)" },
+  { sku: "b2b_pro_prepaid_6m", label: "B2B Pro (6m predplačilo)" },
+  { sku: "b2b_pro_plus_monthly", label: "B2B Pro+ (mesečno)" },
+  { sku: "b2b_pro_plus_annual", label: "B2B Pro+ (letno)" },
+  { sku: "b2b_studio_monthly", label: "B2B Studio (mesečno)" },
+  { sku: "b2b_studio_annual", label: "B2B Studio (letno)" },
+]
+
 function generateClientPromoCode(): string {
   const seg = (len: number) =>
     Array.from(
@@ -3087,6 +3103,13 @@ function PromoCodesTabPanel() {
   const [multiCount, setMultiCount] = useState("5")
   const [expiresAt, setExpiresAt] = useState("")
   const [note, setNote] = useState("")
+  const [allowedSkus, setAllowedSkus] = useState<string[]>([])
+
+  const toggleAllowedSku = (sku: string) => {
+    setAllowedSkus((prev) =>
+      prev.includes(sku) ? prev.filter((item) => item !== sku) : [...prev, sku]
+    )
+  }
 
   const loadPromoCodes = useCallback(async () => {
     try {
@@ -3166,6 +3189,7 @@ function PromoCodesTabPanel() {
           discountValue: discountType === "free_100" ? 100 : parsedDiscount,
           maxUses,
           expiresAt: normalizedExpiresIso,
+          allowedSkus: allowedSkus.length > 0 ? allowedSkus : null,
           note: note.trim() || null,
         }),
       })
@@ -3180,6 +3204,7 @@ function PromoCodesTabPanel() {
       }
       setSuccessMsg(`Koda ${data.promoCode.code} je ustvarjena in aktivna.`)
       setCode(generateClientPromoCode())
+      setAllowedSkus([])
       setNote("")
       await loadPromoCodes()
     } catch {
@@ -3383,6 +3408,47 @@ function PromoCodesTabPanel() {
           </div>
         </div>
 
+        <div>
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <label className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              Veljavni paketi (prazno = vsi paketi)
+            </label>
+            {allowedSkus.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setAllowedSkus([])}
+                className="font-mono text-[10px] text-[var(--gp-accent)] hover:underline"
+              >
+                Počisti izbor ({allowedSkus.length})
+              </button>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {PROMO_SKU_OPTIONS.map((opt) => {
+              const checked = allowedSkus.includes(opt.sku)
+
+              return (
+                <label
+                  key={opt.sku}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
+                    checked
+                      ? "border-[var(--gp-accent)] bg-[var(--gp-accent)]/15 text-[var(--gp-ink)]"
+                      : "border-[var(--gp-border)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)] hover:border-[var(--gp-ink-muted)]"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleAllowedSku(opt.sku)}
+                    className="h-3 w-3 accent-[var(--gp-accent)]"
+                  />
+                  <span>{opt.label}</span>
+                </label>
+              )
+            })}
+          </div>
+        </div>
+
         {errorMsg ? (
           <p className="font-mono text-[11px] text-red-400">{errorMsg}</p>
         ) : null}
@@ -3397,6 +3463,7 @@ function PromoCodesTabPanel() {
             <tr>
               <th className="px-3 py-2.5">Koda</th>
               <th className="px-3 py-2.5">Popust</th>
+              <th className="px-3 py-2.5">Paketi</th>
               <th className="px-3 py-2.5">Poraba (used/max)</th>
               <th className="px-3 py-2.5">Velja do</th>
               <th className="px-3 py-2.5">Ustvaril</th>
@@ -3409,7 +3476,7 @@ function PromoCodesTabPanel() {
             {loading ? (
               <tr>
                 <td
-                  colSpan={8}
+                  colSpan={9}
                   className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
                 >
                   Nalagam promocijske kode...
@@ -3418,7 +3485,7 @@ function PromoCodesTabPanel() {
             ) : items.length === 0 ? (
               <tr>
                 <td
-                  colSpan={8}
+                  colSpan={9}
                   className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
                 >
                   Ni še ustvarjenih promocijskih kod.
@@ -3443,6 +3510,18 @@ function PromoCodesTabPanel() {
                       </div>
                     </td>
                     <td className="px-3 py-2.5">{formatDiscount(item)}</td>
+                    <td
+                      className="max-w-[180px] truncate px-3 py-2.5 text-[var(--gp-ink-muted)]"
+                      title={
+                        item.allowed_skus && item.allowed_skus.length > 0
+                          ? item.allowed_skus.join(", ")
+                          : "Vsi paketi"
+                      }
+                    >
+                      {item.allowed_skus && item.allowed_skus.length > 0
+                        ? item.allowed_skus.join(", ")
+                        : "Vsi paketi"}
+                    </td>
                     <td className="px-3 py-2.5">
                       {item.used_count} /{" "}
                       {item.max_uses === null ? "∞" : item.max_uses}
@@ -3765,6 +3844,7 @@ function UsersTabPanel() {
           >
             {busy ? "Pošiljam povabilo..." : "Povabi uporabnika"}
           </button>
+
           {errorMsg ? (
             <div
               role="alert"
