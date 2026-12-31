@@ -519,6 +519,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
         return jsonResponse({
           IssuedInvoiceId: 555123,
           Status: "O",
+          RowVersion: "rv-555123",
           InvoiceNumber: null,
           ZOI: null,
           EOR: null,
@@ -528,7 +529,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
       }
       if (
         init?.method === "PUT" &&
-        url.endsWith("/issuedinvoices/555123/actions/issueAndGeneratepdf")
+        url.includes("/issuedinvoices/555123/actions/issueAndGeneratepdf")
       ) {
         issuePostCount += 1
 
@@ -679,7 +680,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
       if (init?.method === "POST" && url.endsWith("/issuedinvoices")) {
         createPostCalls += 1
 
-        return jsonResponse({ IssuedInvoiceId: 778 })
+        return jsonResponse({ IssuedInvoiceId: 778, RowVersion: "rv-778" })
       }
       if (url.includes("/customers/code(")) {
         return jsonResponse({ CustomerId: 901 })

@@ -185,4 +185,355 @@ describe("mod-accounting-minimax non-VAT, circuit breaker & sequence", () => {
       })
     ).toThrow()
   })
+
+  it("fetches GET /issuedinvoices/{id} for RowVersion when POST /issuedinvoices returns 201 with an empty body", async () => {
+    const calls: { method: string; url: string }[] = []
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+      const method = init?.method ?? "GET"
+      calls.push({ method, url })
+
+      if (url.includes("/AUT/oauth20/token")) {
+        return Response.json({ access_token: "tok-test", expires_in: 3600 })
+      }
+      if (method === "GET" && url.includes("/customers/code(")) {
+        return Response.json({ CustomerId: 1001 })
+      }
+      if (method === "GET" && url.includes("/currencies/code(")) {
+        return Response.json({ CurrencyId: 1 })
+      }
+      if (method === "GET" && url.includes("/vatrates/code(")) {
+        return Response.json({ VatRateId: 2 })
+      }
+      if (method === "GET" && url.includes("/countries/code(")) {
+        return Response.json({ CountryId: 3 })
+      }
+      if (method === "GET" && url.includes("/paymentMethods?PageSize=50")) {
+        return Response.json({
+          Rows: [{ PaymentMethodId: 4, Type: "K", Default: "D" }],
+        })
+      }
+      if (method === "GET" && url.includes("/items/code(")) {
+        return Response.json({ ItemId: 50 })
+      }
+      if (method === "POST" && url.endsWith("/issuedinvoices")) {
+        return new Response("", {
+          status: 201,
+          headers: {
+            location:
+              "https://moj.minimax.si/SI/API/api/orgs/118512/issuedinvoices/54485099",
+          },
+        })
+      }
+      if (method === "GET" && url.endsWith("/issuedinvoices/54485099")) {
+        return Response.json({
+          IssuedInvoiceId: 54485099,
+          RowVersion: "rv-abc/123==",
+        })
+      }
+      if (
+        method === "PUT" &&
+        url.includes("/issuedinvoices/54485099/actions/issueAndGeneratepdf")
+      ) {
+        expect(url).toContain("?rowVersion=rv-abc%2F123%3D%3D")
+
+        return Response.json({
+          IssuedInvoiceId: 54485099,
+          InvoiceNumber: "IR-1-2026",
+          ZOI: "zoi-test",
+          EOR: "eor-test",
+          PdfBytesBase64: "JVBERi0xLjQK",
+        })
+      }
+
+      return new Response("Not found", { status: 404 })
+    }
+
+    const client = new MinimaxClient({
+      enabled: true,
+      fetchFn: mockFetch,
+      getRetryDelaysMs: [0],
+      config: {
+        enabled: true,
+        paymentMode: "live",
+        minimaxEnv: "live",
+        draftOnly: false,
+        baseUrl: "https://moj.minimax.si/SI/API/api",
+        authUrl: "https://moj.minimax.si/SI/AUT/oauth20/token",
+        clientId: "cid",
+        clientSecret: "csecret",
+        username: "user",
+        password: "pwd",
+        orgId: "118512",
+        reportTemplateIdIr: "2207147",
+        reportTemplateIdUp: "",
+        reportTemplateIdDp: "2207149",
+        numberingIdFiscal: "65262",
+        numberingIdSepa: "65263",
+        numberingIdCreditFiscal: "65400",
+        numberingIdCreditSepa: "65401",
+        businessPremiseId: "",
+        cashRegisterId: "",
+        employeeId: "63414",
+      },
+    })
+
+    const renderer = new NonVatInvoiceRenderer()
+    const payload = renderer.render({
+      invoiceNumber: "GP-2026-000101",
+      customerName: "Test Kupec",
+      lines: [
+        {
+          sku: "smoke_test",
+          description: "TEHNICNI TEST - STORNO",
+          quantity: 1,
+          unitPriceEur: 0.01,
+        },
+      ],
+    })
+
+    const result = await client.addIssuedInvoiceAndFiscalize({
+      payload,
+      paymentMethod: "card",
+    })
+
+    expect(result.invoiceId).toBe(54485099)
+    expect(result.invoiceNumber).toBe("IR-1-2026")
+    expect(result.zoi).toBe("zoi-test")
+    expect(result.eor).toBe("eor-test")
+
+    const postIdx = calls.findIndex(
+      (c) => c.method === "POST" && c.url.endsWith("/issuedinvoices")
+    )
+    const getIdx = calls.findIndex(
+      (c) => c.method === "GET" && c.url.endsWith("/issuedinvoices/54485099")
+    )
+    const putIdx = calls.findIndex(
+      (c) =>
+        c.method === "PUT" &&
+        c.url.includes("/issuedinvoices/54485099/actions/issueAndGeneratepdf")
+    )
+    expect(postIdx).toBeGreaterThanOrEqual(0)
+    expect(getIdx).toBeGreaterThan(postIdx)
+    expect(putIdx).toBeGreaterThan(getIdx)
+  })
+
+  it("unwraps { Data, ValidationMessages } envelopes, accepts Status='I' without JSON EOR, and clears payment methods on 409", async () => {
+    let dpIssueAttempts = 0
+    let clearedPaymentMethods = false
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+
+      if (url.includes("/AUT/oauth20/token")) {
+        return Response.json({ access_token: "tok-test", expires_in: 3600 })
+      }
+      const method = init?.method ?? "GET"
+      if (method === "GET" && url.endsWith("/issuedinvoices/54485044")) {
+        return Response.json({
+          IssuedInvoiceId: 54485044,
+          Status: "I",
+          InvoiceNumber: 1,
+          RowVersion: "rv-ir-1",
+        })
+      }
+      if (
+        method === "PUT" &&
+        url.includes("/issuedinvoices/54485044/actions/copytocreditnote")
+      ) {
+        return Response.json({
+          ValidationMessages: [],
+          Data: {
+            IssuedInvoiceId: 54485064,
+            RowVersion: "rv-dp-1",
+          },
+        })
+      }
+      if (method === "GET" && url.endsWith("/issuedinvoices/54485064")) {
+        return Response.json({
+          IssuedInvoiceId: 54485064,
+          Status: "O",
+          RowVersion: clearedPaymentMethods ? "rv-dp-3" : "rv-dp-1",
+          IssuedInvoicePaymentMethods: clearedPaymentMethods
+            ? []
+            : [{ PaymentMethod: { ID: 121076 }, Amount: -0.01 }],
+        })
+      }
+      if (method === "PUT" && url.endsWith("/issuedinvoices/54485064")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          IssuedInvoicePaymentMethods?: unknown[]
+        }
+        if (
+          Array.isArray(body.IssuedInvoicePaymentMethods) &&
+          body.IssuedInvoicePaymentMethods.length === 0
+        ) {
+          clearedPaymentMethods = true
+        }
+
+        return Response.json({
+          ValidationMessages: [],
+          Data: {
+            RowVersion: clearedPaymentMethods ? "rv-dp-3" : "rv-dp-2",
+          },
+        })
+      }
+      if (
+        method === "PUT" &&
+        url.includes("/issuedinvoices/54485064/actions/issueAndGeneratepdf")
+      ) {
+        dpIssueAttempts += 1
+        if (dpIssueAttempts === 1) {
+          return Response.json(
+            {
+              ValidationMessages: [
+                {
+                  Message:
+                    "Izbran način plačila je lahko določen le, če je izbrano številčenje, ki omogoča davčno potrjevanje",
+                },
+              ],
+              Data: null,
+            },
+            { status: 409 }
+          )
+        }
+
+        return Response.json({
+          ValidationMessages: [],
+          Data: {
+            IssuedInvoiceId: 54485064,
+            Status: "I",
+            InvoiceNumber: 1,
+            AttachmentData: "JVBERi0xLjQ=",
+          },
+        })
+      }
+      if (
+        method === "PUT" &&
+        url.includes("/issuedinvoices/54485044/actions/generatepdf")
+      ) {
+        return Response.json({
+          ValidationMessages: [],
+          data: {
+            attachmentData: "JVBERi0xLjQ=",
+          },
+        })
+      }
+
+      return new Response("Not found", { status: 404 })
+    }
+
+    const client = new MinimaxClient({
+      enabled: true,
+      fetchFn: mockFetch,
+      getRetryDelaysMs: [0],
+      config: {
+        enabled: true,
+        paymentMode: "live",
+        minimaxEnv: "live",
+        draftOnly: false,
+        baseUrl: "https://moj.minimax.si/SI/API/api",
+        authUrl: "https://moj.minimax.si/SI/AUT/oauth20/token",
+        clientId: "cid",
+        clientSecret: "csecret",
+        username: "user",
+        password: "pwd",
+        orgId: "118512",
+        reportTemplateIdIr: "2207147",
+        reportTemplateIdUp: "",
+        reportTemplateIdDp: "2207149",
+        numberingIdFiscal: "65262",
+        numberingIdSepa: "65398",
+        numberingIdCreditFiscal: "65400",
+        numberingIdCreditSepa: "65399",
+        businessPremiseId: "",
+        cashRegisterId: "",
+        employeeId: "63414",
+      },
+    })
+
+    const creditNote = await client.copyToCreditNote({
+      originalInvoiceId: 54485044,
+      paymentMethod: "card",
+      isFullRefund: true,
+    })
+
+    expect(dpIssueAttempts).toBe(2)
+    expect(clearedPaymentMethods).toBe(true)
+    expect(creditNote.creditNoteInvoiceId).toBe(54485064)
+    expect(creditNote.creditNoteNumber).toBe("1")
+    expect(creditNote.pdfBase64).toBe("JVBERi0xLjQ=")
+
+    const irPdf = await client.generateIssuedInvoicePdf(54485044, "rv-ir-1")
+    expect(irPdf).toBe("JVBERi0xLjQ=")
+  })
+
+  it("still enforces ZDavPR EOR gate when card invoice is not Status='I' and lacks EOR", async () => {
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString()
+
+      if (url.includes("/AUT/oauth20/token")) {
+        return Response.json({ access_token: "tok-test", expires_in: 3600 })
+      }
+      const method = init?.method ?? "GET"
+      if (method === "GET" && url.endsWith("/issuedinvoices/999")) {
+        return Response.json({
+          IssuedInvoiceId: 999,
+          Status: "O",
+          RowVersion: "rv-draft",
+        })
+      }
+      if (
+        method === "PUT" &&
+        url.includes("/issuedinvoices/999/actions/issueAndGeneratepdf")
+      ) {
+        return Response.json({
+          ValidationMessages: [],
+          Data: {
+            IssuedInvoiceId: 999,
+            Status: "O",
+            EOR: null,
+          },
+        })
+      }
+
+      return new Response("Not found", { status: 404 })
+    }
+
+    const client = new MinimaxClient({
+      enabled: true,
+      fetchFn: mockFetch,
+      getRetryDelaysMs: [0],
+      config: {
+        enabled: true,
+        paymentMode: "live",
+        minimaxEnv: "live",
+        draftOnly: false,
+        baseUrl: "https://moj.minimax.si/SI/API/api",
+        authUrl: "https://moj.minimax.si/SI/AUT/oauth20/token",
+        clientId: "cid",
+        clientSecret: "csecret",
+        username: "user",
+        password: "pwd",
+        orgId: "118512",
+        reportTemplateIdIr: "2207147",
+        reportTemplateIdUp: "",
+        reportTemplateIdDp: "2207149",
+        numberingIdFiscal: "65262",
+        numberingIdSepa: "65398",
+        numberingIdCreditFiscal: "65400",
+        numberingIdCreditSepa: "65399",
+        businessPremiseId: "",
+        cashRegisterId: "",
+        employeeId: "63414",
+      },
+    })
+
+    await expect(
+      client.issueExistingInvoiceAndFiscalize({
+        invoiceId: 999,
+        paymentMethod: "card",
+        rowVersion: "rv-draft",
+      })
+    ).rejects.toThrow("ZDavPR EOR gate")
+  })
 })

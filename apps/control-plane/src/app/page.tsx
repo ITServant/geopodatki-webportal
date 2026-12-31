@@ -39,7 +39,7 @@ function resolvePaymentMode(): "live" | "test" {
   const mode = process.env.PAYMENT_MODE?.trim().toLowerCase()
   if (mode === "live") return "live"
   if (mode === "test") return "test"
-  if (process.env.STRIPE_SECRET_KEY?.startsWith("sk_live_")) return "live"
+  if (/^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY ?? "")) return "live"
 
   return "test"
 }

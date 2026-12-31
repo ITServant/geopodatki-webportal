@@ -150,7 +150,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         return jsonResponse({ ItemId: 11 })
       }
       if (url.endsWith("/issuedinvoices")) {
-        return jsonResponse({ IssuedInvoiceId: 42 })
+        return jsonResponse({ IssuedInvoiceId: 42, RowVersion: "rv-42" })
       }
       if (url.includes("issueAndGeneratepdf")) {
         return jsonResponse({
@@ -321,7 +321,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         return jsonResponse({ ItemId: 11 })
       }
       if (url.endsWith("/issuedinvoices")) {
-        return jsonResponse({ IssuedInvoiceId: 505 })
+        return jsonResponse({ IssuedInvoiceId: 505, RowVersion: "rv-505" })
       }
       if (url.includes("issueAndGeneratepdf")) {
         return jsonResponse({
@@ -572,6 +572,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
           IssuedInvoiceId: 77,
           Status: "I",
           InvoiceNumber: "WEB1-2026-000077",
+          RowVersion: "rv-77",
         })
       }
       if (
@@ -666,18 +667,25 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
       if (url.includes("/oauth20/token")) {
         return jsonResponse({ access_token: "tok", expires_in: 3600 })
       }
-      if (
-        init?.method === "PUT" &&
-        url.endsWith("/issuedinvoices/101/actions/copytocreditnote")
-      ) {
+      if (init?.method === "GET" && url.endsWith("/issuedinvoices/101")) {
         return jsonResponse({
-          IssuedInvoiceId: 202,
-          InvoiceNumber: null,
+          IssuedInvoiceId: 101,
+          RowVersion: "rv-orig-101",
         })
       }
       if (
         init?.method === "PUT" &&
-        url.endsWith("/issuedinvoices/202/actions/issueAndGeneratepdf")
+        url.includes("/issuedinvoices/101/actions/copytocreditnote")
+      ) {
+        return jsonResponse({
+          IssuedInvoiceId: 202,
+          InvoiceNumber: null,
+          RowVersion: "rv-cn-202",
+        })
+      }
+      if (
+        init?.method === "PUT" &&
+        url.includes("/issuedinvoices/202/actions/issueAndGeneratepdf")
       ) {
         issueCalls += 1
 
@@ -752,9 +760,15 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
       if (url.includes("/oauth20/token")) {
         return jsonResponse({ access_token: "tok", expires_in: 3600 })
       }
+      if (init?.method === "GET" && url.endsWith("/issuedinvoices/101")) {
+        return jsonResponse({
+          IssuedInvoiceId: 101,
+          RowVersion: "rv-orig-101",
+        })
+      }
       if (
         init?.method === "PUT" &&
-        url.endsWith("/issuedinvoices/101/actions/copytocreditnote")
+        url.includes("/issuedinvoices/101/actions/copytocreditnote")
       ) {
         return jsonResponse({
           IssuedInvoiceId: 303,
@@ -853,9 +867,15 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
       if (url.includes("/oauth20/token")) {
         return jsonResponse({ access_token: "tok", expires_in: 3600 })
       }
+      if (init?.method === "GET" && url.endsWith("/issuedinvoices/101")) {
+        return jsonResponse({
+          IssuedInvoiceId: 101,
+          RowVersion: "rv-orig-101",
+        })
+      }
       if (
         init?.method === "PUT" &&
-        url.endsWith("/issuedinvoices/101/actions/copytocreditnote")
+        url.includes("/issuedinvoices/101/actions/copytocreditnote")
       ) {
         return jsonResponse({
           IssuedInvoiceId: 404,

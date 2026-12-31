@@ -37,6 +37,56 @@ export function assertNonVatInvoicePayload(
 }
 
 /**
+ * Unwraps Minimax's `{ ValidationMessages, Data }` action response envelope
+ * (supporting both PascalCase `Data` and camelCase `data`). Returns `raw` as-is
+ * when the response is already a flat entity object.
+ */
+export function unwrapMinimaxDataEnvelope<T>(raw: unknown): T {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const rec = raw as Record<string, unknown>
+    const inner = rec.Data ?? rec.data
+    if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+      return inner as T
+    }
+  }
+
+  return raw as T
+}
+
+function extractMinimaxPdfBase64(
+  data: Record<string, unknown> | null | undefined
+): string | null {
+  if (!data) return null
+  const candidates = [
+    data.PdfBytesBase64,
+    data.pdfBytesBase64,
+    data.AttachmentData,
+    data.attachmentData,
+  ]
+  for (const val of candidates) {
+    if (typeof val === "string" && val.trim().length > 0) {
+      return val.trim()
+    }
+  }
+
+  return null
+}
+
+function isNonFiscalPaymentMethodConflict(err: unknown): boolean {
+  if (!(err instanceof MinimaxHttpError) || err.status !== 409) {
+    return false
+  }
+  const msg = err.message.toLowerCase()
+
+  return (
+    msg.includes("davčno potrjevanje") ||
+    msg.includes("davcno potrjevanje") ||
+    msg.includes("način plačila") ||
+    msg.includes("nacin placila")
+  )
+}
+
+/**
  * Formats invoice `Notes` with the statutory non-VAT clause and an optional
  * deterministic `[ref:<externalRef>]` marker for retry idempotency lookups.
  */
@@ -482,6 +532,86 @@ export class MinimaxClient {
     )
 
     return res.data
+  }
+
+  private async resolveIssuedInvoiceRowVersion(
+    invoiceId: number,
+    providedRowVersion?: string | null,
+    context = "issued invoice"
+  ): Promise<string> {
+    const existing = providedRowVersion?.trim()
+    if (existing) {
+      return existing
+    }
+    const fetched = await this.requestJson<{ RowVersion?: string | null }>(
+      "GET",
+      `/issuedinvoices/${String(invoiceId)}`
+    )
+    const fetchedRowVersion = fetched?.RowVersion?.trim()
+    if (!fetchedRowVersion) {
+      throw new Error(
+        `Minimax ${context} ${String(invoiceId)} missing RowVersion after fallback GET`
+      )
+    }
+
+    return fetchedRowVersion
+  }
+
+  private async verifyIssuedEorGate(input: {
+    invoiceId: number
+    paymentMethod: "card" | "bank_transfer"
+    status?: string | null
+    eorCode?: string | null
+  }): Promise<{ zoi?: string | null; eor?: string | null }> {
+    if (input.paymentMethod !== "card") {
+      return {}
+    }
+    if (typeof input.eorCode === "string" && input.eorCode.trim().length > 0) {
+      return { eor: input.eorCode.trim() }
+    }
+    if (input.status === "I") {
+      return {}
+    }
+    const detail = await this.getIssuedInvoice(input.invoiceId)
+    if (detail?.eor && detail.eor.trim().length > 0) {
+      return { zoi: detail.zoi, eor: detail.eor }
+    }
+    if (detail?.status === "I") {
+      return {}
+    }
+    assertZdavprEorGate({
+      paymentMethod: "card",
+      eorCode: input.eorCode,
+    })
+
+    return {}
+  }
+
+  private async clearPaymentMethodsAndRefetchRowVersion(
+    invoiceId: number
+  ): Promise<string> {
+    const draft = await this.requestJson<Record<string, unknown>>(
+      "GET",
+      `/issuedinvoices/${String(invoiceId)}`
+    )
+    const updatedDraft: Record<string, unknown> = {
+      ...draft,
+      IssuedInvoicePaymentMethods: [],
+    }
+    const putRes = await this.requestJson<Record<string, unknown>>(
+      "PUT",
+      `/issuedinvoices/${String(invoiceId)}`,
+      updatedDraft
+    )
+    const unwrappedPut = unwrapMinimaxDataEnvelope<{
+      RowVersion?: string | null
+    }>(putRes)
+
+    return this.resolveIssuedInvoiceRowVersion(
+      invoiceId,
+      unwrappedPut?.RowVersion,
+      "credit note"
+    )
   }
 
   private refCacheKey(code: string): string {
@@ -962,13 +1092,45 @@ export class MinimaxClient {
   }
 
   /**
+   * Generates/fetches the PDF for an issued invoice via
+   * `PUT /issuedinvoices/{id}/actions/generatepdf?rowVersion=...`, unwrapping
+   * Minimax's `{ Data: { AttachmentData }, ValidationMessages }` envelope.
+   */
+  async generateIssuedInvoicePdf(
+    invoiceId: number,
+    rowVersion?: string | null
+  ): Promise<string | null> {
+    if (!this.enabled || !Number.isSafeInteger(invoiceId) || invoiceId <= 0) {
+      return null
+    }
+    const rv = await this.resolveIssuedInvoiceRowVersion(
+      invoiceId,
+      rowVersion,
+      "issued invoice"
+    )
+    const raw = await this.requestJson<Record<string, unknown>>(
+      "PUT",
+      `/issuedinvoices/${String(invoiceId)}/actions/generatepdf?rowVersion=${encodeURIComponent(rv)}`
+    )
+    const data = unwrapMinimaxDataEnvelope<Record<string, unknown>>(raw)
+
+    return extractMinimaxPdfBase64(data)
+  }
+
+  /**
    * Read-only fetch of an existing issued invoice to retrieve `PdfBytesBase64`
    * when a list lookup omitted the PDF bytes (safe on retry; never re-issues).
    */
   async fetchIssuedInvoicePdfBase64(invoiceId: number): Promise<string | null> {
     const detail = await this.getIssuedInvoice(invoiceId)
+    if (detail?.pdfBase64) {
+      return detail.pdfBase64
+    }
+    if (!detail) {
+      return null
+    }
 
-    return detail?.pdfBase64 ?? null
+    return this.generateIssuedInvoicePdf(invoiceId, detail.rowVersion)
   }
 
   /**
@@ -987,37 +1149,43 @@ export class MinimaxClient {
       )
     }
     this.assertLiveFiscalizationAllowed("issueAndGeneratepdf")
-    const rvQuery = input.rowVersion?.trim()
-      ? `?rowVersion=${encodeURIComponent(input.rowVersion.trim())}`
-      : ""
-    const issued = await this.requestJson<{
-      IssuedInvoiceId?: number
-      InvoiceNumber?: string
-      ZOI?: string
-      EOR?: string
-      PdfBytesBase64?: string
-    }>(
+    const rowVersion = await this.resolveIssuedInvoiceRowVersion(
+      input.invoiceId,
+      input.rowVersion,
+      "issued invoice"
+    )
+    const rvQuery = `?rowVersion=${encodeURIComponent(rowVersion)}`
+    const issuedRaw = await this.requestJson<Record<string, unknown>>(
       "PUT",
       `/issuedinvoices/${String(input.invoiceId)}/actions/issueAndGeneratepdf${rvQuery}`
     )
+    const issued = unwrapMinimaxDataEnvelope<{
+      IssuedInvoiceId?: number
+      InvoiceNumber?: string | number
+      Status?: string
+      ZOI?: string
+      EOR?: string
+      PdfBytesBase64?: string
+      AttachmentData?: string
+    }>(issuedRaw)
 
-    if (input.paymentMethod === "card") {
-      assertZdavprEorGate({
-        paymentMethod: "card",
-        eorCode: issued.EOR,
-      })
-    }
+    const verified = await this.verifyIssuedEorGate({
+      invoiceId: input.invoiceId,
+      paymentMethod: input.paymentMethod,
+      status: issued.Status,
+      eorCode: issued.EOR,
+    })
 
     return {
       mode: "live",
       invoiceId: input.invoiceId,
       invoiceNumber:
-        issued.InvoiceNumber ??
-        input.fallbackInvoiceNumber ??
-        String(input.invoiceId),
-      zoi: issued.ZOI ?? null,
-      eor: issued.EOR ?? null,
-      pdfBase64: issued.PdfBytesBase64 ?? null,
+        issued.InvoiceNumber !== undefined && issued.InvoiceNumber !== null
+          ? String(issued.InvoiceNumber)
+          : (input.fallbackInvoiceNumber ?? String(input.invoiceId)),
+      zoi: issued.ZOI ?? verified.zoi ?? null,
+      eor: issued.EOR ?? verified.eor ?? null,
+      pdfBase64: extractMinimaxPdfBase64(issued as Record<string, unknown>),
       customerCode: "",
     }
   }
@@ -1338,35 +1506,43 @@ export class MinimaxClient {
       })
     }
 
-    const createdRowVersion = created.data.RowVersion?.trim() || null
-    const rvQuery = createdRowVersion
-      ? `?rowVersion=${encodeURIComponent(createdRowVersion)}`
-      : ""
-    const issued = await this.requestJson<{
-      IssuedInvoiceId?: number
-      InvoiceNumber?: string
-      ZOI?: string
-      EOR?: string
-      PdfBytesBase64?: string
-    }>(
+    const createdRowVersion = await this.resolveIssuedInvoiceRowVersion(
+      invoiceId,
+      created.data.RowVersion,
+      "issued invoice"
+    )
+    const rvQuery = `?rowVersion=${encodeURIComponent(createdRowVersion)}`
+    const issuedRaw = await this.requestJson<Record<string, unknown>>(
       "PUT",
       `/issuedinvoices/${String(invoiceId)}/actions/issueAndGeneratepdf${rvQuery}`
     )
+    const issued = unwrapMinimaxDataEnvelope<{
+      IssuedInvoiceId?: number
+      InvoiceNumber?: string | number
+      Status?: string
+      ZOI?: string
+      EOR?: string
+      PdfBytesBase64?: string
+      AttachmentData?: string
+    }>(issuedRaw)
 
-    if (input.paymentMethod === "card") {
-      assertZdavprEorGate({
-        paymentMethod: "card",
-        eorCode: issued.EOR,
-      })
-    }
+    const verified = await this.verifyIssuedEorGate({
+      invoiceId,
+      paymentMethod: input.paymentMethod,
+      status: issued.Status,
+      eorCode: issued.EOR,
+    })
 
     return {
       mode: "live",
       invoiceId,
-      invoiceNumber: issued.InvoiceNumber ?? input.payload.invoiceNumber,
-      zoi: issued.ZOI ?? null,
-      eor: issued.EOR ?? null,
-      pdfBase64: issued.PdfBytesBase64 ?? null,
+      invoiceNumber:
+        issued.InvoiceNumber !== undefined && issued.InvoiceNumber !== null
+          ? String(issued.InvoiceNumber)
+          : input.payload.invoiceNumber,
+      zoi: issued.ZOI ?? verified.zoi ?? null,
+      eor: issued.EOR ?? verified.eor ?? null,
+      pdfBase64: extractMinimaxPdfBase64(issued as Record<string, unknown>),
       customerCode: resolvedCustomer.customerCode,
     }
   }
@@ -1400,22 +1576,29 @@ export class MinimaxClient {
 
     this.assertLiveFiscalizationAllowed("copyToCreditNote/issueAndGeneratepdf")
 
-    const originalRvQuery = input.rowVersion?.trim()
-      ? `?rowVersion=${encodeURIComponent(input.rowVersion.trim())}`
-      : ""
-    const res = await this.requestJson<{
-      IssuedInvoiceId?: number
-      InvoiceNumber?: string
-      RowVersion?: string | null
-    }>(
+    const originalRowVersion = await this.resolveIssuedInvoiceRowVersion(
+      input.originalInvoiceId,
+      input.rowVersion,
+      "original invoice"
+    )
+    const originalRvQuery = `?rowVersion=${encodeURIComponent(originalRowVersion)}`
+    const resRaw = await this.requestJson<Record<string, unknown>>(
       "PUT",
       `/issuedinvoices/${String(input.originalInvoiceId)}/actions/copytocreditnote${originalRvQuery}`,
       numberingId ? { DocumentNumbering: { ID: Number(numberingId) } } : {}
     )
+    const res = unwrapMinimaxDataEnvelope<{
+      IssuedInvoiceId?: number
+      InvoiceNumber?: string | number
+      RowVersion?: string | null
+    }>(resRaw)
 
     const creditNoteInvoiceId =
       typeof res.IssuedInvoiceId === "number" ? res.IssuedInvoiceId : null
-    let creditNoteNumber = res.InvoiceNumber ?? null
+    let creditNoteNumber =
+      res.InvoiceNumber !== undefined && res.InvoiceNumber !== null
+        ? String(res.InvoiceNumber)
+        : null
     let creditNoteRowVersion = res.RowVersion?.trim() || null
 
     const isPartialRefund =
@@ -1444,6 +1627,13 @@ export class MinimaxClient {
         "GET",
         `/issuedinvoices/${String(creditNoteInvoiceId)}`
       )
+      if (
+        !creditNoteRowVersion &&
+        typeof draft.RowVersion === "string" &&
+        draft.RowVersion.trim()
+      ) {
+        creditNoteRowVersion = draft.RowVersion.trim()
+      }
       const updatedDraft: Record<string, unknown> = {
         ...draft,
       }
@@ -1519,29 +1709,52 @@ export class MinimaxClient {
     let pdfBase64: string | null = null
     if (creditNoteInvoiceId !== null) {
       this.assertLiveFiscalizationAllowed("issueAndGeneratepdf")
-      const cnRvQuery = creditNoteRowVersion
-        ? `?rowVersion=${encodeURIComponent(creditNoteRowVersion)}`
-        : ""
-      const issued = await this.requestJson<{
+      creditNoteRowVersion = await this.resolveIssuedInvoiceRowVersion(
+        creditNoteInvoiceId,
+        creditNoteRowVersion,
+        "credit note"
+      )
+      let issuedRaw: Record<string, unknown>
+      try {
+        issuedRaw = await this.requestJson<Record<string, unknown>>(
+          "PUT",
+          `/issuedinvoices/${String(creditNoteInvoiceId)}/actions/issueAndGeneratepdf?rowVersion=${encodeURIComponent(creditNoteRowVersion)}`
+        )
+      } catch (err) {
+        if (!isNonFiscalPaymentMethodConflict(err)) {
+          throw err
+        }
+        creditNoteRowVersion =
+          await this.clearPaymentMethodsAndRefetchRowVersion(
+            creditNoteInvoiceId
+          )
+        issuedRaw = await this.requestJson<Record<string, unknown>>(
+          "PUT",
+          `/issuedinvoices/${String(creditNoteInvoiceId)}/actions/issueAndGeneratepdf?rowVersion=${encodeURIComponent(creditNoteRowVersion)}`
+        )
+      }
+      const issued = unwrapMinimaxDataEnvelope<{
         IssuedInvoiceId?: number
-        InvoiceNumber?: string
+        InvoiceNumber?: string | number
+        Status?: string
         ZOI?: string
         EOR?: string
         PdfBytesBase64?: string
-      }>(
-        "PUT",
-        `/issuedinvoices/${String(creditNoteInvoiceId)}/actions/issueAndGeneratepdf${cnRvQuery}`
-      )
-      if (input.paymentMethod === "card") {
-        assertZdavprEorGate({
-          paymentMethod: "card",
-          eorCode: issued.EOR,
-        })
-      }
-      creditNoteNumber = issued.InvoiceNumber ?? creditNoteNumber
-      zoi = issued.ZOI ?? null
-      eor = issued.EOR ?? null
-      pdfBase64 = issued.PdfBytesBase64 ?? null
+        AttachmentData?: string
+      }>(issuedRaw)
+      const verified = await this.verifyIssuedEorGate({
+        invoiceId: creditNoteInvoiceId,
+        paymentMethod: input.paymentMethod,
+        status: issued.Status,
+        eorCode: issued.EOR,
+      })
+      creditNoteNumber =
+        issued.InvoiceNumber !== undefined && issued.InvoiceNumber !== null
+          ? String(issued.InvoiceNumber)
+          : creditNoteNumber
+      zoi = issued.ZOI ?? verified.zoi ?? null
+      eor = issued.EOR ?? verified.eor ?? null
+      pdfBase64 = extractMinimaxPdfBase64(issued as Record<string, unknown>)
     }
 
     return {

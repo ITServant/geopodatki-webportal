@@ -182,12 +182,22 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
           }),
         } as Response
       }
+      if (url.endsWith("/issuedinvoices/5001")) {
+        return {
+          ok: true,
+          json: async () => ({
+            IssuedInvoiceId: 5001,
+            RowVersion: "rv-inv-5001",
+          }),
+        } as Response
+      }
       if (url.includes("/issuedinvoices/5001/actions/copytocreditnote")) {
         return {
           ok: true,
           json: async () => ({
             IssuedInvoiceId: 5002,
             InvoiceNumber: "CR-WEB1-2026-0001",
+            RowVersion: "rv-cn-5002",
           }),
         } as Response
       }
@@ -661,7 +671,7 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
 
         return {
           ok: true,
-          json: async () => ({ IssuedInvoiceId: 7001 }),
+          json: async () => ({ IssuedInvoiceId: 7001, RowVersion: "rv-7001" }),
         } as Response
       }
       if (url.includes("issueAndGeneratepdf")) {
