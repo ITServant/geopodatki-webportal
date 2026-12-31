@@ -20,8 +20,6 @@ const FULL_LIVE_ENV = {
   MINIMAX_NUMBERING_ID_SEPA: "102",
   MINIMAX_NUMBERING_ID_CREDIT_FISCAL: "103",
   MINIMAX_NUMBERING_ID_CREDIT_SEPA: "104",
-  MINIMAX_BUSINESS_PREMISE_ID: "1",
-  MINIMAX_CASH_REGISTER_ID: "1",
   MINIMAX_EMPLOYEE_ID: "77",
 }
 
@@ -41,6 +39,20 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
         MINIMAX_CLIENT_ID: "cid",
       })
     ).toThrow(/missing Minimax fiscal config/)
+
+    expect(() =>
+      assertMinimaxLiveConfig({
+        ...FULL_LIVE_ENV,
+        MINIMAX_NUMBERING_ID_FISCAL: "GEO-1",
+      })
+    ).toThrow(/positive numeric Minimax IDs: numberingIdFiscal/)
+
+    expect(() =>
+      assertMinimaxLiveConfig({
+        ...FULL_LIVE_ENV,
+        MINIMAX_ORG_ID: "org1",
+      })
+    ).toThrow(/positive numeric Minimax IDs: orgId/)
 
     const safeDefault = assertMinimaxLiveConfig({})
     expect(safeDefault.enabled).toBe(false)
@@ -152,7 +164,10 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
       if (url.endsWith("/issuedinvoices")) {
         return {
           ok: true,
-          json: async () => ({ IssuedInvoiceId: 5001 }),
+          json: async () => ({
+            IssuedInvoiceId: 5001,
+            RowVersion: "rv-inv-5001",
+          }),
         } as Response
       }
       if (url.includes("/issuedinvoices/5001/actions/issueAndGeneratepdf")) {
@@ -231,6 +246,21 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
     expect(issued.eor).toBe("eor-xyz-999")
     expect(issued.pdfBase64).toBe("JVBERi0xLjQK")
 
+    const createCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith("/issuedinvoices")
+    ) as [string, RequestInit] | undefined
+    const createBody = JSON.parse(String(createCall?.[1].body ?? "{}"))
+    expect(createBody).not.toHaveProperty("BusinessPremise")
+    expect(createBody).not.toHaveProperty("CashRegister")
+    expect(createBody.Employee).toEqual({ ID: 77 })
+    expect(createBody.DocumentNumbering).toEqual({ ID: 101 })
+
+    const issueActionCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes("/issuedinvoices/5001/actions/issueAndGeneratepdf")
+    ) as [string, RequestInit] | undefined
+    expect(issueActionCall?.[1].method).toBe("PUT")
+    expect(String(issueActionCall?.[0])).toContain("?rowVersion=rv-inv-5001")
+
     const credit = await client.copyToCreditNote({
       originalInvoiceId: 5001,
       paymentMethod: "card",
@@ -241,6 +271,11 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
     expect(credit.zoi).toBe("zoi-credit-123")
     expect(credit.eor).toBe("eor-credit-999")
     expect(credit.pdfBase64).toBe("JVBERi0xLjQKQ1JFRElU")
+
+    const copyActionCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes("/issuedinvoices/5001/actions/copytocreditnote")
+    ) as [string, RequestInit] | undefined
+    expect(copyActionCall?.[1].method).toBe("PUT")
   })
 
   it("routes fiscal overflow (>=900/24h or >=20000/mo) to fiscal_retry_queue and SEPA overflow to IssuedInvoicePosting", () => {

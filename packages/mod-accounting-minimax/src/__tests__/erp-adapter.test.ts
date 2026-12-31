@@ -184,7 +184,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         MINIMAX_CLIENT_SECRET: "cs",
         MINIMAX_USERNAME: "u",
         MINIMAX_PASSWORD: "p",
-        MINIMAX_ORG_ID: "org1",
+        MINIMAX_ORG_ID: "118512",
         MINIMAX_REPORT_TEMPLATE_ID_IR: "2203597",
         MINIMAX_NUMBERING_ID_FISCAL: "10",
         MINIMAX_NUMBERING_ID_SEPA: "20",
@@ -262,7 +262,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         PAYMENT_MODE: "live",
         MINIMAX_CLIENT_ID: "cid",
         MINIMAX_CLIENT_SECRET: "cs",
-        MINIMAX_ORG_ID: "org1",
+        MINIMAX_ORG_ID: "118512",
         MINIMAX_NUMBERING_ID_FISCAL: "10",
         MINIMAX_NUMBERING_ID_SEPA: "20",
         MINIMAX_NUMBERING_ID_CREDIT_FISCAL: "30",
@@ -348,7 +348,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         PAYMENT_MODE: "live",
         MINIMAX_CLIENT_ID: "cid",
         MINIMAX_CLIENT_SECRET: "cs",
-        MINIMAX_ORG_ID: "org1",
+        MINIMAX_ORG_ID: "118512",
         MINIMAX_REPORT_TEMPLATE_ID_IR: "2203597",
         MINIMAX_NUMBERING_ID_FISCAL: "10",
         MINIMAX_NUMBERING_ID_SEPA: "20",
@@ -574,7 +574,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
       }
       if (
         url.includes("/issuedinvoices/77/actions/issueAndGeneratepdf") &&
-        init?.method === "POST"
+        init?.method === "PUT"
       ) {
         postCalls += 1
 
@@ -592,7 +592,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         MINIMAX_DRAFT_ONLY: "false",
         MINIMAX_CLIENT_ID: "cid",
         MINIMAX_CLIENT_SECRET: "cs",
-        MINIMAX_ORG_ID: "org1",
+        MINIMAX_ORG_ID: "118512",
         MINIMAX_NUMBERING_ID_FISCAL: "10",
         MINIMAX_NUMBERING_ID_SEPA: "20",
         MINIMAX_NUMBERING_ID_CREDIT_FISCAL: "30",
@@ -630,7 +630,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
           MINIMAX_DRAFT_ONLY: "false",
           MINIMAX_CLIENT_ID: "cid",
           MINIMAX_CLIENT_SECRET: "cs",
-          MINIMAX_ORG_ID: "org1",
+          MINIMAX_ORG_ID: "118512",
         }),
         paymentMode: "test",
         minimaxEnv: "live",
@@ -665,7 +665,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         return jsonResponse({ access_token: "tok", expires_in: 3600 })
       }
       if (
-        init?.method === "POST" &&
+        init?.method === "PUT" &&
         url.endsWith("/issuedinvoices/101/actions/copytocreditnote")
       ) {
         return jsonResponse({
@@ -674,7 +674,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         })
       }
       if (
-        init?.method === "POST" &&
+        init?.method === "PUT" &&
         url.endsWith("/issuedinvoices/202/actions/issueAndGeneratepdf")
       ) {
         issueCalls += 1
@@ -699,7 +699,7 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
         MINIMAX_DRAFT_ONLY: "false",
         MINIMAX_CLIENT_ID: "cid",
         MINIMAX_CLIENT_SECRET: "cs",
-        MINIMAX_ORG_ID: "org1",
+        MINIMAX_ORG_ID: "118512",
         MINIMAX_NUMBERING_ID_FISCAL: "10",
         MINIMAX_NUMBERING_ID_SEPA: "20",
         MINIMAX_NUMBERING_ID_CREDIT_FISCAL: "30",

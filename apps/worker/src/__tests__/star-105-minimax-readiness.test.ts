@@ -117,7 +117,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     process.env.MINIMAX_SANDBOX_MODE = "false"
     process.env.MINIMAX_CLIENT_ID = "cid"
     process.env.MINIMAX_CLIENT_SECRET = "cs"
-    process.env.MINIMAX_ORG_ID = "org1"
+    process.env.MINIMAX_ORG_ID = "118512"
     process.env.MINIMAX_NUMBERING_ID_FISCAL = "10"
     process.env.MINIMAX_NUMBERING_ID_SEPA = "20"
     process.env.MINIMAX_NUMBERING_ID_CREDIT_FISCAL = "30"
@@ -223,7 +223,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     process.env.MINIMAX_SANDBOX_MODE = "false"
     process.env.MINIMAX_CLIENT_ID = "cid"
     process.env.MINIMAX_CLIENT_SECRET = "cs"
-    process.env.MINIMAX_ORG_ID = "org1"
+    process.env.MINIMAX_ORG_ID = "118512"
     process.env.MINIMAX_NUMBERING_ID_FISCAL = "10"
     process.env.MINIMAX_NUMBERING_ID_SEPA = "20"
     process.env.MINIMAX_NUMBERING_ID_CREDIT_FISCAL = "30"
@@ -493,7 +493,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     process.env.MINIMAX_SANDBOX_MODE = "false"
     process.env.MINIMAX_CLIENT_ID = "cid"
     process.env.MINIMAX_CLIENT_SECRET = "cs"
-    process.env.MINIMAX_ORG_ID = "org1"
+    process.env.MINIMAX_ORG_ID = "118512"
     process.env.MINIMAX_NUMBERING_ID_FISCAL = "10"
     process.env.MINIMAX_NUMBERING_ID_SEPA = "20"
     process.env.MINIMAX_NUMBERING_ID_CREDIT_FISCAL = "30"
@@ -527,7 +527,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
         })
       }
       if (
-        init?.method === "POST" &&
+        init?.method === "PUT" &&
         url.endsWith("/issuedinvoices/555123/actions/issueAndGeneratepdf")
       ) {
         issuePostCount += 1
@@ -638,7 +638,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     process.env.MINIMAX_SANDBOX_MODE = "false"
     process.env.MINIMAX_CLIENT_ID = "cid"
     process.env.MINIMAX_CLIENT_SECRET = "cs"
-    process.env.MINIMAX_ORG_ID = "org1"
+    process.env.MINIMAX_ORG_ID = "118512"
     process.env.MINIMAX_NUMBERING_ID_FISCAL = "10"
     process.env.MINIMAX_NUMBERING_ID_SEPA = "20"
     process.env.MINIMAX_NUMBERING_ID_CREDIT_FISCAL = "30"
@@ -823,7 +823,7 @@ describe("STAR-105 — Minimax live readiness (S3 archival & lookupByExternalRef
     process.env.MINIMAX_SANDBOX_MODE = "false"
     process.env.MINIMAX_CLIENT_ID = "cid"
     process.env.MINIMAX_CLIENT_SECRET = "cs"
-    process.env.MINIMAX_ORG_ID = "org1"
+    process.env.MINIMAX_ORG_ID = "118512"
     process.env.MINIMAX_NUMBERING_ID_FISCAL = "10"
     process.env.MINIMAX_NUMBERING_ID_SEPA = "20"
     process.env.MINIMAX_NUMBERING_ID_CREDIT_FISCAL = "30"

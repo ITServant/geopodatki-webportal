@@ -989,7 +989,7 @@ export class MinimaxClient {
       EOR?: string
       PdfBytesBase64?: string
     }>(
-      "POST",
+      "PUT",
       `/issuedinvoices/${String(input.invoiceId)}/actions/issueAndGeneratepdf${rvQuery}`
     )
 
@@ -1278,14 +1278,6 @@ export class MinimaxClient {
       IssuedInvoiceReportTemplate: { ID: reportTemplateId },
       PricesOnInvoice: "N",
       DocumentNumbering: numberingId ? { ID: Number(numberingId) } : undefined,
-      BusinessPremise:
-        input.paymentMethod === "card" && this.config.businessPremiseId
-          ? { ID: Number(this.config.businessPremiseId) }
-          : undefined,
-      CashRegister:
-        input.paymentMethod === "card" && this.config.cashRegisterId
-          ? { ID: Number(this.config.cashRegisterId) }
-          : undefined,
       Employee:
         input.paymentMethod === "card" && this.config.employeeId
           ? { ID: Number(this.config.employeeId) }
@@ -1310,6 +1302,7 @@ export class MinimaxClient {
 
     const created = await this.requestJsonWithLocation<{
       IssuedInvoiceId?: number
+      RowVersion?: string | null
     }>("POST", "/issuedinvoices", invoicePayload)
 
     const invoiceId =
@@ -1327,6 +1320,10 @@ export class MinimaxClient {
       })
     }
 
+    const createdRowVersion = created.data.RowVersion?.trim() || null
+    const rvQuery = createdRowVersion
+      ? `?rowVersion=${encodeURIComponent(createdRowVersion)}`
+      : ""
     const issued = await this.requestJson<{
       IssuedInvoiceId?: number
       InvoiceNumber?: string
@@ -1334,8 +1331,8 @@ export class MinimaxClient {
       EOR?: string
       PdfBytesBase64?: string
     }>(
-      "POST",
-      `/issuedinvoices/${String(invoiceId)}/actions/issueAndGeneratepdf`
+      "PUT",
+      `/issuedinvoices/${String(invoiceId)}/actions/issueAndGeneratepdf${rvQuery}`
     )
 
     if (input.paymentMethod === "card") {
@@ -1364,6 +1361,7 @@ export class MinimaxClient {
     originalTotalEur?: number | null
     isFullRefund?: boolean
     reason?: string | null
+    rowVersion?: string | null
   }): Promise<MinimaxCreditNoteResult> {
     const numberingId =
       input.paymentMethod === "card"
@@ -1384,18 +1382,23 @@ export class MinimaxClient {
 
     this.assertLiveFiscalizationAllowed("copyToCreditNote/issueAndGeneratepdf")
 
+    const originalRvQuery = input.rowVersion?.trim()
+      ? `?rowVersion=${encodeURIComponent(input.rowVersion.trim())}`
+      : ""
     const res = await this.requestJson<{
       IssuedInvoiceId?: number
       InvoiceNumber?: string
+      RowVersion?: string | null
     }>(
-      "POST",
-      `/issuedinvoices/${String(input.originalInvoiceId)}/actions/copytocreditnote`,
+      "PUT",
+      `/issuedinvoices/${String(input.originalInvoiceId)}/actions/copytocreditnote${originalRvQuery}`,
       numberingId ? { DocumentNumbering: { ID: Number(numberingId) } } : {}
     )
 
     const creditNoteInvoiceId =
       typeof res.IssuedInvoiceId === "number" ? res.IssuedInvoiceId : null
     let creditNoteNumber = res.InvoiceNumber ?? null
+    let creditNoteRowVersion = res.RowVersion?.trim() || null
 
     const isPartialRefund =
       input.isFullRefund === false &&
@@ -1447,11 +1450,14 @@ export class MinimaxClient {
         if (existingPaymentMethods) {
           updatedDraft.IssuedInvoicePaymentMethods = existingPaymentMethods
         }
-        await this.requestJson(
+        const putRes = await this.requestJson<{ RowVersion?: string | null }>(
           "PUT",
           `/issuedinvoices/${String(creditNoteInvoiceId)}`,
           updatedDraft
         )
+        if (putRes.RowVersion?.trim()) {
+          creditNoteRowVersion = putRes.RowVersion.trim()
+        }
       }
     }
 
@@ -1460,6 +1466,9 @@ export class MinimaxClient {
     let pdfBase64: string | null = null
     if (creditNoteInvoiceId !== null) {
       this.assertLiveFiscalizationAllowed("issueAndGeneratepdf")
+      const cnRvQuery = creditNoteRowVersion
+        ? `?rowVersion=${encodeURIComponent(creditNoteRowVersion)}`
+        : ""
       const issued = await this.requestJson<{
         IssuedInvoiceId?: number
         InvoiceNumber?: string
@@ -1467,8 +1476,8 @@ export class MinimaxClient {
         EOR?: string
         PdfBytesBase64?: string
       }>(
-        "POST",
-        `/issuedinvoices/${String(creditNoteInvoiceId)}/actions/issueAndGeneratepdf`
+        "PUT",
+        `/issuedinvoices/${String(creditNoteInvoiceId)}/actions/issueAndGeneratepdf${cnRvQuery}`
       )
       if (input.paymentMethod === "card") {
         assertZdavprEorGate({

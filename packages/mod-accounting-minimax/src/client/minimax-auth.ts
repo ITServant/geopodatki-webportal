@@ -100,14 +100,30 @@ export function assertMinimaxLiveConfig(
       "numberingIdSepa",
       "numberingIdCreditFiscal",
       "numberingIdCreditSepa",
-      "businessPremiseId",
-      "cashRegisterId",
       "employeeId",
     ]
     const missing = requiredFields.filter((k) => !Reflect.get(cfg, k))
     if (missing.length > 0) {
       throw new Error(
         `Fail-closed [F1]: PAYMENT_MODE=live missing Minimax fiscal config: ${missing.join(", ")}`
+      )
+    }
+    const numericIdFields: (keyof MinimaxLiveConfig)[] = [
+      "orgId",
+      "employeeId",
+      "numberingIdFiscal",
+      "numberingIdSepa",
+      "numberingIdCreditFiscal",
+      "numberingIdCreditSepa",
+    ]
+    const invalidIds = numericIdFields.filter((k) => {
+      const value = String(Reflect.get(cfg, k) ?? "").trim()
+
+      return !/^[1-9]\d*$/.test(value)
+    })
+    if (invalidIds.length > 0) {
+      throw new Error(
+        `Fail-closed [F1]: PAYMENT_MODE=live requires positive numeric Minimax IDs: ${invalidIds.join(", ")}`
       )
     }
   }
