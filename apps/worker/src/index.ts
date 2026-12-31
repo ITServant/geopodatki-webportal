@@ -1108,11 +1108,15 @@ export function createWorkerRunner(
         payment_method: string
         is_test_mode: boolean | null
         amount_charged_cents: number | string | null
+        buyer_email_normalized: string | null
+        acquisition: Record<string, unknown> | null
       }>(
         `SELECT o.order_id,
                 o.payment_method,
                 COALESCE(o.is_test_mode, false) AS is_test_mode,
-                o.amount_charged_cents
+                o.amount_charged_cents,
+                o.buyer_email_normalized,
+                o.acquisition
          FROM ops.order_ext o
          WHERE o.order_id = $1
          LIMIT 1`,
@@ -1269,6 +1273,46 @@ export function createWorkerRunner(
             Boolean(order.is_test_mode),
           ]
         )
+      }
+
+      const creditNoteRecipient =
+        order.buyer_email_normalized?.trim() ||
+        (typeof order.acquisition?.buyerEmail === "string"
+          ? order.acquisition.buyerEmail.trim()
+          : "") ||
+        null
+      if (creditNoteRecipient) {
+        try {
+          const appUrl =
+            process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+          const pgClient = {
+            query: async (text: string, params?: unknown[]) => ({
+              rows: [...(await sql(text, params))],
+            }),
+          }
+          await enqueueEmailJob(
+            pgClient,
+            {
+              to: creditNoteRecipient,
+              replyTo: "podpora@geopodatki.si",
+              templatePayload: {
+                template: "credit_note",
+                orderId,
+                creditNoteNumber: issued.documentNumber,
+                amountEurCents: refundAmountCents,
+                reasonSl: payload.reason ?? null,
+                accountUrl: `${appUrl}/racun`,
+              },
+            },
+            `credit-note-email:${idempotencyKey}`
+          )
+        } catch (err) {
+          logger.warn("Failed to enqueue credit_note email", {
+            orderId,
+            creditNoteNumber: issued.documentNumber,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        }
       }
 
       logger.info("Processed accounting.issue_credit_note job", {

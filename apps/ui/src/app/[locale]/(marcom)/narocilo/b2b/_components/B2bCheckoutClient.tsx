@@ -71,6 +71,19 @@ export function B2bCheckoutClient({
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [promoInput, setPromoInput] = useState("")
+  const [promoBusy, setPromoBusy] = useState(false)
+  const [promoError, setPromoError] = useState<string | null>(null)
+  const [appliedPromo, setAppliedPromo] = useState<null | {
+    code: string
+    discountType: "free_100" | "percent" | "fixed_eur"
+    discountValue: number
+    discountedAmountEur: number
+  }>(null)
+  const [promoResult, setPromoResult] = useState<null | {
+    orderId: string
+    code: string
+  }>(null)
   const [sepaResult, setSepaResult] = useState<null | {
     orderId: string
     amountEur: number
@@ -87,10 +100,63 @@ export function B2bCheckoutClient({
 
   const activePlan = plans.find((p) => p.sku === selectedSku) ?? plans[0]
   const isCreditPack = activePlan?.billingPeriod === "one_off"
-  const effectiveAmount =
+  const baseAmount =
     !isCreditPack && billingCycle === "annual" && activePlan?.annualMonthlyEur
       ? activePlan.annualMonthlyEur * 12
       : (activePlan?.amountEur ?? 0)
+  const effectiveAmount = appliedPromo
+    ? appliedPromo.discountedAmountEur
+    : baseAmount
+
+  const handleApplyPromo = async () => {
+    const cleanCode = promoInput.trim().toUpperCase()
+    if (!cleanCode || !activePlan) return
+    setPromoBusy(true)
+    setPromoError(null)
+    try {
+      const res = await fetch("/api/promo/validate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code: cleanCode, sku: activePlan.sku }),
+      })
+      const data = (await res.json()) as {
+        valid?: boolean
+        code?: string
+        discountType?: "free_100" | "percent" | "fixed_eur"
+        discountValue?: number
+        error?: string
+        errorMessage?: string
+      }
+      if (!res.ok || !data.valid) {
+        setAppliedPromo(null)
+        setPromoError(
+          data.errorMessage ??
+            data.error ??
+            "Promocijska koda ni veljavna za izbrani paket."
+        )
+
+        return
+      }
+      const dType = data.discountType ?? "free_100"
+      const dVal = Number(data.discountValue ?? 100)
+      const discounted =
+        dType === "free_100"
+          ? 0
+          : dType === "percent"
+            ? Math.max(0, Number((baseAmount * (1 - dVal / 100)).toFixed(2)))
+            : Math.max(0, Number((baseAmount - dVal).toFixed(2)))
+      setAppliedPromo({
+        code: data.code ?? cleanCode,
+        discountType: dType,
+        discountValue: dVal,
+        discountedAmountEur: discounted,
+      })
+    } catch {
+      setPromoError("Preverjanje kode trenutno ni uspelo.")
+    } finally {
+      setPromoBusy(false)
+    }
+  }
 
   const handleCompanySelect = (c: CompanyCandidate) => {
     setCompanyId(c.id ?? null)
@@ -137,13 +203,16 @@ export function B2bCheckoutClient({
           companyPostalCode: companyPostalCode.trim(),
           companyCity: companyCity.trim(),
           companyId,
+          promoCode: appliedPromo?.code ?? null,
         }),
       })
       const data = (await res.json()) as {
         error?: string
         checkoutUrl?: string
         orderId?: string
+        paymentMethod?: string
         amountEur?: number
+        promoCode?: string
         magicLinkSent?: boolean
         sepa?: {
           reference: string
@@ -161,6 +230,14 @@ export function B2bCheckoutClient({
       }
       if (data.checkoutUrl) {
         window.location.assign(data.checkoutUrl)
+
+        return
+      }
+      if (data.paymentMethod === "promo_100" && data.orderId) {
+        setPromoResult({
+          orderId: data.orderId,
+          code: data.promoCode ?? appliedPromo?.code ?? "",
+        })
 
         return
       }
@@ -424,6 +501,26 @@ export function B2bCheckoutClient({
                   : "Izdajte SEPA predračun →"}
             </button>
 
+            {promoResult ? (
+              <div className="space-y-1 rounded-xl border border-[var(--gp-status-ok)]/40 bg-[var(--gp-status-ok)]/5 p-4 text-xs">
+                <p className="flex items-center gap-2 font-semibold text-[var(--gp-ink)]">
+                  <CheckCircle2 className="h-4 w-4 text-[var(--gp-status-ok)]" />
+                  Naročilo potrjeno s kodo {promoResult.code} (0,00 €)
+                </p>
+                <p className="text-[var(--gp-ink-muted)]">
+                  Dostop je aktiviran ({formatShortOrderId(promoResult.orderId)}
+                  ). Nadaljujte v{" "}
+                  <Link
+                    href="/racun"
+                    className="font-semibold text-[var(--gp-accent)] underline"
+                  >
+                    Moj račun
+                  </Link>
+                  .
+                </p>
+              </div>
+            ) : null}
+
             {sepaResult ? (
               <div className="space-y-2 rounded-xl border border-[var(--gp-status-ok)]/40 bg-[var(--gp-bg)] p-4 text-xs">
                 <p className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--gp-ink)]">
@@ -485,7 +582,11 @@ export function B2bCheckoutClient({
             <select
               id="b2b-plan-select"
               value={selectedSku}
-              onChange={(e) => setSelectedSku(e.target.value)}
+              onChange={(e) => {
+                setSelectedSku(e.target.value)
+                setAppliedPromo(null)
+                setPromoError(null)
+              }}
               className="w-full rounded-xl border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-3 py-2 text-sm font-semibold text-[var(--gp-ink)] outline-none focus:border-[var(--gp-accent)]"
             >
               {plans.map((p) => (
@@ -500,7 +601,11 @@ export function B2bCheckoutClient({
             <div className="flex gap-1 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-muted)] p-1 text-xs">
               <button
                 type="button"
-                onClick={() => setBillingCycle("monthly")}
+                onClick={() => {
+                  setBillingCycle("monthly")
+                  setAppliedPromo(null)
+                  setPromoError(null)
+                }}
                 className={`flex-1 rounded-full px-3 py-1 font-semibold transition ${
                   billingCycle === "monthly"
                     ? "bg-[var(--gp-surface)] text-[var(--gp-ink)] shadow-sm"
@@ -511,7 +616,11 @@ export function B2bCheckoutClient({
               </button>
               <button
                 type="button"
-                onClick={() => setBillingCycle("annual")}
+                onClick={() => {
+                  setBillingCycle("annual")
+                  setAppliedPromo(null)
+                  setPromoError(null)
+                }}
                 className={`flex-1 rounded-full px-3 py-1 font-semibold transition ${
                   billingCycle === "annual"
                     ? "bg-[var(--gp-surface)] text-[var(--gp-ink)] shadow-sm"
@@ -539,6 +648,49 @@ export function B2bCheckoutClient({
                   ? "Letno obračunsko obdobje (prihranek 20 %)"
                   : "Mesečna naročnina · preklic kadarkoli"}
             </p>
+            <div className="mt-3 space-y-2 border-t border-[var(--gp-line)] pt-3">
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={promoInput}
+                  onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                  placeholder="Promocijska koda"
+                  aria-label="Promocijska koda"
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono text-xs text-[var(--gp-ink)] uppercase outline-none focus:border-[var(--gp-accent)]"
+                />
+                <button
+                  type="button"
+                  disabled={promoBusy || !promoInput.trim()}
+                  onClick={() => void handleApplyPromo()}
+                  className="shrink-0 rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-ink)] hover:border-[var(--gp-accent)] disabled:opacity-50"
+                >
+                  {promoBusy ? "..." : "Uporabi"}
+                </button>
+              </div>
+              {appliedPromo ? (
+                <div className="flex items-center justify-between text-[11px] text-[var(--gp-status-ok)]">
+                  <span>
+                    Koda <strong>{appliedPromo.code}</strong> uporabljena (
+                    {formatEur(baseAmount)} → {formatEur(effectiveAmount)})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppliedPromo(null)
+                      setPromoInput("")
+                    }}
+                    className="text-[var(--gp-ink-muted)] underline hover:text-[var(--gp-ink)]"
+                  >
+                    Odstrani
+                  </button>
+                </div>
+              ) : null}
+              {promoError ? (
+                <p className="text-[11px] text-[var(--gp-status-err)]">
+                  {promoError}
+                </p>
+              ) : null}
+            </div>
             <p className="mt-1 text-[11px] font-medium text-[var(--gp-ink-muted)]">
               {nonVatLabel}
             </p>

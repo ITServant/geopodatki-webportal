@@ -1,3 +1,8 @@
+import {
+  enqueueEmailJob,
+  getPlanChangeSpec,
+  type MinimalPgQueryClient,
+} from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
 
@@ -193,6 +198,48 @@ export async function POST(req: NextRequest) {
      WHERE stripe_subscription_id = $1`,
     [sub.stripe_subscription_id]
   )
+
+  const cancelRecipient = session.user.email?.trim()
+  if (cancelRecipient) {
+    try {
+      const appUrl =
+        process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+      const subRow = sub as {
+        sku?: string | null
+        current_period_end?: string | null
+      }
+      const dateFmt = new Intl.DateTimeFormat("sl-SI", {
+        timeZone: "Europe/Ljubljana",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+      const accessUntilSl = subRow.current_period_end
+        ? dateFmt.format(new Date(subRow.current_period_end))
+        : "ob koncu trenutnega obračunskega obdobja"
+      const tierLabel = subRow.sku
+        ? (getPlanChangeSpec(subRow.sku)?.nameSl ?? subRow.sku)
+        : "Geopodatki B2B"
+      await enqueueEmailJob(
+        client as unknown as MinimalPgQueryClient,
+        {
+          to: cancelRecipient,
+          replyTo: "podpora@geopodatki.si",
+          templatePayload: {
+            template: "subscription_canceled",
+            tierLabelSl: tierLabel,
+            accessUntilSl,
+            accountUrl: `${appUrl}/racun`,
+          },
+        },
+        `sub-cancel:${sub.stripe_subscription_id}`
+      )
+    } catch (err) {
+      console.warn("[subscription/cancel] cancel email enqueue failed", {
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
 
   return NextResponse.json({
     ok: true,

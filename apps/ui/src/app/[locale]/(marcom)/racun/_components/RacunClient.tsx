@@ -124,6 +124,14 @@ interface ApiKeyItem {
   revoked: boolean
 }
 
+interface WorkspaceCreditPack {
+  id: string
+  sku: string
+  creditsTotal: number
+  creditsRemaining: number
+  expiresAt: string | null
+}
+
 interface WorkspacePlan {
   code: string
   tier: "free" | "pro" | "pro_plus" | "studio"
@@ -352,6 +360,7 @@ export function RacunClient({
   const [subActionBusy, setSubActionBusy] = useState(false)
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false)
   const [billingCompanyId, setBillingCompanyId] = useState<string | null>(null)
+  const [creditPacks, setCreditPacks] = useState<WorkspaceCreditPack[]>([])
 
   const [brandState, setBrandState] = useState<PartnerBrandState | null>(null)
   const [brandDisplayName, setBrandDisplayName] = useState("")
@@ -429,6 +438,7 @@ export function RacunClient({
           brand?: PartnerBrandState | null
           company?: WorkspaceCompany | null
           billingCompanyId?: string | null
+          creditPacks?: WorkspaceCreditPack[]
           orders?: WorkspaceOrder[]
         }
         setSignedIn(Boolean(wsData.signedIn || sessionEmail))
@@ -440,6 +450,7 @@ export function RacunClient({
         setPendingPlan(wsData.pendingPlan ?? null)
         setCompany(wsData.company ?? null)
         setBillingCompanyId(wsData.billingCompanyId ?? null)
+        setCreditPacks(wsData.creditPacks ?? [])
         if (wsData.plan) {
           setActivePlan(wsData.plan)
         }
@@ -1574,6 +1585,44 @@ export function RacunClient({
                         : " ob koncu trenutnega obračunskega obdobja"}
                       .
                     </p>
+                  ) : null}
+                  {creditPacks.length > 0 ? (
+                    <div className="mt-3 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--gp-ink)]">
+                          Projektna zaloga kreditov
+                        </span>
+                        <span className="gp-num font-bold text-[var(--gp-accent)]">
+                          {creditPacks.reduce(
+                            (sum, p) => sum + p.creditsRemaining,
+                            0
+                          )}{" "}
+                          kreditov na voljo
+                        </span>
+                      </div>
+                      <ul className="mt-1.5 space-y-1 text-[11px] text-[var(--gp-ink-muted)]">
+                        {creditPacks.map((pack) => (
+                          <li
+                            key={pack.id}
+                            className="flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <span>
+                              {pack.sku === "pack_5"
+                                ? "Paket 5 kreditov"
+                                : pack.sku === "pack_10"
+                                  ? "Paket 10 kreditov"
+                                  : pack.sku}
+                              : {pack.creditsRemaining} / {pack.creditsTotal}
+                            </span>
+                            <span>
+                              {pack.expiresAt
+                                ? `Velja do ${formatDateSI(pack.expiresAt)}`
+                                : "Veljavnost 12 mesecev"}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   ) : null}
                   {isNonOwnerMember && company ? (
                     <div className="mt-3 rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3 py-2 text-xs text-[var(--gp-ink-muted)]">

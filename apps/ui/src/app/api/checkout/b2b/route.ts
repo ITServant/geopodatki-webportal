@@ -26,6 +26,10 @@ import {
   assertStripeKeyMatchesPaymentMode,
   SandboxKeyMismatchError,
 } from "@/lib/payment-mode"
+import {
+  computePromoDiscountedAmount,
+  validatePromoCode,
+} from "@/lib/promo-entitlement"
 import { BoundedRateLimiter, getTrustedClientIp } from "@/lib/rate-limit"
 
 const b2bCheckoutLimiter = new BoundedRateLimiter(20, 60_000)
@@ -41,6 +45,7 @@ const B2bCheckoutSchema = z.object({
   companyPostalCode: z.string().max(20).optional().default(""),
   companyCity: z.string().max(120).optional().default(""),
   companyId: z.string().uuid().optional().nullable(),
+  promoCode: z.string().max(64).optional().nullable(),
 })
 
 interface DrizzleSessionClient {
@@ -160,12 +165,50 @@ export async function POST(req: NextRequest) {
     billingCycle === "annual" ||
     effectiveSku.endsWith("_annual") ||
     catalogItem.billingPeriod === "annual"
-  const amountEur =
+  let amountEur =
     isAnnual &&
     "annualMonthlyEur" in catalogItem &&
     typeof catalogItem.annualMonthlyEur === "number"
       ? catalogItem.annualMonthlyEur * 12
       : catalogItem.amountEur
+
+  const promoCodeRaw = parsed.data.promoCode?.trim() || null
+  let appliedPromo: null | {
+    code: string
+    promoCodeId?: string | null
+    discountType?: "free_100" | "percent" | "fixed_eur"
+    discountValue?: number
+  } = null
+  if (promoCodeRaw) {
+    const promoCheck = await validatePromoCode(promoCodeRaw, {
+      sku: effectiveSku,
+      consume: false,
+    })
+    if (!promoCheck.valid) {
+      return NextResponse.json(
+        {
+          error:
+            promoCheck.errorMessage ??
+            "Promocijska koda ni veljavna za izbrani paket.",
+          code: "INVALID_PROMO_CODE",
+        },
+        { status: 400 }
+      )
+    }
+    amountEur = computePromoDiscountedAmount(
+      amountEur,
+      promoCheck.discountType ?? "free_100",
+      promoCheck.discountValue ?? 100
+    )
+    appliedPromo = {
+      code: promoCheck.code,
+      promoCodeId: promoCheck.promoCodeId ?? null,
+      discountType: promoCheck.discountType,
+      discountValue: promoCheck.discountValue,
+    }
+  }
+  const isZeroEurPromo = Boolean(appliedPromo && amountEur <= 0)
+  const effectivePaymentMethod = isZeroEurPromo ? "promo_100" : paymentMethod
 
   const isCreditPack = Object.hasOwn(CREDIT_PACK_TOTAL_BY_SKU, effectiveSku)
   const isSubscription =
@@ -404,7 +447,7 @@ export async function POST(req: NextRequest) {
         {
           orderId,
           buyerType: "b2b",
-          paymentMethod,
+          paymentMethod: effectivePaymentMethod,
           effectiveSku,
           priceVersionId,
           amountChargedCents: chargedCents,
@@ -416,9 +459,12 @@ export async function POST(req: NextRequest) {
           acquisition: {
             channel: "b2b_checkout_first",
             buyerEmail: cleanEmail,
+            ...(appliedPromo && { promoCode: appliedPromo.code }),
           },
           billingSnapshot,
           buyerEmailNormalized: cleanEmail,
+          promoCodeId: appliedPromo?.promoCodeId ?? null,
+          promoCode: appliedPromo?.code ?? null,
           creditsTotal: isCreditPack
             ? (CREDIT_PACK_TOTAL_BY_SKU[effectiveSku] ?? undefined)
             : undefined,
@@ -426,6 +472,17 @@ export async function POST(req: NextRequest) {
         { withinTransaction: client as unknown as PaymentSqlClient }
       )
       orderResult = result
+
+      if (isZeroEurPromo && promoCodeRaw) {
+        const consumed = await validatePromoCode(promoCodeRaw, {
+          sku: effectiveSku,
+          consume: true,
+          client: client as unknown as MinimalPgQueryClient,
+        })
+        if (!consumed.valid) {
+          throw new Error("PROMO_CONSUME_FAILED")
+        }
+      }
 
       await client.query("COMMIT")
       txStarted = false
@@ -436,6 +493,15 @@ export async function POST(req: NextRequest) {
         } catch {
           // Ignore rollback failure
         }
+      }
+      if (err instanceof Error && err.message === "PROMO_CONSUME_FAILED") {
+        return NextResponse.json(
+          {
+            error: "Promocijska koda je že porabljena ali je potekla.",
+            code: "INVALID_PROMO_CODE",
+          },
+          { status: 400 }
+        )
       }
       if (err instanceof ActiveSubscriptionExistsError) {
         return NextResponse.json(
@@ -470,6 +536,51 @@ export async function POST(req: NextRequest) {
     } finally {
       leasedClient?.release()
     }
+  }
+
+  // Zero-EUR (free_100 / 100% discount): bypass Stripe & Minimax accounting_outbox.
+  if (isZeroEurPromo && appliedPromo) {
+    if (conn) {
+      try {
+        const pgClient = (
+          getAppDb(conn) as unknown as { $client?: MinimalPgQueryClient }
+        ).$client
+        await pgClient?.query(
+          `INSERT INTO core.job_queue (queue, dedupe_key, payload, run_at, max_attempts)
+           VALUES ('email.order_paid', $1, $2::jsonb, now(), 5)
+           ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
+          [
+            `email.order_paid:${orderId}`,
+            JSON.stringify({
+              orderId,
+              buyerEmail: cleanEmail,
+              amountCents: 0,
+            }),
+          ]
+        )
+      } catch (err) {
+        console.warn(
+          "[checkout/b2b] promo_100 email.order_paid enqueue failed",
+          {
+            orderId,
+            error: err instanceof Error ? err.message : String(err),
+          }
+        )
+      }
+    }
+
+    return NextResponse.json({
+      orderId,
+      sku: effectiveSku,
+      paymentMethod: "promo_100",
+      paymentState: "paid",
+      amountEur: 0,
+      promoCode: appliedPromo.code,
+      unlocked: true,
+      taxClause: NON_VAT_PRICE_LABEL,
+      message:
+        "Promocijska koda sprejeta: 100 % popust (0,00 €). Dostop je aktiviran.",
+    })
   }
 
   // SEPA proforma flow

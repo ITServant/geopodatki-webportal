@@ -89,6 +89,14 @@ export async function GET(req: NextRequest) {
     scheduledChangeAt: null,
   }
 
+  let creditPacks: {
+    id: string
+    sku: string
+    creditsTotal: number
+    creditsRemaining: number
+    expiresAt: string | null
+  }[] = []
+
   let brandSummary: null | {
     mode: "co_brand" | "white_label"
     displayName: string
@@ -172,6 +180,7 @@ export async function GET(req: NextRequest) {
           companySubRes,
           passwordRes,
           billingSubRes,
+          creditPacksRes,
         ] = await Promise.all([
           safeQuery(
             "orders",
@@ -294,7 +303,47 @@ export async function GET(req: NextRequest) {
                LIMIT 1`,
             [userId]
           ),
+          safeQuery(
+            "credit_packs",
+            `SELECT id, sku, credits_total, credits_remaining, expires_at
+               FROM ops.credit_pack_balance
+               WHERE credits_remaining > 0
+                 AND (expires_at IS NULL OR expires_at > now())
+                 AND (
+                   user_id = $1
+                   OR company_id IN (
+                     SELECT cm.company_id
+                     FROM ops.company_member cm
+                     WHERE cm.user_id = $1 AND cm.status = 'active'
+                   )
+                 )
+               ORDER BY expires_at ASC NULLS LAST, created_at ASC`,
+            [userId]
+          ),
         ])
+
+        creditPacks = (
+          (creditPacksRes?.rows ?? []) as {
+            id?: string
+            sku?: string
+            credits_total?: number | string
+            credits_remaining?: number | string
+            expires_at?: string | null
+          }[]
+        )
+          .filter(
+            (r) =>
+              typeof r.id === "string" &&
+              typeof r.sku === "string" &&
+              Number(r.credits_remaining ?? 0) > 0
+          )
+          .map((r) => ({
+            id: r.id!,
+            sku: r.sku!,
+            creditsTotal: Number(r.credits_total ?? 0),
+            creditsRemaining: Number(r.credits_remaining ?? 0),
+            expiresAt: r.expires_at ?? null,
+          }))
 
         hasPassword = passwordRes.rows.length > 0
         const subMetaRow = billingSubRes.rows[0] as
@@ -607,6 +656,7 @@ export async function GET(req: NextRequest) {
     brand: brandSummary,
     company: companySummary,
     billingCompanyId,
+    creditPacks,
     orders,
     ...(sectionErrors.length > 0 && {
       sectionErrors,

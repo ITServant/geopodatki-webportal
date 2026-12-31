@@ -55,6 +55,7 @@ export async function runSepaProformaLifecycle(input: {
   now?: Date
   logger?: {
     info: (msg: string, meta?: Record<string, unknown>) => void
+    warn?: (msg: string, meta?: Record<string, unknown>) => void
   }
 }): Promise<SepaProformaLifecycleResult> {
   const now = input.now ?? new Date()
@@ -113,6 +114,31 @@ export async function runSepaProformaLifecycle(input: {
          WHERE order_id = $1`,
         [row.order_id]
       )
+      if (row.buyer_email) {
+        try {
+          const appUrl =
+            process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+          await enqueueEmailJob(
+            pgClient,
+            {
+              to: row.buyer_email,
+              replyTo: "podpora@geopodatki.si",
+              templatePayload: {
+                template: "order_expired",
+                orderId: row.order_id,
+                amountEurCents: Number(row.unit_amount_cents),
+                orderUrl: `${appUrl}/cenik`,
+              },
+            },
+            `sepa-expired:${row.order_id}`
+          )
+        } catch (err) {
+          input.logger?.warn?.("Failed to enqueue order_expired email", {
+            orderId: row.order_id,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        }
+      }
       expired += 1
       continue
     }

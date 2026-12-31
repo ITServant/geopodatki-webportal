@@ -223,6 +223,48 @@ export async function GET(
     const isLivePaymentMode =
       process.env.PAYMENT_MODE?.trim().toLowerCase() === "live"
     if (isLivePaymentMode) {
+      const acceptHeader = req.headers.get("accept") ?? ""
+      if (acceptHeader.includes("text/html")) {
+        const html = `<!doctype html>
+<html lang="sl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta http-equiv="refresh" content="30" />
+  <title>Račun je v pripravi — geopodatki.si</title>
+  <style>
+    body{font-family:ui-sans-serif,system-ui,sans-serif;background:#f7f7f5;color:#18181b;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px}
+    .card{max-width:480px;background:#fff;border:1px solid #e4e4e7;border-radius:16px;padding:32px;box-shadow:0 4px 20px rgba(0,0,0,.04)}
+    h1{font-size:20px;margin:0 0 12px}
+    p{font-size:14px;line-height:1.6;color:#52525b;margin:0 0 20px}
+    .actions{display:flex;gap:12px;flex-wrap:wrap}
+    a,button{display:inline-block;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:600;text-decoration:none;cursor:pointer;border:1px solid #d4d4d8;background:#fff;color:#18181b}
+    .primary{background:#b4532a;border-color:#b4532a;color:#fff}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Uradni račun je še v pripravi</h1>
+    <p>Vaše naročilo <strong>${orderShortId}</strong> je potrjeno in dostop je že aktiven. Uradni davčno potrjeni račun (PDF) se pravkar sinhronizira z računovodskim sistemom Minimax in vam ga bomo poslali po e-pošti v nekaj minutah.</p>
+    <div class="actions">
+      <button class="primary" onclick="location.reload()">Preveri znova</button>
+      <a href="/racun">Nazaj na Moj račun</a>
+    </div>
+  </div>
+</body>
+</html>`
+
+        return new NextResponse(html, {
+          status: 202,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "private, no-store",
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+          },
+        })
+      }
+
       return NextResponse.json(
         {
           error:

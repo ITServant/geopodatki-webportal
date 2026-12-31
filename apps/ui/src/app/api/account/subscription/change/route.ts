@@ -1,8 +1,12 @@
 import {
+  B2B_QUOTA_TIERS,
   classifyPlanChangeDetails,
+  enqueueEmailJob,
   extractStripeSubscriptionPeriod,
   getPlanChangeSpec,
   isPlanChangeSku,
+  type B2bQuotaSku,
+  type MinimalPgQueryClient,
 } from "@itservant/mod-ops"
 import { getAppDb } from "@repo/db"
 import { NextResponse, type NextRequest } from "next/server"
@@ -502,6 +506,34 @@ export async function POST(req: NextRequest) {
     }
 
     const nowIso = new Date()
+    const recipientEmail = session.user.email?.trim()
+    if (recipientEmail) {
+      try {
+        const appUrl =
+          process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+        const monthlyCredits =
+          B2B_QUOTA_TIERS[targetSkuRaw as B2bQuotaSku]?.monthlyReports ?? 0
+        await enqueueEmailJob(
+          client as unknown as MinimalPgQueryClient,
+          {
+            to: recipientEmail,
+            replyTo: "podpora@geopodatki.si",
+            templatePayload: {
+              template: "subscription_activated",
+              tierLabelSl: targetSpec.nameSl,
+              monthlyCredits,
+              accountUrl: `${appUrl}/racun`,
+              amountEurCents: targetSpec.amountCents,
+            },
+          },
+          `sub-upgrade:${activeSub.stripe_subscription_id}:${targetSkuRaw}:${nowIso.toISOString().slice(0, 10)}`
+        )
+      } catch (err) {
+        console.warn("[subscription/change] upgrade email enqueue failed", {
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
 
     return NextResponse.json({
       ok: true,
@@ -698,6 +730,42 @@ export async function POST(req: NextRequest) {
     changeReason === "tier_upgrade_cycle_switch"
       ? "Sprememba paketa / obračunskega obdobja stopi v veljavo ob koncu trenutnega obdobja (brez vračil / dobropisov)."
       : "Znižanje paketa stopi v veljavo ob koncu trenutnega obračunskega obdobja (brez vračil / dobropisov)."
+
+  const downgradeRecipient = session.user.email?.trim()
+  if (downgradeRecipient) {
+    try {
+      const appUrl =
+        process.env.APP_PUBLIC_URL?.trim() || "https://geopodatki.si"
+      const dateFmt = new Intl.DateTimeFormat("sl-SI", {
+        timeZone: "Europe/Ljubljana",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+      const accessUntilSl = effectiveAtIso
+        ? dateFmt.format(new Date(effectiveAtIso))
+        : "ob koncu trenutnega obračunskega obdobja"
+      const currentSpec = getPlanChangeSpec(currentSku)
+      await enqueueEmailJob(
+        client as unknown as MinimalPgQueryClient,
+        {
+          to: downgradeRecipient,
+          replyTo: "podpora@geopodatki.si",
+          templatePayload: {
+            template: "subscription_canceled",
+            tierLabelSl: currentSpec?.nameSl ?? currentSku,
+            accessUntilSl,
+            accountUrl: `${appUrl}/racun`,
+          },
+        },
+        `sub-downgrade:${activeSub.stripe_subscription_id}:${targetSkuRaw}:${effectiveAtIso ?? "period-end"}`
+      )
+    } catch (err) {
+      console.warn("[subscription/change] downgrade email enqueue failed", {
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
 
   return NextResponse.json({
     ok: true,

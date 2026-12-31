@@ -130,4 +130,42 @@ describe("/api/account/orders/[orderId]/proforma", () => {
     const json = (await res.json()) as { error?: string }
     expect(json.error).toContain("Uradni račun")
   })
+
+  it("returns 202 friendly Slovenian HTML in PAYMENT_MODE=live for browser clicks while invoice is syncing", async () => {
+    mockGetSessionSSR.mockResolvedValueOnce({
+      user: { id: "user-1", email: "buyer@example.com" },
+    })
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            order_id: ORDER_ID,
+            payment_method: "bank_transfer",
+            payment_state: "paid",
+            payment_reference_rf: "RF121234",
+            amount_charged_cents: 4900,
+            unit_amount_cents: 4900,
+            billing_snapshot_json: null,
+            buyer_email: "buyer@example.com",
+            created_at: "2026-12-28T10:00:00.000Z",
+            sku: "b2b_pro_monthly",
+            name_sl: "Pro",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+
+    const req = new NextRequest(
+      `https://geopodatki.si/api/account/orders/${ORDER_ID}/proforma`,
+      { headers: { accept: "text/html,application/xhtml+xml" } }
+    )
+    const res = await GET(req, {
+      params: Promise.resolve({ orderId: ORDER_ID }),
+    })
+    expect(res.status).toBe(202)
+    expect(res.headers.get("Content-Type")).toContain("text/html")
+    const html = await res.text()
+    expect(html).toContain("Uradni račun je še v pripravi")
+    expect(html).toContain("Minimax")
+  })
 })
