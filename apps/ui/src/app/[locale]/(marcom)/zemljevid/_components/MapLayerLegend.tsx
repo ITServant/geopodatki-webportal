@@ -218,7 +218,7 @@ export function MapLayerLegend({
   ]
 
   const positionClass = embedded
-    ? "relative w-fit max-w-full sm:max-w-[320px]"
+    ? "relative ml-auto w-fit max-w-full sm:max-w-[320px]"
     : "absolute right-4 bottom-12 z-20 max-w-[min(320px,calc(100vw-2rem))]"
 
   return (

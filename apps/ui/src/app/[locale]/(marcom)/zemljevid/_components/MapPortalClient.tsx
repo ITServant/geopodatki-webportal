@@ -4538,7 +4538,7 @@ export function MapPortalClient({
 
           {/* Bottom HUD Row: guarantees Odprite pregled, Legenda slojev, and MapLibre attribution (i) never overlap */}
           {shouldMountMap ? (
-            <div className="pointer-events-none absolute right-3 bottom-11 left-3 z-20 flex flex-wrap-reverse items-end justify-between gap-2 sm:right-4 sm:bottom-12 sm:left-4">
+            <div className="pointer-events-none absolute right-3 bottom-11 left-3 z-20 flex flex-wrap-reverse items-end justify-between gap-2 sm:right-4 sm:bottom-12 sm:left-4 md:justify-end">
               {sheetState === "closed" ? (
                 <button
                   type="button"
