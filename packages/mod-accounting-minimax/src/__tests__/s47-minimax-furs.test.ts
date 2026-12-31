@@ -4,6 +4,7 @@ import {
   assertMinimaxLiveConfig,
   evaluateMinimaxRouting,
   MinimaxClient,
+  NON_VAT_INVOICE_CLAUSE,
   NonVatInvoiceRenderer,
   normalizeMinimaxApiBaseUrl,
   normalizeMinimaxInvoiceLine,
@@ -706,7 +707,7 @@ describe("S47.4 Minimax API & FURS Dual-Path Fiscalization (ADR-0012)", () => {
         customerTaxNumber: "12345679",
         taxRegime: "non_vat",
         vatRate: null,
-        taxClause: "DDV ni obračunan na podlagi 1. odstavka 94. člena ZDDV-1.",
+        taxClause: NON_VAT_INVOICE_CLAUSE,
         totalEur: 30,
         eorCode: null,
         lines: [

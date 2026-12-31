@@ -102,6 +102,28 @@ export function formatMinimaxInvoiceNotes(
   return `${taxClause} [ref:${cleanRef}]`
 }
 
+/**
+ * Ensures an existing Minimax `Notes` value contains the statutory non-VAT
+ * exemption clause while preserving any existing `[ref:...]` marker or text.
+ */
+export function ensureNonVatClauseInNotes(existingNotes: unknown): {
+  notes: string
+  changed: boolean
+} {
+  const current = typeof existingNotes === "string" ? existingNotes.trim() : ""
+  if (current.includes(NON_VAT_INVOICE_CLAUSE)) {
+    return { notes: current, changed: false }
+  }
+  if (!current) {
+    return { notes: NON_VAT_INVOICE_CLAUSE, changed: true }
+  }
+
+  return {
+    notes: `${NON_VAT_INVOICE_CLAUSE} ${current}`,
+    changed: true,
+  }
+}
+
 export {
   acquireMinimaxTokenSingleFlight,
   MINIMAX_ADVISORY_LOCK_KEY,
@@ -1641,6 +1663,12 @@ export class MinimaxClient {
         updatedDraft.IssuedInvoiceReportTemplate = { ID: dpTemplateId }
       }
       let shouldPutDraft = dpTemplateId !== null
+
+      const ensuredNotes = ensureNonVatClauseInNotes(draft.Notes)
+      if (ensuredNotes.changed) {
+        updatedDraft.Notes = ensuredNotes.notes
+        shouldPutDraft = true
+      }
 
       if (isPartialRefund) {
         const existingRows = Array.isArray(draft.IssuedInvoiceRows)

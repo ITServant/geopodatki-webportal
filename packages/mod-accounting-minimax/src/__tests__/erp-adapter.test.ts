@@ -5,6 +5,7 @@ import {
   assertMinimaxLiveConfig,
   assertNonVatInvoicePayload,
   createAccountingErpAdapter,
+  ensureNonVatClauseInNotes,
   MinimaxClient,
   NON_VAT_INVOICE_CLAUSE,
   type NonVatInvoicePayload,
@@ -951,5 +952,232 @@ describe("AccountingErpAdapter (B5 — decoupled ERP boundary)", () => {
     expect(issueUrl).toContain("rowVersion=rv-refreshed-99")
     expect(issueUrl).not.toContain("rv-stale-pre-put")
     expect(res.creditNoteInvoiceId).toBe(404)
+  })
+
+  it("hardens IR/UP/DP payloads with full 94. člen ZDDV-1 clause, no VAT-deduction wording, and exact B2B buyer fields", async () => {
+    const capturedCustomerBodies: Record<string, unknown>[] = []
+    const capturedInvoiceBodies: Record<string, unknown>[] = []
+    const capturedCreditNotePutBodies: Record<string, unknown>[] = []
+
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/oauth20/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 3600 })
+      }
+      if (url.includes("/customers/code(")) {
+        return {
+          ok: false,
+          status: 404,
+          text: async (): Promise<string> => "not found",
+        } as unknown as Response
+      }
+      if (url.includes("/countries/code(")) {
+        return jsonResponse({ CountryId: 192, Code: "SI" })
+      }
+      if (url.includes("/currencies/code(")) {
+        return jsonResponse({ CurrencyId: 7, Code: "EUR" })
+      }
+      if (url.includes("/vatrates/code(")) {
+        return jsonResponse({ VatRateId: 30, Code: "N" })
+      }
+      if (url.includes("/paymentMethods?PageSize=50")) {
+        return jsonResponse({
+          Rows: [
+            { PaymentMethodId: 15, Type: "K", Default: "D" },
+            { PaymentMethodId: 16, Type: "T", Default: "D" },
+          ],
+        })
+      }
+      if (url.endsWith("/customers") && init?.method === "POST") {
+        capturedCustomerBodies.push(
+          JSON.parse(String(init.body)) as Record<string, unknown>
+        )
+
+        return jsonResponse({ CustomerId: 612 })
+      }
+      if (url.includes("/items/code(")) {
+        return jsonResponse({ ItemId: 11 })
+      }
+      if (url.endsWith("/issuedinvoices") && init?.method === "POST") {
+        capturedInvoiceBodies.push(
+          JSON.parse(String(init.body)) as Record<string, unknown>
+        )
+
+        return jsonResponse({ IssuedInvoiceId: 700, RowVersion: "rv-700" })
+      }
+      if (
+        init?.method === "PUT" &&
+        url.includes("/issuedinvoices/700/actions/issueAndGeneratepdf")
+      ) {
+        return jsonResponse({
+          InvoiceNumber: "SEPA-2026-000700",
+          ZOI: "ZOI-700",
+          EOR: "EOR-700",
+          PdfBytesBase64: "JVBERi0xLjQKJSUlRU9G",
+        })
+      }
+      if (init?.method === "GET" && url.endsWith("/issuedinvoices/700")) {
+        return jsonResponse({ IssuedInvoiceId: 700, RowVersion: "rv-700" })
+      }
+      if (
+        init?.method === "PUT" &&
+        url.includes("/issuedinvoices/700/actions/copytocreditnote")
+      ) {
+        return jsonResponse({
+          IssuedInvoiceId: 701,
+          InvoiceNumber: null,
+          RowVersion: "rv-701",
+        })
+      }
+      if (init?.method === "GET" && url.endsWith("/issuedinvoices/701")) {
+        return jsonResponse({
+          IssuedInvoiceId: 701,
+          RowVersion: "rv-701",
+          Notes: `[ref:${ORDER_ID}]`,
+          IssuedInvoiceRows: [
+            { ItemName: "Paket Pro", Quantity: -1, Price: 120 },
+          ],
+          IssuedInvoicePaymentMethods: [
+            { PaymentMethod: { ID: 16 }, Amount: 120, AlreadyPaid: "D" },
+          ],
+        })
+      }
+      if (init?.method === "PUT" && url.endsWith("/issuedinvoices/701")) {
+        capturedCreditNotePutBodies.push(
+          JSON.parse(String(init.body)) as Record<string, unknown>
+        )
+
+        return jsonResponse({ IssuedInvoiceId: 701, RowVersion: "rv-701-v2" })
+      }
+      if (
+        init?.method === "PUT" &&
+        url.includes("/issuedinvoices/701/actions/issueAndGeneratepdf")
+      ) {
+        return jsonResponse({
+          IssuedInvoiceId: 701,
+          InvoiceNumber: "DOP-2026-000701",
+          ZOI: null,
+          EOR: null,
+          PdfBytesBase64: "JVBERi0xLjQKJSUlRU9G",
+        })
+      }
+      throw new Error(`Unexpected call: ${init?.method} ${url}`)
+    })
+
+    const sql: AccountingSqlExecutor = {
+      query: async <T = Record<string, unknown>>(text: string) =>
+        text.includes("SELECT next_number")
+          ? { rows: [{ next_number: 7 }] as T[] }
+          : { rows: [] as T[] },
+    }
+
+    const adapter = createAccountingErpAdapter({
+      env: {
+        MINIMAX_ENABLED: "true",
+        MINIMAX_ENV: "live",
+        PAYMENT_MODE: "live",
+        MINIMAX_CLIENT_ID: "cid",
+        MINIMAX_CLIENT_SECRET: "cs",
+        MINIMAX_ORG_ID: "118512",
+        MINIMAX_REPORT_TEMPLATE_ID_IR: "9101",
+        MINIMAX_REPORT_TEMPLATE_ID_UP: "9102",
+        MINIMAX_REPORT_TEMPLATE_ID_DP: "9103",
+        MINIMAX_NUMBERING_ID_FISCAL: "10",
+        MINIMAX_NUMBERING_ID_SEPA: "20",
+        MINIMAX_NUMBERING_ID_CREDIT_FISCAL: "30",
+        MINIMAX_NUMBERING_ID_CREDIT_SEPA: "40",
+        MINIMAX_BUSINESS_PREMISE_ID: "5",
+        MINIMAX_CASH_REGISTER_ID: "6",
+        MINIMAX_EMPLOYEE_ID: "7",
+      },
+      fetchFn: fetchFn as unknown as typeof fetch,
+      sql,
+    })
+
+    const buyer = {
+      legalName: "Geodetski biro Alpska d.o.o.",
+      taxNumber: "55443322",
+      subjectToVat: true,
+      address: "Tržaška cesta 12",
+      postalCode: "2000",
+      city: "Maribor",
+      countryCode: "SI",
+    }
+
+    for (const paymentMethod of ["card", "bank_transfer"] as const) {
+      await adapter.issueInvoice({
+        externalRef: ORDER_ID,
+        paymentMethod,
+        amountChargedCents: 12000,
+        buyer,
+        lines: [
+          {
+            sku: "geopodatki_order",
+            description: "Paket Pro",
+            quantity: 1,
+            unitPriceEur: 120,
+          },
+        ],
+      })
+    }
+
+    expect(capturedCustomerBodies[0]).toMatchObject({
+      Code: "55443322",
+      Name: "Geodetski biro Alpska d.o.o.",
+      TaxNumber: "55443322",
+      Address: "Tržaška cesta 12",
+      PostalCode: "2000",
+      City: "Maribor",
+      SubjectToVAT: "D",
+      VATIdentificationNumber: "SI55443322",
+    })
+
+    expect(capturedInvoiceBodies).toHaveLength(2)
+    for (const invBody of capturedInvoiceBodies) {
+      const notes = String(invBody.Notes ?? "")
+      expect(notes).toContain(NON_VAT_INVOICE_CLAUSE)
+      expect(notes).toContain(`[ref:${ORDER_ID}]`)
+      expect(notes.toLowerCase()).not.toMatch(/odbij|odbitek|vstopn\w*\s+ddv/)
+      expect(invBody.PricesOnInvoice).toBe("N")
+      expect(invBody.Remarks).toBeUndefined()
+      expect(invBody.FooterText).toBeUndefined()
+      expect(invBody.InvoiceText).toBeUndefined()
+      expect(invBody.AddresseeName).toBe("Geodetski biro Alpska d.o.o.")
+      expect(invBody.AddresseeAddress).toBe("Tržaška cesta 12")
+      expect(invBody.AddresseePostalCode).toBe("2000")
+      expect(invBody.AddresseeCity).toBe("Maribor")
+      const rows = invBody.IssuedInvoiceRows as Record<string, unknown>[]
+      expect(rows[0]?.VATPercent).toBe(0)
+      expect(rows[0]?.VatRate).toEqual({ ID: 30 })
+    }
+
+    await adapter.issueCreditNote({
+      externalRef: ORDER_ID,
+      originalExternalRef: ORDER_ID,
+      originalExternalDocumentId: "700",
+      paymentMethod: "bank_transfer",
+      amountCents: 12000,
+      isFullRefund: true,
+    })
+
+    expect(capturedCreditNotePutBodies).toHaveLength(1)
+    const creditNotePutBody = capturedCreditNotePutBodies[0]!
+    expect(creditNotePutBody.IssuedInvoiceReportTemplate).toEqual({
+      ID: 9103,
+    })
+    expect(String(creditNotePutBody.Notes ?? "")).toContain(
+      NON_VAT_INVOICE_CLAUSE
+    )
+    expect(String(creditNotePutBody.Notes ?? "")).toContain(`[ref:${ORDER_ID}]`)
+    expect(creditNotePutBody.Remarks).toBeUndefined()
+    expect(creditNotePutBody.FooterText).toBeUndefined()
+    expect(creditNotePutBody.InvoiceText).toBeUndefined()
+
+    expect(
+      ensureNonVatClauseInNotes(`${NON_VAT_INVOICE_CLAUSE} [ref:abc]`).changed
+    ).toBe(false)
+    expect(ensureNonVatClauseInNotes("[ref:abc]")).toEqual({
+      notes: `${NON_VAT_INVOICE_CLAUSE} [ref:abc]`,
+      changed: true,
+    })
   })
 })

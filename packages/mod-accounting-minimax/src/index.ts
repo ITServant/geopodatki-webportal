@@ -23,6 +23,7 @@ export {
   assertNonVatInvoicePayload,
   assertZdavprEorGate,
   buildMinimaxOrderCallPlan,
+  ensureNonVatClauseInNotes,
   evaluateMinimaxRouting,
   evaluateMinimaxTier,
   formatMinimaxInvoiceNotes,
