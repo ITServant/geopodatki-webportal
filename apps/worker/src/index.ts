@@ -1840,6 +1840,7 @@ async function seedCronSlots(sql: SqlExecutor): Promise<void> {
         "billing.dunning_tick",
         "minimax.sync_outbox",
         "sepa.proforma_lifecycle",
+        "ops.paid_artifact_sla_check",
       ],
     ]
   )

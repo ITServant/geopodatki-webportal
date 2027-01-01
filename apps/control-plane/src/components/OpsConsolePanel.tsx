@@ -13,12 +13,14 @@ import {
   CommandCenterClient,
   type TenantRow,
 } from "@/components/CommandCenterClient"
+import { CreditPacksPanel } from "@/components/CreditPacksPanel"
 import { CronQueuePanel } from "@/components/CronQueuePanel"
 import { DatasetsReadinessCard } from "@/components/DatasetsReadinessCard"
 import { Drawer } from "@/components/Drawer"
 import { Gz1cAlertsPanel } from "@/components/Gz1cAlertsPanel"
 import { LegalizationRegimesPanel } from "@/components/LegalizationRegimesPanel"
 import { LicensesPanel } from "@/components/LicensesPanel"
+import { SubscriptionsPanel } from "@/components/SubscriptionsPanel"
 import { ToastBanner, type ToastMessage } from "@/components/Toast"
 import {
   formatDateSl,
@@ -383,7 +385,7 @@ export function OpsConsolePanel({
 }) {
   const [tab, setTab] = useState<ConsoleTab>("overview")
   const [companiesSubTab, setCompaniesSubTab] = useState<
-    "companies" | "licenses"
+    "companies" | "subscriptions" | "credit_packs" | "licenses"
   >("companies")
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -2261,6 +2263,32 @@ export function OpsConsolePanel({
                       <button
                         type="button"
                         role="tab"
+                        aria-selected={companiesSubTab === "subscriptions"}
+                        onClick={() => setCompaniesSubTab("subscriptions")}
+                        className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                          companiesSubTab === "subscriptions"
+                            ? "bg-[var(--cp-accent)] text-white"
+                            : "text-[var(--cp-text-secondary)] hover:text-[var(--cp-text)]"
+                        }`}
+                      >
+                        Naročnine
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={companiesSubTab === "credit_packs"}
+                        onClick={() => setCompaniesSubTab("credit_packs")}
+                        className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                          companiesSubTab === "credit_packs"
+                            ? "bg-[var(--cp-accent)] text-white"
+                            : "text-[var(--cp-text-secondary)] hover:text-[var(--cp-text)]"
+                        }`}
+                      >
+                        Projektna zaloga
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
                         aria-selected={companiesSubTab === "licenses"}
                         onClick={() => setCompaniesSubTab("licenses")}
                         className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
@@ -2276,6 +2304,10 @@ export function OpsConsolePanel({
 
                   {companiesSubTab === "licenses" ? (
                     <LicensesPanel />
+                  ) : companiesSubTab === "subscriptions" ? (
+                    <SubscriptionsPanel mode={globalMode} onToast={pushToast} />
+                  ) : companiesSubTab === "credit_packs" ? (
+                    <CreditPacksPanel mode={globalMode} onToast={pushToast} />
                   ) : (
                     <div className="space-y-5 text-xs">
                       <div className="flex gap-2">

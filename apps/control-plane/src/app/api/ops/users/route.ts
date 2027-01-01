@@ -483,20 +483,130 @@ export async function DELETE(req: NextRequest) {
     )
   }
 
-  for (const stmt of [
-    `DELETE FROM "session" WHERE "userId" = $1`,
-    `DELETE FROM "account" WHERE "userId" = $1`,
-    `DELETE FROM "passkey" WHERE "userId" = $1`,
-    `DELETE FROM ops.user_company WHERE user_id = $1`,
-  ]) {
-    try {
-      await sql.query(stmt, [userId])
-    } catch {
-      // Optional table cleanup
-    }
+  // Safety guard 1: Block deletion if user has an active/trialing live subscription
+  const activeSubRes = await sql.query<{
+    id: string
+    sku: string
+    status: string
+  }>(
+    `SELECT id, sku, status
+     FROM ops.subscription
+     WHERE user_id = $1
+       AND status IN ('active', 'trialing')
+       AND COALESCE(is_test_mode, false) = false
+     LIMIT 1`,
+    [userId]
+  )
+  if (activeSubRes.rows[0]) {
+    const activeSub = activeSubRes.rows[0]
+
+    return NextResponse.json(
+      {
+        error: `Uporabnika ni mogoče izbrisati, ker ima aktivno produkcijsko naročnino (${activeSub.sku}, stanje: ${activeSub.status}). Najprej jo prekličite v zavihku Naročnine.`,
+        code: "ACTIVE_SUBSCRIPTION_EXISTS",
+        subscriptionId: activeSub.id,
+      },
+      { status: 409 }
+    )
   }
 
-  await sql.query(`DELETE FROM "user" WHERE id = $1`, [userId])
+  // Safety guard 2: Block deletion if user is the sole owner of a company with other active/invited members
+  const soleOwnerRes = await sql.query<{
+    company_id: string
+    legal_name: string
+    other_members: number
+  }>(
+    `SELECT cm.company_id,
+            c.legal_name,
+            (
+              SELECT COUNT(*)::int
+              FROM ops.company_member cm2
+              WHERE cm2.company_id = cm.company_id
+                AND cm2.user_id IS DISTINCT FROM $1
+                AND cm2.status IN ('active', 'invited')
+            ) AS other_members
+     FROM ops.company_member cm
+     JOIN ops.company c ON c.id = cm.company_id
+     WHERE cm.user_id = $1
+       AND cm.role = 'owner'
+       AND cm.status = 'active'`,
+    [userId]
+  )
+  const blockingOrgs = soleOwnerRes.rows.filter(
+    (o) => Number(o.other_members) > 0
+  )
+  if (blockingOrgs.length > 0) {
+    return NextResponse.json(
+      {
+        error: `Uporabnik je edini lastnik podjetja z drugimi člani (${blockingOrgs.map((o) => o.legal_name).join(", ")}). Pred izbrisom prenesite lastništvo ali odstranite druge člane.`,
+        code: "SOLE_OWNER_TRANSFER_REQUIRED",
+        ownedCompanies: blockingOrgs,
+      },
+      { status: 409 }
+    )
+  }
 
-  return NextResponse.json({ ok: true, deletedUserId: userId })
+  // Transactional GDPR erasure preserving 10-year tax/accounting rows (ops.order_ext & ops.accounting_outbox)
+  await sql.query("BEGIN")
+  try {
+    // 1. Revoke all active API keys immediately
+    await sql.query(
+      `UPDATE ops.api_key
+       SET revoked_at = now()
+       WHERE user_id = $1 AND revoked_at IS NULL`,
+      [userId]
+    )
+
+    // 2. Clean saved parcels, partner brand, company memberships & links
+    await sql.query(`DELETE FROM ops.saved_parcel WHERE user_id = $1`, [userId])
+    await sql.query(`DELETE FROM ops.partner_brand WHERE user_id = $1`, [
+      userId,
+    ])
+    await sql.query(`DELETE FROM ops.company_member WHERE user_id = $1`, [
+      userId,
+    ])
+    await sql.query(`DELETE FROM ops.user_company WHERE user_id = $1`, [userId])
+
+    // 3. Pseudonymize PII on ops.order_ext while preserving financial rows & ops.accounting_outbox
+    await sql.query(
+      `UPDATE ops.order_ext
+       SET user_id = NULL,
+           subscription_status = CASE
+             WHEN stripe_subscription_id IS NOT NULL THEN 'canceled'
+             ELSE subscription_status
+           END,
+           cancel_at_period_end = true,
+           acquisition = (COALESCE(acquisition, '{}'::jsonb) - 'buyerEmail' - 'phone' - 'companyName' - 'taxNumber' - 'taxId' - 'ip')
+             || jsonb_build_object('gdprErasedAt', now()::text)
+       WHERE user_id = $1`,
+      [userId]
+    )
+
+    // 4. Delete Better Auth session/account/passkey and user record
+    await sql.query(`DELETE FROM "session" WHERE "userId" = $1`, [userId])
+    await sql.query(`DELETE FROM "account" WHERE "userId" = $1`, [userId])
+    await sql.query(`DELETE FROM "passkey" WHERE "userId" = $1`, [userId])
+    await sql.query(`DELETE FROM "user" WHERE id = $1`, [userId])
+
+    await sql.query("COMMIT")
+  } catch (err) {
+    try {
+      await sql.query("ROLLBACK")
+    } catch {
+      // Ignore rollback errors
+    }
+
+    return NextResponse.json(
+      {
+        error: `Izbris uporabnika ni uspel: ${err instanceof Error ? err.message : "neznana napaka"}`,
+      },
+      { status: 500 }
+    )
+  }
+
+  return NextResponse.json({
+    ok: true,
+    deletedUserId: userId,
+    gdprAnonymized: true,
+  })
 }
