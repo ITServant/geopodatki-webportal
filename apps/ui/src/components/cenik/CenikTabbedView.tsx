@@ -269,6 +269,11 @@ export function CenikTabbedView({
                       href={`/?sku=${item.sku}`}
                       onClick={(e) => {
                         e.stopPropagation()
+                        trackUmamiEvent("pricing_plan_click", {
+                          tab: "zasebniki",
+                          sku: item.sku,
+                          billing_cycle: "one_time",
+                        })
                       }}
                       className={`mt-6 inline-flex justify-center rounded-full px-4 py-2 text-sm font-semibold transition ${
                         item.highlighted
@@ -311,6 +316,13 @@ export function CenikTabbedView({
                   </div>
                   <Link
                     href={`/?sku=${dxfOnlyItem.sku}`}
+                    onClick={() => {
+                      trackUmamiEvent("pricing_plan_click", {
+                        tab: "zasebniki",
+                        sku: dxfOnlyItem.sku,
+                        billing_cycle: "one_time",
+                      })
+                    }}
                     className="inline-flex shrink-0 justify-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-5 py-2 text-sm font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
                   >
                     Izberite na zemljevidu
@@ -470,6 +482,11 @@ export function CenikTabbedView({
                       href={b2bOrderHref}
                       onClick={(e) => {
                         e.stopPropagation()
+                        trackUmamiEvent("pricing_plan_click", {
+                          tab: "podjetja",
+                          sku: item.sku,
+                          billing_cycle: billingCycle,
+                        })
                       }}
                       className={`mt-6 inline-flex justify-center rounded-full px-4 py-2 text-sm font-semibold transition ${
                         item.highlighted
@@ -557,6 +574,13 @@ export function CenikTabbedView({
                       </div>
                       <Link
                         href={`/narocilo/b2b?plan=${pack.sku}`}
+                        onClick={() => {
+                          trackUmamiEvent("pricing_plan_click", {
+                            tab: "podjetja",
+                            sku: pack.sku,
+                            billing_cycle: "one_time",
+                          })
+                        }}
                         className="mt-5 inline-flex justify-center rounded-full bg-[var(--gp-accent-strong)] px-4 py-2 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
                       >
                         Kupite projektno zalogo

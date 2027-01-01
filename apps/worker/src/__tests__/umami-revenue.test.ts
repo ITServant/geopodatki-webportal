@@ -31,16 +31,21 @@ describe("sendOrderPaidUmamiEvent", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0]!
     expect(url).toBe("http://stats-umami:3000/api/send")
+    const headers = init?.headers as Record<string, string> | undefined
+    expect(headers?.["User-Agent"]).toMatch(/Mozilla\/5\.0/)
+    expect(headers?.["User-Agent"]).not.toMatch(/node|undici|bot/i)
     const body = JSON.parse(String(init?.body)) as {
       type: string
       payload: {
         website: string
+        hostname: string
         name: string
         url: string
         data: Record<string, unknown>
       }
     }
     expect(body.type).toBe("event")
+    expect(body.payload.hostname).toBe("geopodatki.si")
     expect(body.payload.name).toBe("order_paid_confirmed")
     expect(body.payload.url).toBe("/analiza/:ko/:st")
     expect(body.payload.data).toEqual({

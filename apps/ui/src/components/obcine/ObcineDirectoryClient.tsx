@@ -1,8 +1,9 @@
 "use client"
 
 import { Search } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
+import { trackUmamiEvent } from "@/lib/analytics"
 import { Link } from "@/lib/navigation"
 
 export interface ObcineDirectoryItem {
@@ -30,6 +31,7 @@ export function ObcineDirectoryClient({
   municipalities,
 }: ObcineDirectoryClientProps) {
   const [query, setQuery] = useState("")
+  const lastTrackedQueryRef = useRef("")
 
   const { mestne, ostale, totalMatches } = useMemo(() => {
     const q = normalizeSearch(query)
@@ -43,6 +45,21 @@ export function ObcineDirectoryClient({
       totalMatches: filtered.length,
     }
   }, [municipalities, query])
+
+  useEffect(() => {
+    const normalized = normalizeSearch(query)
+    if (normalized.length < 2 || normalized === lastTrackedQueryRef.current) {
+      return
+    }
+    const timer = setTimeout(() => {
+      lastTrackedQueryRef.current = normalized
+      trackUmamiEvent("obcina_directory_search", {
+        has_results: totalMatches > 0,
+      })
+    }, 500)
+
+    return () => clearTimeout(timer)
+  }, [query, totalMatches])
 
   return (
     <div className="space-y-8">

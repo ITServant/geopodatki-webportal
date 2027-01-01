@@ -179,7 +179,7 @@ export function CustomOfferFormClient({
 
   if (submittedId) {
     return (
-      <div className="gp-card-positive-accent rounded-2xl border bg-[var(--gp-surface)] p-8 shadow-sm">
+      <div className="umami-block gp-card-positive-accent rounded-2xl border bg-[var(--gp-surface)] p-8 shadow-sm">
         <div className="flex items-start gap-3">
           <CheckCircle2
             className="mt-0.5 h-6 w-6 shrink-0 text-[var(--gp-positive-soft-fg)]"
@@ -231,7 +231,7 @@ export function CustomOfferFormClient({
     <form
       noValidate
       onSubmit={handleSubmit}
-      className="space-y-5 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm sm:p-8"
+      className="umami-block space-y-5 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm sm:p-8"
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>

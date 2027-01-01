@@ -28,6 +28,9 @@ export function Gz1cAlertForm() {
     const trimmedEmail = email.trim()
     if (!isValidEmail(trimmedEmail)) {
       setError("Prosimo, vnesite veljaven e-poštni naslov.")
+      trackUmamiEvent("legalizacija_gz1c_alert_error", {
+        reason: "invalid_email",
+      })
 
       return
     }
@@ -35,6 +38,9 @@ export function Gz1cAlertForm() {
       setError(
         "Za prijavo je potrebno soglasje za obdelavo e-poštnega naslova."
       )
+      trackUmamiEvent("legalizacija_gz1c_alert_error", {
+        reason: "consent_missing",
+      })
 
       return
     }
@@ -61,6 +67,9 @@ export function Gz1cAlertForm() {
           // ignore JSON parse errors
         }
         setError(errMessage)
+        trackUmamiEvent("legalizacija_gz1c_alert_error", {
+          reason: "api_error",
+        })
 
         return
       }
@@ -68,6 +77,9 @@ export function Gz1cAlertForm() {
       trackUmamiEvent("legalizacija_gz1c_alert_signup")
     } catch {
       setError("Napaka pri povezavi. Poskusite znova.")
+      trackUmamiEvent("legalizacija_gz1c_alert_error", {
+        reason: "network_error",
+      })
     } finally {
       setSubmitting(false)
     }
@@ -76,7 +88,7 @@ export function Gz1cAlertForm() {
   return (
     <section
       aria-label="Obvestilo ob uveljavitvi novele GZ-1C"
-      className="rounded-2xl border border-l-2 border-[var(--gp-line)] border-l-[var(--gp-accent)] bg-[var(--gp-surface-muted)] p-5 sm:p-6"
+      className="umami-block rounded-2xl border border-l-2 border-[var(--gp-line)] border-l-[var(--gp-accent)] bg-[var(--gp-surface-muted)] p-5 sm:p-6"
     >
       <div className="flex items-start gap-3">
         <Bell

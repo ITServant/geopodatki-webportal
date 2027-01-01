@@ -10,25 +10,56 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
+  Check,
   CheckCircle2,
   FileDown,
   Loader2,
   MapPin,
   Search,
   ShieldAlert,
+  X,
 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useId, useRef, useState } from "react"
 
+import type { OmniboxSuggestion } from "@/components/search/AddressOmnibox"
 import { Link } from "@/lib/navigation"
 import { trackUmamiEvent } from "@/lib/umami"
 
-interface SuggestItem {
-  source: string
-  kind?: string
-  koId: number | null
+interface SelectedParcelState {
+  koId: number
   koName: string | null
-  parcelNumber: string | null
-  addressLabel: string
+  parcelNumber: string
+  label: string
+  source: "address" | "parcel"
+}
+
+function classifySuggestItem(item: OmniboxSuggestion): {
+  kindLabel: string
+  subLabel: string | null
+} {
+  if (item.koId !== null && item.parcelNumber) {
+    const koPart = item.koName
+      ? `k.o. ${item.koName} (${String(item.koId)})`
+      : `k.o. ${String(item.koId)}`
+
+    return {
+      kindLabel: "Parcela",
+      subLabel: `${koPart} · št. ${item.parcelNumber}`,
+    }
+  }
+
+  const hasHouseNumber =
+    item.kind === "house" || Boolean(item.housenumber?.trim())
+  const kindLabel = hasHouseNumber
+    ? "Hišna številka"
+    : item.kind === "street" || Boolean(item.street?.trim())
+      ? "Ulica"
+      : "Naselje"
+
+  return {
+    kindLabel,
+    subLabel: item.source === "photon" ? "Naslovni register" : "GURS",
+  }
 }
 
 const ERA_OPTIONS: readonly {
@@ -63,6 +94,12 @@ const ERA_OPTIONS: readonly {
   },
 ]
 
+const WIZARD_STEPS = [
+  { num: 1 as const, label: "Naslov ali parcela" },
+  { num: 2 as const, label: "Čas gradnje" },
+  { num: 3 as const, label: "Stanje in postopki" },
+]
+
 const ROLE_LABELS: Record<"lastnik" | "geodet" | "projektant", string> = {
   lastnik: "Lastnik",
   geodet: "Geodet",
@@ -78,16 +115,27 @@ const SEVERITY_STYLES: Record<string, string> = {
 }
 
 export function LegalizacijaWizard() {
+  const inputId = useId()
+  const listboxId = useId()
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const requestSeqRef = useRef(0)
+  const lookupSeqRef = useRef(0)
+  const lookupAbortRef = useRef<AbortController | null>(null)
+  const wizardStartedRef = useRef(false)
+
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [query, setQuery] = useState("")
-  const [suggestions, setSuggestions] = useState<SuggestItem[]>([])
+  const [settledQuery, setSettledQuery] = useState("")
+  const [suggestions, setSuggestions] = useState<OmniboxSuggestion[]>([])
+  const [isOpen, setIsOpen] = useState(false)
   const [searching, setSearching] = useState(false)
-  const [selectedParcel, setSelectedParcel] = useState<null | {
-    koId: number
-    koName: string | null
-    parcelNumber: string
-    label: string
-  }>(null)
+  const [searchError, setSearchError] = useState<string | null>(null)
+  const [resolving, setResolving] = useState(false)
+  const [resolveError, setResolveError] = useState<string | null>(null)
+  const [activeIndex, setActiveIndex] = useState(-1)
+  const [selectedParcel, setSelectedParcel] =
+    useState<SelectedParcelState | null>(null)
 
   const [era, setEra] = useState<LegalizationEra>("unknown")
   const [finished, setFinished] = useState<boolean>(true)
@@ -97,50 +145,308 @@ export function LegalizacijaWizard() {
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<LegalizationPrecheckResult | null>(null)
 
+  const markWizardStarted = useCallback(() => {
+    if (wizardStartedRef.current) return
+    wizardStartedRef.current = true
+    trackUmamiEvent("legalizacija_wizard_start")
+  }, [])
+
+  const goToStep = useCallback((nextStep: 1 | 2 | 3) => {
+    setStep(nextStep)
+    trackUmamiEvent("legalizacija_wizard_step", { step: nextStep })
+  }, [])
+
   useEffect(() => {
     const trimmed = query.trim()
     if (
+      !isOpen ||
       (selectedParcel && trimmed === selectedParcel.label) ||
       trimmed.length < 2
     ) {
       return
     }
 
+    let cancelled = false
+    const seq = ++requestSeqRef.current
     const controller = new AbortController()
-    const timer = setTimeout(async () => {
+    const timer = setTimeout(() => {
       setSearching(true)
-      try {
-        const res = await fetch(
-          `/api/parcels/suggest?q=${encodeURIComponent(trimmed)}&limit=8`,
-          { signal: controller.signal }
-        )
-        if (!res.ok) {
-          setSuggestions([])
-
-          return
-        }
-        const data = (await res.json()) as { suggestions?: SuggestItem[] }
-        setSuggestions(
-          (data.suggestions ?? []).filter(
-            (item) => item.koId !== null && Boolean(item.parcelNumber)
+      setSearchError(null)
+      const load = async () => {
+        try {
+          const res = await fetch(
+            `/api/search/suggest?q=${encodeURIComponent(trimmed)}&limit=7`,
+            { signal: controller.signal }
           )
-        )
-      } catch {
-        if (!controller.signal.aborted) {
-          setSuggestions([])
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setSearching(false)
+          if (!res.ok) {
+            if (!cancelled && seq === requestSeqRef.current) {
+              setSuggestions([])
+              setSettledQuery(trimmed)
+              setSearchError(
+                "Iskanje trenutno ni dosegljivo. Poskusite znova čez trenutek."
+              )
+            }
+
+            return
+          }
+          const data = (await res.json()) as {
+            suggestions?: OmniboxSuggestion[]
+            items?: OmniboxSuggestion[]
+          }
+          if (!cancelled && seq === requestSeqRef.current) {
+            setSuggestions(data.suggestions ?? data.items ?? [])
+            setSettledQuery(trimmed)
+            setActiveIndex(-1)
+          }
+        } catch {
+          if (
+            !cancelled &&
+            !controller.signal.aborted &&
+            seq === requestSeqRef.current
+          ) {
+            setSuggestions([])
+            setSettledQuery(trimmed)
+            setSearchError("Napaka pri povezavi z iskalnikom. Poskusite znova.")
+          }
+        } finally {
+          if (!cancelled && seq === requestSeqRef.current) {
+            setSearching(false)
+          }
         }
       }
-    }, 250)
+      void load()
+    }, 180)
 
     return () => {
+      cancelled = true
       clearTimeout(timer)
       controller.abort()
     }
-  }, [query, selectedParcel])
+  }, [isOpen, query, selectedParcel])
+
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setIsOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick)
+
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick)
+    }
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      lookupAbortRef.current?.abort()
+    }
+  }, [])
+
+  const resolveParcelFromSuggestion = useCallback(
+    async (item: OmniboxSuggestion) => {
+      markWizardStarted()
+      setIsOpen(false)
+      setActiveIndex(-1)
+      setSearchError(null)
+      setResolveError(null)
+      setError(null)
+      setResult(null)
+      setQuery(item.addressLabel)
+
+      // Direct parcel match from GURS suggest
+      if (item.koId !== null && item.parcelNumber) {
+        setSelectedParcel({
+          koId: item.koId,
+          koName: item.koName,
+          parcelNumber: item.parcelNumber,
+          label: item.addressLabel,
+          source: "parcel",
+        })
+        trackUmamiEvent("legalizacija_address_select", { source: "parcel" })
+
+        return
+      }
+
+      // Address/house/street match (Photon / Nominatim) -> resolve via lookup API
+      const isStreetOrSettlementOnly =
+        (item.kind === "street" || item.kind === "settlement") &&
+        !item.housenumber?.trim()
+      if (isStreetOrSettlementOnly && !item.centroid) {
+        setResolveError(
+          "Prosimo, izberite točen naslov s hišno številko ali vnesite k.o. in številko parcele."
+        )
+
+        return
+      }
+
+      if (!item.centroid) {
+        setResolveError(
+          "Za izbrani vnos ni mogoče določiti parcele. Poskusite s hišno številko ali k.o. / št. parcele."
+        )
+
+        return
+      }
+
+      lookupAbortRef.current?.abort()
+      const controller = new AbortController()
+      lookupAbortRef.current = controller
+      const seq = ++lookupSeqRef.current
+      setResolving(true)
+
+      try {
+        const params = new URLSearchParams()
+        if (item.stavbaEid) {
+          params.set("stavbaEid", item.stavbaEid)
+        } else {
+          const [lon, lat] = item.centroid
+          params.set("lon", String(lon))
+          params.set("lat", String(lat))
+          params.set("address", item.addressLabel)
+          if (item.street) params.set("street", item.street)
+          if (item.housenumber) params.set("housenumber", item.housenumber)
+          if (item.kind === "house" || item.housenumber?.trim()) {
+            params.set("isHouse", "1")
+          }
+        }
+
+        const res = await fetch(`/api/parcels/lookup?${params.toString()}`, {
+          signal: controller.signal,
+        })
+        if (!res.ok) {
+          if (seq === lookupSeqRef.current) {
+            setResolveError(
+              "Za izbrani naslov parcele nismo našli. Dodajte hišno številko ali vnesite k.o. in št. parcele (npr. 1736 412/3)."
+            )
+          }
+
+          return
+        }
+        if (seq !== lookupSeqRef.current) return
+
+        const payload = (await res.json()) as {
+          unconfirmedHouseMatch?: boolean
+          parcel?: null | {
+            koId?: number | null
+            koName?: string | null
+            parcelNumber?: string | null
+          }
+        }
+
+        if (payload.unconfirmedHouseMatch || !payload.parcel) {
+          setResolveError(
+            "Točne parcele za ta naslov ni bilo mogoče potrditi. Poskusite s celotnim naslovom (s hišno številko) ali vnesite k.o. / št. parcele."
+          )
+
+          return
+        }
+
+        const resolvedKoId = payload.parcel.koId
+        const resolvedParcelNo = payload.parcel.parcelNumber
+        if (
+          resolvedKoId === null ||
+          resolvedKoId === undefined ||
+          !resolvedParcelNo
+        ) {
+          setResolveError(
+            "Za izbrano lokacijo manjkajo podatki o parceli. Poskusite vnesti k.o. in številko parcele."
+          )
+
+          return
+        }
+
+        setSelectedParcel({
+          koId: resolvedKoId,
+          koName: payload.parcel.koName ?? null,
+          parcelNumber: resolvedParcelNo,
+          label: item.addressLabel,
+          source: "address",
+        })
+        trackUmamiEvent("legalizacija_address_select", { source: "address" })
+      } catch {
+        if (!controller.signal.aborted && seq === lookupSeqRef.current) {
+          setResolveError(
+            "Napaka pri pridobivanju podatkov o parceli. Poskusite znova."
+          )
+        }
+      } finally {
+        if (seq === lookupSeqRef.current) {
+          setResolving(false)
+        }
+      }
+    },
+    [markWizardStarted]
+  )
+
+  const handleResetParcel = useCallback(() => {
+    lookupSeqRef.current += 1
+    lookupAbortRef.current?.abort()
+    setSelectedParcel(null)
+    setQuery("")
+    setSettledQuery("")
+    setSuggestions([])
+    setIsOpen(false)
+    setSearching(false)
+    setSearchError(null)
+    setResolveError(null)
+    setActiveIndex(-1)
+    setResult(null)
+    setError(null)
+    setStep(1)
+    requestAnimationFrame(() => {
+      inputRef.current?.focus()
+    })
+  }, [])
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") {
+      setIsOpen(false)
+      setActiveIndex(-1)
+
+      return
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault()
+      if (!isOpen && suggestions.length > 0) {
+        setIsOpen(true)
+      }
+      setActiveIndex((prev) =>
+        suggestions.length === 0 ? -1 : (prev + 1) % suggestions.length
+      )
+
+      return
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault()
+      if (!isOpen && suggestions.length > 0) {
+        setIsOpen(true)
+      }
+      setActiveIndex((prev) =>
+        suggestions.length === 0
+          ? -1
+          : (prev - 1 + suggestions.length) % suggestions.length
+      )
+
+      return
+    }
+    if (e.key === "Enter") {
+      const highlighted =
+        activeIndex >= 0 ? suggestions.at(activeIndex) : undefined
+      if (highlighted) {
+        e.preventDefault()
+        void resolveParcelFromSuggestion(highlighted)
+
+        return
+      }
+      if (isOpen && settledQuery === query.trim() && suggestions[0]) {
+        e.preventDefault()
+        void resolveParcelFromSuggestion(suggestions[0])
+      }
+    }
+  }
 
   async function runPrecheck() {
     if (!selectedParcel) return
@@ -170,7 +476,6 @@ export function LegalizacijaWizard() {
       }
       setResult(payload as LegalizationPrecheckResult)
       trackUmamiEvent("legalizacija_wizard_complete", {
-        koId: selectedParcel.koId,
         era,
         finished,
         inspectionActive,
@@ -195,44 +500,94 @@ export function LegalizacijaWizard() {
     ? `/analiza/${result.parcelRef.koId}/${result.parcelRef.parcelNumber.replaceAll("/", "-")}`
     : "/iskalnik"
 
+  const progressPct = Math.round((step / WIZARD_STEPS.length) * 100)
+
   return (
     <div className="space-y-6">
       <div className="rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 shadow-xs sm:p-6">
-        <div
-          className="mb-6 flex flex-wrap items-center gap-2 border-b border-[var(--gp-line)] pb-4"
-          aria-label="Koraki predpreverjanja"
-        >
-          {[
-            { num: 1 as const, label: "1. Naslov ali parcela" },
-            { num: 2 as const, label: "2. Čas gradnje" },
-            { num: 3 as const, label: "3. Stanje in postopki" },
-          ].map((s) => {
-            const active = step === s.num
-            const completed = step > s.num
+        {/* Step progress bar & navigation */}
+        <div className="mb-6 space-y-3 border-b border-[var(--gp-line)] pb-4">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[var(--gp-ink)]">
+              Korak {step} od {WIZARD_STEPS.length}
+            </span>
+            <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              {progressPct} %
+            </span>
+          </div>
+          <div
+            className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--gp-surface-alt)]"
+            aria-hidden="true"
+          >
+            <div
+              className="h-full rounded-full bg-[var(--gp-accent)] transition-all duration-300"
+              style={{ width: `${String(progressPct)}%` }}
+            />
+          </div>
+          <div
+            className="flex flex-wrap items-center gap-2"
+            aria-label="Koraki predpreverjanja"
+          >
+            {WIZARD_STEPS.map((s) => {
+              const active = step === s.num
+              const completed = step > s.num
 
-            return (
-              <button
-                key={s.num}
-                type="button"
-                onClick={() => {
-                  if (s.num === 1 || selectedParcel) {
-                    setStep(s.num)
-                  }
-                }}
-                disabled={s.num > 1 && !selectedParcel}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                  active
-                    ? "bg-[var(--gp-accent)] text-white"
-                    : completed
-                      ? "bg-[var(--gp-accent-soft)] text-[var(--gp-accent)]"
-                      : "bg-[var(--gp-surface-alt)] text-[var(--gp-ink-muted)] disabled:opacity-50"
-                }`}
-              >
-                {s.label}
-              </button>
-            )
-          })}
+              return (
+                <button
+                  key={s.num}
+                  type="button"
+                  onClick={() => {
+                    if (s.num === 1 || selectedParcel) {
+                      goToStep(s.num)
+                    }
+                  }}
+                  disabled={s.num > 1 && !selectedParcel}
+                  aria-current={active ? "step" : undefined}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? "bg-[var(--gp-accent)] text-white shadow-xs"
+                      : completed
+                        ? "bg-[var(--gp-accent-soft)] text-[var(--gp-accent)] hover:opacity-90"
+                        : "bg-[var(--gp-surface-alt)] text-[var(--gp-ink-muted)] disabled:opacity-50"
+                  }`}
+                >
+                  {completed ? (
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <span>{s.num}.</span>
+                  )}
+                  <span>{s.label}</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
+
+        {/* Context pill on steps 2 & 3 so user always sees selected parcel */}
+        {step > 1 && selectedParcel && (
+          <div className="umami-block mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-alt)]/60 px-3.5 py-2.5 text-xs">
+            <div className="flex min-w-0 items-center gap-2 text-[var(--gp-ink)]">
+              <MapPin
+                className="h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
+                aria-hidden="true"
+              />
+              <span className="truncate">
+                Parcela:{" "}
+                <strong>
+                  k.o. {selectedParcel.koName ?? selectedParcel.koId} (
+                  {selectedParcel.koId}) / {selectedParcel.parcelNumber}
+                </strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleResetParcel}
+              className="shrink-0 font-semibold text-[var(--gp-accent)] underline-offset-2 hover:underline"
+            >
+              Spremeni
+            </button>
+          </div>
+        )}
 
         {step === 1 && (
           <div className="space-y-4">
@@ -250,109 +605,225 @@ export function LegalizacijaWizard() {
               </p>
             </div>
 
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-[var(--gp-ink-muted)]"
-                aria-hidden="true"
-              />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => {
-                  const nextVal = e.target.value
-                  setQuery(nextVal)
-                  if (selectedParcel) setSelectedParcel(null)
-                  if (nextVal.trim().length < 2) setSuggestions([])
-                }}
-                placeholder="Npr. Dunajska cesta 5, Ljubljana ali 1736 412/3"
-                aria-label="Naslov ali parcela"
-                className="w-full rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] py-3 pr-10 pl-10 text-sm text-[var(--gp-ink)] placeholder:text-[var(--gp-ink-muted)] focus:border-[var(--gp-accent)] focus:ring-2 focus:ring-[var(--gp-accent)]/20 focus:outline-none"
-              />
-              {searching && (
-                <Loader2
-                  className="absolute top-3.5 right-3.5 h-4 w-4 animate-spin text-[var(--gp-ink-muted)]"
+            <div ref={containerRef} className="umami-block relative">
+              <label htmlFor={inputId} className="sr-only">
+                Naslov ali parcela
+              </label>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-[var(--gp-ink-muted)]"
                   aria-hidden="true"
                 />
-              )}
+                <input
+                  ref={inputRef}
+                  id={inputId}
+                  type="text"
+                  inputMode="search"
+                  autoComplete="off"
+                  role="combobox"
+                  aria-expanded={isOpen && query.trim().length >= 2}
+                  aria-controls={listboxId}
+                  aria-activedescendant={
+                    activeIndex >= 0
+                      ? `${listboxId}-opt-${String(activeIndex)}`
+                      : undefined
+                  }
+                  value={query}
+                  onFocus={() => {
+                    markWizardStarted()
+                    if (
+                      !selectedParcel &&
+                      query.trim().length >= 2 &&
+                      suggestions.length > 0
+                    ) {
+                      setIsOpen(true)
+                    }
+                  }}
+                  onChange={(e) => {
+                    const nextVal = e.target.value
+                    markWizardStarted()
+                    setQuery(nextVal)
+                    setResolveError(null)
+                    setSearchError(null)
+                    if (selectedParcel) {
+                      setSelectedParcel(null)
+                      setResult(null)
+                    }
+                    if (nextVal.trim().length < 2) {
+                      setSuggestions([])
+                      setSettledQuery("")
+                      setSearching(false)
+                      setActiveIndex(-1)
+                      setIsOpen(false)
+                    } else {
+                      setSearching(true)
+                      setIsOpen(true)
+                    }
+                  }}
+                  onKeyDown={handleKeyDown}
+                  placeholder="Npr. Dunajska cesta 5, Ljubljana ali 1736 412/3"
+                  aria-label="Naslov ali parcela"
+                  className="min-h-[48px] w-full rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] py-3 pr-10 pl-10 text-sm text-[var(--gp-ink)] placeholder:text-[var(--gp-ink-muted)] focus:border-[var(--gp-accent)] focus:ring-2 focus:ring-[var(--gp-accent)]/20 focus:outline-none sm:text-[15px]"
+                />
+                {searching || resolving ? (
+                  <Loader2
+                    className="absolute top-3.5 right-3.5 h-4 w-4 animate-spin text-[var(--gp-ink-muted)]"
+                    aria-hidden="true"
+                  />
+                ) : query ? (
+                  <button
+                    type="button"
+                    onClick={handleResetParcel}
+                    aria-label="Počistite iskalno polje"
+                    className="absolute top-2.5 right-2.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--gp-ink-muted)] transition hover:bg-[var(--gp-surface-alt)] hover:text-[var(--gp-ink)]"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
 
-              {suggestions.length > 0 && (
-                <ul
-                  role="listbox"
-                  className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] shadow-lg"
-                >
-                  {suggestions.map((item, idx) => {
-                    const key = `${item.koId}:${item.parcelNumber}:${idx}`
+              {isOpen && query.trim().length >= 2 && (
+                <div className="absolute right-0 left-0 z-50 mt-1.5 overflow-hidden rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] shadow-xl">
+                  {(searching || settledQuery !== query.trim()) &&
+                  suggestions.length === 0 ? (
+                    <p className="px-4 py-3 text-sm text-[var(--gp-ink-muted)]">
+                      Iščemo naslove in parcele...
+                    </p>
+                  ) : searchError ? (
+                    <p
+                      role="alert"
+                      className="px-4 py-3 text-sm text-[var(--gp-status-err)]"
+                    >
+                      {searchError}
+                    </p>
+                  ) : suggestions.length === 0 ? (
+                    <p className="px-4 py-3 text-sm text-[var(--gp-ink-muted)]">
+                      Ni najdenih zadetkov. Poskusite z drugim naslovom ali
+                      vnesite k.o. / št. parcele (npr. 1736 412/3).
+                    </p>
+                  ) : (
+                    <ul
+                      id={listboxId}
+                      role="listbox"
+                      aria-label="Predlogi naslovov in parcel"
+                      className="max-h-72 list-none divide-y divide-[var(--gp-line)]/60 overflow-y-auto"
+                    >
+                      {suggestions.map((item, idx) => {
+                        const { kindLabel, subLabel } =
+                          classifySuggestItem(item)
+                        const isActive = idx === activeIndex
+                        const key = `${item.source}-${item.eid ?? item.addressLabel}-${String(idx)}`
 
-                    return (
-                      <li key={key}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (item.koId === null || !item.parcelNumber) {
-                              return
-                            }
-                            setSelectedParcel({
-                              koId: item.koId,
-                              koName: item.koName,
-                              parcelNumber: item.parcelNumber,
-                              label: item.addressLabel,
-                            })
-                            setQuery(item.addressLabel)
-                            setSuggestions([])
-                            setResult(null)
-                            setError(null)
-                          }}
-                          className="flex w-full items-start gap-2.5 border-b border-[var(--gp-line)]/60 px-3.5 py-2.5 text-left text-sm transition last:border-b-0 hover:bg-[var(--gp-surface-alt)]"
-                        >
-                          <MapPin
-                            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-accent)]"
-                            aria-hidden="true"
-                          />
-                          <div className="min-w-0">
-                            <p className="truncate font-medium text-[var(--gp-ink)]">
-                              {item.addressLabel}
-                            </p>
-                            <p className="text-xs text-[var(--gp-ink-muted)]">
-                              k.o. {item.koName ?? item.koId} ({item.koId}) /
-                              parcelna številka {item.parcelNumber}
-                            </p>
-                          </div>
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
+                        return (
+                          <li
+                            key={key}
+                            id={`${listboxId}-opt-${String(idx)}`}
+                            role="option"
+                            aria-selected={isActive}
+                          >
+                            <button
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault()
+                              }}
+                              onClick={() => {
+                                void resolveParcelFromSuggestion(item)
+                              }}
+                              className={`flex min-h-[44px] w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-sm transition ${
+                                isActive
+                                  ? "bg-[var(--gp-surface-alt)] text-[var(--gp-accent)]"
+                                  : "text-[var(--gp-ink)] hover:bg-[var(--gp-surface-alt)]"
+                              }`}
+                            >
+                              <span className="flex min-w-0 items-start gap-2.5">
+                                <MapPin
+                                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-accent)]"
+                                  aria-hidden="true"
+                                />
+                                <span className="min-w-0">
+                                  <span className="block truncate font-medium">
+                                    {item.addressLabel}
+                                  </span>
+                                  {subLabel ? (
+                                    <span className="block truncate text-xs text-[var(--gp-ink-muted)]">
+                                      {subLabel}
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </span>
+                              <span className="shrink-0 rounded-full border border-[var(--gp-line)] bg-[var(--gp-surface-alt)]/50 px-2.5 py-0.5 text-[11px] font-medium text-[var(--gp-ink-muted)]">
+                                {kindLabel}
+                              </span>
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </div>
               )}
             </div>
 
+            {resolving && (
+              <div className="flex items-center gap-2 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-alt)]/60 px-4 py-3 text-sm text-[var(--gp-ink-muted)]">
+                <Loader2
+                  className="h-4 w-4 animate-spin text-[var(--gp-accent)]"
+                  aria-hidden="true"
+                />
+                <span>Pridobivamo parcelo za izbrani naslov...</span>
+              </div>
+            )}
+
+            {resolveError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-xl border border-[var(--gp-status-err)]/30 bg-[var(--gp-status-err)]/10 px-4 py-3 text-sm text-[var(--gp-status-err)]"
+              >
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{resolveError}</span>
+              </div>
+            )}
+
             {selectedParcel && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--gp-status-ok)]/30 bg-[var(--gp-status-ok)]/10 px-4 py-3 text-sm">
-                <div className="flex items-center gap-2 text-[var(--gp-ink)]">
+              <div className="umami-block flex flex-col gap-3 rounded-xl border border-[var(--gp-status-ok)]/30 bg-[var(--gp-status-ok)]/10 px-4 py-3.5 text-sm sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-start gap-2.5 text-[var(--gp-ink)]">
                   <CheckCircle2
-                    className="h-4 w-4 shrink-0 text-[var(--gp-status-ok)]"
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gp-status-ok)]"
                     aria-hidden="true"
                   />
-                  <span>
-                    Izbrano:{" "}
-                    <strong>
+                  <div className="min-w-0">
+                    <p className="font-semibold">
                       k.o. {selectedParcel.koName ?? selectedParcel.koId} (
                       {selectedParcel.koId}) / {selectedParcel.parcelNumber}
-                    </strong>
-                  </span>
+                    </p>
+                    <p className="truncate text-xs text-[var(--gp-ink-muted)]">
+                      {selectedParcel.label}
+                    </p>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    trackUmamiEvent("legalizacija_wizard_step1_complete", {
-                      koId: selectedParcel.koId,
-                    })
-                    setStep(2)
-                  }}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[var(--gp-accent)] px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90"
-                >
-                  Naprej
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleResetParcel}
+                    className="min-h-[40px] rounded-lg border border-[var(--gp-line)] bg-[var(--gp-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface-alt)]"
+                  >
+                    Spremeni
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      trackUmamiEvent("legalizacija_wizard_step1_complete")
+                      goToStep(2)
+                    }}
+                    className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg bg-[var(--gp-accent)] px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90"
+                  >
+                    Naprej
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -379,7 +850,7 @@ export function LegalizacijaWizard() {
                     key={opt.value}
                     type="button"
                     onClick={() => setEra(opt.value)}
-                    className={`rounded-xl border p-3.5 text-left transition ${
+                    className={`min-h-[44px] rounded-xl border p-3.5 text-left transition ${
                       selected
                         ? "border-[var(--gp-accent)] bg-[var(--gp-accent-soft)]"
                         : "border-[var(--gp-line)] bg-[var(--gp-surface)] hover:bg-[var(--gp-surface-alt)]"
@@ -399,16 +870,16 @@ export function LegalizacijaWizard() {
             <div className="flex items-center justify-between pt-2">
               <button
                 type="button"
-                onClick={() => setStep(1)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface-alt)]"
+                onClick={() => goToStep(1)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--gp-line)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface-alt)]"
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 Nazaj
               </button>
               <button
                 type="button"
-                onClick={() => setStep(3)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--gp-accent)] px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90"
+                onClick={() => goToStep(3)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--gp-accent)] px-4 py-2 text-xs font-semibold text-white transition hover:opacity-90"
               >
                 Naprej
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -467,11 +938,11 @@ export function LegalizacijaWizard() {
               </label>
             </div>
 
-            <div className="flex items-center justify-between pt-2">
+            <div className="flex flex-col-reverse gap-2.5 pt-2 sm:flex-row sm:items-center sm:justify-between">
               <button
                 type="button"
-                onClick={() => setStep(2)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--gp-line)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface-alt)]"
+                onClick={() => goToStep(2)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--gp-line)] px-4 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface-alt)]"
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 Nazaj
@@ -480,7 +951,7 @@ export function LegalizacijaWizard() {
                 type="button"
                 onClick={runPrecheck}
                 disabled={loading || !selectedParcel}
-                className="inline-flex items-center gap-2 rounded-lg bg-[var(--gp-accent)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[var(--gp-accent)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
               >
                 {loading && (
                   <Loader2
@@ -513,7 +984,7 @@ export function LegalizacijaWizard() {
           aria-label="Rezultat brezplačnega predpreverjanja"
           className="space-y-5 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 shadow-xs sm:p-6"
         >
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--gp-line)] pb-4">
+          <div className="umami-block flex flex-wrap items-start justify-between gap-3 border-b border-[var(--gp-line)] pb-4">
             <div>
               <p className="text-xs font-semibold tracking-wide text-[var(--gp-accent)] uppercase">
                 Brezplačna triaža zemljišča
@@ -687,31 +1158,37 @@ export function LegalizacijaWizard() {
             </div>
           </div>
 
-          <div className="flex flex-col items-start justify-between gap-4 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface-alt)] p-4 sm:flex-row sm:items-center">
-            <div>
-              <p className="text-sm font-bold text-[var(--gp-ink)]">
-                Potrebujete celovite podlage za vlogo?
+          <div className="flex flex-col items-stretch justify-between gap-4 rounded-xl border border-[var(--gp-accent)]/30 bg-[var(--gp-surface-alt)] p-5 sm:flex-row sm:items-center">
+            <div className="space-y-1.5">
+              <p className="text-base font-bold text-[var(--gp-ink)]">
+                Odklenite celotno analizo parcele
               </p>
-              <p className="mt-0.5 text-xs text-[var(--gp-ink-muted)]">
-                Paket <strong>PDF + DXF (19,90 €)</strong> vključuje podrobne
-                prostorske parametre, mnenjedajalce in{" "}
+              <p className="text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+                Celotno poročilo <strong>PDF + DXF (19,90 €)</strong> poleg te
+                trijaže doda podrobno <strong>namensko rabo</strong>,{" "}
+                <strong>varovalne pasove</strong>,{" "}
+                <strong>infrastrukturo (GJI)</strong> ter uradne{" "}
+                <strong>GURS sloje</strong> in{" "}
                 <abbr title="CAD datoteka za projektanta ali geodeta">DXF</abbr>{" "}
                 podlage (EPSG:3794) za projektanta ali geodeta.
               </p>
             </div>
-            <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
+            <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
               <Link
                 href={analizaHref}
-                className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[var(--gp-accent)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
+                onClick={() => {
+                  trackUmamiEvent("legalizacija_to_analiza_click")
+                }}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--gp-accent)] px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:opacity-90"
               >
                 <FileDown className="h-4 w-4" aria-hidden="true" />
-                PDF + DXF (19,90 €)
+                Celotna analiza in PDF + DXF
               </Link>
               <Link
                 href="/povzetek/1723/699"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs font-medium text-[var(--gp-ink-muted)] transition hover:text-[var(--gp-accent)] hover:underline"
+                className="text-center text-xs font-medium text-[var(--gp-ink-muted)] transition hover:text-[var(--gp-accent)] hover:underline sm:text-right"
               >
                 Najprej poglejte primer: K.O. 1723 / 699 →
               </Link>

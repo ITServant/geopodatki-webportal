@@ -45,6 +45,7 @@ import {
   formatGroupedRfReference,
   isAbandonedPendingCardOrder,
 } from "@/lib/account-entitlements"
+import { trackUmamiEvent } from "@/lib/analytics"
 import { authClient, getSessionCSR } from "@/lib/auth-client"
 import {
   formatAreaM2,
@@ -1223,7 +1224,7 @@ export function RacunClient({
     <div className="flex min-h-screen flex-col bg-[var(--gp-bg)] text-[var(--gp-ink)]">
       <MarcomHeader initialSignedIn={signedIn} />
 
-      <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-8 px-4 py-10 sm:px-6 lg:px-8">
+      <main className="umami-block mx-auto w-full max-w-[1440px] flex-1 space-y-8 px-4 py-10 sm:px-6 lg:px-8">
         {!signedIn ? (
           <section className="mx-auto max-w-lg space-y-5 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-6 shadow-sm sm:p-8">
             <div className="space-y-1.5 text-center">
@@ -2249,6 +2250,12 @@ export function RacunClient({
                                   {order.sku !== "dxf_only" ? (
                                     <a
                                       href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber.replaceAll("/", "-"))}/dokument.pdf?orderId=${order.orderId}`}
+                                      onClick={() => {
+                                        trackUmamiEvent(
+                                          "paid_report_download",
+                                          { source: "racun", type: "pdf" }
+                                        )
+                                      }}
                                       className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium whitespace-nowrap hover:border-[var(--gp-accent)]"
                                     >
                                       PDF
@@ -2259,12 +2266,24 @@ export function RacunClient({
                                     <>
                                       <a
                                         href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber.replaceAll("/", "-"))}/skica.dxf?orderId=${order.orderId}`}
+                                        onClick={() => {
+                                          trackUmamiEvent(
+                                            "paid_report_download",
+                                            { source: "racun", type: "dxf" }
+                                          )
+                                        }}
                                         className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium whitespace-nowrap hover:border-[var(--gp-accent)]"
                                       >
                                         DXF
                                       </a>
                                       <a
                                         href={`/analiza/${String(order.koId)}/${encodeURIComponent(order.parcelNumber.replaceAll("/", "-"))}/skica.gpkg?orderId=${order.orderId}`}
+                                        onClick={() => {
+                                          trackUmamiEvent(
+                                            "paid_report_download",
+                                            { source: "racun", type: "gpkg" }
+                                          )
+                                        }}
                                         className="rounded-lg border border-[var(--gp-line)] px-2.5 py-1 font-medium whitespace-nowrap hover:border-[var(--gp-accent)]"
                                       >
                                         GPKG

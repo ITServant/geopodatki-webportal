@@ -15,6 +15,7 @@ import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { VerifiedRegisterProvenanceStrip } from "@/components/elementary/VerifiedRegisterProvenanceStrip"
 import { EtnTrendSparkline } from "@/components/obcine/EtnTrendSparkline"
 import { MunicipalityParcelSearch } from "@/components/obcine/MunicipalityParcelSearch"
+import { ObcinaCtaLink } from "@/components/obcine/ObcinaCtaLink"
 import { RealityCheckWidget } from "@/components/obcine/RealityCheckWidget"
 import { resolveMunicipalityPreemptionDecree } from "@/lib/canonical-subject"
 import {
@@ -301,18 +302,22 @@ export default async function ObcineDetailPage({
           <MunicipalityParcelSearch municipalityName={muni.obcinaName} />
 
           <div className="mt-5 flex flex-wrap gap-3">
-            <Link
+            <ObcinaCtaLink
               href={`/zemljevid?q=${encodeURIComponent(muni.obcinaName)}`}
+              slug={muni.slug}
+              target="map"
               className="inline-flex items-center justify-center rounded-full bg-[var(--gp-accent)] px-5 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent-strong)]"
             >
               Odpri na zemljevidu
-            </Link>
-            <Link
+            </ObcinaCtaLink>
+            <ObcinaCtaLink
               href="/iskalnik"
+              slug={muni.slug}
+              target="search"
               className="inline-flex items-center justify-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-bg)] px-5 py-2.5 text-sm font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
             >
               Iskanje parcel in stavb
-            </Link>
+            </ObcinaCtaLink>
           </div>
         </section>
 

@@ -1,12 +1,13 @@
 "use client"
 
 import { AlertTriangle } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { MarcomBreadcrumbs } from "@/components/elementary/MarcomBreadcrumbs"
 import { MarcomFooter } from "@/components/elementary/MarcomFooter"
 import { MarcomHeader } from "@/components/elementary/MarcomHeader"
 import { TermHint } from "@/components/ui/TermHint"
+import { trackUmamiEvent } from "@/lib/analytics"
 import { formatDecimalSI, formatEur } from "@/lib/format-si"
 import {
   calculateIzracun,
@@ -46,6 +47,7 @@ export function IzracunClient() {
   const [designSupervisionInput, setDesignSupervisionInput] = useState("")
   const [salePriceInput, setSalePriceInput] = useState("")
   const [vatRatePct, setVatRatePct] = useState<VatRateOption>(9.5)
+  const completedTrackedRef = useRef(false)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -112,6 +114,21 @@ export function IzracunClient() {
     salePricePerM2,
     vatRatePct,
   })
+
+  useEffect(() => {
+    const isComplete =
+      areaM2 > 0 && btpM2 > 0 && buildCostPerM2 > 0 && salePricePerM2 > 0
+    if (!isComplete || completedTrackedRef.current) return
+    const timer = setTimeout(() => {
+      if (completedTrackedRef.current) return
+      completedTrackedRef.current = true
+      trackUmamiEvent("calculator_complete", {
+        mode: effectiveFi !== null ? "parcel_fi" : "manual",
+      })
+    }, 600)
+
+    return () => clearTimeout(timer)
+  }, [areaM2, btpM2, buildCostPerM2, effectiveFi, salePricePerM2])
 
   return (
     <div className="min-h-screen bg-[var(--gp-bg)] text-[var(--gp-ink)]">

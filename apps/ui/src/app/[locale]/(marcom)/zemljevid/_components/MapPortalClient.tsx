@@ -1351,7 +1351,9 @@ export function MapPortalClient({
           return null
         }
         if (seq !== lookupSeqRef.current) return null
-        trackUmamiEvent("parcel_search", { search_source: "parcel" })
+        const searchSource: "map" | "address" | "parcel" =
+          "st" in query ? "parcel" : "lon" in query ? "address" : "map"
+        trackUmamiEvent("parcel_search", { search_source: searchSource })
         const rawPayload = (await res.json()) as
           | ParcelLookupResult
           | {
@@ -1550,6 +1552,10 @@ export function MapPortalClient({
 
   const handleSelectSuggestion = useCallback(
     (item: OmniboxSuggestion) => {
+      trackUmamiEvent("parcel_selected", {
+        search_source:
+          item.koId !== null && item.parcelNumber ? "parcel" : "address",
+      })
       setHouseSearchError(null)
       setSearchInputQuery(item.addressLabel)
       const isStreetOnly =
