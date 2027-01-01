@@ -45,6 +45,14 @@ export const ALLOWLISTED_CRON_JOBS: AllowlistedJobDef[] = [
       "Preveri, ali imajo plačana naročila pripravljene PDF/DXF artefakte.",
     category: "cron",
   },
+  {
+    key: "billing.dunning_tick",
+    queue: "billing.dunning_tick",
+    label: "Opomini za neplačane naročnine",
+    description:
+      "Preveri zapadle naročnine in pošlje opomnike za neplačane račune.",
+    category: "cron",
+  },
 ]
 
 export const ALLOWLISTED_ETL_JOBS: AllowlistedJobDef[] = [

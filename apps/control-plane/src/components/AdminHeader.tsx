@@ -2,7 +2,7 @@
 
 import { PwaInstallAction } from "@itservant/mod-admin-ui/shell"
 import Link from "next/link"
-import { useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 
 import { authClient } from "@/lib/auth-client"
 
@@ -73,6 +73,30 @@ export function AdminHeader({
   const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
   const [passkeyMsg, setPasskeyMsg] = useState<string | null>(null)
   const [addingPasskey, setAddingPasskey] = useState(false)
+  const [modeMenuOpen, setModeMenuOpen] = useState(false)
+  const modeMenuRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!modeMenuOpen) return
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        modeMenuRef.current &&
+        !modeMenuRef.current.contains(event.target as Node)
+      ) {
+        setModeMenuOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setModeMenuOpen(false)
+    }
+    document.addEventListener("mousedown", handlePointerDown)
+    document.addEventListener("keydown", handleKeyDown)
+
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown)
+      document.removeEventListener("keydown", handleKeyDown)
+    }
+  }, [modeMenuOpen])
 
   const toggleTheme = () => {
     const next: Theme = theme === "dark" ? "light" : "dark"
@@ -195,7 +219,7 @@ export function AdminHeader({
             </span>
           </Link>
           <span className="cp-badge hidden font-mono text-[10px] sm:inline-flex">
-            Cockpit
+            Nadzorna plošča
           </span>
           {paymentMode ? (
             <span
@@ -215,42 +239,115 @@ export function AdminHeader({
           ) : null}
         </div>
 
-        {/* Global Production vs Test Mode Switch */}
+        {/* Global Production-First Environment Control */}
         {opsMode && onOpsModeChange ? (
-          <div
-            role="group"
-            aria-label="Globalni filter okolja"
-            className="hidden items-center rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] p-0.5 md:flex"
-          >
-            {(
-              [
-                ["live", "Samo produkcija"],
-                ["test", "Testni"],
-                ["all", "Vsi"],
-              ] as const
-            ).map(([val, text]) => {
-              const active = opsMode === val
+          <div ref={modeMenuRef} className="relative hidden md:block">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={modeMenuOpen}
+              aria-label="Globalni filter okolja"
+              onClick={() => setModeMenuOpen((prev) => !prev)}
+              className={`inline-flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium transition ${
+                opsMode === "live"
+                  ? "border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] text-[var(--cp-text-secondary)] hover:border-[var(--cp-ok-border)] hover:text-[var(--cp-text)]"
+                  : opsMode === "test"
+                    ? "border-[var(--cp-warn-border)] bg-[var(--cp-warn-soft)] text-[var(--cp-warn)]"
+                    : "border-[var(--cp-accent-border)] bg-[var(--cp-accent-soft)] text-[var(--cp-accent)]"
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  opsMode === "live"
+                    ? "bg-[var(--cp-ok)]"
+                    : opsMode === "test"
+                      ? "bg-[var(--cp-warn)]"
+                      : "bg-[var(--cp-accent)]"
+                }`}
+              />
+              <span>
+                {opsMode === "live"
+                  ? "Produkcija"
+                  : opsMode === "test"
+                    ? "Testni"
+                    : "Vsi"}
+              </span>
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className={`transition-transform ${modeMenuOpen ? "rotate-180" : ""}`}
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
 
-              return (
-                <button
-                  key={val}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onOpsModeChange(val)}
-                  className={`inline-flex h-8 items-center rounded-md px-3 text-xs font-semibold transition ${
-                    active
-                      ? val === "live"
-                        ? "bg-[var(--cp-ok)] text-[#062016]"
-                        : val === "test"
-                          ? "bg-[var(--cp-warn)] text-[#261602]"
-                          : "bg-[var(--cp-accent)] text-white"
-                      : "text-[var(--cp-text-secondary)] hover:text-[var(--cp-text)]"
-                  }`}
-                >
-                  {text}
-                </button>
-              )
-            })}
+            {modeMenuOpen ? (
+              <div
+                role="menu"
+                aria-label="Izberite pogled okolja"
+                className="absolute right-0 z-50 mt-2 w-44 overflow-hidden rounded-xl border border-[var(--cp-border-strong)] bg-[var(--cp-surface)] p-1 shadow-[var(--cp-shadow-md)]"
+              >
+                {(
+                  [
+                    {
+                      val: "live",
+                      text: "Produkcija",
+                      dot: "bg-[var(--cp-ok)]",
+                    },
+                    {
+                      val: "test",
+                      text: "Testni",
+                      dot: "bg-[var(--cp-warn)]",
+                    },
+                    {
+                      val: "all",
+                      text: "Vsi",
+                      dot: "bg-[var(--cp-accent)]",
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const active = opsMode === opt.val
+
+                  return (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={active}
+                      onClick={() => {
+                        onOpsModeChange(opt.val)
+                        setModeMenuOpen(false)
+                      }}
+                      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
+                        active
+                          ? "bg-[var(--cp-surface-hover)] text-[var(--cp-text)]"
+                          : "text-[var(--cp-text-secondary)] hover:bg-[var(--cp-surface-2)] hover:text-[var(--cp-text)]"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <span className={`h-2 w-2 rounded-full ${opt.dot}`} />
+                        {opt.text}
+                      </span>
+                      {active ? (
+                        <span
+                          aria-hidden="true"
+                          className="text-[var(--cp-accent)]"
+                        >
+                          ✓
+                        </span>
+                      ) : null}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : null}
           </div>
         ) : null}
 

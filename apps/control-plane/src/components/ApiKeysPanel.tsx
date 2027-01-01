@@ -212,7 +212,7 @@ export function ApiKeysPanel() {
             {periodYm ? ` · Obdobje: ${periodYm}` : ""}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-3">
           <button
             type="button"
             onClick={() => void loadKeys()}
@@ -285,7 +285,7 @@ export function ApiKeysPanel() {
                         {k.name}
                       </div>
                       <div className="cp-num font-mono text-xs text-[var(--cp-text-muted)]">
-                        {k.key_prefix}… · skupaj {k.request_count}
+                        {k.key_prefix}… · skupaj: {k.request_count}
                       </div>
                     </td>
                     <td>

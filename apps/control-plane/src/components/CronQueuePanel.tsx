@@ -2,7 +2,38 @@
 
 import { useCallback, useEffect, useState } from "react"
 
-import { formatDateSl } from "@/lib/sl-formatters"
+import { formatDateTimeSl, formatRelativeTimeSl } from "@/lib/sl-formatters"
+
+const EXTRA_CRON_LABELS: Record<
+  string,
+  { label: string; description: string }
+> = {
+  "billing.dunning_tick": {
+    label: "Opomini za neplačane naročnine",
+    description:
+      "Preveri zapadle naročnine in pošlje opomnike za neplačane račune.",
+  },
+}
+
+function CronTimestampCell({ value }: { value: string | null | undefined }) {
+  if (!value) {
+    return <span className="text-[var(--cp-text-muted)]">—</span>
+  }
+  const relative = formatRelativeTimeSl(value)
+
+  return (
+    <div className="cp-num font-mono text-xs whitespace-nowrap">
+      <div className="text-[var(--cp-text-secondary)]">
+        {formatDateTimeSl(value)}
+      </div>
+      {relative ? (
+        <div className="text-[11px] text-[var(--cp-text-muted)]">
+          {relative}
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 interface CronStateRow {
   job_key: string
@@ -272,11 +303,11 @@ export function CronQueuePanel() {
                   <td className="text-xs text-[var(--cp-text-secondary)]">
                     {def.description}
                   </td>
-                  <td className="cp-num font-mono text-xs text-[var(--cp-text-muted)]">
-                    {row?.last_run_at ? formatDateSl(row.last_run_at) : "—"}
+                  <td>
+                    <CronTimestampCell value={row?.last_run_at} />
                   </td>
-                  <td className="cp-num font-mono text-xs text-[var(--cp-text-muted)]">
-                    {row?.next_run_at ? formatDateSl(row.next_run_at) : "—"}
+                  <td>
+                    <CronTimestampCell value={row?.next_run_at} />
                   </td>
                   <td className="text-right">
                     <button
@@ -295,25 +326,43 @@ export function CronQueuePanel() {
               .filter((r) =>
                 (data?.allowlistedCron ?? []).every((a) => a.key !== r.job_key)
               )
-              .map((extra) => (
-                <tr key={extra.job_key}>
-                  <td className="font-mono text-xs font-semibold text-[var(--cp-text)]">
-                    {extra.job_key}
-                  </td>
-                  <td className="text-xs text-[var(--cp-text-muted)]">
-                    Sistemski urnik (brez ročnega gumba)
-                  </td>
-                  <td className="cp-num font-mono text-xs text-[var(--cp-text-muted)]">
-                    {extra.last_run_at ? formatDateSl(extra.last_run_at) : "—"}
-                  </td>
-                  <td className="cp-num font-mono text-xs text-[var(--cp-text-muted)]">
-                    {extra.next_run_at ? formatDateSl(extra.next_run_at) : "—"}
-                  </td>
-                  <td className="text-right font-mono text-xs text-[var(--cp-text-muted)]">
-                    Samodejno
-                  </td>
-                </tr>
-              ))}
+              .map((extra) => {
+                const meta = EXTRA_CRON_LABELS[extra.job_key]
+
+                return (
+                  <tr key={extra.job_key}>
+                    <td>
+                      {meta ? (
+                        <>
+                          <div className="font-semibold text-[var(--cp-text)]">
+                            {meta.label}
+                          </div>
+                          <div className="font-mono text-xs text-[var(--cp-text-muted)]">
+                            {extra.job_key}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="font-mono text-xs font-semibold text-[var(--cp-text)]">
+                          {extra.job_key}
+                        </div>
+                      )}
+                    </td>
+                    <td className="text-xs text-[var(--cp-text-muted)]">
+                      {meta?.description ??
+                        "Sistemski urnik (brez ročnega gumba)"}
+                    </td>
+                    <td>
+                      <CronTimestampCell value={extra.last_run_at} />
+                    </td>
+                    <td>
+                      <CronTimestampCell value={extra.next_run_at} />
+                    </td>
+                    <td className="text-right font-mono text-xs text-[var(--cp-text-muted)]">
+                      Samodejno
+                    </td>
+                  </tr>
+                )
+              })}
           </tbody>
         </table>
       </section>
@@ -402,8 +451,8 @@ export function CronQueuePanel() {
                   <td className="max-w-[300px] truncate font-mono text-xs text-[var(--cp-err)]">
                     {job.last_error ?? "—"}
                   </td>
-                  <td className="cp-num font-mono text-xs text-[var(--cp-text-muted)]">
-                    {formatDateSl(job.run_at)}
+                  <td className="cp-num font-mono text-xs whitespace-nowrap text-[var(--cp-text-muted)]">
+                    {formatDateTimeSl(job.run_at)}
                   </td>
                   <td className="text-right">
                     {job.job_status === "dead_letter" ||

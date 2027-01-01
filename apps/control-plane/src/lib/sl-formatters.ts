@@ -49,10 +49,12 @@ export function formatEurSl(amount: number): string {
   })} €`
 }
 
+type DateInput = string | Date | null | undefined
+
 /**
  * Formats an ISO string or Date to strict Slovenian `dd. mm. yyyy` (e.g. `13. 12. 2026`).
  */
-export function formatDateSl(iso: string | Date | null | undefined): string {
+export function formatDateSl(iso: DateInput): string {
   if (!iso) return "—"
   const d = iso instanceof Date ? iso : new Date(iso)
   if (Number.isNaN(d.getTime())) return typeof iso === "string" ? iso : "—"
@@ -62,6 +64,66 @@ export function formatDateSl(iso: string | Date | null | undefined): string {
   const yyyy = String(d.getFullYear())
 
   return `${dd}. ${mm}. ${yyyy}`
+}
+
+const LJUBLJANA_DATE_TIME_FORMATTER = new Intl.DateTimeFormat("sl-SI", {
+  timeZone: "Europe/Ljubljana",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+})
+
+/**
+ * Formats an ISO string or Date in `Europe/Ljubljana` as `DD. MM. YYYY HH:MM`.
+ */
+export function formatDateTimeSl(iso: DateInput): string {
+  if (!iso) return "—"
+  const d = iso instanceof Date ? iso : new Date(iso)
+  if (Number.isNaN(d.getTime())) return typeof iso === "string" ? iso : "—"
+
+  const parts = LJUBLJANA_DATE_TIME_FORMATTER.formatToParts(d)
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? ""
+
+  return `${pick("day")}. ${pick("month")}. ${pick("year")} ${pick("hour")}:${pick("minute")}`
+}
+
+/**
+ * Formats a concise Slovenian relative hint (e.g. `pred 4 min`, `čez 1 min`).
+ */
+export function formatRelativeTimeSl(
+  iso: DateInput,
+  nowMs: number = Date.now()
+): string | null {
+  if (!iso) return null
+  const d = iso instanceof Date ? iso : new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+
+  const diffSec = Math.round((d.getTime() - nowMs) / 1000)
+  const absSec = Math.abs(diffSec)
+
+  if (absSec < 45) {
+    return diffSec <= 0 ? "ravnokar" : "zdaj"
+  }
+
+  const absMin = Math.round(absSec / 60)
+  if (absMin < 60) {
+    return diffSec < 0 ? `pred ${absMin} min` : `čez ${absMin} min`
+  }
+
+  const absHours = Math.round(absMin / 60)
+  if (absHours < 24) {
+    return diffSec < 0 ? `pred ${absHours} h` : `čez ${absHours} h`
+  }
+
+  const absDays = Math.round(absHours / 24)
+
+  return diffSec < 0
+    ? `pred ${absDays} ${absDays === 1 ? "dnevom" : "dni"}`
+    : `čez ${absDays} ${absDays === 1 ? "dan" : "dni"}`
 }
 
 /**

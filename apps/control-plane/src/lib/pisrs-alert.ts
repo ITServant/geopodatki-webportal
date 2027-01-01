@@ -1,9 +1,13 @@
-export type PisrsAlertKind = "NONE" | "FETCH_ERROR" | "LAW_CHANGED"
+export type PisrsAlertKind =
+  | "NONE"
+  | "NOT_CONFIGURED"
+  | "FETCH_ERROR"
+  | "LAW_CHANGED"
 
 /**
  * Classifies a `cadastre_meta.legalization_verification_log.pisrs_diff_summary`
- * string so an HTTP 404 or network failure is surfaced as `FETCH_ERROR` instead
- * of a false-positive `LAW_CHANGED` alert.
+ * string so an unset token or HTTP/network failure is surfaced accurately
+ * instead of a false-positive `LAW_CHANGED` alert.
  */
 export function classifyPisrsAlert(
   summary: string | null | undefined
@@ -12,6 +16,14 @@ export function classifyPisrsAlert(
   if (!normalized) return "NONE"
 
   const lower = normalized.toLowerCase()
+  if (
+    lower.includes("pisrs_api_token") ||
+    lower.includes("extapi preskočen") ||
+    lower.includes("še ni nastavljen")
+  ) {
+    return "NOT_CONFIGURED"
+  }
+
   if (
     lower.startsWith("pisrs check failed") ||
     lower.startsWith("fetch error") ||

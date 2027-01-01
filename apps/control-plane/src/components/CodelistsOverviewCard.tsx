@@ -236,15 +236,15 @@ function CodelistsOverviewCardInner({
       )}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="max-h-80 overflow-y-auto rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-3">
-          <p className="mb-2 font-mono font-semibold text-[var(--gp-ink-muted)]">
+        <div className="max-h-80 min-w-0 overflow-y-auto rounded-lg border border-[var(--cp-border)] bg-[var(--cp-surface)] p-3">
+          <p className="mb-2 font-mono font-semibold text-[var(--cp-text-muted)]">
             cadastre.nrp_class ({String(data.nrpClasses.length)})
           </p>
           <ul className="space-y-1">
             {data.nrpClasses.slice(0, 20).map((n) => (
               <li key={n.code} className="flex justify-between gap-2">
                 <span className="font-mono font-semibold">{n.code}</span>
-                <span className="truncate text-[var(--gp-ink-muted)]">
+                <span className="truncate text-[var(--cp-text-muted)]">
                   {n.label_sl}
                 </span>
                 <span className="shrink-0 font-mono">
@@ -261,9 +261,9 @@ function CodelistsOverviewCardInner({
           </ul>
         </div>
 
-        <div className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-3 lg:col-span-2">
+        <div className="min-w-0 rounded-lg border border-[var(--cp-border)] bg-[var(--cp-surface)] p-3 lg:col-span-2">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="font-mono font-semibold text-[var(--gp-ink-muted)]">
+            <p className="min-w-0 font-mono font-semibold text-[var(--cp-text-muted)]">
               cadastre.municipality_preemption (
               {String(data.totalMunicipalities)} občin)
             </p>
@@ -272,7 +272,7 @@ function CodelistsOverviewCardInner({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Išči občino, šifro ali Uradni list..."
-              className="w-full rounded-md border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1 text-xs text-[var(--gp-ink)] sm:w-64"
+              className="w-full max-w-full min-w-0 rounded-md border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1 text-xs text-[var(--cp-text)] sm:w-64"
             />
           </div>
 

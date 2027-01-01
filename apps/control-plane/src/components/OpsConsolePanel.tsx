@@ -22,6 +22,7 @@ import { LicensesPanel } from "@/components/LicensesPanel"
 import { ToastBanner, type ToastMessage } from "@/components/Toast"
 import {
   formatDateSl,
+  formatDateTimeSl,
   formatEurSl,
   formatOrderStatusSl,
   formatPaymentMethodSl,
@@ -1737,35 +1738,13 @@ export function OpsConsolePanel({
                 <div className="space-y-4 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-lg font-semibold text-[var(--cp-text)]">
+                      <h1 className="text-xl font-bold text-[var(--cp-text)]">
                         Naročila in računi
-                      </h2>
+                      </h1>
                       <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
                         Upravljanje naročil, SEPA potrditev, pripisa podjetja in
                         dobropisov (ZDDV-1 prag je na Nadzorni plošči).
                       </p>
-                    </div>
-                    <div className="inline-flex rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] p-0.5 text-xs">
-                      {(
-                        [
-                          { id: "live", label: "Samo produkcija" },
-                          { id: "test", label: "Testni" },
-                          { id: "all", label: "Vsi" },
-                        ] as const
-                      ).map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => handleGlobalModeChange(m.id)}
-                          className={`rounded-md px-2.5 py-1.5 font-medium ${
-                            ordersMode === m.id
-                              ? "bg-[var(--cp-accent)] font-semibold text-white"
-                              : "text-[var(--cp-text-secondary)] hover:text-[var(--cp-text)]"
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
                     </div>
                   </div>
 
@@ -2526,7 +2505,16 @@ export function OpsConsolePanel({
 
               {/* TAB 3: Sporočila */}
               {tab === "contacts" ? (
-                <div className="mt-4 space-y-4 text-xs">
+                <div className="space-y-4 text-xs">
+                  <div>
+                    <h1 className="text-xl font-bold text-[var(--cp-text)]">
+                      Sporočila (CRM)
+                    </h1>
+                    <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+                      Pregled povpraševanj, filtrov statusa in odgovarjanje
+                      strankam prek e-pošte.
+                    </p>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <select
                       value={contactStatusFilter}
@@ -2743,7 +2731,16 @@ export function OpsConsolePanel({
 
               {/* TAB 4: Računovodstvo (Minimax) */}
               {tab === "accounting" ? (
-                <div className="mt-4 space-y-4 text-xs">
+                <div className="space-y-4 text-xs">
+                  <div>
+                    <h1 className="text-xl font-bold text-[var(--cp-text)]">
+                      Računovodstvo (Minimax)
+                    </h1>
+                    <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+                      Čakalna vrsta računov, sinhronizacija z Minimax in nadzor
+                      napak pri izdaji.
+                    </p>
+                  </div>
                   {accountingData ? (
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono">
@@ -3122,12 +3119,18 @@ export function OpsConsolePanel({
 
               {/* TAB 6: Analitika */}
               {tab === "analytics" ? (
-                <div className="mt-4 space-y-4 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[var(--gp-ink-muted)]">
-                      Umami spletna analitika
-                    </span>
-                    <div className="flex gap-2">
+                <div className="space-y-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h1 className="text-xl font-bold text-[var(--cp-text)]">
+                        Analitika (Umami)
+                      </h1>
+                      <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+                        Pregled obiska, dogodkov in trendov za zadnjih 7 ali 30
+                        dni.
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 gap-2">
                       {(["7d", "30d"] as const).map((r) => (
                         <button
                           key={r}
@@ -3138,8 +3141,8 @@ export function OpsConsolePanel({
                           }}
                           className={`rounded-lg px-2.5 py-1 font-mono ${
                             analyticsRange === r
-                              ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
-                              : "bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]"
+                              ? "bg-[var(--cp-accent)] font-semibold text-white"
+                              : "bg-[var(--cp-surface-2)] text-[var(--cp-text-muted)]"
                           }`}
                         >
                           {r === "7d" ? "7 dni" : "30 dni"}
@@ -3518,55 +3521,66 @@ export function OpsConsolePanel({
 
               {/* NAPREDNO: Status storitev */}
               {tab === "services" ? (
-                <div className="mt-4 overflow-x-auto rounded-xl border border-[var(--gp-border)]">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[11px] text-[var(--gp-ink-muted)]">
-                      <tr>
-                        <th className="px-4 py-2.5 font-medium">Storitev</th>
-                        <th className="px-4 py-2.5 font-medium">Segment</th>
-                        <th className="px-4 py-2.5 font-medium">Način</th>
-                        <th className="px-4 py-2.5 font-medium">Moduli</th>
-                        <th className="px-4 py-2.5 font-medium">Stanje</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--gp-border)]">
-                      {tenants.map((tenant) => (
-                        <tr key={tenant.brandId}>
-                          <td className="px-4 py-3">
-                            <div className="font-medium text-[var(--gp-ink)]">
-                              {tenant.displayName}
-                            </div>
-                            <div className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                              {tenant.brandId} · {tenant.tier}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-[var(--gp-ink-muted)]">
-                            {tenant.segment}
-                          </td>
-                          <td className="px-4 py-3 font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                            {tenant.entitlementMode}
-                          </td>
-                          <td className="px-4 py-3">
-                            <div className="flex flex-wrap gap-1">
-                              {tenant.effectiveModules.map((mod) => (
-                                <span
-                                  key={mod}
-                                  className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-0.5 font-mono text-[10px]"
-                                >
-                                  {mod}
-                                </span>
-                              ))}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-400">
-                              {tenant.healthStatus}
-                            </span>
-                          </td>
+                <div className="space-y-4">
+                  <div>
+                    <h1 className="text-xl font-bold text-[var(--cp-text)]">
+                      Stanje storitev
+                    </h1>
+                    <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+                      Pregled aktivnih najemnikov, modulov in trenutnega stanja
+                      zdravja storitev.
+                    </p>
+                  </div>
+                  <div className="cp-table-wrap">
+                    <table className="cp-table text-left text-xs">
+                      <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[11px] text-[var(--gp-ink-muted)]">
+                        <tr>
+                          <th className="px-4 py-2.5 font-medium">Storitev</th>
+                          <th className="px-4 py-2.5 font-medium">Segment</th>
+                          <th className="px-4 py-2.5 font-medium">Način</th>
+                          <th className="px-4 py-2.5 font-medium">Moduli</th>
+                          <th className="px-4 py-2.5 font-medium">Stanje</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--gp-border)]">
+                        {tenants.map((tenant) => (
+                          <tr key={tenant.brandId}>
+                            <td className="px-4 py-3">
+                              <div className="font-medium text-[var(--gp-ink)]">
+                                {tenant.displayName}
+                              </div>
+                              <div className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                                {tenant.brandId} · {tenant.tier}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-[var(--gp-ink-muted)]">
+                              {tenant.segment}
+                            </td>
+                            <td className="px-4 py-3 font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                              {tenant.entitlementMode}
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex flex-wrap gap-1">
+                                {tenant.effectiveModules.map((mod) => (
+                                  <span
+                                    key={mod}
+                                    className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-0.5 font-mono text-[10px]"
+                                  >
+                                    {mod}
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className="inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-400">
+                                {tenant.healthStatus}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               ) : null}
 
@@ -3775,49 +3789,49 @@ function OpnRulesTabPanel() {
           value={ruleId}
           onChange={(e) => setRuleId(e.target.value)}
           placeholder="Šifra pravila (npr. LJU-SS-FZ-01)"
-          className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono"
+          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
         />
         <input
           value={municipalityId}
           onChange={(e) => setMunicipalityId(e.target.value)}
           placeholder="Občina"
-          className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono"
+          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
         />
         <input
           value={eupCode}
           onChange={(e) => setEupCode(e.target.value)}
           placeholder="Oznaka EUP"
-          className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono"
+          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
         />
         <input
           value={nrpCode}
           onChange={(e) => setNrpCode(e.target.value)}
           placeholder="Oznaka NRP"
-          className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono"
+          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
         />
         <input
           value={parameter}
           onChange={(e) => setParameter(e.target.value)}
           placeholder="Parameter (npr. FZ_MAX)"
-          className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono"
+          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
         />
         <input
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder="Vrednost"
-          className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono"
+          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
         />
         <input
           value={sourceAct}
           onChange={(e) => setSourceAct(e.target.value)}
           placeholder="Predpis (vir)"
-          className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono"
+          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
         />
         <input
           value={citationLocator}
           onChange={(e) => setCitationLocator(e.target.value)}
           placeholder="Člen / odstavek"
-          className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono"
+          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
         />
         <select
           value={confidence}
@@ -3830,7 +3844,7 @@ function OpnRulesTabPanel() {
                 | "unverified"
             )
           }
-          className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono"
+          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
         >
           <option value="verbatim">Dobesedno (verbatim)</option>
           <option value="derived">Izpeljano (derived)</option>
@@ -4907,78 +4921,134 @@ interface EmailLogRow {
 function EmailsTabPanel() {
   const [emails, setEmails] = useState<EmailLogRow[]>([])
   const [loading, setLoading] = useState(true)
+  const [search, setSearch] = useState("")
+
+  const loadEmails = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await fetch("/api/ops/emails", { cache: "no-store" })
+      if (res.ok) {
+        const data = (await res.json()) as { emails?: EmailLogRow[] }
+        setEmails(data.emails ?? [])
+      }
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
-    void (async () => {
-      setLoading(true)
+    let active = true
+    const run = async () => {
       try {
-        const res = await fetch("/api/ops/emails")
-        if (res.ok) {
+        const res = await fetch("/api/ops/emails", { cache: "no-store" })
+        if (active && res.ok) {
           const data = (await res.json()) as { emails?: EmailLogRow[] }
           setEmails(data.emails ?? [])
         }
       } finally {
-        setLoading(false)
+        if (active) setLoading(false)
       }
-    })()
+    }
+    void run()
+
+    return () => {
+      active = false
+    }
   }, [])
 
+  const query = search.trim().toLowerCase()
+  const filteredEmails = query
+    ? emails.filter((em) =>
+        `${em.to_email} ${em.template ?? ""} ${em.dedupe_scope ?? ""} ${em.dedupe_key} ${em.error ?? ""}`
+          .toLowerCase()
+          .includes(query)
+      )
+    : emails
+
   return (
-    <div className="mt-4 space-y-4 text-xs">
-      <div className="overflow-x-auto rounded-xl border border-[var(--gp-border)]">
-        <table className="w-full text-left font-mono text-[11px]">
-          <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
+    <div className="space-y-4 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-[var(--cp-text)]">
+            Odposlana e-pošta
+          </h1>
+          <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+            Dnevnik poslanih transakcijskih sporočil, predlog in morebitnih
+            napak pri dostavi.
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Išči e-naslov ali predlogo..."
+            aria-label="Išči odposlano e-pošto"
+            className="cp-input w-56 text-xs sm:w-64"
+          />
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void loadEmails()}
+            className="cp-btn cp-btn-secondary"
+          >
+            {loading ? "Osvežujem..." : "Osveži"}
+          </button>
+        </div>
+      </div>
+
+      <div className="cp-table-wrap">
+        <table className="cp-table text-left font-mono text-[11px]">
+          <thead>
             <tr>
-              <th className="px-3 py-2.5">Čas</th>
-              <th className="px-3 py-2.5">Prejemnik</th>
-              <th className="px-3 py-2.5">Predloga</th>
-              <th className="px-3 py-2.5">Status</th>
-              <th className="px-3 py-2.5">Ključ / Opomba</th>
+              <th>Čas</th>
+              <th>Prejemnik</th>
+              <th>Predloga</th>
+              <th>Status</th>
+              <th>Ključ / Opomba</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[var(--gp-border)]">
+          <tbody>
             {loading ? (
               <tr>
                 <td
                   colSpan={5}
-                  className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
+                  className="py-6 text-center text-[var(--cp-text-muted)]"
                 >
                   Nalagam odposlano e-pošto...
                 </td>
               </tr>
-            ) : emails.length === 0 ? (
+            ) : filteredEmails.length === 0 ? (
               <tr>
                 <td
                   colSpan={5}
-                  className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
+                  className="py-6 text-center text-[var(--cp-text-muted)]"
                 >
-                  Ni zabeležene odposlane e-pošte.
+                  {query
+                    ? "Ni zadetkov za iskalni niz."
+                    : "Ni zabeležene odposlane e-pošte."}
                 </td>
               </tr>
             ) : (
-              emails.map((em) => (
-                <tr key={em.dedupe_key} className="hover:bg-[var(--gp-bg)]/50">
-                  <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
-                    {formatDateSl(em.sent_at)}
+              filteredEmails.map((em) => (
+                <tr key={em.dedupe_key}>
+                  <td className="cp-num whitespace-nowrap text-[var(--cp-text-muted)]">
+                    {formatDateTimeSl(em.sent_at)}
                   </td>
-                  <td className="px-3 py-2.5 text-[var(--gp-ink)]">
-                    {em.to_email}
-                  </td>
-                  <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                  <td className="text-[var(--cp-text)]">{em.to_email}</td>
+                  <td className="text-[var(--cp-text-muted)]">
                     {em.template ?? "—"}
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td>
                     <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] ${
-                        em.error
-                          ? "bg-red-950/60 text-red-300"
-                          : "bg-emerald-950/60 text-emerald-300"
+                      className={`cp-badge text-[10px] ${
+                        em.error ? "cp-badge-err" : "cp-badge-ok"
                       }`}
                     >
                       {em.error ? "Napaka" : "Poslano"}
                     </span>
                   </td>
-                  <td className="max-w-xs truncate px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                  <td className="max-w-xs truncate text-[var(--cp-text-muted)]">
                     {em.error ?? em.dedupe_scope ?? em.dedupe_key}
                   </td>
                 </tr>

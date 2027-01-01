@@ -85,6 +85,7 @@ export function CommandCenterClient({
   const hasCritical = alerts.some(
     (a) => a.severity === "critical" || a.severity === "high"
   )
+  const hasWarning = alerts.some((a) => a.severity === "warning")
 
   return (
     <div className="space-y-4">
@@ -113,22 +114,34 @@ export function CommandCenterClient({
           className={`rounded-xl border p-4 ${
             hasCritical
               ? "border-[var(--cp-err-border)] bg-[var(--cp-err-soft)]"
-              : "border-[var(--cp-warn-border)] bg-[var(--cp-warn-soft)]"
+              : hasWarning
+                ? "border-[var(--cp-warn-border)] bg-[var(--cp-warn-soft)]"
+                : "border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)]"
           }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <span
                 className={`inline-block h-2.5 w-2.5 rounded-full ${
-                  hasCritical ? "bg-[var(--cp-err)]" : "bg-[var(--cp-warn)]"
+                  hasCritical
+                    ? "bg-[var(--cp-err)]"
+                    : hasWarning
+                      ? "bg-[var(--cp-warn)]"
+                      : "bg-[var(--cp-info)]"
                 }`}
               />
               <h2
                 className={`text-sm font-semibold ${
-                  hasCritical ? "text-[var(--cp-err)]" : "text-[var(--cp-warn)]"
+                  hasCritical
+                    ? "text-[var(--cp-err)]"
+                    : hasWarning
+                      ? "text-[var(--cp-warn)]"
+                      : "text-[var(--cp-text)]"
                 }`}
               >
-                Sistemska opozorila ({alerts.length})
+                {hasCritical || hasWarning
+                  ? `Sistemska opozorila (${alerts.length})`
+                  : `Sistemska obvestila (${alerts.length})`}
               </h2>
             </div>
             <button
@@ -161,7 +174,9 @@ export function CommandCenterClient({
                           alert.severity === "critical" ||
                           alert.severity === "high"
                             ? "cp-badge-err"
-                            : "cp-badge-warn"
+                            : alert.severity === "info"
+                              ? "cp-badge-info"
+                              : "cp-badge-warn"
                         }`}
                       >
                         {alert.severity}

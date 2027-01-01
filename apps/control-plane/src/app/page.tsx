@@ -262,28 +262,49 @@ export default async function ControlPlanePage() {
 
       const pisrsDiff = pisrsRes.rows[0]?.pisrs_diff_summary
       const pisrsKind = classifyPisrsAlert(pisrsDiff)
-      if (pisrsKind === "FETCH_ERROR") {
-        alerts.push({
-          id: "sys-pisrs-fetch-error",
-          brandId: "geopodatki",
-          ruleCode: "PISRS_FETCH_ERROR",
-          severity: "warning",
-          title: "Napaka pri preverjanju PISRS (FETCH_ERROR)",
-          rationale: `${pisrsDiff ?? "PISRS API ni dosegljiv."} To ni sprememba zakonodaje — preverite dostopnost vira PISRS.`,
-          recommendedModule: null,
-          status: "active",
-        })
-      } else if (pisrsKind === "LAW_CHANGED") {
-        alerts.push({
-          id: "sys-pisrs-diff",
-          brandId: "geopodatki",
-          ruleCode: "LAW_CHANGED",
-          severity: "warning",
-          title: "Zaznana sprememba zakonodaje v PISRS",
-          rationale: pisrsDiff ?? "",
-          recommendedModule: null,
-          status: "active",
-        })
+      switch (pisrsKind) {
+        case "NOT_CONFIGURED":
+          alerts.push({
+            id: "sys-pisrs-not-configured",
+            brandId: "geopodatki",
+            ruleCode: "PISRS_NOT_CONFIGURED",
+            severity: "info",
+            title: "PISRS samodejni nadzor ni nastavljen",
+            rationale:
+              pisrsDiff ??
+              "PISRS_API_TOKEN ni nastavljen v okolju delavca. Samodejno zaznavanje sprememb zakonodaje se bo vklopilo po nastavitvi žetona.",
+            recommendedModule: null,
+            status: "info",
+          })
+
+          break
+        case "FETCH_ERROR":
+          alerts.push({
+            id: "sys-pisrs-fetch-error",
+            brandId: "geopodatki",
+            ruleCode: "PISRS_FETCH_ERROR",
+            severity: "warning",
+            title: "Napaka pri preverjanju PISRS (FETCH_ERROR)",
+            rationale: `${pisrsDiff ?? "PISRS API ni dosegljiv."} To ni sprememba zakonodaje — preverite dostopnost vira PISRS.`,
+            recommendedModule: null,
+            status: "active",
+          })
+
+          break
+        case "LAW_CHANGED":
+          alerts.push({
+            id: "sys-pisrs-diff",
+            brandId: "geopodatki",
+            ruleCode: "LAW_CHANGED",
+            severity: "warning",
+            title: "Zaznana sprememba zakonodaje v PISRS",
+            rationale: pisrsDiff ?? "",
+            recommendedModule: null,
+            status: "active",
+          })
+
+          break
+        // No default
       }
     } catch {
       // Non-fatal geo check
