@@ -25,6 +25,12 @@ declare global {
       type: string,
       payload: Record<string, unknown>
     ) => Record<string, unknown> | false
+    umamiConfig?: {
+      beforeSend?: (
+        type: string,
+        payload: Record<string, unknown>
+      ) => Record<string, unknown> | false
+    }
     umami?: {
       track: (
         eventName: string,
@@ -69,6 +75,9 @@ export function normalizeUmamiUrl(rawUrl: string): string {
     }
   } else {
     pathname = rawUrl.split(/[?#]/, 1)[0] ?? rawUrl
+    if (pathname && !pathname.startsWith("/")) {
+      pathname = `/${pathname}`
+    }
   }
 
   const normalized = pathname.replace(PARCEL_PATH_RE, (_, locale, section) => {
@@ -125,15 +134,22 @@ export function umamiBeforeSend(
   return scrubUmamiPayload(payload)
 }
 
+/** Returns true when the browser sends Do Not Track (DNT). */
+export function isDntEnabled(): boolean {
+  if (typeof window === "undefined") return true
+  const nav = typeof navigator !== "undefined" ? navigator : undefined
+  const dnt = nav?.doNotTrack ?? window.doNotTrack
+
+  return dnt === "1" || dnt === "yes"
+}
+
 /** Returns true when the browser sends Do Not Track (DNT) or Global Privacy Control (GPC). */
 export function isPrivacyOptOut(): boolean {
   if (typeof window === "undefined") return true
   const nav = typeof navigator !== "undefined" ? navigator : undefined
   if (nav?.globalPrivacyControl === true) return true
-  const dnt = nav?.doNotTrack ?? window.doNotTrack
-  if (dnt === "1" || dnt === "yes") return true
 
-  return false
+  return isDntEnabled()
 }
 
 export type UmamiEventData = Record<string, string | number | boolean>

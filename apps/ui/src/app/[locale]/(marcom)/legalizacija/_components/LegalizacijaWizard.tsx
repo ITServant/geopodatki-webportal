@@ -119,6 +119,7 @@ export function LegalizacijaWizard() {
   const listboxId = useId()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const resultRef = useRef<HTMLElement | null>(null)
   const requestSeqRef = useRef(0)
   const lookupSeqRef = useRef(0)
   const lookupAbortRef = useRef<AbortController | null>(null)
@@ -133,6 +134,7 @@ export function LegalizacijaWizard() {
   const [searchError, setSearchError] = useState<string | null>(null)
   const [resolving, setResolving] = useState(false)
   const [resolveError, setResolveError] = useState<string | null>(null)
+  const [houseNumberHint, setHouseNumberHint] = useState<string | null>(null)
   const [activeIndex, setActiveIndex] = useState(-1)
   const [selectedParcel, setSelectedParcel] =
     useState<SelectedParcelState | null>(null)
@@ -246,19 +248,26 @@ export function LegalizacijaWizard() {
     }
   }, [])
 
+  useEffect(() => {
+    if (result && resultRef.current) {
+      resultRef.current.scrollIntoView({ behavior: "smooth", block: "start" })
+    }
+  }, [result])
+
   const resolveParcelFromSuggestion = useCallback(
     async (item: OmniboxSuggestion) => {
       markWizardStarted()
-      setIsOpen(false)
       setActiveIndex(-1)
       setSearchError(null)
       setResolveError(null)
+      setHouseNumberHint(null)
       setError(null)
       setResult(null)
-      setQuery(item.addressLabel)
 
       // Direct parcel match from GURS suggest
       if (item.koId !== null && item.parcelNumber) {
+        setIsOpen(false)
+        setQuery(item.addressLabel)
         setSelectedParcel({
           koId: item.koId,
           koName: item.koName,
@@ -271,11 +280,38 @@ export function LegalizacijaWizard() {
         return
       }
 
-      // Address/house/street match (Photon / Nominatim) -> resolve via lookup API
-      const isStreetOrSettlementOnly =
-        (item.kind === "street" || item.kind === "settlement") &&
-        !item.housenumber?.trim()
-      if (isStreetOrSettlementOnly && !item.centroid) {
+      // Street-only suggestion without a house number: pre-fill "<Street> ",
+      // keep focus, prompt subtly, and keep suggestions open as they type.
+      const isStreetOnly = item.kind === "street" && !item.housenumber?.trim()
+      if (isStreetOnly) {
+        const streetName =
+          item.street?.trim() ||
+          item.addressLabel.split(",", 1)[0]?.trim() ||
+          item.addressLabel.trim()
+        setQuery(`${streetName} `)
+        setIsOpen(true)
+        setSearching(true)
+        setHouseNumberHint("Dodajte še hišno številko za točno izbiro parcele.")
+        requestAnimationFrame(() => {
+          const el = inputRef.current
+          if (!el) return
+          el.focus()
+          const end = el.value.length
+          el.setSelectionRange(end, end)
+        })
+
+        return
+      }
+
+      setIsOpen(false)
+      setQuery(item.addressLabel)
+
+      // Settlement-only match without centroid cannot resolve to a parcel
+      if (
+        item.kind === "settlement" &&
+        !item.housenumber?.trim() &&
+        !item.centroid
+      ) {
         setResolveError(
           "Prosimo, izberite točen naslov s hišno številko ali vnesite k.o. in številko parcele."
         )
@@ -392,6 +428,7 @@ export function LegalizacijaWizard() {
     setSearching(false)
     setSearchError(null)
     setResolveError(null)
+    setHouseNumberHint(null)
     setActiveIndex(-1)
     setResult(null)
     setError(null)
@@ -645,6 +682,9 @@ export function LegalizacijaWizard() {
                     setQuery(nextVal)
                     setResolveError(null)
                     setSearchError(null)
+                    if (houseNumberHint && /\d/.test(nextVal)) {
+                      setHouseNumberHint(null)
+                    }
                     if (selectedParcel) {
                       setSelectedParcel(null)
                       setResult(null)
@@ -772,6 +812,20 @@ export function LegalizacijaWizard() {
                 />
                 <span>Pridobivamo parcelo za izbrani naslov...</span>
               </div>
+            )}
+
+            {houseNumberHint && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-2 rounded-xl border border-[var(--gp-accent)]/30 bg-[var(--gp-accent-soft)] px-4 py-2.5 text-xs font-medium text-[var(--gp-ink)]"
+              >
+                <MapPin
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
+                  aria-hidden="true"
+                />
+                <span>{houseNumberHint}</span>
+              </p>
             )}
 
             {resolveError && (
@@ -981,8 +1035,9 @@ export function LegalizacijaWizard() {
 
       {result && (
         <section
+          ref={resultRef}
           aria-label="Rezultat brezplačnega predpreverjanja"
-          className="space-y-5 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 shadow-xs sm:p-6"
+          className="scroll-mt-24 space-y-5 rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 shadow-xs sm:p-6"
         >
           <div className="umami-block flex flex-wrap items-start justify-between gap-3 border-b border-[var(--gp-line)] pb-4">
             <div>

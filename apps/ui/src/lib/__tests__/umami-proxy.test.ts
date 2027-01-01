@@ -12,6 +12,7 @@ vi.mock("next/server", async (importOriginal) => {
 
 import { POST as recordPost } from "@/app/u/api/record/route"
 import { POST as sendPost } from "@/app/u/api/send/route"
+import { GET as recorderConfigGet } from "@/app/u/api/websites/[websiteId]/recorder/route"
 import { buildUmamiForwardHeaders, resolveVisitorIp } from "@/lib/umami-proxy"
 
 describe("umami-proxy IP & geo header forwarding", () => {
@@ -137,5 +138,64 @@ describe("umami-proxy IP & geo header forwarding", () => {
     const forwarded = init?.headers as Record<string, string>
     expect(forwarded["X-Real-IP"]).toBe("198.51.100.7")
     expect(forwarded["CF-IPCountry"]).toBe("DE")
+  })
+
+  it("forwards x-umami-cache, x-umami-website-id, and x-umami-hostname headers", () => {
+    const req = new NextRequest("https://geopodatki.si/u/api/record", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-umami-cache": "cache-token-123",
+        "x-umami-website-id": "5a5cceec-8c12-495f-b3a8-d0e2c55c6d54",
+        "x-umami-hostname": "geopodatki.si",
+      },
+      body: JSON.stringify({}),
+    })
+
+    const headers = buildUmamiForwardHeaders(req)
+    expect(headers["x-umami-cache"]).toBe("cache-token-123")
+    expect(headers["x-umami-website-id"]).toBe(
+      "5a5cceec-8c12-495f-b3a8-d0e2c55c6d54"
+    )
+    expect(headers["x-umami-hostname"]).toBe("geopodatki.si")
+  })
+
+  it("/u/api/websites/:id/recorder validates id, handles unset URL, and proxies config", async () => {
+    const validId = "5a5cceec-8c12-495f-b3a8-d0e2c55c6d54"
+    const req = new NextRequest(
+      `https://geopodatki.si/u/api/websites/${validId}/recorder`
+    )
+
+    const badRes = await recorderConfigGet(req, {
+      params: Promise.resolve({ websiteId: "../bad-id" }),
+    })
+    expect(badRes.status).toBe(400)
+
+    const unsetRes = await recorderConfigGet(req, {
+      params: Promise.resolve({ websiteId: validId }),
+    })
+    expect(unsetRes.status).toBe(503)
+
+    process.env.UMAMI_INTERNAL_URL = "http://stats-umami:3000"
+    const payload = JSON.stringify({
+      enabled: true,
+      replayEnabled: true,
+      heatmapEnabled: true,
+      sampleRate: 0.15,
+      heatmapSampleRate: 0.15,
+    })
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(payload, { status: 200 }))
+
+    const okRes = await recorderConfigGet(req, {
+      params: Promise.resolve({ websiteId: validId }),
+    })
+    expect(okRes.status).toBe(200)
+    expect(await okRes.text()).toBe(payload)
+    expect(fetchMock).toHaveBeenCalledWith(
+      `http://stats-umami:3000/api/websites/${validId}/recorder`,
+      expect.objectContaining({ cache: "no-store" })
+    )
   })
 })

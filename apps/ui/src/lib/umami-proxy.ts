@@ -71,6 +71,15 @@ export function buildUmamiForwardHeaders(
   const cfCity = req.headers.get("cf-ipcity")?.trim()
   if (cfCity) headers["CF-IPCity"] = cfCity
 
+  const umamiCache = req.headers.get("x-umami-cache")?.trim()
+  if (umamiCache) headers["x-umami-cache"] = umamiCache
+
+  const umamiWebsiteId = req.headers.get("x-umami-website-id")?.trim()
+  if (umamiWebsiteId) headers["x-umami-website-id"] = umamiWebsiteId
+
+  const umamiHostname = req.headers.get("x-umami-hostname")?.trim()
+  if (umamiHostname) headers["x-umami-hostname"] = umamiHostname
+
   return headers
 }
 

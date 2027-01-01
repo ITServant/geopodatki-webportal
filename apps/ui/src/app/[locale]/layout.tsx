@@ -122,7 +122,7 @@ export default async function RootLayout({
   const csrConfig = buildCsrConfig()
   const umamiWebsiteId = process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID?.trim()
 
-  const umamiBeforeSendScript = String.raw`(function(){var emailRe=/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;var taxRe=/\bSI\s?\d{8}\b/gi;var tokRe=/\b(?:tok|token|key|secret|sk|pk|eyJ)[A-Za-z0-9_.-]{16,}\b/gi;var parcelRe=/^(\/(?:sl|en|de))?\/(analiza|povzetek)\/[^/?#]+\/[^/?#]+(?:\/.*)?$/;function normUrl(u){if(typeof u!=="string"||!u)return u;var o="",p=u;if(/^https?:\/\//i.test(u)){try{var url=new URL(u);o=url.origin;p=url.pathname;}catch(_){p=u.split(/[?#]/)[0]||u;}}else{p=u.split(/[?#]/)[0]||u;}return o+p.replace(parcelRe,function(_,loc,sec){return(loc||"")+"/"+sec+"/:ko/:st";});}function scrubStr(s){return s.replace(emailRe,"[redacted-email]").replace(taxRe,"[redacted-taxid]").replace(tokRe,"[redacted-token]");}function scrub(v){if(typeof v==="string")return scrubStr(v);if(Array.isArray(v))return v.map(scrub);if(v&&typeof v==="object"){var out={};for(var k in v){if(Object.prototype.hasOwnProperty.call(v,k)){out[k]=(k==="url"||k==="referrer"||k==="path")?normUrl(v[k]):scrub(v[k]);}}return out;}return v;}window.gpUmamiBeforeSend=function(_t,payload){if(!payload||typeof payload!=="object")return false;return scrub(payload);};})();`
+  const umamiBeforeSendScript = String.raw`(function(){var emailRe=/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;var taxRe=/\bSI\s?\d{8}\b/gi;var tokRe=/\b(?:tok|token|key|secret|sk|pk|eyJ)[A-Za-z0-9_.-]{16,}\b/gi;var parcelRe=/^(\/(?:sl|en|de))?\/(analiza|povzetek)\/[^/?#]+\/[^/?#]+(?:\/.*)?$/;function normUrl(u){if(typeof u!=="string"||!u)return u;var o="",p=u;if(/^https?:\/\//i.test(u)){try{var url=new URL(u);o=url.origin;p=url.pathname;}catch(_){p=u.split(/[?#]/)[0]||u;}}else{p=u.split(/[?#]/)[0]||u;if(p&&p.charAt(0)!=="/")p="/"+p;}return o+p.replace(parcelRe,function(_,loc,sec){return(loc||"")+"/"+sec+"/:ko/:st";});}function scrubStr(s){return s.replace(emailRe,"[redacted-email]").replace(taxRe,"[redacted-taxid]").replace(tokRe,"[redacted-token]");}function scrub(v){if(typeof v==="string")return scrubStr(v);if(Array.isArray(v))return v.map(scrub);if(v&&typeof v==="object"){var out={};for(var k in v){if(Object.prototype.hasOwnProperty.call(v,k)){out[k]=(k==="url"||k==="referrer"||k==="path")?normUrl(v[k]):scrub(v[k]);}}return out;}return v;}var fn=function(_t,payload){if(!payload||typeof payload!=="object")return false;return scrub(payload);};window.gpUmamiBeforeSend=fn;window.umamiConfig=window.umamiConfig||{};window.umamiConfig.beforeSend=fn;})();`
 
   const themeInitScript = String.raw`(function(){try{var s=localStorage.getItem("gp-theme");var m=document.cookie.match(/(?:^|;\s*)gp-theme=(dark|light)(?:;|$)/);var c=m?m[1]:null;var t=(s==="dark"||s==="light")?s:(c==="dark"||c==="light")?c:"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.classList.add("dark");}else{document.documentElement.classList.remove("dark");}if(s!=="dark"&&s!=="light"&&(c==="dark"||c==="light")){localStorage.setItem("gp-theme",c);}if(!c&&(s==="dark"||s==="light")){document.cookie="gp-theme="+s+"; Path=/; Max-Age=31536000; SameSite=Lax";}}catch(e){try{var mc=document.cookie.match(/(?:^|;\s*)gp-theme=(dark|light)(?:;|$)/);var tc=mc?mc[1]:"light";document.documentElement.dataset.theme=tc;if(tc==="dark"){document.documentElement.classList.add("dark");}else{document.documentElement.classList.remove("dark");}}catch(_){document.documentElement.dataset.theme="light";document.documentElement.classList.remove("dark");}}})();`
 
@@ -130,6 +130,10 @@ export default async function RootLayout({
     <html lang={locale} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <script
+          id="umami-before-send"
+          dangerouslySetInnerHTML={{ __html: umamiBeforeSendScript }}
+        />
         <meta name="theme-color" content="#C8431A" />
       </head>
       <body
@@ -155,10 +159,6 @@ export default async function RootLayout({
         <CookieConsent />
         <NewYear2027Notice />
         <PwaRegister />
-        <script
-          id="umami-before-send"
-          dangerouslySetInnerHTML={{ __html: umamiBeforeSendScript }}
-        />
         <TrackingScripts umamiWebsiteId={umamiWebsiteId} />
         <ServerProviders>
           <StrapiPreviewListener />

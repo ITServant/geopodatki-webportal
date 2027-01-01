@@ -4,6 +4,7 @@ import Script from "next/script"
 import { useEffect, useState, useSyncExternalStore } from "react"
 
 import {
+  isDntEnabled,
   isPrivacyOptOut,
   UMAMI_BEFORE_SEND_NAME,
   umamiBeforeSend,
@@ -51,10 +52,10 @@ function subscribeConsent(callback: () => void): () => void {
 
 /**
  * First-party cookieless Umami analytics (`/u/*`) with:
- * - Strict DNT + GPC opt-out BEFORE loading `/u/script.js` or `/u/recorder.js`
+ * - Strict DNT opt-out always respected; GPC respected unless user explicitly opts in
  * - Real-user Core Web Vitals (`data-performance="true"`)
  * - JS Error Tracking (`data-errors="true"`)
- * - Anonymizing `beforeSend` hook (`gpUmamiBeforeSend`)
+ * - Anonymizing `beforeSend` hook (`gpUmamiBeforeSend` + `umamiConfig.beforeSend`)
  * - Heatmaps & Session Replays (`/u/recorder.js`) strictly gated behind
  *   explicit `behavioral` consent === true AND `window.umami` ready.
  */
@@ -63,6 +64,11 @@ function TrackingScripts({
 }: {
   readonly umamiWebsiteId?: string
 }) {
+  const dntEnabled = useSyncExternalStore(
+    emptySubscribe,
+    isDntEnabled,
+    () => true
+  )
   const optedOut = useSyncExternalStore(
     emptySubscribe,
     isPrivacyOptOut,
@@ -84,6 +90,12 @@ function TrackingScripts({
   useEffect(() => {
     if (typeof window === "undefined") return
     window[UMAMI_BEFORE_SEND_NAME] = umamiBeforeSend
+    Object.assign(window, {
+      umamiConfig: {
+        ...window.umamiConfig,
+        beforeSend: umamiBeforeSend,
+      },
+    })
 
     const onConsentChanged = (event: Event) => {
       const detail = (event as CustomEvent<ConsentState>).detail
@@ -102,7 +114,9 @@ function TrackingScripts({
     }
   }, [])
 
-  if (optedOut || !umamiWebsiteId) {
+  // Explicit opt-in (`behavioral === true`) overrides default browser GPC (e.g. Brave),
+  // while always respecting explicit Do Not Track (DNT).
+  if (!umamiWebsiteId || dntEnabled || (optedOut && !behavioralConsent)) {
     return null
   }
 
