@@ -48,9 +48,9 @@ const LLMS_FULL_TXT = [
   "- Investicijsko poročilo za stanovanje (`pdf_report_investor`, samo za arhetip `STANOVANJE`): 19,90 € / predmet (bruto najemni donos, doba vračila, percentil €/m², IQR/mediana, 3 primerljivi posli ETN)",
   "- Celoten paket (Poročilo + DXF + GPKG): 19,90 € / parcelo (za STANOVANJE velja Poročilo 14,90 € ali Investicijsko poročilo `pdf_report_investor` 19,90 €)",
   "- Globinski OPN (12 mestnih občin): 39,90 €",
-  "- Projektna zaloga (ekvivalent 19,90 €, brez občinskega OPN): 5× Paket 79,00 € (namesto 99,50 €, prihranek 20,50 €), 10× Paket 139,00 € (namesto 199,00 €, prihranek 60,00 €).",
-  "- Podjetja: Pro (49 € / mes), Pro+ (99 € / mes), Studio (199 € / mes; letno -20 %: 1.910,40 €/leto).",
-  "- Ponudba po meri (podjetja z >5 sedeži in javni sektor ZJN-3 < 10.000 €/leto, UJP B2G e-Račun): od 3.600 € / leto.",
+  "- Projektna zaloga: 5× Paket 79,00 € (namesto 99,50 €, prihranek 20,50 €), 10× Paket 139,00 € (namesto 199,00 €, prihranek 60,00 €); 2 kredita = globinski OPN.",
+  "- Podjetja: Pro (49 €/mes; 500 API zahtev/mes), Pro+ (99 €/mes; 2.000 API zahtev/mes), Studio (199 €/mes; 5.000 API zahtev/mes). Letni obračun -20 % (Pro 470,40 €/leto, Pro+ 950,40 €/leto, Studio 1.910,40 €/leto). Predplačilo `b2b_pro_prepaid_6m`: 249,00 € (6 mesecev). Dokupi za aktivne naročnike: Pro 19 €, Pro+ 14 €, Studio 9 €.",
+  "- Ponudba po meri (podjetja z >5 sedeži, 20.000+ API zahtev/mes z SLA in javni sektor ZJN-3 < 10.000 €/leto, UJP B2G e-Račun): od 3.600 € / leto.",
   "- Podrobnosti: [Cenik](https://geopodatki.si/cenik) · [Ponudba po meri](https://geopodatki.si/ponudba-po-meri) · [Vodniki](https://geopodatki.si/vodnik) · [Slovar](https://geopodatki.si/slovar)",
 ].join("\n")
 

@@ -78,14 +78,22 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { slug } = await params
-  const decoded = decodeValidSlug(slug) ?? "Katastrska občina"
-  const canonicalPath = decodeValidSlug(slug)
-    ? `https://geopodatki.si/k.o./${encodeURIComponent(decoded)}`
+  const decoded = decodeValidSlug(slug)
+  if (!decoded) {
+    return { title: "Katastrska občina | geopodatki.si" }
+  }
+  const { parcels } = await getKoParcels(decoded)
+  const firstKo = parcels[0]
+  const canonicalPath = firstKo
+    ? `https://geopodatki.si/k.o./${String(firstKo.ko_id)}`
     : undefined
+  const label = firstKo?.ko_name
+    ? `${firstKo.ko_name} (${firstKo.ko_id})`
+    : decoded
 
   return {
-    title: `Katastrska občina ${decoded} | geopodatki.si`,
-    description: `Javni seznam parcel in informativnih povzetkov za katastrsko občino ${decoded}.`,
+    title: `Katastrska občina ${label} | geopodatki.si`,
+    description: `Javni seznam parcel in informativnih povzetkov za katastrsko občino ${label}.`,
     ...(canonicalPath && { alternates: { canonical: canonicalPath } }),
   }
 }
@@ -100,6 +108,9 @@ export default async function KoPage({ params }: PageProps) {
   }
 
   const { label, parcels } = await getKoParcels(decoded)
+  if (parcels.length === 0) {
+    notFound()
+  }
   const cacheTags = parcels.map((p) => `parcel:${p.eid}`).join(",")
 
   const jsonLd = {

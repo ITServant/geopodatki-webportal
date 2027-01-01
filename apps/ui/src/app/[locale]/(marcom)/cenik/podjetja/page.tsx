@@ -12,6 +12,26 @@ export const metadata: Metadata = {
   title: "Cenik za podjetja | geopodatki.si",
   description:
     "Mesečni in letni paketi Pro, Pro+ ter Studio za geodete, arhitekte in agencije. Cena je končna.",
+  alternates: {
+    canonical: "https://geopodatki.si/cenik/podjetja",
+  },
+  openGraph: {
+    title: "Cenik za podjetja | geopodatki.si",
+    description:
+      "Mesečni in letni paketi Pro, Pro+ ter Studio za geodete, arhitekte in agencije. Cena je končna.",
+    url: "https://geopodatki.si/cenik/podjetja",
+    siteName: "geopodatki.si",
+    locale: "sl_SI",
+    type: "website",
+    images: [
+      {
+        url: `/api/og?title=${encodeURIComponent("Cenik za podjetja")}`,
+        width: 1200,
+        height: 630,
+        alt: "Cenik za podjetja | geopodatki.si",
+      },
+    ],
+  },
 }
 
 export default async function CenikPodjetjaPage({
@@ -22,8 +42,9 @@ export default async function CenikPodjetjaPage({
   const { locale } = await params
   setRequestLocale(locale)
 
-  const [consumerItems, businessPlans] = await Promise.all([
+  const [consumerItems, creditPacks, businessPlans] = await Promise.all([
     loadActivePricingSegment("consumer"),
+    loadActivePricingSegment("credits"),
     loadActivePricingSegment("business"),
   ])
 
@@ -31,6 +52,7 @@ export default async function CenikPodjetjaPage({
     <CenikTabbedView
       initialTab="podjetja"
       consumerItems={consumerItems}
+      creditPacks={creditPacks}
       businessPlans={businessPlans}
       nonVatLabel={NON_VAT_PRICE_LABEL}
     />

@@ -3,6 +3,8 @@
 import { ENTITLEMENT_MATRIX } from "@itservant/mod-ops"
 import { Check, ChevronDown } from "lucide-react"
 
+import { formatIntSI } from "@/lib/format-si"
+
 export type MatrixCellValue =
   | { readonly kind: "included"; readonly label?: string }
   | { readonly kind: "excluded" }
@@ -365,7 +367,12 @@ export const BUSINESS_MATRIX_SECTIONS: readonly MatrixSection[] = [
       {
         id: "rest_api",
         label: "REST API dostop (zahtev/mes)",
-        cells: [yes("1.000"), yes("5.000"), yes("20.000"), yes("Po meri")],
+        cells: [
+          yes(formatIntSI(ENTITLEMENT_MATRIX.pro.apiReqPerMonth)),
+          yes(formatIntSI(ENTITLEMENT_MATRIX.pro_plus.apiReqPerMonth)),
+          yes(formatIntSI(ENTITLEMENT_MATRIX.studio.apiReqPerMonth)),
+          yes("20.000+ (po meri)"),
+        ],
       },
       {
         id: "seats_b2g",

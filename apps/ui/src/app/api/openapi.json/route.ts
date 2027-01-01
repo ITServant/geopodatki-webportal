@@ -62,75 +62,72 @@ export async function GET() {
           },
         },
       },
-      "/api/parcels/{eid}": {
+      "/api/parcels/lookup": {
         get: {
           summary:
-            "Strukturirani podatki o parceli, površini, urejenosti meje in NRP",
+            "Strukturirani podatki o parceli (površina, urejenost meje, NRP in status OPN)",
           parameters: [
             {
-              name: "eid",
-              in: "path",
-              required: true,
+              name: "ko",
+              in: "query",
+              required: false,
+              schema: { type: "integer", minimum: 1 },
+              description: "Številka katastrske občine",
+            },
+            {
+              name: "st",
+              in: "query",
+              required: false,
               schema: { type: "string" },
+              description: "Parcelna številka (npr. 142/3)",
+            },
+            {
+              name: "eid",
+              in: "query",
+              required: false,
+              schema: { type: "string" },
+              description: "Enolični identifikator parcele (GURS EID)",
             },
           ],
           responses: {
-            "200": { description: "Podatki parcele (ParcelSummaryV1)" },
-            "401": { description: "Manjkajoč ali neveljaven x-api-key" },
-            "403": { description: "Manjkajoč obseg parcels:read" },
+            "200": { description: "Podatki parcele" },
+            "400": { description: "Neveljaven parameter ko, st ali eid" },
+            "401": { description: "Neveljaven ali preklican x-api-key" },
+            "403": { description: "Manjkajoča aktivna naročnina ali licenca" },
             "404": { description: "Parcela ni bila najdena" },
-          },
-        },
-      },
-      "/api/exports": {
-        post: {
-          summary:
-            "Sproži pripravo plačljivega Poročila (PDF) ali geodetskega izvoza (DXF/GPKG)",
-          responses: {
-            "202": { description: "Izvoz je v čakalni vrsti" },
-            "400": { description: "Neveljaven parameter eid ali format" },
-            "401": { description: "Manjkajoč ali neveljaven x-api-key" },
-            "403": {
-              description: "Manjkajoč obseg ali presežena mesečna kvota",
+            "429": {
+              description:
+                "Presežena mesečna kvota, minutna omejitev ali omejitev sočasnih zahtevkov",
             },
-            "429": { description: "Presežena omejitev hitrosti zahtevkov" },
           },
         },
       },
-      "/api/exports/{id}": {
+      "/api/legalizacija/precheck": {
         get: {
           summary:
-            "Preverjanje statusa priprave in prenos PDF/DXF/GPKG datoteke",
+            "Brezplačno predpreverjanje zemljišča za legalizacijo (GZ-1 / GZ-1B / GZ-1C)",
           parameters: [
             {
-              name: "id",
-              in: "path",
+              name: "ko",
+              in: "query",
+              required: true,
+              schema: { type: "integer", minimum: 1 },
+            },
+            {
+              name: "st",
+              in: "query",
               required: true,
               schema: { type: "string" },
             },
           ],
           responses: {
             "200": {
-              description: "Status izvoza in podpisana povezava za prenos",
+              description:
+                "Status vpisa stavb, verjetni mnenjedajalci in priporočeni koraki",
             },
-            "401": { description: "Manjkajoč ali neveljaven x-api-key" },
-            "404": { description: "Izvoz ni bil najden" },
-          },
-        },
-      },
-      "/api/checkout": {
-        post: {
-          summary: "Ustvari naročilo (kartica ali SEPA nakazilo)",
-          responses: {
-            "200": { description: "Podatki naročila" },
-          },
-        },
-      },
-      "/api/crm/leads": {
-        post: {
-          summary: "Oddaja povpraševanja strokovnemu partnerju (brez GURS PII)",
-          responses: {
-            "201": { description: "Povpraševanje zabeleženo" },
+            "400": { description: "Neveljaven parameter ko ali st" },
+            "404": { description: "Parcela ni bila najdena" },
+            "429": { description: "Presežena omejitev hitrosti zahtevkov" },
           },
         },
       },

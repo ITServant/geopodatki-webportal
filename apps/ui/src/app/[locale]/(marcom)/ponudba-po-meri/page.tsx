@@ -63,8 +63,8 @@ const COMPARISON_ROWS = [
   },
   {
     feature: "Kvote poročil in API",
-    standard: "Do 70 poročil/mes in 20.000 API zahtev/mes",
-    custom: "Dogovorjen mesečni ali letni obseg poročil, DXF/GPKG in API",
+    standard: "Do 70 poročil/mes in 5.000 API zahtev/mes",
+    custom: "20.000+ API zahtev/mes (SLA) in dogovorjen obseg poročil/DXF/GPKG",
   },
   {
     feature: "Globinski občinski OPN",

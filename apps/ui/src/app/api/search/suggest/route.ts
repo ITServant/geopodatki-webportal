@@ -7,7 +7,7 @@ import {
 } from "@itservant/mod-cadastre"
 import { NextResponse, type NextRequest } from "next/server"
 
-import { enforceOpsApiKeyBurstLimit } from "@/lib/api-key-auth"
+import { withOpsApiKeyGuard } from "@/lib/api-key-auth"
 import {
   normalizeSlDiacritics,
   searchAddressSuggestions,
@@ -361,97 +361,232 @@ async function fetchNominatimFallback(
 export async function GET(req: NextRequest) {
   const apiKey = req.headers.get("x-api-key")
   const isB2b = isValidB2bApiKey(apiKey)
-  if (!isB2b && apiKey) {
-    const apiKeyBurstResp = await enforceOpsApiKeyBurstLimit(req)
-    if (apiKeyBurstResp) return apiKeyBurstResp
-  }
-  const ip = getClientIp(req)
-  const limit = isB2b ? B2B_LIMIT : ANON_LIMIT
-  const bucketKey = isB2b ? `key:${apiKey ?? ""}` : `ip:${ip}`
+  const runHandler = async () => {
+    const ip = getClientIp(req)
+    const limit = isB2b ? B2B_LIMIT : ANON_LIMIT
+    const bucketKey = isB2b ? `key:${apiKey ?? ""}` : `ip:${ip}`
 
-  const rate = checkRateLimit(bucketKey, limit)
-  if (rate.limited) {
-    return NextResponse.json(
-      { error: "Preveč zahtev. Poskusite znova čez nekaj sekund." },
-      {
-        status: 429,
-        headers: { "Retry-After": String(rate.retryAfterSec) },
+    const rate = checkRateLimit(bucketKey, limit)
+    if (rate.limited) {
+      return NextResponse.json(
+        { error: "Preveč zahtev. Poskusite znova čez nekaj sekund." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSec) },
+        }
+      )
+    }
+
+    const q = req.nextUrl.searchParams.get("q")?.trim() ?? ""
+    const streetParam = req.nextUrl.searchParams.get("street")?.trim() ?? ""
+    const settlementParam =
+      req.nextUrl.searchParams.get("settlement")?.trim() ?? ""
+    const postalCodeParam =
+      req.nextUrl.searchParams.get("postalCode")?.trim() ?? ""
+    const housenumberParam =
+      req.nextUrl.searchParams.get("housenumber")?.trim() ?? ""
+    const isStructuredHouseLookup = Boolean(
+      housenumberParam && (streetParam || settlementParam)
+    )
+    if (!isStructuredHouseLookup && q.length < 2) {
+      return NextResponse.json({ suggestions: [], items: [] })
+    }
+
+    const limitParam = Number(req.nextUrl.searchParams.get("limit") ?? "8")
+    const maxItems = Number.isSafeInteger(limitParam)
+      ? Math.min(Math.max(limitParam, 1), 20)
+      : 8
+    const biasLat = parseFiniteFloat(req.nextUrl.searchParams.get("lat"))
+    const biasLon = parseFiniteFloat(req.nextUrl.searchParams.get("lon"))
+    const maxDistKm = parseFiniteFloat(
+      req.nextUrl.searchParams.get("maxDistKm")
+    )
+
+    if (isStructuredHouseLookup) {
+      let structured = await withTimeout(
+        searchStructuredHouseSuggestions({
+          street: streetParam || null,
+          settlement: settlementParam || null,
+          postalCode: postalCodeParam || null,
+          housenumber: housenumberParam,
+          limit: maxItems,
+        }),
+        SUGGEST_TIMEOUT_MS,
+        []
+      )
+      if (structured.length === 0) {
+        const basePart = streetParam
+          ? `${streetParam} ${housenumberParam}`
+          : `${settlementParam} ${housenumberParam}`
+        const locPart = [postalCodeParam, settlementParam]
+          .filter(Boolean)
+          .join(" ")
+        const fallbackQ = [basePart, locPart].filter(Boolean).join(", ")
+        if (fallbackQ) {
+          structured = await withTimeout(
+            searchAddressSuggestions(fallbackQ, maxItems),
+            SUGGEST_TIMEOUT_MS,
+            []
+          )
+          if (structured.length === 0) {
+            structured = await withTimeout(
+              fetchPublicPhoton(fallbackQ, maxItems, biasLat, biasLon),
+              2000,
+              []
+            )
+          }
+          if (structured.length === 0) {
+            structured = await withTimeout(
+              fetchNominatimFallback(fallbackQ, maxItems),
+              2000,
+              []
+            )
+          }
+        }
       }
-    )
-  }
+      if (
+        biasLat !== null &&
+        biasLon !== null &&
+        maxDistKm !== null &&
+        maxDistKm > 0
+      ) {
+        structured = structured.filter((item) => {
+          if (!item.centroid) return false
+          const [rawX, rawY] = item.centroid
+          const [lon, lat] =
+            Math.abs(rawX) > 180 || Math.abs(rawY) > 90
+              ? d96tmToWgs84(rawX, rawY)
+              : [rawX, rawY]
 
-  const q = req.nextUrl.searchParams.get("q")?.trim() ?? ""
-  const streetParam = req.nextUrl.searchParams.get("street")?.trim() ?? ""
-  const settlementParam =
-    req.nextUrl.searchParams.get("settlement")?.trim() ?? ""
-  const postalCodeParam =
-    req.nextUrl.searchParams.get("postalCode")?.trim() ?? ""
-  const housenumberParam =
-    req.nextUrl.searchParams.get("housenumber")?.trim() ?? ""
-  const isStructuredHouseLookup = Boolean(
-    housenumberParam && (streetParam || settlementParam)
-  )
-  if (!isStructuredHouseLookup && q.length < 2) {
-    return NextResponse.json({ suggestions: [], items: [] })
-  }
+          return haversineKm(biasLat, biasLon, lat, lon) <= maxDistKm
+        })
+      }
+      structured = structured.slice(0, maxItems)
 
-  const limitParam = Number(req.nextUrl.searchParams.get("limit") ?? "8")
-  const maxItems = Number.isSafeInteger(limitParam)
-    ? Math.min(Math.max(limitParam, 1), 20)
-    : 8
-  const biasLat = parseFiniteFloat(req.nextUrl.searchParams.get("lat"))
-  const biasLon = parseFiniteFloat(req.nextUrl.searchParams.get("lon"))
-  const maxDistKm = parseFiniteFloat(req.nextUrl.searchParams.get("maxDistKm"))
+      return NextResponse.json({ suggestions: structured, items: structured })
+    }
 
-  if (isStructuredHouseLookup) {
-    let structured = await withTimeout(
-      searchStructuredHouseSuggestions({
-        street: streetParam || null,
-        settlement: settlementParam || null,
-        postalCode: postalCodeParam || null,
-        housenumber: housenumberParam,
-        limit: maxItems,
-      }),
-      SUGGEST_TIMEOUT_MS,
-      []
-    )
-    if (structured.length === 0) {
-      const basePart = streetParam
-        ? `${streetParam} ${housenumberParam}`
-        : `${settlementParam} ${housenumberParam}`
-      const locPart = [postalCodeParam, settlementParam]
-        .filter(Boolean)
-        .join(" ")
-      const fallbackQ = [basePart, locPart].filter(Boolean).join(", ")
-      if (fallbackQ) {
-        structured = await withTimeout(
-          searchAddressSuggestions(fallbackQ, maxItems),
-          SUGGEST_TIMEOUT_MS,
+    const internalGeocoderUrl =
+      process.env.GEOCODER_INTERNAL_URL?.trim() ||
+      process.env.PHOTON_INTERNAL_URL?.trim()
+
+    const queryInternalGeocoder = async (): Promise<AddressSuggestion[]> => {
+      if (!internalGeocoderUrl) return []
+      try {
+        const photon = new PhotonFallbackClient({
+          baseUrl: internalGeocoderUrl,
+          timeoutMs: INTERNAL_GEOCODER_TIMEOUT_MS,
+        })
+        const hits = await withTimeout(
+          photon.search(
+            q,
+            maxItems,
+            biasLat !== null && biasLon !== null
+              ? { lat: biasLat, lon: biasLon }
+              : undefined
+          ),
+          INTERNAL_GEOCODER_TIMEOUT_MS + 50,
           []
         )
-        if (structured.length === 0) {
-          structured = await withTimeout(
-            fetchPublicPhoton(fallbackQ, maxItems, biasLat, biasLon),
-            2000,
-            []
-          )
+
+        const items: AddressSuggestion[] = []
+        for (const hit of hits) {
+          const label = [hit.name, hit.postcode, hit.city]
+            .filter(Boolean)
+            .join(", ")
+          if (!label) continue
+          const hasHouse = Boolean(hit.housenumber?.trim())
+          const isStreet =
+            Boolean(hit.street?.trim()) || hit.placeType === "street"
+          items.push({
+            source: "photon",
+            kind: hasHouse ? "house" : isStreet ? "street" : "settlement",
+            street: hit.street,
+            housenumber: hit.housenumber,
+            eid: null,
+            koId: null,
+            koName: null,
+            parcelNumber: null,
+            addressLabel: label,
+            centroid: [hit.lon, hit.lat],
+          })
         }
-        if (structured.length === 0) {
-          structured = await withTimeout(
-            fetchNominatimFallback(fallbackQ, maxItems),
-            2000,
-            []
-          )
-        }
+
+        return items
+      } catch {
+        return []
       }
     }
+
+    const [gursResults, internalGeocoderItems] = await Promise.all([
+      withTimeout(
+        searchAddressSuggestions(q, maxItems),
+        SUGGEST_TIMEOUT_MS,
+        []
+      ),
+      queryInternalGeocoder(),
+    ])
+
+    let suggestions: AddressSuggestion[] = [...gursResults]
+    let photonItems: AddressSuggestion[] = [...internalGeocoderItems]
+
+    if (gursResults.length === 0 && photonItems.length === 0) {
+      photonItems = await fetchPublicPhoton(q, maxItems, biasLat, biasLon)
+    }
+
+    if (gursResults.length === 0 && photonItems.length === 0) {
+      photonItems = await fetchNominatimFallback(q, maxItems)
+    }
+
+    if (photonItems.length > 0) {
+      const normalizeKey = (label: string) =>
+        label.toLowerCase().replaceAll(",", " ").replaceAll(/\s+/g, " ").trim()
+      const seen = new Set(suggestions.map((s) => normalizeKey(s.addressLabel)))
+      const dedupedPhoton = photonItems.filter((item) => {
+        const key = normalizeKey(item.addressLabel)
+        if (seen.has(key)) return false
+        seen.add(key)
+
+        return true
+      })
+      const { houseNumber } = parseTrailingHouseNumber(q)
+      const exactGursHits = houseNumber
+        ? suggestions.filter(
+            (item) =>
+              item.housenumber?.replaceAll(/\s+/g, "").toLowerCase() ===
+              houseNumber
+          )
+        : []
+      const otherGursHits = suggestions.filter(
+        (item) => !exactGursHits.includes(item)
+      )
+      const exactHouseHits = houseNumber
+        ? dedupedPhoton.filter(
+            (item) =>
+              item.housenumber?.replaceAll(/\s+/g, "").toLowerCase() ===
+              houseNumber
+          )
+        : []
+      const otherHouseHits = dedupedPhoton.filter(
+        (item) => item.kind === "house" && !exactHouseHits.includes(item)
+      )
+      const otherPhoton = dedupedPhoton.filter((item) => item.kind !== "house")
+      suggestions = [
+        ...exactGursHits,
+        ...otherGursHits,
+        ...exactHouseHits,
+        ...otherHouseHits,
+        ...otherPhoton,
+      ]
+    }
+
     if (
       biasLat !== null &&
       biasLon !== null &&
       maxDistKm !== null &&
       maxDistKm > 0
     ) {
-      structured = structured.filter((item) => {
+      suggestions = suggestions.filter((item) => {
         if (!item.centroid) return false
         const [rawX, rawY] = item.centroid
         const [lon, lat] =
@@ -462,140 +597,15 @@ export async function GET(req: NextRequest) {
         return haversineKm(biasLat, biasLon, lat, lon) <= maxDistKm
       })
     }
-    structured = structured.slice(0, maxItems)
 
-    return NextResponse.json({ suggestions: structured, items: structured })
+    suggestions = suggestions.slice(0, maxItems)
+
+    return NextResponse.json({ suggestions, items: suggestions })
   }
 
-  const internalGeocoderUrl =
-    process.env.GEOCODER_INTERNAL_URL?.trim() ||
-    process.env.PHOTON_INTERNAL_URL?.trim()
-
-  const queryInternalGeocoder = async (): Promise<AddressSuggestion[]> => {
-    if (!internalGeocoderUrl) return []
-    try {
-      const photon = new PhotonFallbackClient({
-        baseUrl: internalGeocoderUrl,
-        timeoutMs: INTERNAL_GEOCODER_TIMEOUT_MS,
-      })
-      const hits = await withTimeout(
-        photon.search(
-          q,
-          maxItems,
-          biasLat !== null && biasLon !== null
-            ? { lat: biasLat, lon: biasLon }
-            : undefined
-        ),
-        INTERNAL_GEOCODER_TIMEOUT_MS + 50,
-        []
-      )
-
-      const items: AddressSuggestion[] = []
-      for (const hit of hits) {
-        const label = [hit.name, hit.postcode, hit.city]
-          .filter(Boolean)
-          .join(", ")
-        if (!label) continue
-        const hasHouse = Boolean(hit.housenumber?.trim())
-        const isStreet =
-          Boolean(hit.street?.trim()) || hit.placeType === "street"
-        items.push({
-          source: "photon",
-          kind: hasHouse ? "house" : isStreet ? "street" : "settlement",
-          street: hit.street,
-          housenumber: hit.housenumber,
-          eid: null,
-          koId: null,
-          koName: null,
-          parcelNumber: null,
-          addressLabel: label,
-          centroid: [hit.lon, hit.lat],
-        })
-      }
-
-      return items
-    } catch {
-      return []
-    }
+  if (!isB2b && apiKey) {
+    return withOpsApiKeyGuard(req, runHandler)
   }
 
-  const [gursResults, internalGeocoderItems] = await Promise.all([
-    withTimeout(searchAddressSuggestions(q, maxItems), SUGGEST_TIMEOUT_MS, []),
-    queryInternalGeocoder(),
-  ])
-
-  let suggestions: AddressSuggestion[] = [...gursResults]
-  let photonItems: AddressSuggestion[] = [...internalGeocoderItems]
-
-  if (gursResults.length === 0 && photonItems.length === 0) {
-    photonItems = await fetchPublicPhoton(q, maxItems, biasLat, biasLon)
-  }
-
-  if (gursResults.length === 0 && photonItems.length === 0) {
-    photonItems = await fetchNominatimFallback(q, maxItems)
-  }
-
-  if (photonItems.length > 0) {
-    const normalizeKey = (label: string) =>
-      label.toLowerCase().replaceAll(",", " ").replaceAll(/\s+/g, " ").trim()
-    const seen = new Set(suggestions.map((s) => normalizeKey(s.addressLabel)))
-    const dedupedPhoton = photonItems.filter((item) => {
-      const key = normalizeKey(item.addressLabel)
-      if (seen.has(key)) return false
-      seen.add(key)
-
-      return true
-    })
-    const { houseNumber } = parseTrailingHouseNumber(q)
-    const exactGursHits = houseNumber
-      ? suggestions.filter(
-          (item) =>
-            item.housenumber?.replaceAll(/\s+/g, "").toLowerCase() ===
-            houseNumber
-        )
-      : []
-    const otherGursHits = suggestions.filter(
-      (item) => !exactGursHits.includes(item)
-    )
-    const exactHouseHits = houseNumber
-      ? dedupedPhoton.filter(
-          (item) =>
-            item.housenumber?.replaceAll(/\s+/g, "").toLowerCase() ===
-            houseNumber
-        )
-      : []
-    const otherHouseHits = dedupedPhoton.filter(
-      (item) => item.kind === "house" && !exactHouseHits.includes(item)
-    )
-    const otherPhoton = dedupedPhoton.filter((item) => item.kind !== "house")
-    suggestions = [
-      ...exactGursHits,
-      ...otherGursHits,
-      ...exactHouseHits,
-      ...otherHouseHits,
-      ...otherPhoton,
-    ]
-  }
-
-  if (
-    biasLat !== null &&
-    biasLon !== null &&
-    maxDistKm !== null &&
-    maxDistKm > 0
-  ) {
-    suggestions = suggestions.filter((item) => {
-      if (!item.centroid) return false
-      const [rawX, rawY] = item.centroid
-      const [lon, lat] =
-        Math.abs(rawX) > 180 || Math.abs(rawY) > 90
-          ? d96tmToWgs84(rawX, rawY)
-          : [rawX, rawY]
-
-      return haversineKm(biasLat, biasLon, lat, lon) <= maxDistKm
-    })
-  }
-
-  suggestions = suggestions.slice(0, maxItems)
-
-  return NextResponse.json({ suggestions, items: suggestions })
+  return runHandler()
 }

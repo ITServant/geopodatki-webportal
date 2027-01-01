@@ -18,6 +18,24 @@ export const metadata: Metadata = {
   alternates: {
     canonical: "https://geopodatki.si/cenik",
   },
+  openGraph: {
+    title:
+      "Cenik poročil, DXF/GPKG izvozov in poslovnih paketov | geopodatki.si",
+    description:
+      "Pregled cen za zasebnike (poročila o parceli, hiši ali stanovanju ter CAD/GIS izvozi) in podjetja (paketi Pro, Pro+ in Studio). Cena je končna.",
+    url: "https://geopodatki.si/cenik",
+    siteName: "geopodatki.si",
+    locale: "sl_SI",
+    type: "website",
+    images: [
+      {
+        url: `/api/og?title=${encodeURIComponent("Cenik poročil in poslovnih paketov")}`,
+        width: 1200,
+        height: 630,
+        alt: "Cenik | geopodatki.si",
+      },
+    ],
+  },
 }
 
 export default async function CenikPage({

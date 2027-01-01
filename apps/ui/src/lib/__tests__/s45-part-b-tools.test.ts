@@ -82,7 +82,7 @@ describe("S45.2 Advanced Tools Overhaul", () => {
     expect(typeof body.results[0]?.avg_slope_pct).toBe("number")
   })
 
-  it("exposes OpenAPI 3.1 {eid}/{id} paths and ApiKeyAuth security scheme", async () => {
+  it("exposes OpenAPI 3.1 real public GIS paths and ApiKeyAuth security scheme", async () => {
     const response = await getOpenApi()
     expect(response.status).toBe(200)
     const spec = (await response.json()) as {
@@ -93,9 +93,14 @@ describe("S45.2 Advanced Tools Overhaul", () => {
 
     expect(spec.openapi).toBe("3.1.0")
     expect(spec.components?.securitySchemes?.ApiKeyAuth).toBeDefined()
-    expect(spec.paths["/api/parcels/{eid}"]).toBeDefined()
-    expect(spec.paths["/api/exports"]).toBeDefined()
-    expect(spec.paths["/api/exports/{id}"]).toBeDefined()
-    expect(spec.paths["/api/parcels/[eid]"]).toBeUndefined()
+    expect(spec.paths["/api/search/suggest"]).toBeDefined()
+    expect(spec.paths["/api/search/criteria"]).toBeDefined()
+    expect(spec.paths["/api/parcels/lookup"]).toBeDefined()
+    expect(spec.paths["/api/legalizacija/precheck"]).toBeDefined()
+    expect(spec.paths["/api/parcels/{eid}"]).toBeUndefined()
+    expect(spec.paths["/api/exports"]).toBeUndefined()
+    expect(spec.paths["/api/exports/{id}"]).toBeUndefined()
+    expect(spec.paths["/api/checkout"]).toBeUndefined()
+    expect(spec.paths["/api/crm/leads"]).toBeUndefined()
   })
 })

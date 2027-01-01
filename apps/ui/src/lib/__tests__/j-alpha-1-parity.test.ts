@@ -27,7 +27,7 @@ import { loadOfferByToken } from "../pricing-loader"
 const REPO_ROOT = path.resolve(__dirname, "../../../../..")
 
 describe("feat/j-alpha-1 entitlements, pricing parity & proforma IBAN", () => {
-  it("keeps Studio pricing (199 € / 1.910,40 €) and limits (5 seats, 20.000 API req/mo) in sync across matrices and fallback", async () => {
+  it("keeps Studio pricing (199 € / 1.910,40 €) and limits (5 seats, 5.000 API req/mo) in sync across matrices and fallback", async () => {
     const studioMonthlyCard = BUSINESS_RATE_CARD.find(
       (p) => p.sku === "b2b_studio_monthly"
     )
@@ -46,15 +46,15 @@ describe("feat/j-alpha-1 entitlements, pricing parity & proforma IBAN", () => {
     expect(SKU_ARCHETYPE_MATRIX.b2b_studio_annual.annualMonthlyEur).toBe(159.2)
 
     expect(ENTITLEMENT_MATRIX.studio.seats).toBe(5)
-    expect(ENTITLEMENT_MATRIX.studio.apiReqPerMonth).toBe(20_000)
+    expect(ENTITLEMENT_MATRIX.studio.apiReqPerMonth).toBe(5000)
     expect(ENTITLEMENT_MATRIX.studio.monthlyReports).toBe(70)
     expect(ENTITLEMENT_MATRIX.studio.monthlyDxfIncluded).toBe(500)
 
     expect(B2B_QUOTA_TIERS.b2b_studio_monthly.seats).toBe(5)
-    expect(B2B_QUOTA_TIERS.b2b_studio_monthly.monthlyApiRequests).toBe(20_000)
+    expect(B2B_QUOTA_TIERS.b2b_studio_monthly.monthlyApiRequests).toBe(5000)
 
     expect(getFeatureLimit("seats", "studio")).toBe(5)
-    expect(getFeatureLimit("api_req_per_month", "studio")).toBe(20_000)
+    expect(getFeatureLimit("api_req_per_month", "studio")).toBe(5000)
     expect(getFeatureLimit("pdf_v4_audited", "studio")).toBe(70)
     expect(getFeatureLimit("dxf_gpkg_export", "studio")).toBe(500)
 
@@ -93,6 +93,14 @@ describe("feat/j-alpha-1 entitlements, pricing parity & proforma IBAN", () => {
 
     expect(sql).toMatch(/'seats',\s*'studio',\s*true,\s*5\b/)
     expect(sql).toMatch(/'api_req_per_month',\s*'studio',\s*true,\s*20000\b/)
+    const m24Path = path.resolve(
+      REPO_ROOT,
+      "packages/mod-ops/drizzle/0024_api_quotas_and_usage.sql"
+    )
+    const m24 = readFileSync(m24Path, "utf8")
+    expect(m24).toMatch(/'api_req_per_month',\s*'pro',\s*true,\s*500\b/)
+    expect(m24).toMatch(/'api_req_per_month',\s*'pro_plus',\s*true,\s*2000\b/)
+    expect(m24).toMatch(/'api_req_per_month',\s*'studio',\s*true,\s*5000\b/)
     expect(sql).toMatch(/'pdf_v4_audited',\s*'studio',\s*true,\s*70\b/)
     expect(sql).toMatch(/'dxf_gpkg_export',\s*'studio',\s*true,\s*500\b/)
     expect(sql).toMatch(/'j3a_blockers_preview',\s*'studio',\s*true/)
@@ -123,7 +131,7 @@ describe("feat/j-alpha-1 entitlements, pricing parity & proforma IBAN", () => {
     expect(isTierFeatureEnabled("deep_opn_articles", "pro")).toBe(false)
     expect(isTierFeatureEnabled("deep_opn_articles", "studio")).toBe(true)
     expect(getTierFeatureLimit("seats", "studio")).toBe(5)
-    expect(getTierFeatureLimit("api_req_per_month", "studio")).toBe(20_000)
+    expect(getTierFeatureLimit("api_req_per_month", "studio")).toBe(5000)
     expect(canCreateApiKeys("institutional")).toBe(true)
     expect(canCreateApiKeys("free")).toBe(false)
     expect(resolveArtifactFeatureKey("dxf")).toBe("dxf_gpkg_export")

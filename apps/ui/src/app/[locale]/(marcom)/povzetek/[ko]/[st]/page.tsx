@@ -85,6 +85,9 @@ export async function generateMetadata({
   return {
     title,
     description,
+    alternates: {
+      canonical: canonicalUrl,
+    },
     openGraph: {
       type: "website",
       locale: "sl_SI",
@@ -92,6 +95,14 @@ export async function generateMetadata({
       siteName: "geopodatki.si",
       title,
       description,
+      images: [
+        {
+          url: `/api/og?title=${encodeURIComponent(`Parcela ${res.parcelNumber}, k.o. ${res.koName}`)}`,
+          width: 1200,
+          height: 630,
+          alt: title,
+        },
+      ],
     },
     twitter: {
       card: "summary_large_image",

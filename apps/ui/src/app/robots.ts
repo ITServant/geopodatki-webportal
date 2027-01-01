@@ -35,6 +35,7 @@ const DISALLOW_ROUTES = [
   "/racun",
   "/racun/*",
   "/prijava/*",
+  "/u/*",
   "/api/*",
   "/*/analiza/*",
   "/*/ponudba/*",
@@ -42,6 +43,7 @@ const DISALLOW_ROUTES = [
   "/*/racun",
   "/*/racun/*",
   "/*/prijava/*",
+  "/*/u/*",
   "/*?*sku=*",
   "/*?*order=*",
 ]

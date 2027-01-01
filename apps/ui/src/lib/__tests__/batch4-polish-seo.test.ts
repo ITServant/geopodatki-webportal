@@ -89,9 +89,9 @@ describe("Batch 4 — Polish, DXF Encoding, /cenik, Emails & SEO/GEO", () => {
         (p) => p.sku === "b2b_studio_monthly"
       )
 
-      expect(pro?.featuresSl.join(" ")).toContain("1.000 zahtev/mes")
-      expect(proPlus?.featuresSl.join(" ")).toContain("5.000 zahtev/mes")
-      expect(studio?.featuresSl.join(" ")).toContain("20.000 zahtev/mes")
+      expect(pro?.featuresSl.join(" ")).toContain("500 zahtev/mes")
+      expect(proPlus?.featuresSl.join(" ")).toContain("2.000 zahtev/mes")
+      expect(studio?.featuresSl.join(" ")).toContain("5.000 zahtev/mes")
     })
 
     it("includes 20,50 € savings line on 5× Celoten paket (79,00 €)", () => {

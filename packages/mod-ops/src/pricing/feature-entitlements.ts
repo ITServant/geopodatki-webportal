@@ -169,9 +169,9 @@ export const FEATURE_ENTITLEMENT_SEED: readonly FeatureEntitlementRow[] = [
   // api_req_per_month
   row("api_req_per_month", "free", false, 0),
   row("api_req_per_month", "one_off", false, 0),
-  row("api_req_per_month", "pro", true, 1000),
-  row("api_req_per_month", "pro_plus", true, 5000),
-  row("api_req_per_month", "studio", true, 20_000),
+  row("api_req_per_month", "pro", true, 500),
+  row("api_req_per_month", "pro_plus", true, 2000),
+  row("api_req_per_month", "studio", true, 5000),
   row("api_req_per_month", "institutional", true, 50_000, { org_cap: true }),
 
   // branding_co_brand

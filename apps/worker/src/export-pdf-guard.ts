@@ -16,6 +16,8 @@ export interface ExportPdfJobPayload {
   parcelsParam?: string | null
   subjectKey?: string
   elaborate?: unknown
+  prewarm?: boolean
+  orderId?: string
   exporterVersion?: string
   generatedDateSl?: string
 }

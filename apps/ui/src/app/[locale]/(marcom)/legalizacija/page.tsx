@@ -35,6 +35,14 @@ export const metadata: Metadata = {
     siteName: "geopodatki.si",
     locale: "sl_SI",
     type: "website",
+    images: [
+      {
+        url: `/api/og?title=${encodeURIComponent("Preverjanje pred legalizacijo (GZ-1 / GZ-1B / GZ-1C)")}`,
+        width: 1200,
+        height: 630,
+        alt: "Preverjanje pred legalizacijo | geopodatki.si",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",

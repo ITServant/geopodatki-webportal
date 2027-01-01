@@ -451,20 +451,6 @@ export async function markOrderPaid(
         amountCents: expectedAmountCents,
       },
     },
-    ...(order.parcel_eid
-      ? [
-          {
-            queue: "export-pdf",
-            dedupeKey: `export-pdf:${orderId}`,
-            payload: {
-              orderId,
-              parcelEid: order.parcel_eid,
-              sku: order.sku,
-              prewarm: true,
-            },
-          },
-        ]
-      : []),
   ]
 
   try {

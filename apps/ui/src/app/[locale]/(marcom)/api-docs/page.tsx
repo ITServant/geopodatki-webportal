@@ -48,79 +48,88 @@ const ENDPOINT_CARDS = [
   },
   {
     method: "GET",
-    path: "/api/parcels/{eid}",
-    scope: "parcels:read",
+    path: "/api/search/criteria",
+    scope: "javno / B2B",
     summary:
-      "Vrne strukturirane podatke o parceli, površini, urejenosti meje in namenski rabi.",
+      "Večkriterijsko iskanje parcel glede na lokacijo, namensko rabo (NRP), površino, naklon in urejenost meje.",
     params: [
+      {
+        name: "location",
+        type: "string",
+        desc: "Občina ali katastrska občina",
+      },
+      {
+        name: "nrp",
+        type: "string",
+        desc: "Oznaka namenske rabe (npr. SS, K1, IG)",
+      },
+      {
+        name: "minArea, maxArea",
+        type: "number",
+        desc: "Meji površine parcele v m²",
+      },
+      { name: "meja", type: "string", desc: "Filter urejenosti meje" },
+    ],
+    curl: `curl -s "https://geopodatki.si/api/search/criteria?location=Ljubljana&nrp=SS&minArea=400"
+  -H "x-api-key: $GEOPODATKI_API_KEY"`,
+    responseExample: `{
+  "results": [
+    {
+      "eid": "100100000277540800",
+      "ko_id": 1736,
+      "parcel_number": "412/3",
+      "area_official_m2": 648
+    }
+  ]
+}`,
+  },
+  {
+    method: "GET",
+    path: "/api/parcels/lookup",
+    scope: "javno / B2B",
+    summary:
+      "Vrne strukturirane podatke o parceli, površini, urejenosti meje, namenski rabi in statusu globinskega OPN.",
+    params: [
+      { name: "ko", type: "number", desc: "Številka katastrske občine" },
+      { name: "st", type: "string", desc: "Parcelna številka (npr. 412/3)" },
       {
         name: "eid",
         type: "string",
         desc: "Enolični identifikator parcele (GURS EID)",
       },
     ],
-    curl: `curl -s "https://geopodatki.si/api/parcels/100100000277540800"
+    curl: `curl -s "https://geopodatki.si/api/parcels/lookup?ko=1736&st=412/3"
   -H "x-api-key: $GEOPODATKI_API_KEY"`,
     responseExample: `{
-  "schemaVersion": "1.0",
-  "eid": "100100000277540800",
-  "koId": 1736,
-  "koName": "Vič",
-  "parcelNumber": "412/3",
-  "municipality": "Ljubljana",
-  "areaOfficialM2": 648,
-  "boundaryStatus": "UREJENA",
-  "nrpSplit": [
-    { "code": "SSse", "label": "Splošne stanovanjske površine", "pct": 84 }
-  ]
-}`,
-  },
-  {
-    method: "POST",
-    path: "/api/exports",
-    scope: "reports:generate, dxf:export",
-    summary:
-      "Sproži asinhrono pripravo plačljivega Poročila (PDF) ali geodetskega izvoza (DXF/GPKG).",
-    params: [
-      { name: "eid", type: "string", desc: "Identifikator parcele" },
-      {
-        name: "format",
-        type: "string",
-        desc: "pdf_report | dxf_only | bundle_pdf_dxf",
-      },
-    ],
-    curl: `curl -X POST "https://geopodatki.si/api/exports"
-  -H "content-type: application/json"
-  -H "x-api-key: $GEOPODATKI_API_KEY"
-  -d '{"eid":"100100000277540800","format":"pdf_report"}'`,
-    responseExample: `{
-  "exportId": "exp_01JFK8P3X2A9Q4Z7",
-  "status": "queued",
-  "format": "pdf_report",
-  "pollUrl": "/api/exports/exp_01JFK8P3X2A9Q4Z7"
+  "found": true,
+  "parcel": {
+    "eid": "100100000277540800",
+    "koId": 1736,
+    "koName": "Vič",
+    "parcelNumber": "412/3",
+    "municipality": "Ljubljana",
+    "areaOfficialM2": 648,
+    "boundaryStatus": "UREJENA"
+  }
 }`,
   },
   {
     method: "GET",
-    path: "/api/exports/{id}",
-    scope: "reports:generate, dxf:export",
+    path: "/api/legalizacija/precheck",
+    scope: "javno / B2B",
     summary:
-      "Preveri status priprave izvoza in vrne časovno omejeno povezavo za prenos datoteke PDF, DXF ali GPKG.",
+      "Brezplačno predpreverjanje zemljišča za legalizacijo stavb po GZ-1 / GZ-1B in pregled verjetnih mnenjedajalcev.",
     params: [
-      {
-        name: "id",
-        type: "string",
-        desc: "Identifikator izvoza iz odgovora POST /api/exports",
-      },
+      { name: "ko", type: "number", desc: "Številka katastrske občine" },
+      { name: "st", type: "string", desc: "Parcelna številka (npr. 412/3)" },
     ],
-    curl: `curl -s "https://geopodatki.si/api/exports/exp_01JFK8P3X2A9Q4Z7"
-  -H "x-api-key: $GEOPODATKI_API_KEY"`,
+    curl: `curl -s "https://geopodatki.si/api/legalizacija/precheck?ko=1736&st=412/3"`,
     responseExample: `{
-  "exportId": "exp_01JFK8P3X2A9Q4Z7",
-  "status": "ready",
-  "format": "pdf_report",
-  "downloadUrl": "https://geopodatki.si/api/exports/exp_01JFK8P3X2A9Q4Z7/download",
-  "expiresAt": "2026-12-12T18:30:00Z"
+  "found": true,
+  "koId": 1736,
+  "parcelNumber": "412/3",
+  "regimeFlags": [],
+  "consentingAuthorities": []
 }`,
   },
 ] as const
@@ -325,8 +334,10 @@ export default function ApiDocsPage() {
                 <code className="font-mono text-[var(--gp-ink)]">
                   X-RateLimit-Reset
                 </code>
-                . Privzeta omejitev za iskalne končne točke je 60 zahtevkov na
-                minuto na IP oziroma API ključ.
+                . Minutne omejitve za API ključe: Pro{" "}
+                <code className="font-mono">15/min</code>, Pro+{" "}
+                <code className="font-mono">30/min</code>, Studio{" "}
+                <code className="font-mono">60/min</code>.
               </p>
             </div>
           </div>
@@ -370,6 +381,7 @@ export default function ApiDocsPage() {
                   <th className="px-4 py-3">Vključenih DXF / mesec</th>
                   <th className="px-4 py-3">Prekoračitev DXF</th>
                   <th className="px-4 py-3">API zahtevki / mesec</th>
+                  <th className="px-4 py-3">Omejitev / min</th>
                   <th className="px-4 py-3">Prenos kvot</th>
                 </tr>
               </thead>
@@ -389,11 +401,37 @@ export default function ApiDocsPage() {
                     <td className="px-4 py-3 font-mono">
                       {formatIntSI(tier.monthlyApiRequests)}
                     </td>
+                    <td className="px-4 py-3 font-mono">
+                      {tier.name.startsWith("Studio")
+                        ? "60"
+                        : tier.name.startsWith("Pro+")
+                          ? "30"
+                          : "15"}
+                    </td>
                     <td className="px-4 py-3 text-[var(--gp-ink-muted)]">
                       Brez prenosa v naslednji mesec
                     </td>
                   </tr>
                 ))}
+                <tr>
+                  <td className="px-4 py-3 font-medium">
+                    Po meri (B2B / B2G){" "}
+                    <Link
+                      href="/ponudba-po-meri"
+                      className="text-xs text-[var(--gp-accent)] underline"
+                    >
+                      /ponudba-po-meri
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3 font-mono">Po meri</td>
+                  <td className="px-4 py-3 font-mono">Po meri</td>
+                  <td className="px-4 py-3 font-mono">Po dogovoru</td>
+                  <td className="px-4 py-3 font-mono">20.000+</td>
+                  <td className="px-4 py-3 font-mono">Po dogovoru</td>
+                  <td className="px-4 py-3 text-[var(--gp-ink-muted)]">
+                    SLA in letna pogodba
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>

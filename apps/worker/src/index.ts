@@ -316,6 +316,18 @@ export function createWorkerRunner(
         )
       }
 
+      if (payload.prewarm && !payload.elaborate) {
+        logger.info(
+          "Skipping legacy export-pdf prewarm job without elaborate payload",
+          {
+            jobId: payload.jobId ?? payload.payloadKey ?? null,
+            orderId: payload.orderId ?? null,
+          }
+        )
+
+        return
+      }
+
       if (!payload.elaborate) {
         throw new Error(
           `export-pdf job ${payload.jobId ?? payload.payloadKey ?? "unknown"} missing elaborate payload`
@@ -1436,59 +1448,101 @@ export function createWorkerRunner(
     }
   )
 
+  const runPaidOrderSlaCheck = async () => {
+    let overdueRows: readonly {
+      order_id: string
+      buyer_email: string | null
+      email_missing: boolean
+      accounting_failed: boolean
+    }[]
+    try {
+      overdueRows = await sql<{
+        order_id: string
+        buyer_email: string | null
+        email_missing: boolean
+        accounting_failed: boolean
+      }>(
+        `SELECT o.order_id,
+                o.buyer_email_normalized AS buyer_email,
+                (o.buyer_email_normalized IS NOT NULL AND o.email_sent_at IS NULL) AS email_missing,
+                EXISTS (
+                  SELECT 1 FROM ops.accounting_outbox ao
+                  WHERE ao.order_id = o.order_id
+                    AND ao.status IN ('failed', 'dead_letter')
+                ) AS accounting_failed
+         FROM ops.order_ext o
+         WHERE o.payment_state = 'paid'
+           AND o.is_test_mode = false
+           AND COALESCE(o.paid_at, o.created_at) >= now() - interval '7 days'
+           AND COALESCE(o.paid_at, o.created_at) < now() - interval '10 minutes'
+           AND (
+             (o.buyer_email_normalized IS NOT NULL AND o.email_sent_at IS NULL)
+             OR EXISTS (
+               SELECT 1 FROM ops.accounting_outbox ao
+               WHERE ao.order_id = o.order_id
+                 AND ao.status IN ('failed', 'dead_letter')
+             )
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM core.job_queue jq
+             WHERE jq.dedupe_key = 'ops-sla-no-artifact:' || o.order_id
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM ops.email_delivery_log edl
+             WHERE edl.dedupe_key = 'ops-sla-no-artifact:' || o.order_id
+           )
+         ORDER BY COALESCE(o.paid_at, o.created_at) ASC
+         LIMIT 20`
+      )
+    } catch (err) {
+      logger.error("paid_no_artifact_sla SQL query failed", {
+        error: err instanceof Error ? err.message : String(err),
+      })
+
+      return
+    }
+    const adminEmail =
+      process.env.OPS_ALERT_EMAIL?.trim() ||
+      process.env.SMTP_NOTIFY_TO?.trim() ||
+      "podpora@geopodatki.si"
+    const pgClient = {
+      query: async (text: string, params?: unknown[]) => ({
+        rows: [...(await sql(text, params))],
+      }),
+    }
+    for (const row of overdueRows) {
+      const reasons: string[] = []
+      if (row.email_missing) {
+        reasons.push("potrditvena e-pošta še ni bila poslana")
+      }
+      if (row.accounting_failed) {
+        reasons.push("Minimax račun je v stanju failed/dead_letter")
+      }
+      const reasonText = reasons.length > 0 ? ` (${reasons.join("; ")})` : ""
+      await enqueueEmailJob(
+        pgClient,
+        {
+          to: adminEmail,
+          templatePayload: {
+            template: "admin_ops_alert",
+            alertKind: "paid_no_artifact_sla",
+            titleSl: "Plačano naročilo z SLA zamudo > 10 min",
+            detailsSl: `Naročilo ${row.order_id} je plačano že več kot 10 minut brez zaključene obdelave${reasonText}.`,
+            orderId: row.order_id,
+          },
+        },
+        `ops-sla-no-artifact:${row.order_id}`
+      )
+    }
+    logger.info("Completed paid_no_artifact_sla check", {
+      overdueCount: overdueRows.length,
+    })
+  }
+
   runner.registerHandler(
     "ops.paid_artifact_sla_check",
     async (_payload: Record<string, unknown>, _ctx: JobHandlerContext) => {
-      let overdueRows: readonly {
-        order_id: string
-        buyer_email: string | null
-      }[]
-      try {
-        overdueRows = await sql<{
-          order_id: string
-          buyer_email: string | null
-        }>(
-          `SELECT o.id AS order_id, o.buyer_email
-           FROM core.orders o
-           WHERE o.status = 'paid'
-             AND o.created_at < now() - interval '10 minutes'
-             AND NOT EXISTS (
-               SELECT 1 FROM ops.order_ext oe
-               WHERE oe.order_id = o.id AND oe.artifact_ready = true
-             )
-           LIMIT 20`
-        )
-      } catch {
-        overdueRows = []
-      }
-      const adminEmail =
-        process.env.OPS_ALERT_EMAIL?.trim() ||
-        process.env.SMTP_NOTIFY_TO?.trim() ||
-        "podpora@geopodatki.si"
-      const pgClient = {
-        query: async (text: string, params?: unknown[]) => ({
-          rows: [...(await sql(text, params))],
-        }),
-      }
-      for (const row of overdueRows) {
-        await enqueueEmailJob(
-          pgClient,
-          {
-            to: adminEmail,
-            templatePayload: {
-              template: "admin_ops_alert",
-              alertKind: "paid_no_artifact_sla",
-              titleSl: "Plačano naročilo brez dokumenta > 10 min",
-              detailsSl: `Naročilo ${row.order_id} je plačano že več kot 10 minut brez pripravljenega dokumenta.`,
-              orderId: row.order_id,
-            },
-          },
-          `ops-sla-no-artifact:${row.order_id}`
-        )
-      }
-      logger.info("Completed paid_no_artifact_sla check", {
-        overdueCount: overdueRows.length,
-      })
+      await runPaidOrderSlaCheck()
     }
   )
 
@@ -1982,6 +2036,33 @@ export async function bootstrapWorker(
     5 * 60 * 1000
   )
 
+  const paidSlaTimer = setInterval(
+    async () => {
+      if (
+        !(await cronJobQueue.acquireCronSlot(
+          "ops.paid_artifact_sla_check",
+          240
+        ))
+      ) {
+        return
+      }
+      try {
+        await cronJobQueue.enqueue(
+          "ops.paid_artifact_sla_check",
+          {},
+          {
+            dedupeKey: `ops.paid_artifact_sla_check:${Math.floor(Date.now() / (5 * 60 * 1000))}`,
+          }
+        )
+      } catch (err) {
+        logger.error("Paid order SLA watchdog enqueue failed", {
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    },
+    5 * 60 * 1000
+  )
+
   const sepaLifecycleTimer = setInterval(
     async () => {
       if (
@@ -2080,6 +2161,7 @@ export async function bootstrapWorker(
     clearInterval(revolutTimer)
     clearInterval(dunningTimer)
     clearInterval(minimaxTimer)
+    clearInterval(paidSlaTimer)
     clearInterval(sepaLifecycleTimer)
     clearInterval(dailyLifecycleCronTimer)
     stopOutboxScheduler()
