@@ -642,6 +642,20 @@ export function LegalizacijaWizard() {
               </p>
             </div>
 
+            {houseNumberHint && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-2 rounded-xl border border-[var(--gp-accent)]/30 bg-[var(--gp-accent-soft)] px-4 py-2.5 text-xs font-medium text-[var(--gp-ink)]"
+              >
+                <MapPin
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
+                  aria-hidden="true"
+                />
+                <span>{houseNumberHint}</span>
+              </p>
+            )}
+
             <div ref={containerRef} className="umami-block relative">
               <label htmlFor={inputId} className="sr-only">
                 Naslov ali parcela
@@ -812,20 +826,6 @@ export function LegalizacijaWizard() {
                 />
                 <span>Pridobivamo parcelo za izbrani naslov...</span>
               </div>
-            )}
-
-            {houseNumberHint && (
-              <p
-                role="status"
-                aria-live="polite"
-                className="flex items-center gap-2 rounded-xl border border-[var(--gp-accent)]/30 bg-[var(--gp-accent-soft)] px-4 py-2.5 text-xs font-medium text-[var(--gp-ink)]"
-              >
-                <MapPin
-                  className="h-3.5 w-3.5 shrink-0 text-[var(--gp-accent)]"
-                  aria-hidden="true"
-                />
-                <span>{houseNumberHint}</span>
-              </p>
             )}
 
             {resolveError && (

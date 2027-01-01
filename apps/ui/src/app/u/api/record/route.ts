@@ -2,7 +2,9 @@ import { connection, NextResponse, type NextRequest } from "next/server"
 
 import {
   buildUmamiForwardHeaders,
+  isJsonLikeContentType,
   normalizeUmamiBaseUrl,
+  normalizeUmamiRecordBody,
 } from "@/lib/umami-proxy"
 
 export async function POST(req: NextRequest) {
@@ -13,7 +15,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false }, { status: 503 })
   }
 
-  const body = await req.text()
+  const contentType = req.headers.get("content-type")
+  const body = isJsonLikeContentType(contentType)
+    ? normalizeUmamiRecordBody(await req.text(), contentType)
+    : await req.arrayBuffer()
   const headers = buildUmamiForwardHeaders(req)
 
   try {

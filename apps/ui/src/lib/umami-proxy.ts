@@ -1,6 +1,76 @@
 import type { NextRequest } from "next/server"
 
+import { normalizeUmamiUrl } from "@/lib/umami-url"
+
 export const DEFAULT_UMAMI_UPSTREAM_URL = "https://stats.sluga.me"
+
+const RECORD_URL_KEYS = new Set(["urlPath", "url"])
+
+function normalizeRecordUrls(value: unknown): {
+  changed: boolean
+  value: unknown
+} {
+  if (Array.isArray(value)) {
+    let changed = false
+    const next = value.map((item) => {
+      const res = normalizeRecordUrls(item)
+      if (res.changed) changed = true
+
+      return res.value
+    })
+
+    return { changed, value: changed ? next : value }
+  }
+
+  if (value && typeof value === "object") {
+    let changed = false
+    const out: Record<string, unknown> = {}
+    for (const [key, entry] of Object.entries(value)) {
+      if (RECORD_URL_KEYS.has(key) && typeof entry === "string") {
+        const normalized = normalizeUmamiUrl(entry)
+        if (normalized !== entry) changed = true
+        out[key] = normalized
+      } else {
+        const res = normalizeRecordUrls(entry)
+        if (res.changed) changed = true
+        out[key] = res.value
+      }
+    }
+
+    return { changed, value: changed ? out : value }
+  }
+
+  return { changed: false, value }
+}
+
+export function isJsonLikeContentType(contentType: string | null): boolean {
+  if (!contentType) return true
+
+  return /json|text\/plain/i.test(contentType)
+}
+
+/**
+ * Normalizes `urlPath` / `url` fields inside JSON `/u/api/record` payloads
+ * (top-level and nested event/batch items) while leaving non-JSON/malformed
+ * payloads untouched.
+ */
+export function normalizeUmamiRecordBody(
+  rawBody: string,
+  contentType: string | null = "application/json"
+): string {
+  if (!rawBody || !isJsonLikeContentType(contentType)) return rawBody
+  const trimmed = rawBody.trimStart()
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return rawBody
+
+  try {
+    const parsed: unknown = JSON.parse(rawBody)
+    const result = normalizeRecordUrls(parsed)
+
+    return result.changed ? JSON.stringify(result.value) : rawBody
+  } catch {
+    return rawBody
+  }
+}
 
 export function normalizeUmamiBaseUrl(raw: string | undefined): string | null {
   const trimmed = raw?.trim()
