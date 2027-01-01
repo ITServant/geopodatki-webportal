@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 
+import { ApiKeysPanel } from "@/components/ApiKeysPanel"
 import {
   CodelistsOverviewCard,
   useCodelistsOverview,
@@ -10,6 +11,7 @@ import type { TenantRow } from "@/components/CommandCenterClient"
 import { DatasetsReadinessCard } from "@/components/DatasetsReadinessCard"
 import { Gz1cAlertsPanel } from "@/components/Gz1cAlertsPanel"
 import { LegalizationRegimesPanel } from "@/components/LegalizationRegimesPanel"
+import { LicensesPanel } from "@/components/LicensesPanel"
 import {
   formatDateSl,
   formatEurSl,
@@ -63,6 +65,10 @@ interface OrderRowItem {
   unit_amount_cents?: number | string | null
   minimax_status?: string | null
   minimax_invoice_number?: string | null
+  credit_note_job_status?: string | null
+  credit_note_attempts?: number | null
+  credit_note_max_attempts?: number | null
+  credit_note_last_error?: string | null
 }
 
 interface CompanyRowItem {
@@ -195,6 +201,8 @@ function formatStatusPillLabel(status: string | null | undefined): string {
 type ConsoleTab =
   | "orders"
   | "companies"
+  | "licenses"
+  | "api_keys"
   | "contacts"
   | "promo_codes"
   | "accounting"
@@ -324,9 +332,16 @@ export function OpsConsolePanel({
     useState<CompanyRowItem | null>(null)
   const [subscriptions, setSubscriptions] = useState<SubscriptionRowItem[]>([])
   const [offerSku, setOfferSku] = useState("b2b_pro_monthly")
+  const [offerRecipientEmail, setOfferRecipientEmail] = useState("")
+  const [offerSendEmail, setOfferSendEmail] = useState(false)
   const [offerUrl, setOfferUrl] = useState<string | null>(null)
   const [offerWarning, setOfferWarning] = useState<string | null>(null)
   const [billingFeedback, setBillingFeedback] = useState<string | null>(null)
+  const [replyModalOpen, setReplyModalOpen] = useState(false)
+  const [replySubject, setReplySubject] = useState("")
+  const [replyBody, setReplyBody] = useState("")
+  const [sendingReply, setSendingReply] = useState(false)
+  const [replyFeedback, setReplyFeedback] = useState<string | null>(null)
 
   // Orders & Sandbox toggle
   const [includeTestOrders, setIncludeTestOrders] = useState(false)
@@ -799,6 +814,8 @@ export function OpsConsolePanel({
       return
     }
     const isFurs = selectedOfferCompany.id.startsWith("furs:")
+    const cleanRecipient = offerRecipientEmail.trim()
+    const shouldSendEmail = offerSendEmail && Boolean(cleanRecipient)
     const res = await fetch("/api/ops/offers", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -808,17 +825,25 @@ export function OpsConsolePanel({
           ? selectedOfferCompany.id.replace(/^furs:/, "")
           : null,
         sku: offerSku,
-        paymentMethod: "bank_transfer",
+        recipientEmail: shouldSendEmail ? cleanRecipient : null,
+        sendEmail: shouldSendEmail,
       }),
     })
     if (res.ok) {
       const data = (await res.json()) as {
         offerUrl?: string
         offerPath?: string
+        emailSent?: boolean
+        emailError?: string | null
       }
       setOfferUrl(data.offerUrl ?? data.offerPath ?? null)
+      const emailNote = data.emailSent
+        ? " in poslana po e-pošti."
+        : data.emailError
+          ? ` (e-pošta ni bila poslana: ${data.emailError})`
+          : "."
       setBillingFeedback(
-        `B2B ponudba za ${selectedOfferCompany.legal_name} je ustvarjena.`
+        `B2B ponudba za ${selectedOfferCompany.legal_name} je ustvarjena${emailNote}`
       )
     } else {
       let errMessage = "Ponudbe ni bilo mogoče ustvariti. Poskusite znova."
@@ -840,6 +865,77 @@ export function OpsConsolePanel({
     })
     if (res.ok) {
       await loadAccounting()
+    }
+  }
+
+  async function dismissAccounting(outboxId: string) {
+    if (
+      !window.confirm(
+        "Ali res želite opustiti to računovodsko postavko? Tega dejanja ni mogoče razveljaviti."
+      )
+    ) {
+      return
+    }
+    const res = await fetch("/api/ops/accounting", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "dismiss",
+        outboxId,
+        note: "Opuščeno prek nadzorniške konzole",
+      }),
+    })
+    if (res.ok) {
+      await loadAccounting()
+    }
+  }
+
+  async function sendDirectContactReply() {
+    if (!activeContact) return
+    if (!replySubject.trim() || !replyBody.trim()) {
+      setReplyFeedback("Vnesite zadevo in vsebino odgovora.")
+
+      return
+    }
+    setSendingReply(true)
+    setReplyFeedback(null)
+    try {
+      const res = await fetch("/api/ops/contacts/reply", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          contactId: activeContact.id,
+          subject: replySubject.trim(),
+          body: replyBody.trim(),
+        }),
+      })
+      let data: { error?: string; emailSent?: boolean } = {}
+      try {
+        data = (await res.json()) as { error?: string; emailSent?: boolean }
+      } catch {
+        data = {}
+      }
+      if (!res.ok) {
+        setReplyFeedback(data.error ?? "Pošiljanje odgovora ni uspelo.")
+
+        return
+      }
+      setReplyModalOpen(false)
+      setReplyBody("")
+      setReplyFeedback(
+        data.emailSent
+          ? "Odgovor je bil uspešno poslan stranki."
+          : "Odgovor je bil zabeležen (RESEND_API_KEY ni nastavljen)."
+      )
+      await loadContacts(
+        contactStatusFilter,
+        contactCategoryFilter,
+        contactSearch
+      )
+    } catch {
+      setReplyFeedback("Omrežna napaka pri pošiljanju odgovora.")
+    } finally {
+      setSendingReply(false)
     }
   }
 
@@ -948,6 +1044,8 @@ export function OpsConsolePanel({
       badgeTone: "amber",
     },
     { id: "companies", label: "Podjetja in stranke" },
+    { id: "licenses", label: "Licence po meri" },
+    { id: "api_keys", label: "API ključi" },
     {
       id: "contacts",
       label: "Sporočila",
@@ -1518,6 +1616,31 @@ export function OpsConsolePanel({
                             ) : (
                               "—"
                             )}
+                            {ord.credit_note_job_status ? (
+                              <div className="mt-1">
+                                <span
+                                  title={
+                                    ord.credit_note_last_error ??
+                                    `Dobropis (${ord.credit_note_attempts ?? 0}/${ord.credit_note_max_attempts ?? 5})`
+                                  }
+                                  className={`inline-flex rounded-full px-2 py-0.5 font-mono text-[10px] ${
+                                    ord.credit_note_job_status === "dead_letter"
+                                      ? "bg-red-500/20 text-red-300"
+                                      : ord.credit_note_job_status ===
+                                          "retrying"
+                                        ? "bg-amber-500/20 text-amber-300"
+                                        : "bg-sky-500/20 text-sky-300"
+                                  }`}
+                                >
+                                  Dobropis: {ord.credit_note_job_status}
+                                </span>
+                                {ord.credit_note_last_error ? (
+                                  <div className="mt-0.5 max-w-48 truncate font-mono text-[9px] text-red-300">
+                                    {ord.credit_note_last_error}
+                                  </div>
+                                ) : null}
+                              </div>
+                            ) : null}
                           </td>
                           <td className="px-3 py-2">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -1803,6 +1926,21 @@ export function OpsConsolePanel({
                     {formatSkuLabelSl("b2b_studio_monthly")}
                   </option>
                 </select>
+                <input
+                  type="email"
+                  value={offerRecipientEmail}
+                  onChange={(e) => setOfferRecipientEmail(e.target.value)}
+                  placeholder="E-naslov prejemnika (opcijsko)"
+                  className="min-w-52 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
+                />
+                <label className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={offerSendEmail}
+                    onChange={(e) => setOfferSendEmail(e.target.checked)}
+                  />
+                  Pošlji po e-pošti
+                </label>
                 <button
                   type="button"
                   onClick={() => void createOffer()}
@@ -1868,6 +2006,7 @@ export function OpsConsolePanel({
                 <option value="splosno">Splošno</option>
                 <option value="narocilo">Naročilo</option>
                 <option value="b2b_ponudba">B2B ponudba</option>
+                <option value="custom_offer">Ponudba po meri (B2B/B2G)</option>
                 <option value="podatki_opn">Podatki / OPN</option>
                 <option value="pravno_gdpr">Pravno / GDPR</option>
                 <option value="tehnicno">Tehnično</option>
@@ -1957,12 +2096,28 @@ export function OpsConsolePanel({
                         </p>
                       ) : null}
                     </div>
-                    <a
-                      href={`mailto:${activeContact.email}?subject=${encodeURIComponent(`Re: ${activeContact.subject}`)}`}
-                      className="shrink-0 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--gp-ink)]"
-                    >
-                      Odgovori
-                    </a>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReplySubject(`Re: ${activeContact.subject}`)
+                          setReplyBody(
+                            `Pozdravljeni ${activeContact.full_name},\n\n`
+                          )
+                          setReplyFeedback(null)
+                          setReplyModalOpen(true)
+                        }}
+                        className="rounded-lg bg-[var(--gp-accent)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--gp-accent-contrast)]"
+                      >
+                        Odgovori stranki
+                      </button>
+                      <a
+                        href={`mailto:${activeContact.email}?subject=${encodeURIComponent(`Re: ${activeContact.subject}`)}`}
+                        className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--gp-ink)]"
+                      >
+                        Odpri e-pošto
+                      </a>
+                    </div>
                   </div>
 
                   <p className="rounded-lg bg-[var(--gp-surface)] p-3 text-xs leading-relaxed whitespace-pre-wrap text-[var(--gp-ink)]">
@@ -2264,18 +2419,31 @@ export function OpsConsolePanel({
                             ) : item.status === "failed" ||
                               item.status === "dead_letter" ? (
                               <div className="flex flex-col gap-1">
-                                <button
-                                  type="button"
-                                  title={
-                                    item.minimax_external_id
-                                      ? `Nadaljuj na obstoječem Minimax dokumentu (ID: ${item.minimax_external_id}) brez ponovne izdaje.`
-                                      : "Ponovno pošlji v Minimax"
-                                  }
-                                  onClick={() => void retryAccounting(item.id)}
-                                  className="w-fit rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px]"
-                                >
-                                  Ponovi
-                                </button>
+                                <div className="flex flex-wrap gap-1">
+                                  <button
+                                    type="button"
+                                    title={
+                                      item.minimax_external_id
+                                        ? `Nadaljuj na obstoječem Minimax dokumentu (ID: ${item.minimax_external_id}) brez ponovne izdaje.`
+                                        : "Ponovno pošlji v Minimax"
+                                    }
+                                    onClick={() =>
+                                      void retryAccounting(item.id)
+                                    }
+                                    className="w-fit rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px]"
+                                  >
+                                    Ponovi
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void dismissAccounting(item.id)
+                                    }
+                                    className="w-fit rounded border border-red-500/40 bg-red-950/30 px-2 py-1 text-[10px] text-red-300"
+                                  >
+                                    Opusti
+                                  </button>
+                                </div>
                                 {item.minimax_external_id ? (
                                   <a
                                     href={`https://moj.minimax.si/SI/VA/WebUI/IzdanRacun/IzdanRacunView.aspx?iracid=${encodeURIComponent(item.minimax_external_id)}`}
@@ -2651,6 +2819,75 @@ export function OpsConsolePanel({
         ) : null}
 
         {/* NAPREDNO: SQL */}
+        {tab === "licenses" ? <LicensesPanel /> : null}
+
+        {tab === "api_keys" ? <ApiKeysPanel /> : null}
+
+        {replyModalOpen && activeContact ? (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          >
+            <div className="w-full max-w-xl space-y-3 rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-5 shadow-2xl">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h4 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
+                    Odgovori stranki
+                  </h4>
+                  <p className="text-[11px] text-[var(--gp-ink-muted)]">
+                    Prejemnik: {activeContact.full_name} &lt;
+                    {activeContact.email}&gt;
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReplyModalOpen(false)}
+                  className="rounded border border-[var(--gp-border)] px-2 py-1 font-mono text-[11px]"
+                >
+                  Zapri
+                </button>
+              </div>
+              <input
+                type="text"
+                value={replySubject}
+                onChange={(e) => setReplySubject(e.target.value)}
+                placeholder="Zadeva"
+                className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-2 font-mono text-xs"
+              />
+              <textarea
+                rows={7}
+                value={replyBody}
+                onChange={(e) => setReplyBody(e.target.value)}
+                placeholder="Vpišite odgovor stranki..."
+                className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-2 text-xs"
+              />
+              {replyFeedback ? (
+                <p className="font-mono text-[11px] text-amber-300">
+                  {replyFeedback}
+                </p>
+              ) : null}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReplyModalOpen(false)}
+                  className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono text-xs"
+                >
+                  Prekliči
+                </button>
+                <button
+                  type="button"
+                  disabled={sendingReply}
+                  onClick={() => void sendDirectContactReply()}
+                  className="rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono text-xs font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-60"
+                >
+                  {sendingReply ? "Pošiljanje..." : "Pošlji odgovor"}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         {tab === "sql" ? (
           <div className="mt-4 space-y-3 text-xs">
             <textarea

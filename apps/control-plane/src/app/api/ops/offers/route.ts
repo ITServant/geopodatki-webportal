@@ -7,6 +7,10 @@ import { z } from "zod"
 import { authorizeControlPlaneOperator } from "@/lib/operator-auth"
 import { getOpsSqlExecutor } from "@/lib/ops-db"
 import { authErrorResponse, verifySameOrigin } from "@/lib/ops-request"
+import {
+  renderDirectEmailHtml,
+  sendAndLogDirectEmail,
+} from "@/lib/resend-mailer"
 
 const OfferCreateSchema = z.object({
   companyId: z.string().uuid().optional().nullable(),
@@ -15,6 +19,8 @@ const OfferCreateSchema = z.object({
   quantity: z.number().int().positive().default(1),
   customNote: z.string().max(500).optional(),
   validDays: z.number().int().min(1).max(90).default(15),
+  recipientEmail: z.string().trim().email().max(200).optional().nullable(),
+  sendEmail: z.boolean().optional().default(false),
 })
 
 export async function POST(req: NextRequest) {
@@ -137,10 +143,40 @@ export async function POST(req: NextRequest) {
   const appPublicUrl = (
     process.env.APP_PUBLIC_URL ?? "https://geopodatki.si"
   ).replace(/\/$/, "")
+  const offerUrl = `${appPublicUrl}/ponudba/${token}`
+
+  let emailSent = false
+  let emailError: string | null = null
+  if (body.sendEmail && body.recipientEmail) {
+    const emailSubject = `Ponudba Geopodatki.si (${body.sku})`
+    const noteLine = body.customNote?.trim()
+      ? `\n\nOpomba: ${body.customNote.trim()}`
+      : ""
+    const emailText = `Pozdravljeni,\n\npripravili smo vam ponudbo za paket ${body.sku} (količina: ${String(body.quantity)}). Ponudba velja ${String(body.validDays)} dni.${noteLine}\n\nPovezava do ponudbe: ${offerUrl}\n\nLep pozdrav,\nEkipa Geopodatki.si`
+    const emailResult = await sendAndLogDirectEmail(sql, {
+      to: body.recipientEmail,
+      subject: emailSubject,
+      text: emailText,
+      html: renderDirectEmailHtml({
+        subject: emailSubject,
+        bodyText: `Pozdravljeni,\n\npripravili smo vam ponudbo za paket ${body.sku} (količina: ${String(body.quantity)}). Ponudba velja ${String(body.validDays)} dni.${noteLine}`,
+        ctaLabel: "Odpri ponudbo",
+        ctaUrl: offerUrl,
+      }),
+      template: "custom_offer_link",
+      dedupeScope: `offer_email:${offerId ?? token}`,
+      fromOverride: "Geopodatki.si <podpora@geopodatki.si>",
+      replyTo: "podpora@geopodatki.si",
+    })
+    emailSent = emailResult.sent
+    emailError = emailResult.error
+  }
 
   return NextResponse.json({
     offerId,
     token,
-    offerUrl: `${appPublicUrl}/ponudba/${token}`,
+    offerUrl,
+    emailSent,
+    emailError,
   })
 }

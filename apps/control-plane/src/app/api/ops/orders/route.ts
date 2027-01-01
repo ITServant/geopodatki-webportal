@@ -112,12 +112,33 @@ export async function GET(req: NextRequest) {
               ao.invoice_number AS minimax_invoice_number,
               ao.minimax_external_id AS minimax_external_id,
               c.legal_name AS billing_company_name,
-              c.tax_number AS billing_company_tax_number
+              c.tax_number AS billing_company_tax_number,
+              cn.credit_note_job_status,
+              cn.credit_note_attempts,
+              cn.credit_note_max_attempts,
+              cn.credit_note_last_error
        FROM ops.order_ext o
        LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
        LEFT JOIN pricing.product p ON p.sku = pv.sku
        LEFT JOIN ops.accounting_outbox ao ON ao.order_id = o.order_id
        LEFT JOIN ops.company c ON c.id = o.billing_company_id
+       LEFT JOIN LATERAL (
+         SELECT
+           CASE
+             WHEN jq.locked_until IS NOT NULL AND jq.locked_until > now() THEN 'processing'
+             WHEN jq.attempts >= jq.max_attempts THEN 'dead_letter'
+             WHEN jq.last_error IS NOT NULL THEN 'retrying'
+             ELSE 'queued'
+           END AS credit_note_job_status,
+           jq.attempts AS credit_note_attempts,
+           jq.max_attempts AS credit_note_max_attempts,
+           jq.last_error AS credit_note_last_error
+         FROM core.job_queue jq
+         WHERE jq.queue = 'accounting.issue_credit_note'
+           AND jq.payload->>'orderId' = o.order_id::text
+         ORDER BY jq.created_at DESC
+         LIMIT 1
+       ) cn ON o.payment_state IN ('refunded', 'partially_refunded', 'disputed')
        WHERE ($1::boolean OR COALESCE(o.is_test_mode, false) = false)
        ORDER BY o.created_at DESC
        LIMIT 60`,
@@ -189,12 +210,33 @@ export async function GET(req: NextRequest) {
                 ao.invoice_number AS minimax_invoice_number,
                 ao.minimax_external_id AS minimax_external_id,
                 c.legal_name AS billing_company_name,
-                c.tax_number AS billing_company_tax_number
+                c.tax_number AS billing_company_tax_number,
+                cn.credit_note_job_status,
+                cn.credit_note_attempts,
+                cn.credit_note_max_attempts,
+                cn.credit_note_last_error
          FROM ops.order_ext o
          LEFT JOIN pricing.price_version pv ON pv.id = o.price_version_id
          LEFT JOIN pricing.product p ON p.sku = pv.sku
          LEFT JOIN ops.accounting_outbox ao ON ao.order_id = o.order_id
          LEFT JOIN ops.company c ON c.id = o.billing_company_id
+         LEFT JOIN LATERAL (
+           SELECT
+             CASE
+               WHEN jq.locked_until IS NOT NULL AND jq.locked_until > now() THEN 'processing'
+               WHEN jq.attempts >= jq.max_attempts THEN 'dead_letter'
+               WHEN jq.last_error IS NOT NULL THEN 'retrying'
+               ELSE 'queued'
+             END AS credit_note_job_status,
+             jq.attempts AS credit_note_attempts,
+             jq.max_attempts AS credit_note_max_attempts,
+             jq.last_error AS credit_note_last_error
+           FROM core.job_queue jq
+           WHERE jq.queue = 'accounting.issue_credit_note'
+             AND jq.payload->>'orderId' = o.order_id::text
+           ORDER BY jq.created_at DESC
+           LIMIT 1
+         ) cn ON o.payment_state IN ('refunded', 'partially_refunded', 'disputed')
          ${whereSql}
          ORDER BY o.created_at DESC
          LIMIT ${limitPh} OFFSET ${offsetPh}`,

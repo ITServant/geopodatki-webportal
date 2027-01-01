@@ -114,11 +114,31 @@ export async function GET(req: NextRequest) {
                 COALESCE(s.is_test_mode, false) AS is_test_mode,
                 c.legal_name AS billing_company_name,
                 c.tax_number AS billing_company_tax_number,
-                CASE
-                  WHEN s.sku LIKE 'b2b_studio%' THEN 5
-                  WHEN s.sku LIKE 'b2b_pro_plus%' THEN 3
-                  ELSE 1
-                END AS seats_limit,
+                COALESCE(
+                  (
+                    SELECT il.seats_cap
+                    FROM ops.org_institutional_license il
+                    WHERE il.company_id = s.billing_company_id
+                      AND il.status = 'active'
+                      AND CURRENT_DATE BETWEEN il.annual_period_start AND il.annual_period_end
+                    ORDER BY il.annual_period_end DESC
+                    LIMIT 1
+                  ),
+                  (
+                    SELECT fe.limit_int
+                    FROM ops.feature_entitlement fe
+                    WHERE fe.feature_key = 'seats'
+                      AND fe.tier = CASE
+                        WHEN s.sku LIKE '%institutional%' THEN 'institutional'
+                        WHEN s.sku LIKE 'b2b_studio%' THEN 'studio'
+                        WHEN s.sku LIKE 'b2b_pro_plus%' THEN 'pro_plus'
+                        WHEN s.sku LIKE 'b2b_pro%' THEN 'pro'
+                        ELSE 'free'
+                      END
+                    LIMIT 1
+                  ),
+                  1
+                )::int AS seats_limit,
                 COALESCE((
                   SELECT COUNT(*)::int
                   FROM ops.company_member cm
