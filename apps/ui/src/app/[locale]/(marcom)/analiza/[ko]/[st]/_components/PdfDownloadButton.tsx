@@ -3,9 +3,12 @@
 import { FileDown, Loader2 } from "lucide-react"
 import { useCallback, useState } from "react"
 
+import { captureUmamiException, trackUmamiEvent } from "@/lib/analytics"
+
 interface PdfDownloadButtonProps {
   href: string
   label: string
+  source?: "analiza" | "racun"
   className?: string
   iconClassName?: string
 }
@@ -53,6 +56,7 @@ function extractFilename(
 export function PdfDownloadButton({
   href,
   label,
+  source = "analiza",
   className,
   iconClassName = "h-4 w-4",
 }: PdfDownloadButtonProps) {
@@ -82,6 +86,7 @@ export function PdfDownloadButton({
           "porocilo.pdf"
         )
         triggerBlobDownload(blob, filename)
+        trackUmamiEvent("paid_report_download", { source, type: "pdf" })
         setPending(false)
         setStatusNote(null)
 
@@ -128,6 +133,7 @@ export function PdfDownloadButton({
                 "porocilo.pdf"
               )
               triggerBlobDownload(blob, filename)
+              trackUmamiEvent("paid_report_download", { source, type: "pdf" })
               setPending(false)
               setStatusNote(null)
 
@@ -150,6 +156,10 @@ export function PdfDownloadButton({
       const errBody = await safeReadJson<{ error?: string }>(res)
       throw new Error(errBody.error || "Prenos poročila PDF trenutno ni mogoč.")
     } catch (err) {
+      const reason =
+        err instanceof Error ? err.message.slice(0, 64) : "download_failed"
+      trackUmamiEvent("paid_report_download_error", { reason })
+      captureUmamiException(err, "pdf_download")
       setErrorMsg(
         err instanceof Error ? err.message : "Napaka pri prenosu PDF."
       )
@@ -157,7 +167,7 @@ export function PdfDownloadButton({
       setPending(false)
       setStatusNote(null)
     }
-  }, [href, pending])
+  }, [href, pending, source])
 
   return (
     <div className="inline-flex flex-col items-start gap-1">

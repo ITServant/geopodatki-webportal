@@ -9,9 +9,9 @@ import {
   setConsent,
 } from "@/lib/cookie-consent"
 
-type ConsentCategoryKey = "essential" | "analytics" | "marketing"
+type ConsentCategoryKey = "essential" | "analytics" | "behavioral" | "marketing"
 
-/** Category configuration for the consent UI. */
+/** Category configuration for the ZEKom-2 / IP-RS consent UI. */
 const CATEGORIES: {
   disabled?: boolean
   description: string
@@ -26,10 +26,16 @@ const CATEGORIES: {
     disabled: true,
   },
   {
+    key: "behavioral",
+    label: "Toplotni zemljevidi in posnetki sej",
+    description:
+      "Anonimizirano snemanje klikov, pomikanja in sej prek lastnega strežnika Umami (občutljiva polja so zakrita).",
+  },
+  {
     key: "analytics",
     label: "Analitični",
     description:
-      "Pomagajo izboljševati storitev z zbiranjem anonimiziranih podatkov o uporabi.",
+      "Dodatne statistične funkcije za izboljševanje delovanja storitve.",
   },
   {
     key: "marketing",
@@ -53,6 +59,18 @@ export function CookieSettingsButton() {
   )
 }
 
+export function FooterCookieSettingsLink() {
+  return (
+    <button
+      type="button"
+      onClick={() => window.dispatchEvent(new Event("open-cookie-consent"))}
+      className="font-medium underline-offset-4 transition hover:text-[var(--gp-accent)] hover:underline"
+    >
+      Nastavitve piškotkov
+    </button>
+  )
+}
+
 export function CookieConsent() {
   const [view, setView] = useState<ViewState>("hidden")
   const [preferences, setPreferences] = useState<ConsentState>(DEFAULT_CONSENT)
@@ -65,9 +83,10 @@ export function CookieConsent() {
 
     window.addEventListener("open-cookie-consent", handleOpen)
 
-    // No non-essential cookies are set (first-party Umami is cookieless),
-    // so never auto-show the banner on page load. Keep the listener so the
-    // privacy page's settings button still works if opened explicitly.
+    if (getConsent() === null) {
+      queueMicrotask(() => setView("banner"))
+    }
+
     return () => window.removeEventListener("open-cookie-consent", handleOpen)
   }, [])
 
@@ -76,12 +95,18 @@ export function CookieConsent() {
     setPreferences((prev) => ({
       ...prev,
       analytics: key === "analytics" ? !prev.analytics : prev.analytics,
+      behavioral: key === "behavioral" ? !prev.behavioral : prev.behavioral,
       marketing: key === "marketing" ? !prev.marketing : prev.marketing,
     }))
   }, [])
 
   const acceptAll = useCallback(() => {
-    setConsent({ essential: true, analytics: true, marketing: true })
+    setConsent({
+      essential: true,
+      analytics: true,
+      behavioral: true,
+      marketing: true,
+    })
     setView("hidden")
   }, [])
 
@@ -100,15 +125,15 @@ export function CookieConsent() {
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-[100] p-4 sm:p-6"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] p-4 sm:p-6"
       role="dialog"
       aria-labelledby="cookie-consent-title"
       aria-describedby="cookie-consent-description"
     >
-      <div className="mx-auto max-w-2xl rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 text-[var(--gp-ink)] shadow-lg sm:p-6">
+      <div className="pointer-events-auto mx-auto max-w-2xl rounded-2xl border border-[var(--gp-line)] bg-[var(--gp-surface)] p-5 text-[var(--gp-ink)] shadow-lg sm:p-6">
         {view === "banner" && (
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex-1">
+          <div className="flex flex-col gap-4">
+            <div>
               <h3
                 id="cookie-consent-title"
                 className="text-sm font-semibold text-[var(--gp-ink)]"
@@ -119,32 +144,36 @@ export function CookieConsent() {
                 id="cookie-consent-description"
                 className="mt-1 text-xs leading-relaxed text-[var(--gp-ink-muted)]"
               >
-                Uporabljamo nujne piškotke za delovanje spletnega mesta in
-                analitične piškotke za izboljšavo storitve. Izberete lahko,
-                katere kategorije dovolite.
+                Osnovna brezpiškotkovna statistika deluje lokalno v EU brez
+                piškotkov. Za toplotne zemljevide in anonimizirane posnetke sej
+                potrebujemo vaše izrecno soglasje (ZEKom-2). Izbiro lahko
+                kadarkoli spremenite v nogi strani.
               </p>
             </div>
-            <div className="flex shrink-0 flex-wrap gap-2">
-              <button
-                onClick={rejectOptional}
-                className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
-                type="button"
-              >
-                Samo nujni
-              </button>
-              <button
-                onClick={() => setView("details")}
-                className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
-                type="button"
-              >
-                Prilagodi
-              </button>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <button
                 onClick={acceptAll}
-                className="rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+                className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
                 type="button"
               >
                 Sprejmi vse
+              </button>
+              <button
+                onClick={rejectOptional}
+                className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+                type="button"
+              >
+                Zavrni nenujne
+              </button>
+              <button
+                onClick={() => {
+                  setPreferences(getConsent() ?? DEFAULT_CONSENT)
+                  setView("details")
+                }}
+                className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+                type="button"
+              >
+                Nastavitve
               </button>
             </div>
           </div>
@@ -156,13 +185,13 @@ export function CookieConsent() {
               id="cookie-consent-title"
               className="text-sm font-semibold text-[var(--gp-ink)]"
             >
-              Prilagodite soglasje
+              Nastavitve piškotkov in zasebnosti
             </h3>
             <p
               id="cookie-consent-description"
               className="mt-1 text-xs leading-relaxed text-[var(--gp-ink-muted)]"
             >
-              Izberite, katere kategorije piškotkov želite dovoliti. Nujnih
+              Izberite, katere nenujne kategorije želite dovoliti. Nujnih
               piškotkov ni mogoče izklopiti.
             </p>
 
@@ -216,18 +245,25 @@ export function CookieConsent() {
               })}
             </div>
 
-            <div className="mt-5 flex gap-2">
+            <div className="mt-5 flex flex-wrap gap-2">
               <button
                 onClick={() => setView("banner")}
-                className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+                className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
                 type="button"
               >
                 Nazaj
               </button>
               <div className="flex-1" />
               <button
+                onClick={rejectOptional}
+                className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
+                type="button"
+              >
+                Zavrni nenujne
+              </button>
+              <button
                 onClick={acceptSelected}
-                className="rounded-lg bg-[var(--gp-accent-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent)]"
+                className="rounded-lg border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3 py-2 text-xs font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)]"
                 type="button"
               >
                 Shrani nastavitve

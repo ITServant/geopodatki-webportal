@@ -1,4 +1,5 @@
 import { Logo } from "@/components/brand/Logo"
+import { FooterCookieSettingsLink } from "@/components/elementary/CookieConsent"
 import { Link } from "@/lib/navigation"
 
 const REGISTRY_LINKS = [
@@ -214,6 +215,7 @@ export function MarcomFooter() {
                 {item.label}
               </Link>
             ))}
+            <FooterCookieSettingsLink />
           </nav>
         </div>
 

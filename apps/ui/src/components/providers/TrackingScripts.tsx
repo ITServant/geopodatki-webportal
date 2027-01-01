@@ -1,9 +1,14 @@
 "use client"
 
 import Script from "next/script"
-import { useSyncExternalStore } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 
-import { isPrivacyOptOut } from "@/lib/analytics"
+import {
+  isPrivacyOptOut,
+  UMAMI_BEFORE_SEND_NAME,
+  umamiBeforeSend,
+} from "@/lib/analytics"
+import { type ConsentState, hasBehavioralConsent } from "@/lib/cookie-consent"
 import { getEnvVar } from "@/lib/env-vars"
 import { isDevelopment } from "@/lib/general-helpers"
 
@@ -37,37 +42,95 @@ export function TrackingScriptWrapper({
 function noop() {}
 const emptySubscribe = () => noop
 
+function subscribeConsent(callback: () => void): () => void {
+  const handler = () => callback()
+  window.addEventListener("cookie-consent-changed", handler)
+
+  return () => window.removeEventListener("cookie-consent-changed", handler)
+}
+
 /**
- * First-party cookieless Umami analytics (`/u/*`).
- * Loaded by default without consent gate (D9), honoring DNT and GPC signals.
+ * First-party cookieless Umami analytics (`/u/*`) with:
+ * - Strict DNT + GPC opt-out BEFORE loading `/u/script.js` or `/u/recorder.js`
+ * - Real-user Core Web Vitals (`data-performance="true"`)
+ * - JS Error Tracking (`data-errors="true"`)
+ * - Anonymizing `beforeSend` hook (`gpUmamiBeforeSend`)
+ * - Heatmaps & Session Replays (`/u/recorder.js`) strictly gated behind
+ *   explicit `behavioral` consent === true AND `window.umami` ready.
  */
-function TrackingScripts() {
+function TrackingScripts({
+  umamiWebsiteId: propWebsiteId,
+}: {
+  readonly umamiWebsiteId?: string
+}) {
   const optedOut = useSyncExternalStore(
     emptySubscribe,
     isPrivacyOptOut,
     () => true
   )
-  // Avoid double-loading when layout.tsx already renders the Umami <Script>
-  // via NEXT_PUBLIC_UMAMI_WEBSITE_ID.
-  const hasPublicUmamiId = Boolean(
-    process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID?.trim()
+  const behavioralConsent = useSyncExternalStore(
+    subscribeConsent,
+    hasBehavioralConsent,
+    () => false
   )
-  const umamiWebsiteId = getEnvVar("UMAMI_WEBSITE_ID")
+  const [umamiReady, setUmamiReady] = useState(false)
 
-  if (hasPublicUmamiId || optedOut || !umamiWebsiteId) {
+  const umamiWebsiteId =
+    propWebsiteId?.trim() ||
+    process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID?.trim() ||
+    getEnvVar("UMAMI_WEBSITE_ID")?.trim() ||
+    ""
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    window[UMAMI_BEFORE_SEND_NAME] = umamiBeforeSend
+
+    const onConsentChanged = (event: Event) => {
+      const detail = (event as CustomEvent<ConsentState>).detail
+      if (detail && !detail.behavioral) {
+        document.getElementById("umami-recorder")?.remove()
+      }
+    }
+    window.addEventListener("cookie-consent-changed", onConsentChanged)
+
+    if (typeof window.umami?.track === "function") {
+      queueMicrotask(() => setUmamiReady(true))
+    }
+
+    return () => {
+      window.removeEventListener("cookie-consent-changed", onConsentChanged)
+    }
+  }, [])
+
+  if (optedOut || !umamiWebsiteId) {
     return null
   }
 
   return (
-    <Script
-      id="umami-analytics"
-      src="/u/script.js"
-      data-host-url="/u"
-      data-website-id={umamiWebsiteId}
-      data-do-not-track="true"
-      strategy="afterInteractive"
-      defer
-    />
+    <>
+      <Script
+        id="umami-analytics"
+        src="/u/script.js"
+        data-host-url="/u"
+        data-website-id={umamiWebsiteId}
+        data-do-not-track="true"
+        data-performance="true"
+        data-errors="true"
+        data-before-send={UMAMI_BEFORE_SEND_NAME}
+        strategy="afterInteractive"
+        onLoad={() => setUmamiReady(true)}
+        onReady={() => setUmamiReady(true)}
+      />
+      {behavioralConsent && umamiReady ? (
+        <Script
+          id="umami-recorder"
+          src="/u/recorder.js"
+          data-host-url="/u"
+          data-website-id={umamiWebsiteId}
+          strategy="afterInteractive"
+        />
+      ) : null}
+    </>
   )
 }
 

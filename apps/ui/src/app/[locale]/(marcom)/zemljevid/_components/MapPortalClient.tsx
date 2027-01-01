@@ -1351,7 +1351,7 @@ export function MapPortalClient({
           return null
         }
         if (seq !== lookupSeqRef.current) return null
-        trackUmamiEvent("parcel_search")
+        trackUmamiEvent("parcel_search", { search_source: "parcel" })
         const rawPayload = (await res.json()) as
           | ParcelLookupResult
           | {
@@ -3672,7 +3672,10 @@ export function MapPortalClient({
               <button
                 type="button"
                 onClick={() => {
-                  trackUmamiEvent("sample_pdf_click")
+                  trackUmamiEvent("free_report_download", {
+                    source: "map",
+                    type: "sample_pdf",
+                  })
                   void downloadPdfWithProgress(
                     "/api/sample-pdf",
                     "primer-porocila-geopodatki.pdf"

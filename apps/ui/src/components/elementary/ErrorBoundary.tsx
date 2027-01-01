@@ -9,6 +9,7 @@ import { ErrorBoundary as ErrorBoundaryComp } from "react-error-boundary"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { captureUmamiException } from "@/lib/analytics"
 import { isDevelopment } from "@/lib/general-helpers"
 
 function ErrorBoundaryFallback({
@@ -104,6 +105,7 @@ export function ErrorBoundary({
     error: unknown,
     info: { componentStack?: string | null }
   ) => {
+    captureUmamiException(error, "error_boundary")
     const errorDigest =
       error instanceof Error
         ? (error as Error & { digest?: string }).digest

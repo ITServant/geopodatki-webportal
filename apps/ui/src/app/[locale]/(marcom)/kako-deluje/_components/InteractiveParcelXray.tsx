@@ -635,7 +635,13 @@ export function InteractiveParcelXray() {
             onClick={() => {
               trackUmamiEvent("kako_deluje_sample_click", {
                 intent: activeIntent.id,
-                href: activeIntent.ctaHref,
+                route_bucket: activeIntent.ctaHref.startsWith("/analiza")
+                  ? "analiza"
+                  : activeIntent.ctaHref.startsWith("/legalizacija")
+                    ? "legalizacija"
+                    : activeIntent.ctaHref.startsWith("/cenik")
+                      ? "cenik"
+                      : "map",
               })
             }}
             className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--gp-accent)] px-5 py-2.5 text-sm font-semibold text-[var(--gp-accent-contrast)] transition hover:bg-[var(--gp-accent-strong)]"

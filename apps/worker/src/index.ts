@@ -64,6 +64,7 @@ import {
   runDatasetFreshnessWatch,
   runPisrsApiLegislationWatch,
 } from "./legislative-dataset-watchdog.js"
+import { sendOrderPaidUmamiEvent } from "./lib/umami-revenue.js"
 import { processMinimaxAccountingOutbox } from "./minimax-outbox-worker.js"
 import {
   startOutboxScheduler,
@@ -627,6 +628,28 @@ export function createWorkerRunner(
 
         return
       }
+
+      // Authoritative server-side revenue telemetry (zero PII, non-blocking, <= 2s timeout).
+      // Fires once per paid order across Stripe, Admin SEPA, and Revolut SEPA paths.
+      const orderAmountCents = Number(
+        order.amount_charged_cents ??
+          payload.amountCents ??
+          order.unit_amount_cents ??
+          0
+      )
+      const orderSku = order.sku ?? "unknown"
+      const isB2bUmamiFlow =
+        Boolean(order.company_id) || orderSku.startsWith("b2b_")
+      void sendOrderPaidUmamiEvent({
+        amountCents: orderAmountCents,
+        paymentMethod: order.payment_method,
+        sku: orderSku,
+        flow: isB2bUmamiFlow ? "b2b" : "b2c",
+        promoUsed: false,
+        isTestMode: Boolean(
+          (order as { is_test_mode?: boolean | null }).is_test_mode
+        ),
+      })
 
       const buyerEmail = (
         order.buyer_email_normalized ??

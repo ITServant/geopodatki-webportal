@@ -81,7 +81,7 @@ describe("Sprint I5: /legalizacija shell, /kako-deluje layer order, Slovenian va
       ),
       "utf8"
     )
-    expect(analizaSource).toContain('trackUmamiEvent("analiza_checkout_start"')
+    expect(analizaSource).toContain('trackUmamiEvent("checkout_start"')
     expect(analizaSource).toContain('trackUmamiEvent("analiza_promo_expand"')
   })
 

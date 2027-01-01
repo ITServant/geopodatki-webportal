@@ -19,7 +19,7 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 
-import { trackEvent } from "@/lib/analytics"
+import { captureUmamiException, trackEvent } from "@/lib/analytics"
 import { formatEur } from "@/lib/format-si"
 import { trackUmamiEvent } from "@/lib/umami"
 
@@ -259,6 +259,10 @@ export function AnalizaUnlockClient({
           data.message ??
             "Koda sprejeta: 100 % popust za promocijski dostop (0,00 €)"
         )
+        trackUmamiEvent("promo_apply_result", {
+          sku: activeOption?.sku ?? selectedSku,
+          status: "applied",
+        })
         router.refresh()
 
         return
@@ -271,13 +275,22 @@ export function AnalizaUnlockClient({
         discountType: dType,
         discountValue: dVal,
       })
+      trackUmamiEvent("promo_apply_result", {
+        sku: activeOption?.sku ?? selectedSku,
+        status: "applied",
+      })
       setPromoSuccess(
         dType === "percent"
           ? `Koda ${valData.code} sprejeta: ${String(dVal)} % popust pri zaključku naročila.`
           : `Koda ${valData.code} sprejeta: ${formatEur(dVal)} popusta pri zaključku naročila.`
       )
-    } catch {
+    } catch (err) {
       setPromoError("Napaka pri preverjanju promocijske kode.")
+      trackUmamiEvent("promo_apply_result", {
+        sku: activeOption?.sku ?? selectedSku,
+        status: "invalid",
+      })
+      captureUmamiException(err, "b2c_promo")
     } finally {
       setPromoBusy(false)
     }
@@ -314,14 +327,11 @@ export function AnalizaUnlockClient({
     setCheckoutBusy(true)
     setCheckoutError(null)
     setCheckoutResult(null)
-    trackEvent({
-      name: "checkout_started",
-      props: { sku: activeOption.sku, method: paymentMethod },
-    })
-    trackUmamiEvent("checkout_start", { sku: activeOption.sku })
-    trackUmamiEvent("analiza_checkout_start", {
+    trackUmamiEvent("checkout_start", {
       sku: activeOption.sku,
       method: paymentMethod,
+      flow: "b2c",
+      is_upgrade: isDeltaUpgradeEligible,
     })
     try {
       const returnSearch = new URLSearchParams(window.location.search)
@@ -372,6 +382,11 @@ export function AnalizaUnlockClient({
       }
       if (!res.ok || !data.orderId) {
         setCheckoutError(data.error ?? "Naročila ni bilo mogoče ustvariti.")
+        trackUmamiEvent("checkout_error", {
+          sku: activeOption.sku,
+          method: paymentMethod,
+          error_code: `http_${String(res.status)}`,
+        })
 
         return
       }
@@ -392,8 +407,14 @@ export function AnalizaUnlockClient({
         message: data.message,
         upn: data.upn,
       })
-    } catch {
+    } catch (err) {
       setCheckoutError("Napaka pri povezavi s plačilnim sistemom.")
+      trackUmamiEvent("checkout_error", {
+        sku: activeOption.sku,
+        method: paymentMethod,
+        error_code: "network_error",
+      })
+      captureUmamiException(err, "b2c_checkout")
     } finally {
       setCheckoutBusy(false)
     }
@@ -536,7 +557,7 @@ export function AnalizaUnlockClient({
           onSubmit={(e) => {
             void handleCheckout(e)
           }}
-          className="space-y-3"
+          className="umami-block space-y-3"
         >
           <h3 className="text-base font-bold text-[var(--gp-ink)]">
             Nakup paketa: {activeOption?.title}
@@ -675,7 +696,10 @@ export function AnalizaUnlockClient({
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => {
-                trackUmamiEvent("sample_pdf_click")
+                trackUmamiEvent("free_report_download", {
+                  source: "analiza",
+                  type: "sample_pdf",
+                })
               }}
               className="font-semibold text-[var(--gp-accent)] underline-offset-4 hover:underline"
             >

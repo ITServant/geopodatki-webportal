@@ -10,7 +10,8 @@ export function getPurchaseBeaconStorageKey(orderId: string): string {
 
 export function firePurchaseCompletedOnce(
   orderId: string | null | undefined,
-  sku: string | null | undefined
+  sku: string | null | undefined,
+  method?: string | null
 ): boolean {
   if (!orderId || !sku || typeof window === "undefined") return false
   const storageKey = getPurchaseBeaconStorageKey(orderId)
@@ -18,7 +19,11 @@ export function firePurchaseCompletedOnce(
     if (window.sessionStorage.getItem(storageKey)) {
       return false
     }
-    trackUmamiEvent("checkout_complete", { sku })
+    // Intentionally omits revenue/currency so Umami Revenue is recorded ONLY
+    // once by the authoritative server-side `order_paid_confirmed` event.
+    const eventData: Record<string, string> = { sku, flow: "b2c" }
+    if (method) eventData.method = method
+    trackUmamiEvent("checkout_complete", eventData)
     window.sessionStorage.setItem(storageKey, "1")
 
     return true
@@ -30,13 +35,15 @@ export function firePurchaseCompletedOnce(
 export function PurchaseCompletedBeacon({
   orderId,
   sku,
+  method,
 }: {
   readonly orderId: string | null | undefined
   readonly sku: string | null | undefined
+  readonly method?: string | null
 }) {
   useEffect(() => {
-    firePurchaseCompletedOnce(orderId, sku)
-  }, [orderId, sku])
+    firePurchaseCompletedOnce(orderId, sku, method)
+  }, [orderId, sku, method])
 
   return null
 }

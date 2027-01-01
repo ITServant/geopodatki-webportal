@@ -41,6 +41,8 @@ function frameAncestorsFromEnv(): string | null {
   return unique.length > 0 ? unique.join(" ") : null
 }
 
+const UMAMI_FRAME_ANCESTOR = "https://stats.sluga.me"
+
 /**
  * Builds the Content-Security-Policy.
  *
@@ -100,8 +102,8 @@ function buildCsp({
     ].join(" "),
     "object-src 'none'",
     frameAncestors
-      ? `frame-ancestors ${frameAncestors}`
-      : "frame-ancestors 'none'",
+      ? `frame-ancestors 'self' ${UMAMI_FRAME_ANCESTOR} ${frameAncestors}`
+      : `frame-ancestors 'self' ${UMAMI_FRAME_ANCESTOR}`,
     "base-uri 'self'",
     "form-action 'self'",
   ].join("; ")
@@ -132,11 +134,9 @@ export function withSecurityHeaders(
     buildCsp({ frameAncestors, isLocalhostUi })
   )
 
-  // When Strapi preview iframes this app, modern browsers honor frame-ancestors
-  // and ignore XFO. Only send DENY when framing is disallowed.
-  if (!frameAncestors) {
-    res.headers.set("X-Frame-Options", "DENY")
-  }
+  // Ensure X-Frame-Options is never sent so Umami Heatmaps (stats.sluga.me)
+  // and Strapi live previews can render inside CSP frame-ancestors.
+  res.headers.delete("X-Frame-Options")
 
   // A preview response carries frame-ancestors = STRAPI_URL. It must never be
   // stored in a shared cache (a CDN keys by URL, not cookie) — else it gets

@@ -20,6 +20,7 @@ import {
   CompanyAutocomplete,
   type CompanyCandidate,
 } from "@/components/billing/CompanyAutocomplete"
+import { captureUmamiException, trackUmamiEvent } from "@/lib/analytics"
 import { formatEur } from "@/lib/format-si"
 import { Link } from "@/lib/navigation"
 
@@ -129,6 +130,10 @@ export function B2bCheckoutClient({
       }
       if (!res.ok || !data.valid) {
         setAppliedPromo(null)
+        trackUmamiEvent("b2b_promo_result", {
+          sku: activePlan.sku,
+          status: "invalid",
+        })
         setPromoError(
           data.errorMessage ??
             data.error ??
@@ -151,7 +156,16 @@ export function B2bCheckoutClient({
         discountValue: dVal,
         discountedAmountEur: discounted,
       })
-    } catch {
+      trackUmamiEvent("b2b_promo_result", {
+        sku: activePlan.sku,
+        status: "applied",
+      })
+    } catch (err) {
+      trackUmamiEvent("b2b_promo_result", {
+        sku: activePlan.sku,
+        status: "invalid",
+      })
+      captureUmamiException(err, "b2b_promo")
       setPromoError("Preverjanje kode trenutno ni uspelo.")
     } finally {
       setPromoBusy(false)
@@ -188,6 +202,11 @@ export function B2bCheckoutClient({
     setBusy(true)
     setError(null)
     setSepaResult(null)
+    trackUmamiEvent("b2b_checkout_start", {
+      sku: activePlan.sku,
+      billing_cycle: isCreditPack ? "monthly" : billingCycle,
+      method: paymentMethod,
+    })
     try {
       const res = await fetch("/api/checkout/b2b", {
         method: "POST",
@@ -224,6 +243,11 @@ export function B2bCheckoutClient({
         }
       }
       if (!res.ok) {
+        trackUmamiEvent("b2b_checkout_error", {
+          sku: activePlan.sku,
+          method: paymentMethod,
+          error_code: `http_${String(res.status)}`,
+        })
         setError(data.error ?? "Naročila ni bilo mogoče ustvariti.")
 
         return
@@ -234,6 +258,11 @@ export function B2bCheckoutClient({
         return
       }
       if (data.paymentMethod === "promo_100" && data.orderId) {
+        trackUmamiEvent("b2b_checkout_complete", {
+          sku: activePlan.sku,
+          billing_cycle: isCreditPack ? "monthly" : billingCycle,
+          method: "promo_100",
+        })
         setPromoResult({
           orderId: data.orderId,
           code: data.promoCode ?? appliedPromo?.code ?? "",
@@ -242,6 +271,11 @@ export function B2bCheckoutClient({
         return
       }
       if (data.sepa && data.orderId) {
+        trackUmamiEvent("b2b_checkout_complete", {
+          sku: activePlan.sku,
+          billing_cycle: isCreditPack ? "monthly" : billingCycle,
+          method: "bank_transfer",
+        })
         setSepaResult({
           orderId: data.orderId,
           amountEur: data.amountEur ?? effectiveAmount,
@@ -249,7 +283,13 @@ export function B2bCheckoutClient({
           sepa: data.sepa,
         })
       }
-    } catch {
+    } catch (err) {
+      trackUmamiEvent("b2b_checkout_error", {
+        sku: activePlan.sku,
+        method: paymentMethod,
+        error_code: "network_error",
+      })
+      captureUmamiException(err, "b2b_checkout")
       setError("Napaka pri povezavi s strežnikom. Poskusite znova.")
     } finally {
       setBusy(false)
@@ -279,7 +319,7 @@ export function B2bCheckoutClient({
         <form
           noValidate
           onSubmit={(e) => void handleSubmit(e)}
-          className="space-y-6"
+          className="umami-block space-y-6"
         >
           {!sessionEmail ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--gp-line)] bg-[var(--gp-surface)] px-4 py-3 text-xs">

@@ -332,7 +332,10 @@ export function CenikTabbedView({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => {
-                  trackUmamiEvent("sample_pdf_click")
+                  trackUmamiEvent("free_report_download", {
+                    source: "cenik",
+                    type: "sample_pdf",
+                  })
                 }}
                 className="inline-flex items-center rounded-full border border-[var(--gp-line-control)] bg-[var(--gp-surface)] px-3.5 py-1.5 font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] hover:text-[var(--gp-accent)]"
               >

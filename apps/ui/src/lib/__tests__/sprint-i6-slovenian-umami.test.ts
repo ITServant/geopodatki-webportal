@@ -60,6 +60,7 @@ describe("Sprint I6: Slovenian sweep, Umami privacy parity & purchase_completed 
     expect(track).toHaveBeenCalledTimes(1)
     expect(track).toHaveBeenCalledWith("checkout_complete", {
       sku: "bundle_pdf_dxf",
+      flow: "b2c",
     })
     expect(sessionStorage.setItem).toHaveBeenCalledWith(
       "gp_umami_purchase_ord_12345",

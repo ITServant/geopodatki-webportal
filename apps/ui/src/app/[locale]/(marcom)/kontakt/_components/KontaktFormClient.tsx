@@ -3,6 +3,7 @@
 import { CheckCircle2, Mail, MapPin, Send } from "lucide-react"
 import { useState } from "react"
 
+import { captureUmamiException, trackUmamiEvent } from "@/lib/analytics"
 import { Link } from "@/lib/navigation"
 
 const CATEGORY_OPTIONS = [
@@ -108,6 +109,7 @@ export function KontaktFormClient({
       }
 
       if (!res.ok || !data.ok) {
+        trackUmamiEvent("contact_form_error", { topic: category })
         setErrorMsg(
           data.error ?? "Oddaja sporočila ni uspela. Preverite vnesene podatke."
         )
@@ -115,8 +117,11 @@ export function KontaktFormClient({
         return
       }
 
+      trackUmamiEvent("contact_form_submit", { topic: category })
       setSubmittedId(data.id ?? "prejeto")
-    } catch {
+    } catch (err) {
+      trackUmamiEvent("contact_form_error", { topic: category })
+      captureUmamiException(err, "contact_form")
       setErrorMsg("Omrežna napaka pri oddaji obrazca. Poskusite znova.")
     } finally {
       setSubmitting(false)

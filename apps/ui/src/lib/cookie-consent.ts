@@ -1,9 +1,5 @@
 /**
- * Cookie consent types and helpers (P0-015 / F27 Architecture).
- *
- * Migration Note:
- * Authoritative consent is server-issued, HMAC-signed, HttpOnly (__Secure-<slug>-consent),
- * bound to an immutable DB audit row (mod_consent.consent_audit).
+ * Cookie consent types and helpers (P0-015 / F27 Architecture, ZEKom-2 / IP-RS).
  *
  * For browser UI rendering and fast-path script gating, a non-sensitive mirror cookie
  * ("<slug>_consent_client") is maintained alongside legacy compatibility.
@@ -11,13 +7,16 @@
 
 export type ConsentState = {
   essential: true // always on — session, CSRF, locale
-  analytics: boolean // tracking scripts, analytics
+  analytics: boolean // optional analytics scripts
+  behavioral: boolean // heatmaps & session replays (Umami recorder.js)
   marketing: boolean // ads, retargeting, CAPI egress
+  version?: string
+  timestamp?: string
   policyVersion?: string
   updatedAt?: string
 }
 
-export const CONSENT_POLICY_VERSION = "1.0"
+export const CONSENT_POLICY_VERSION = "2.0"
 
 const APP_SLUG = (process.env.NEXT_PUBLIC_APP_SLUG ?? "app")
   .toLowerCase()
@@ -31,7 +30,21 @@ const CONSENT_COOKIE_MAX_AGE = 365 * 24 * 60 * 60 // 1 year
 export const DEFAULT_CONSENT: ConsentState = {
   essential: true,
   analytics: false,
+  behavioral: false,
   marketing: false,
+}
+
+function normalizeConsent(parsed: Partial<ConsentState>): ConsentState {
+  return {
+    essential: true,
+    analytics: Boolean(parsed.analytics),
+    behavioral: Boolean(parsed.behavioral),
+    marketing: Boolean(parsed.marketing),
+    version: parsed.version ?? parsed.policyVersion,
+    timestamp: parsed.timestamp ?? parsed.updatedAt,
+    policyVersion: parsed.policyVersion ?? parsed.version,
+    updatedAt: parsed.updatedAt ?? parsed.timestamp,
+  }
 }
 
 /** Read consent from the client mirror cookie (or legacy cookie fallback). Returns null if none found. */
@@ -48,11 +61,7 @@ export function getConsent(): ConsentState | null {
         decodeURIComponent(mirrorMatch[1])
       ) as Partial<ConsentState>
 
-      return {
-        essential: true,
-        analytics: Boolean(parsed.analytics),
-        marketing: Boolean(parsed.marketing),
-      }
+      return normalizeConsent(parsed)
     } catch {
       // fallback to legacy
     }
@@ -65,10 +74,19 @@ export function getConsent(): ConsentState | null {
   if (!match?.[1]) return null
 
   try {
-    return JSON.parse(decodeURIComponent(match[1])) as ConsentState
+    const parsed = JSON.parse(
+      decodeURIComponent(match[1])
+    ) as Partial<ConsentState>
+
+    return normalizeConsent(parsed)
   } catch {
     return null
   }
+}
+
+/** Returns true only when the user explicitly opted into behavioral analytics (heatmaps/replays). */
+export function hasBehavioralConsent(): boolean {
+  return getConsent()?.behavioral === true
 }
 
 /** Store consent mirror in client cookie and dispatch custom event for listeners. */
@@ -76,12 +94,17 @@ export function setConsent(state: ConsentState): void {
   if (typeof document === "undefined") return
 
   const now = new Date()
+  const iso = state.timestamp ?? state.updatedAt ?? now.toISOString()
+  const version = state.version ?? state.policyVersion ?? CONSENT_POLICY_VERSION
   const enriched: ConsentState = {
     essential: true,
     analytics: Boolean(state.analytics),
+    behavioral: Boolean(state.behavioral),
     marketing: Boolean(state.marketing),
-    policyVersion: state.policyVersion ?? CONSENT_POLICY_VERSION,
-    updatedAt: state.updatedAt ?? now.toISOString(),
+    version,
+    timestamp: iso,
+    policyVersion: version,
+    updatedAt: iso,
   }
 
   const value = encodeURIComponent(JSON.stringify(enriched))
@@ -90,7 +113,7 @@ export function setConsent(state: ConsentState): void {
   // eslint-disable-next-line unicorn/no-document-cookie -- legacy compatibility mirror
   document.cookie = `${CONSENT_COOKIE_NAME}=${value}; path=/; max-age=${CONSENT_COOKIE_MAX_AGE}; SameSite=Lax`
 
-  // Notify other components (Sentry, tracking scripts) about consent change
+  // Notify tracking scripts (e.g. Umami recorder.js) about consent change
   window.dispatchEvent(
     new CustomEvent<ConsentState>("cookie-consent-changed", {
       detail: enriched,
