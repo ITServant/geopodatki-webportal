@@ -2,12 +2,18 @@
 
 import { useCallback, useEffect, useState } from "react"
 
+import { AdminHeader, type OpsModeFilter } from "@/components/AdminHeader"
 import { ApiKeysPanel } from "@/components/ApiKeysPanel"
 import {
   CodelistsOverviewCard,
   useCodelistsOverview,
 } from "@/components/CodelistsOverviewCard"
-import type { TenantRow } from "@/components/CommandCenterClient"
+import {
+  type AlertRow,
+  CommandCenterClient,
+  type TenantRow,
+} from "@/components/CommandCenterClient"
+import { CronQueuePanel } from "@/components/CronQueuePanel"
 import { DatasetsReadinessCard } from "@/components/DatasetsReadinessCard"
 import { Gz1cAlertsPanel } from "@/components/Gz1cAlertsPanel"
 import { LegalizationRegimesPanel } from "@/components/LegalizationRegimesPanel"
@@ -161,25 +167,25 @@ interface OrderSummaryCounters {
 function getStatusPillClass(status: string | null | undefined): string {
   const key = (status ?? "").trim().toLowerCase()
   if (key === "paid" || key === "synced") {
-    return "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+    return "cp-badge cp-badge-ok"
   }
   if (key === "draft_created") {
-    return "border border-sky-500/40 bg-sky-500/15 text-sky-300"
+    return "cp-badge cp-badge-info"
   }
   if (key === "pending" || key === "awaiting_bank_transfer") {
-    return "border border-amber-500/40 bg-amber-500/15 text-amber-300"
+    return "cp-badge cp-badge-warn"
   }
   if (key === "awaiting_eor") {
-    return "border border-orange-500/40 bg-orange-500/15 text-orange-300"
+    return "cp-badge cp-badge-warn"
   }
   if (key === "failed" || key === "dead_letter") {
-    return "border border-red-500/40 bg-red-500/15 text-red-300"
+    return "cp-badge cp-badge-err"
   }
   if (["refunded", "voided", "storno", "dismissed"].includes(key)) {
-    return "border border-purple-500/40 bg-purple-500/15 text-purple-300"
+    return "cp-badge cp-badge-purple"
   }
 
-  return "border border-zinc-600/40 bg-zinc-800 text-zinc-300"
+  return "cp-badge"
 }
 
 function formatStatusPillLabel(status: string | null | undefined): string {
@@ -199,22 +205,76 @@ function formatStatusPillLabel(status: string | null | undefined): string {
 }
 
 type ConsoleTab =
+  | "overview"
   | "orders"
   | "companies"
   | "licenses"
-  | "api_keys"
-  | "contacts"
   | "promo_codes"
   | "accounting"
-  | "opn_rules"
+  | "contacts"
   | "users"
+  | "api_keys"
   | "emails"
+  | "datasets"
+  | "legislation"
+  | "opn_rules"
   | "analytics"
+  | "cron_queue"
   | "commands"
   | "sql"
   | "services"
 
-type OpsModeFilter = "live" | "test" | "all"
+const SQL_PRESETS: { label: string; sql: string }[] = [
+  {
+    label: "Mesečna API poraba",
+    sql: `SELECT scope_key, period_ym, requests_used, updated_at
+FROM ops.api_usage_monthly
+ORDER BY requests_used DESC
+LIMIT 50`,
+  },
+  {
+    label: "Neuspešni Minimax vnosi",
+    sql: `SELECT id, order_id, invoice_number, status, attempts, is_test_mode, last_error, created_at
+FROM ops.accounting_outbox
+WHERE status IN ('failed', 'dead_letter', 'awaiting_eor')
+ORDER BY created_at DESC
+LIMIT 50`,
+  },
+  {
+    label: "Plačana naročila brez e-pošte",
+    sql: `SELECT order_id, payment_method, payment_state, is_test_mode, paid_at, created_at
+FROM ops.order_ext
+WHERE payment_state = 'paid'
+  AND COALESCE(TRIM(acquisition->>'buyerEmail'), '') = ''
+ORDER BY created_at DESC
+LIMIT 50`,
+  },
+  {
+    label: "Aktivne licence po meri",
+    sql: `SELECT l.id, c.legal_name, c.tax_number, l.status, l.annual_period_start, l.annual_period_end,
+       l.seats_cap, l.monthly_reports_cap, l.monthly_api_req_cap, l.purchase_order_ref
+FROM ops.org_institutional_license l
+JOIN ops.company c ON c.id = l.company_id
+WHERE l.status = 'active'
+ORDER BY l.annual_period_end ASC
+LIMIT 50`,
+  },
+  {
+    label: "Zadnje napake job_queue",
+    sql: `SELECT id, queue, dedupe_key, attempts, max_attempts, last_error, run_at, created_at
+FROM core.job_queue
+WHERE last_error IS NOT NULL
+ORDER BY created_at DESC
+LIMIT 50`,
+  },
+  {
+    label: "Posnetki registrov",
+    sql: `SELECT dataset_key, source, as_of, cadence_days, row_count, updated_at
+FROM cadastre.dataset_snapshot
+ORDER BY dataset_key ASC
+LIMIT 50`,
+  },
+]
 
 const formatEur = formatEurSl
 const formatSlDate = formatDateSl
@@ -229,11 +289,11 @@ const CONTACT_STATUS_LABELS: Record<ContactMessageItem["status"], string> = {
 async function fetchInitialConsoleSnapshot() {
   const [ordersRes, companiesRes, contactsRes, analyticsRes, accountingRes] =
     await Promise.all([
-      fetch("/api/ops/orders?include_test=false"),
+      fetch("/api/ops/orders?mode=live&include_test=false&limit=50"),
       fetch("/api/ops/companies"),
       fetch("/api/ops/contacts?status=all&category=all"),
       fetch("/api/ops/analytics?range=30d"),
-      fetch("/api/ops/accounting?mode=all&limit=50"),
+      fetch("/api/ops/accounting?mode=live&limit=50"),
     ])
 
   const orders = ordersRes.ok
@@ -241,6 +301,9 @@ async function fetchInitialConsoleSnapshot() {
         orders?: OrderRowItem[]
         totalCount?: number
         summary?: OrderSummaryCounters
+        prodSummary?: OrderSummaryCounters
+        testSummary?: OrderSummaryCounters
+        scopedSummary?: OrderSummaryCounters
         ytdEur?: number
         vatThresholdEur?: number
         alertPct?: number
@@ -278,6 +341,9 @@ function normalizeOrdersPayload(json: {
   orders?: OrderRowItem[]
   totalCount?: number
   summary?: OrderSummaryCounters
+  prodSummary?: OrderSummaryCounters
+  testSummary?: OrderSummaryCounters
+  scopedSummary?: OrderSummaryCounters
   ytdEur?: number
   vatThresholdEur?: number
   alertPct?: number
@@ -288,6 +354,9 @@ function normalizeOrdersPayload(json: {
     orders: json.orders ?? [],
     totalCount: Number(json.totalCount ?? json.orders?.length ?? 0),
     summary: json.summary,
+    prodSummary: json.prodSummary,
+    testSummary: json.testSummary,
+    scopedSummary: json.scopedSummary,
     ytdEur: Number(json.ytdEur ?? 0),
     vatThresholdEur: Number(json.vatThresholdEur ?? 60_000),
     alertPct: Number(json.alertPct ?? 80),
@@ -298,15 +367,24 @@ function normalizeOrdersPayload(json: {
 
 export function OpsConsolePanel({
   tenants = [],
+  alerts = [],
   initialVisitors30d = 0,
   paymentMode = "test",
+  umamiBaseUrl = "https://stats.sluga.me",
 }: {
   tenants?: TenantRow[]
+  alerts?: AlertRow[]
   initialVisitors30d?: number
   paymentMode?: "live" | "test"
+  umamiBaseUrl?: string
 }) {
-  const [tab, setTab] = useState<ConsoleTab>("orders")
-  const [advancedMenuOpen, setAdvancedMenuOpen] = useState(false)
+  const [tab, setTab] = useState<ConsoleTab>("overview")
+  const [companiesSubTab, setCompaniesSubTab] = useState<
+    "companies" | "licenses"
+  >("companies")
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [globalMode, setGlobalMode] = useState<OpsModeFilter>("live")
 
   // Commands & SQL
   const [commands, setCommands] = useState<
@@ -356,6 +434,9 @@ export function OpsConsolePanel({
     orders: OrderRowItem[]
     totalCount?: number
     summary?: OrderSummaryCounters
+    prodSummary?: OrderSummaryCounters
+    testSummary?: OrderSummaryCounters
+    scopedSummary?: OrderSummaryCounters
     ytdEur: number
     vatThresholdEur: number
     alertPct: number
@@ -415,7 +496,7 @@ export function OpsConsolePanel({
     null
   )
   const [accountingRefreshing, setAccountingRefreshing] = useState(false)
-  const [accountingMode, setAccountingMode] = useState<OpsModeFilter>("all")
+  const [accountingMode, setAccountingMode] = useState<OpsModeFilter>("live")
   const [accountingSearch, setAccountingSearch] = useState("")
   const [accountingStatusFilter, setAccountingStatusFilter] = useState("all")
   const [accountingPaymentFilter, setAccountingPaymentFilter] = useState("all")
@@ -461,22 +542,16 @@ export function OpsConsolePanel({
           orders?: OrderRowItem[]
           totalCount?: number
           summary?: OrderSummaryCounters
+          prodSummary?: OrderSummaryCounters
+          testSummary?: OrderSummaryCounters
+          scopedSummary?: OrderSummaryCounters
           ytdEur?: number
           vatThresholdEur?: number
           alertPct?: number
           alertTriggered?: boolean
           criticalAlertTriggered?: boolean
         }
-        setOrdersData({
-          orders: json.orders ?? [],
-          totalCount: Number(json.totalCount ?? json.orders?.length ?? 0),
-          summary: json.summary,
-          ytdEur: Number(json.ytdEur ?? 0),
-          vatThresholdEur: Number(json.vatThresholdEur ?? 60_000),
-          alertPct: Number(json.alertPct ?? 80),
-          alertTriggered: Boolean(json.alertTriggered),
-          criticalAlertTriggered: Boolean(json.criticalAlertTriggered),
-        })
+        setOrdersData(normalizeOrdersPayload(json))
       }
       setOrdersLoading(false)
     },
@@ -984,28 +1059,35 @@ export function OpsConsolePanel({
   }
 
   const visibleOrders =
-    ordersMode === "live"
+    globalMode === "live"
       ? ordersData.orders.filter((o) => !o.is_test_mode)
-      : ordersMode === "test"
+      : globalMode === "test"
         ? ordersData.orders.filter((o) => o.is_test_mode)
         : ordersData.orders
 
+  const activeSummary =
+    globalMode === "live"
+      ? (ordersData.prodSummary ?? ordersData.scopedSummary)
+      : globalMode === "test"
+        ? (ordersData.testSummary ?? ordersData.scopedSummary)
+        : (ordersData.summary ?? ordersData.scopedSummary)
+
   const paidProdOrdersCount =
-    ordersData.summary?.paidProdCount ??
-    ordersData.orders.filter(
-      (o) => !o.is_test_mode && o.payment_state === "paid"
-    ).length
+    activeSummary?.paidProdCount ??
+    visibleOrders.filter((o) => o.payment_state === "paid").length
   const pendingSepaCount =
-    ordersData.summary?.pendingSepaCount ??
+    activeSummary?.pendingSepaCount ??
     visibleOrders.filter(
       (o) =>
         o.payment_method === "bank_transfer" &&
         o.payment_state === "awaiting_bank_transfer"
     ).length
   const visibleSubscriptions =
-    ordersMode === "live"
+    globalMode === "live"
       ? subscriptions.filter((s) => !s.is_test_mode)
-      : subscriptions
+      : globalMode === "test"
+        ? subscriptions.filter((s) => s.is_test_mode)
+        : subscriptions
   const activeSubsCount = (
     visibleSubscriptions.length > 0
       ? visibleSubscriptions.filter((s) => s.status === "active")
@@ -1014,9 +1096,9 @@ export function OpsConsolePanel({
   const pastDueSubsCount =
     visibleSubscriptions.length > 0
       ? visibleSubscriptions.filter((s) => s.status === "past_due").length
-      : (ordersData.summary?.pastDueSubsCount ?? 0)
+      : (activeSummary?.pastDueSubsCount ?? 0)
   const refundsCount =
-    ordersData.summary?.refundedCount ??
+    activeSummary?.refundedCount ??
     visibleOrders.filter((o) => o.payment_state === "refunded").length
   const accountingAttentionCount =
     (accountingData?.counts.failed ?? 0) +
@@ -1031,1987 +1113,2407 @@ export function OpsConsolePanel({
 
   const activeContact = contacts.find((c) => c.id === selectedContactId) ?? null
 
-  const mainTabs: {
+  const handleGlobalModeChange = (nextMode: OpsModeFilter) => {
+    setGlobalMode(nextMode)
+    setOrdersMode(nextMode)
+    setAccountingMode(nextMode)
+    setIncludeTestOrders(nextMode !== "live")
+    setOrdersOffset(0)
+    setAccountingOffset(0)
+    void loadOrders({ mode: nextMode, offset: 0 })
+    void loadAccounting({ mode: nextMode, offset: 0 })
+    void loadCompanies(companyQuery, nextMode !== "live")
+  }
+
+  interface NavItem {
     id: ConsoleTab
     label: string
+    shortLabel: string
     badge?: number
-    badgeTone?: "amber" | "red"
-  }[] = [
+    badgeTone?: "warn" | "err"
+  }
+
+  const navGroups: { title: string; items: NavItem[] }[] = [
     {
-      id: "orders",
-      label: "Naročila in računi",
-      badge: pendingSepaCount,
-      badgeTone: "amber",
+      title: "Pregled",
+      items: [{ id: "overview", label: "Nadzorna plošča", shortLabel: "NP" }],
     },
-    { id: "companies", label: "Podjetja in stranke" },
-    { id: "licenses", label: "Licence po meri" },
-    { id: "api_keys", label: "API ključi" },
     {
-      id: "contacts",
-      label: "Sporočila",
-      badge: unreadContactsCount,
-      badgeTone: "amber",
+      title: "Poslovanje",
+      items: [
+        {
+          id: "orders",
+          label: "Naročila in računi",
+          shortLabel: "NR",
+          badge: pendingSepaCount,
+          badgeTone: "warn",
+        },
+        {
+          id: "companies",
+          label: "Podjetja in licence",
+          shortLabel: "PL",
+        },
+        {
+          id: "promo_codes",
+          label: "Promocijske kode",
+          shortLabel: "PK",
+        },
+        {
+          id: "accounting",
+          label: "Računovodstvo (Minimax)",
+          shortLabel: "MM",
+          badge: accountingAttentionCount,
+          badgeTone: "err",
+        },
+      ],
     },
-    { id: "promo_codes", label: "Promocijske kode" },
     {
-      id: "accounting",
-      label: "Računovodstvo (Minimax)",
-      badge: accountingAttentionCount,
-      badgeTone: "red",
+      title: "Stranke in API",
+      items: [
+        {
+          id: "contacts",
+          label: "Sporočila (CRM)",
+          shortLabel: "CR",
+          badge: unreadContactsCount,
+          badgeTone: "warn",
+        },
+        { id: "users", label: "Uporabniki", shortLabel: "UP" },
+        { id: "api_keys", label: "API ključi in kvote", shortLabel: "AK" },
+        { id: "emails", label: "Odposlana e-pošta", shortLabel: "EP" },
+      ],
     },
-    { id: "opn_rules", label: "OPN in zakonodaja" },
-    { id: "users", label: "Uporabniki" },
-    { id: "emails", label: "Odposlana e-pošta" },
-    { id: "analytics", label: "Analitika" },
+    {
+      title: "Podatki in sistem",
+      items: [
+        { id: "datasets", label: "Registri in ETL", shortLabel: "ET" },
+        { id: "legislation", label: "Zakonodaja (GZ-1)", shortLabel: "GZ" },
+        { id: "analytics", label: "Analitika (Umami)", shortLabel: "UM" },
+        { id: "cron_queue", label: "Čakalna vrsta in Cron", shortLabel: "CQ" },
+        { id: "sql", label: "SQL konzola", shortLabel: "SQ" },
+        { id: "services", label: "Stanje storitev", shortLabel: "SS" },
+      ],
+    },
   ]
 
   const selectTab = (next: ConsoleTab) => {
     setTab(next)
-    setAdvancedMenuOpen(false)
-    if (next === "orders") void loadOrders()
+    setMobileMenuOpen(false)
+    if (next === "orders") void loadOrders({ mode: globalMode })
     if (next === "companies") void loadCompanies()
     if (next === "contacts") void loadContacts()
-    if (next === "accounting") void loadAccounting()
+    if (next === "accounting") void loadAccounting({ mode: globalMode })
     if (next === "analytics") void loadAnalytics(analyticsRange)
     if (next === "commands") void loadCommands()
   }
 
   return (
-    <section className="mt-4 space-y-5">
-      {/* 5 KPI Cards directly above the fold */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-4">
-          <p className="text-[11px] font-medium text-[var(--gp-ink-muted)]">
-            Naročila (plačana)
-          </p>
-          <p className="mt-1 font-mono text-xl font-semibold text-[var(--gp-ink)]">
-            {ordersLoading && ordersData.orders.length === 0
-              ? "0"
-              : paidProdOrdersCount}
-          </p>
-          {pendingSepaCount > 0 ? (
-            <p className="mt-1 font-mono text-[10px] text-amber-300">
-              Čaka SEPA potrditev: {pendingSepaCount}
-            </p>
-          ) : (
-            <p className="mt-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-              Samo plačana produkcijska
-            </p>
-          )}
-        </div>
+    <div className="min-h-screen bg-[var(--cp-bg)] text-[var(--cp-text)]">
+      <AdminHeader
+        paymentMode={paymentMode}
+        umamiBaseUrl={umamiBaseUrl}
+        showOperatorActions
+        opsMode={globalMode}
+        onOpsModeChange={handleGlobalModeChange}
+        onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+        onToggleSidebarCollapse={() => setSidebarCollapsed((prev) => !prev)}
+        sidebarCollapsed={sidebarCollapsed}
+      />
 
-        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-4">
-          <p className="text-[11px] font-medium text-[var(--gp-ink-muted)]">
-            Naročnine
-          </p>
-          <p className="mt-1 font-mono text-xl font-semibold text-[var(--gp-ink)]">
-            {activeSubsCount}
-          </p>
-          {pastDueSubsCount > 0 ? (
-            <p className="mt-1 font-mono text-[10px] text-amber-300">
-              Aktivne B2B · Zapadle: {pastDueSubsCount}
-            </p>
-          ) : (
-            <p className="mt-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-              Aktivne B2B naročnine
-            </p>
-          )}
-        </div>
-
-        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-4">
-          <p className="text-[11px] font-medium text-[var(--gp-ink-muted)]">
-            Vračila
-          </p>
-          <p className="mt-1 font-mono text-xl font-semibold text-[var(--gp-ink)]">
-            {refundsCount}
-          </p>
-          <p className="mt-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-            Stornirani in dobropisi
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-4">
-          <p className="text-[11px] font-medium text-[var(--gp-ink-muted)]">
-            Letni promet (koledarsko leto {currentYear})
-          </p>
-          <p className="mt-1 font-mono text-xl font-semibold text-[var(--gp-ink)]">
-            {formatEur(ordersData.ytdEur)}
-          </p>
-          <p
-            className={`mt-1 font-mono text-[10px] ${
-              ordersData.criticalAlertTriggered
-                ? "text-red-400"
-                : ordersData.alertTriggered
-                  ? "text-amber-300"
-                  : "text-[var(--gp-ink-muted)]"
-            }`}
-          >
-            {ytdPct.toFixed(1).replace(".", ",")} % · 48.000 € (80 %) · 60.000 €
-            (prag) · 66.000 € (+10 % takojšnji DDV)
-          </p>
-        </div>
-
-        <div className="col-span-2 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-4 lg:col-span-1">
-          <p className="text-[11px] font-medium text-[var(--gp-ink-muted)]">
-            Obiskovalci (30 dni)
-          </p>
-          <p className="mt-1 font-mono text-xl font-semibold text-[var(--gp-ink)]">
-            {visitors30dKpi.toLocaleString("sl-SI")}
-          </p>
-          <p className="mt-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-            Umami spletna analitika
-          </p>
+      {/* Mobile Mode Switch Strip */}
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 py-2 md:hidden">
+        <span className="text-xs font-medium text-[var(--cp-text-muted)]">
+          Okolje:
+        </span>
+        <div
+          role="group"
+          aria-label="Mobilni filter okolja"
+          className="inline-flex rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] p-0.5"
+        >
+          {(
+            [
+              ["live", "Produkcija"],
+              ["test", "Testni"],
+              ["all", "Vsi"],
+            ] as const
+          ).map(([val, text]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => handleGlobalModeChange(val)}
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                globalMode === val
+                  ? val === "live"
+                    ? "bg-[var(--cp-ok)] text-[#062016]"
+                    : val === "test"
+                      ? "bg-[var(--cp-warn)] text-[#261602]"
+                      : "bg-[var(--cp-accent)] text-white"
+                  : "text-[var(--cp-text-secondary)]"
+              }`}
+            >
+              {text}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Main Console Container with 6 Consolidated Slovenian Tabs + Napredno dropdown */}
-      <div className="rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--gp-border)] pb-3">
-          <div className="flex flex-wrap gap-1.5">
-            {mainTabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => selectTab(t.id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-xs transition ${
-                  tab === t.id
-                    ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
-                    : "bg-[var(--gp-bg)] text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                }`}
-              >
-                <span>{t.label}</span>
-                {t.badge && t.badge > 0 ? (
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                      tab === t.id
-                        ? "bg-zinc-950/20 text-zinc-950"
-                        : t.badgeTone === "red"
-                          ? "bg-red-500/20 text-red-300"
-                          : "bg-amber-500/20 text-amber-300"
-                    }`}
-                  >
-                    {t.badge}
-                  </span>
+      <div className="mx-auto flex w-full max-w-[1720px] items-start gap-0 px-0 lg:px-4">
+        {/* Desktop Collapsible Left Sidebar */}
+        <aside
+          aria-label="Glavna navigacija"
+          className={`sticky top-16 hidden h-[calc(100vh-4rem)] shrink-0 overflow-y-auto border-r border-[var(--cp-border)] bg-[var(--cp-bg)] py-5 pr-3 transition-[width] duration-200 lg:block ${
+            sidebarCollapsed ? "w-[72px]" : "w-[248px]"
+          }`}
+        >
+          <nav className="space-y-6">
+            {navGroups.map((group) => (
+              <div key={group.title} className="space-y-1">
+                {!sidebarCollapsed ? (
+                  <p className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-[var(--cp-text-muted)] uppercase">
+                    {group.title}
+                  </p>
                 ) : null}
-              </button>
+                {group.items.map((item) => {
+                  const active =
+                    tab === item.id ||
+                    (item.id === "companies" && tab === "licenses") ||
+                    (item.id === "legislation" && tab === "opn_rules") ||
+                    (item.id === "cron_queue" && tab === "commands")
+
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={item.label}
+                      onClick={() => selectTab(item.id)}
+                      className={`flex h-10 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-sm transition ${
+                        active
+                          ? "bg-[var(--cp-accent-soft)] font-semibold text-[var(--cp-accent)]"
+                          : "font-medium text-[var(--cp-text-secondary)] hover:bg-[var(--cp-surface-hover)] hover:text-[var(--cp-text)]"
+                      }`}
+                    >
+                      <span className="truncate">
+                        {item[sidebarCollapsed ? "shortLabel" : "label"]}
+                      </span>
+                      {!sidebarCollapsed && item.badge && item.badge > 0 ? (
+                        <span
+                          className={`cp-num inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
+                            item.badgeTone === "err"
+                              ? "bg-[var(--cp-err-soft)] text-[var(--cp-err)]"
+                              : "bg-[var(--cp-warn-soft)] text-[var(--cp-warn)]"
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      ) : null}
+                    </button>
+                  )
+                })}
+              </div>
             ))}
+          </nav>
+        </aside>
 
-            {/* Napredno dropdown */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setAdvancedMenuOpen((prev) => !prev)}
-                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-mono text-xs transition ${
-                  ["commands", "sql", "services"].includes(tab)
-                    ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
-                    : "bg-[var(--gp-bg)] text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                }`}
-              >
-                Napredno ▾
-              </button>
-              {advancedMenuOpen ? (
-                <div
-                  style={{ backgroundColor: "var(--gp-bg)" }}
-                  className="absolute right-0 z-50 mt-1.5 w-52 rounded-xl border border-[var(--gp-border)] p-1.5 shadow-2xl ring-1 ring-black/20"
-                >
-                  <button
-                    type="button"
-                    onClick={() => selectTab("commands")}
-                    className="block w-full rounded-lg px-3 py-2 text-left font-mono text-xs text-[var(--gp-ink)] hover:bg-[var(--gp-bg)]"
-                  >
-                    Ukazi (čakalna vrsta)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => selectTab("sql")}
-                    className="block w-full rounded-lg px-3 py-2 text-left font-mono text-xs text-[var(--gp-ink)] hover:bg-[var(--gp-bg)]"
-                  >
-                    SQL poizvedbe (samo branje)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => selectTab("services")}
-                    className="block w-full rounded-lg px-3 py-2 text-left font-mono text-xs text-[var(--gp-ink)] hover:bg-[var(--gp-bg)]"
-                  >
-                    Stanje storitev
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
-            {paymentMode === "live" ? "Produkcija" : "Stripe Sandbox"}
-          </span>
-        </div>
-
-        {/* TAB 1: Naročila & Računi */}
-        {tab === "orders" ? (
-          <div className="mt-4 space-y-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono">
-              <div>
-                <span>
-                  Letni promet (koledarsko leto {currentYear}):{" "}
-                  {formatEur(ordersData.ytdEur)} / 60.000,00 € (94. člen ZDDV-1)
-                  · 48.000 € (80 %) · 60.000 € (prag) · 66.000 € (+10 %
-                  takojšnji DDV) ·{" "}
+        {/* Mobile Slide-Over Sidebar Drawer */}
+        {mobileMenuOpen ? (
+          <div className="fixed inset-0 z-50 flex lg:hidden">
+            <div
+              className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-hidden="true"
+            />
+            <aside className="relative z-10 flex h-full w-[280px] flex-col overflow-y-auto border-r border-[var(--cp-border-strong)] bg-[var(--cp-surface)] p-4 shadow-[var(--cp-shadow-lg)]">
+              <div className="mb-4 flex items-center justify-between border-b border-[var(--cp-border)] pb-3">
+                <span className="text-sm font-bold text-[var(--cp-text)]">
+                  Navigacija
                 </span>
-                <span
-                  className={
-                    ordersData.criticalAlertTriggered
-                      ? "font-semibold text-red-400"
-                      : ordersData.alertTriggered
-                        ? "font-semibold text-amber-300"
-                        : "text-emerald-400"
-                  }
-                >
-                  {ordersData.criticalAlertTriggered
-                    ? "KRITIČNO"
-                    : ordersData.alertTriggered
-                      ? "OPOZORILO"
-                      : "V REDU"}
-                </span>
-              </div>
-              <div className="inline-flex rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-0.5 text-[11px]">
-                {(
-                  [
-                    { id: "live", label: "Samo produkcija" },
-                    { id: "test", label: "Testni" },
-                    { id: "all", label: "Vsi" },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      setOrdersMode(m.id)
-                      setIncludeTestOrders(m.id !== "live")
-                      setOrdersOffset(0)
-                      void loadOrders({ mode: m.id, offset: 0 })
-                    }}
-                    className={`rounded-md px-2 py-1 ${
-                      ordersMode === m.id
-                        ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
-                        : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="search"
-                value={ordersSearch}
-                onChange={(e) => {
-                  const q = e.target.value
-                  setOrdersSearch(q)
-                  setOrdersOffset(0)
-                }}
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter") {
-                    return
-                  }
-
-                  e.preventDefault()
-                  void loadOrders({ search: ordersSearch, offset: 0 })
-                }}
-                placeholder="Išči naročilo, e-naslov, podjetje, RF/SI00 ali št. računa..."
-                className="min-w-60 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono text-xs"
-              />
-              <select
-                value={ordersPaymentFilter}
-                onChange={(e) => {
-                  const v = e.target.value
-                  setOrdersPaymentFilter(v)
-                  setOrdersOffset(0)
-                  void loadOrders({ paymentMethod: v, offset: 0 })
-                }}
-                className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono text-xs"
-              >
-                <option value="all">Vsi načini plačila</option>
-                <option value="card">Kartica</option>
-                <option value="bank_transfer">SEPA nakazilo</option>
-                <option value="promo_100">Promo 100 %</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => void loadOrders({ offset: 0 })}
-                className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono text-xs"
-              >
-                Išči / Osveži
-              </button>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
-              {(
-                [
-                  { id: "all", label: "Vsi statusi" },
-                  { id: "paid", label: "Plačano" },
-                  { id: "awaiting_bank_transfer", label: "Čaka SEPA" },
-                  { id: "pending", label: "V vrsti" },
-                  { id: "refunded", label: "Vračilo / Dobropis" },
-                ] as const
-              ).map((pill) => (
-                <button
-                  key={pill.id}
-                  type="button"
-                  onClick={() => {
-                    setOrdersStatusFilter(pill.id)
-                    setOrdersOffset(0)
-                    void loadOrders({ status: pill.id, offset: 0 })
-                  }}
-                  className={`rounded-full px-2.5 py-1 transition ${
-                    ordersStatusFilter === pill.id
-                      ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
-                      : pill.id === "all"
-                        ? "border border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]"
-                        : getStatusPillClass(pill.id)
-                  }`}
-                >
-                  {pill.label}
-                </button>
-              ))}
-            </div>
-
-            {sepaConfirmOrder ? (
-              <div
-                role="dialog"
-                aria-modal="true"
-                className="space-y-3 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 font-mono"
-              >
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-semibold text-emerald-300">
-                    Potrdi SEPA plačilo · {sepaConfirmOrder.orderId.slice(0, 8)}
-                  </h4>
-                  <button
-                    type="button"
-                    onClick={() => setSepaConfirmOrder(null)}
-                    className="text-[11px] text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                  >
-                    Prekliči
-                  </button>
-                </div>
-                <div className="grid gap-2 text-[11px] sm:grid-cols-2">
-                  <div className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] p-2.5">
-                    <div className="text-[10px] text-[var(--gp-ink-muted)]">
-                      Referenca (RF / SI00)
-                    </div>
-                    <div className="mt-0.5 font-semibold text-[var(--gp-ink)]">
-                      {sepaConfirmOrder.reference}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] p-2.5">
-                    <div className="text-[10px] text-[var(--gp-ink-muted)]">
-                      Znesek za potrditev
-                    </div>
-                    <div className="mt-0.5 font-semibold text-emerald-300">
-                      {formatEur(sepaConfirmOrder.amountCents / 100)}
-                    </div>
-                  </div>
-                </div>
-                <input
-                  type="text"
-                  value={sepaConfirmOrder.bankNote}
-                  onChange={(e) =>
-                    setSepaConfirmOrder((prev) =>
-                      prev ? { ...prev, bankNote: e.target.value } : null
-                    )
-                  }
-                  placeholder="Bančna referenca / opomba nakazila"
-                  className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs"
-                />
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={
-                      confirmingOrderId === sepaConfirmOrder.orderId ||
-                      sepaConfirmOrder.bankNote.trim().length === 0
-                    }
-                    onClick={() =>
-                      void markOrderPaid(
-                        sepaConfirmOrder.orderId,
-                        sepaConfirmOrder.amountCents,
-                        sepaConfirmOrder.bankNote
-                      )
-                    }
-                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-                  >
-                    {confirmingOrderId === sepaConfirmOrder.orderId
-                      ? "Potrjujem..."
-                      : "Potrdi SEPA plačilo"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSepaConfirmOrder(null)}
-                    className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs"
-                  >
-                    Prekliči
-                  </button>
-                </div>
-              </div>
-            ) : null}
-
-            {orderFeedback ? (
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 font-mono text-[11px] text-emerald-300">
-                {orderFeedback}
-              </div>
-            ) : null}
-
-            {stornoOrderId ? (
-              <div className="space-y-2.5 rounded-xl border border-amber-500/40 bg-amber-500/5 p-4">
-                <div className="flex items-center justify-between">
-                  <h4 className="font-mono text-xs font-semibold text-amber-300">
-                    Storno / Dobropis (copytocreditnote) in ponovna izdaja ·{" "}
-                    {stornoOrderId.slice(0, 8)}
-                  </h4>
-                  <button
-                    type="button"
-                    onClick={() => setStornoOrderId(null)}
-                    className="font-mono text-[11px] text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                  >
-                    Prekliči
-                  </button>
-                </div>
-                <p className="text-[11px] text-[var(--gp-ink-muted)]">
-                  ZDDV-1 in ZDavPR prepovedujeta naknadno spreminjanje plačanih
-                  in davčno potrjenih računov. Ta akcija bo zabeležila zahtevo
-                  za dobropis in pripravila ponovno izdajo.
-                </p>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    value={stornoReason}
-                    onChange={(e) => setStornoReason(e.target.value)}
-                    placeholder="Obvezen razlog stornacije (npr. napačna davčna številka)"
-                    className="rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs"
-                  />
-                  <select
-                    value={stornoNewCompanyId}
-                    onChange={(e) => setStornoNewCompanyId(e.target.value)}
-                    className="rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-3 py-1.5 font-mono text-xs"
-                  >
-                    <option value="">
-                      Ponovna izdaja brez spremembe podjetja
-                    </option>
-                    {companies.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.legal_name} ({c.tax_number ?? "brez DŠ"})
-                      </option>
-                    ))}
-                  </select>
-                </div>
                 <button
                   type="button"
-                  disabled={stornoReason.trim().length < 3}
-                  onClick={() => void submitStornoAndReissue()}
-                  className="rounded-lg bg-amber-500 px-3 py-1.5 font-mono text-xs font-semibold text-zinc-950 disabled:opacity-50"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="cp-btn-sm cp-btn-secondary px-2.5"
+                  aria-label="Zapri meni"
                 >
-                  Potrdi: Storno / Dobropis
+                  ✕
                 </button>
               </div>
-            ) : null}
-
-            {ordersData.orders.length === 0 ? (
-              <p className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4 text-[var(--gp-ink-muted)]">
-                {ordersLoading
-                  ? "Osvežujem seznam naročil..."
-                  : "Ni zabeleženih naročil za izbrani filter."}
-              </p>
-            ) : (
-              <div className="overflow-x-auto rounded-xl border border-[var(--gp-border)]">
-                <table className="w-full text-left font-mono text-[11px]">
-                  <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
-                    <tr>
-                      <th className="px-3 py-2">ID / SI00</th>
-                      <th className="px-3 py-2">Kupec in podjetje</th>
-                      <th className="px-3 py-2">Paket</th>
-                      <th className="px-3 py-2">Znesek (EUR)</th>
-                      <th className="px-3 py-2">Plačilo</th>
-                      <th className="px-3 py-2">Stanje</th>
-                      <th className="px-3 py-2">Minimax</th>
-                      <th className="px-3 py-2">Dejanja</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--gp-border)]">
-                    {ordersData.orders.map((ord) => {
-                      const si00 = `SI00 ${ord.order_id.slice(0, 8).toUpperCase()}`
-                      const amtEur = formatEur(
-                        Number(ord.unit_amount_cents ?? 0) / 100
-                      )
-                      const awaitingSepa =
-                        ord.payment_method === "bank_transfer" &&
-                        ord.payment_state === "awaiting_bank_transfer"
-                      const isPaid =
-                        ord.paid_at !== null || ord.payment_state === "paid"
-                      const billingLabel =
-                        ord.billing_snapshot_json?.legalName ??
-                        ord.billing_company_name ??
-                        null
+              <nav className="space-y-5">
+                {navGroups.map((group) => (
+                  <div key={group.title} className="space-y-1">
+                    <p className="px-2 pb-1 text-[11px] font-semibold tracking-wider text-[var(--cp-text-muted)] uppercase">
+                      {group.title}
+                    </p>
+                    {group.items.map((item) => {
+                      const active = tab === item.id
 
                       return (
-                        <tr
-                          key={ord.order_id}
-                          className="hover:bg-[var(--gp-bg)]/50"
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => selectTab(item.id)}
+                          className={`flex h-10 w-full items-center justify-between rounded-lg px-3 text-left text-sm ${
+                            active
+                              ? "bg-[var(--cp-accent-soft)] font-semibold text-[var(--cp-accent)]"
+                              : "text-[var(--cp-text-secondary)] hover:bg-[var(--cp-surface-hover)]"
+                          }`}
                         >
-                          <td className="px-3 py-2">
-                            <div className="flex items-center gap-1.5 text-[var(--gp-ink)]">
-                              <span>{ord.order_id.slice(0, 8)}</span>
-                              {ord.is_test_mode ? (
-                                <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1 py-0.5 text-[9px] text-amber-300">
-                                  SANDBOX
-                                </span>
-                              ) : null}
-                            </div>
-                            <div className="text-[10px] text-[var(--gp-ink-muted)]">
-                              {si00} · {formatSlDate(ord.created_at)}
-                            </div>
-                          </td>
-                          <td className="px-3 py-2">
-                            <div className="text-[var(--gp-ink)]">
-                              {ord.buyer_email ?? "—"}
-                            </div>
-                            {billingLabel ? (
-                              <div className="text-[10px] text-[var(--gp-accent)]">
-                                {billingLabel}
-                                {ord.billing_company_tax_number
-                                  ? ` (${ord.billing_company_tax_number})`
-                                  : ""}
-                              </div>
-                            ) : (
-                              <div className="text-[10px] text-[var(--gp-ink-muted)]">
-                                Fizična oseba (B2C)
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-[var(--gp-ink)]">
-                            {formatSkuLabelSl(ord.sku)}
-                          </td>
-                          <td className="px-3 py-2 text-[var(--gp-ink)]">
-                            {amtEur}
-                          </td>
-                          <td className="px-3 py-2 text-[var(--gp-ink-muted)]">
-                            {formatPaymentMethodSl(ord.payment_method)}
-                          </td>
-                          <td className="px-3 py-2">
+                          <span className="truncate">{item.label}</span>
+                          {item.badge && item.badge > 0 ? (
                             <span
-                              className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${getStatusPillClass(ord.payment_state)}`}
+                              className={`cp-num rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
+                                item.badgeTone === "err"
+                                  ? "bg-[var(--cp-err-soft)] text-[var(--cp-err)]"
+                                  : "bg-[var(--cp-warn-soft)] text-[var(--cp-warn)]"
+                              }`}
                             >
-                              {formatStatusPillLabel(ord.payment_state)}
+                              {item.badge}
                             </span>
-                          </td>
-                          <td className="px-3 py-2 text-[var(--gp-ink-muted)]">
-                            {ord.minimax_invoice_number ? (
-                              <span className="text-[var(--gp-ink)]">
-                                {ord.minimax_invoice_number}
-                              </span>
-                            ) : ord.minimax_status ? (
-                              <span
-                                className={`inline-flex rounded-full px-2 py-0.5 text-[10px] ${getStatusPillClass(ord.minimax_status)}`}
-                              >
-                                {formatStatusPillLabel(ord.minimax_status)}
-                              </span>
-                            ) : (
-                              "—"
-                            )}
-                            {ord.credit_note_job_status ? (
-                              <div className="mt-1">
-                                <span
-                                  title={
-                                    ord.credit_note_last_error ??
-                                    `Dobropis (${ord.credit_note_attempts ?? 0}/${ord.credit_note_max_attempts ?? 5})`
-                                  }
-                                  className={`inline-flex rounded-full px-2 py-0.5 font-mono text-[10px] ${
-                                    ord.credit_note_job_status === "dead_letter"
-                                      ? "bg-red-500/20 text-red-300"
-                                      : ord.credit_note_job_status ===
-                                          "retrying"
-                                        ? "bg-amber-500/20 text-amber-300"
-                                        : "bg-sky-500/20 text-sky-300"
-                                  }`}
-                                >
-                                  Dobropis: {ord.credit_note_job_status}
-                                </span>
-                                {ord.credit_note_last_error ? (
-                                  <div className="mt-0.5 max-w-48 truncate font-mono text-[9px] text-red-300">
-                                    {ord.credit_note_last_error}
-                                  </div>
-                                ) : null}
-                              </div>
-                            ) : null}
-                          </td>
-                          <td className="px-3 py-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {awaitingSepa &&
-                              ord.payment_method === "bank_transfer" ? (
-                                <button
-                                  type="button"
-                                  disabled={confirmingOrderId === ord.order_id}
-                                  onClick={() =>
-                                    setSepaConfirmOrder({
-                                      orderId: ord.order_id,
-                                      reference: ord.revolut_tx_id ?? si00,
-                                      amountCents: Number(
-                                        ord.unit_amount_cents ?? 0
-                                      ),
-                                      bankNote: ord.revolut_tx_id ?? si00,
-                                    })
-                                  }
-                                  className="rounded bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-                                >
-                                  {confirmingOrderId === ord.order_id
-                                    ? "Potrjujem..."
-                                    : "Potrdi SEPA plačilo"}
-                                </button>
-                              ) : null}
+                          ) : null}
+                        </button>
+                      )
+                    })}
+                  </div>
+                ))}
+              </nav>
+            </aside>
+          </div>
+        ) : null}
 
-                              {!isPaid && companies.length > 0 ? (
-                                <div className="flex items-center gap-1">
-                                  <select
-                                    value={
-                                      attachCompanyByOrder[ord.order_id] ??
-                                      ord.billing_company_id ??
-                                      ""
-                                    }
-                                    onChange={(e) =>
-                                      setAttachCompanyByOrder((prev) => ({
-                                        ...prev,
-                                        [ord.order_id]: e.target.value,
-                                      }))
-                                    }
-                                    className="max-w-32 rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-1.5 py-1 text-[10px]"
+        {/* Main Content Canvas */}
+        <main className="min-w-0 flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-12">
+          <div className="space-y-6">
+            {/* TAB 0: OVERVIEW (Nadzorna plošča) */}
+            {tab === "overview" ? (
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-xl font-bold text-[var(--cp-text)]">
+                      Nadzorna plošča
+                    </h1>
+                    <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+                      Pregled poslovanja, opozoril in stanja sistema · Filter:{" "}
+                      <strong className="text-[var(--cp-text-secondary)]">
+                        {globalMode === "live"
+                          ? "Samo produkcija"
+                          : globalMode === "test"
+                            ? "Testni zapisi"
+                            : "Vsi zapisi"}
+                      </strong>
+                    </p>
+                  </div>
+                </div>
+
+                {/* System Alerts */}
+                <CommandCenterClient
+                  tenants={tenants}
+                  alerts={alerts}
+                  defaultExpanded
+                />
+
+                {/* 5 KPI Cards */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+                  <div className="cp-card p-5">
+                    <p className="text-xs font-medium text-[var(--cp-text-muted)]">
+                      {globalMode === "test"
+                        ? "Testna naročila (plačana)"
+                        : "Naročila (plačana)"}
+                    </p>
+                    <p className="cp-num mt-2 font-mono text-2xl font-bold text-[var(--cp-text)]">
+                      {ordersLoading && ordersData.orders.length === 0
+                        ? "0"
+                        : paidProdOrdersCount}
+                    </p>
+                    {pendingSepaCount > 0 ? (
+                      <p className="cp-num mt-1.5 font-mono text-xs text-[var(--cp-warn)]">
+                        Čaka SEPA potrditev: {pendingSepaCount}
+                      </p>
+                    ) : (
+                      <p className="mt-1.5 text-xs text-[var(--cp-text-muted)]">
+                        0 čakajočih SEPA potrditev
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="cp-card p-5">
+                    <p className="text-xs font-medium text-[var(--cp-text-muted)]">
+                      Aktivne naročnine
+                    </p>
+                    <p className="cp-num mt-2 font-mono text-2xl font-bold text-[var(--cp-text)]">
+                      {activeSubsCount}
+                    </p>
+                    {pastDueSubsCount > 0 ? (
+                      <p className="cp-num mt-1.5 font-mono text-xs text-[var(--cp-warn)]">
+                        Zapadle: {pastDueSubsCount}
+                      </p>
+                    ) : (
+                      <p className="mt-1.5 text-xs text-[var(--cp-text-muted)]">
+                        Aktivne B2B naročnine
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="cp-card p-5">
+                    <p className="text-xs font-medium text-[var(--cp-text-muted)]">
+                      Vračila / Dobropisi
+                    </p>
+                    <p className="cp-num mt-2 font-mono text-2xl font-bold text-[var(--cp-text)]">
+                      {refundsCount}
+                    </p>
+                    <p className="mt-1.5 text-xs text-[var(--cp-text-muted)]">
+                      Napake Minimax:{" "}
+                      <span
+                        className={
+                          accountingAttentionCount > 0
+                            ? "cp-num font-semibold text-[var(--cp-err)]"
+                            : "cp-num"
+                        }
+                      >
+                        {accountingAttentionCount}
+                      </span>
+                    </p>
+                  </div>
+
+                  <div className="cp-card p-5">
+                    <p className="text-xs font-medium text-[var(--cp-text-muted)]">
+                      Letni promet ({currentYear})
+                    </p>
+                    <p className="cp-num mt-2 font-mono text-2xl font-bold text-[var(--cp-text)]">
+                      {formatEur(ordersData.ytdEur)}
+                    </p>
+                    <p
+                      className={`cp-num mt-1.5 font-mono text-xs ${
+                        ordersData.criticalAlertTriggered
+                          ? "text-[var(--cp-err)]"
+                          : ordersData.alertTriggered
+                            ? "text-[var(--cp-warn)]"
+                            : "text-[var(--cp-ok)]"
+                      }`}
+                    >
+                      {ytdPct.toFixed(1).replace(".", ",")} % od 60.000 €
+                    </p>
+                  </div>
+
+                  <div className="cp-card p-5">
+                    <p className="text-xs font-medium text-[var(--cp-text-muted)]">
+                      Obiskovalci (30 dni)
+                    </p>
+                    <p className="cp-num mt-2 font-mono text-2xl font-bold text-[var(--cp-text)]">
+                      {visitors30dKpi.toLocaleString("sl-SI")}
+                    </p>
+                    <p className="mt-1.5 text-xs text-[var(--cp-text-muted)]">
+                      Umami spletna analitika
+                    </p>
+                  </div>
+                </div>
+
+                {/* ZDDV-1 60.000 € Progress Bar (sole authoritative home!) */}
+                <section className="cp-card p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-semibold text-[var(--cp-text)]">
+                        ZDDV-1 prag (94. člen) — koledarsko leto {currentYear}
+                      </h2>
+                      <p className="cp-num mt-0.5 font-mono text-xs text-[var(--cp-text-muted)]">
+                        {formatEur(ordersData.ytdEur)} / 60.000,00 € · Opozorila
+                        pri 48.000 € (80 %), 54.000 € (90 %), 60.000 € (prag) in
+                        66.000 € (+10 % takojšnji DDV)
+                      </p>
+                    </div>
+                    <span
+                      className={`cp-badge font-mono ${
+                        ordersData.criticalAlertTriggered
+                          ? "cp-badge-err"
+                          : ordersData.alertTriggered
+                            ? "cp-badge-warn"
+                            : "cp-badge-ok"
+                      }`}
+                    >
+                      {ordersData.criticalAlertTriggered
+                        ? "KRITIČNO"
+                        : ordersData.alertTriggered
+                          ? "OPOZORILO"
+                          : "V REDU"}
+                    </span>
+                  </div>
+                  <div className="relative mt-4 h-3 w-full overflow-hidden rounded-full bg-[var(--cp-surface-2)]">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${ytdPct}%`,
+                        backgroundColor: ordersData.criticalAlertTriggered
+                          ? "var(--cp-err)"
+                          : ordersData.alertTriggered
+                            ? "var(--cp-warn)"
+                            : "var(--cp-ok)",
+                      }}
+                    />
+                  </div>
+                  <div className="cp-num mt-2 flex justify-between font-mono text-[11px] text-[var(--cp-text-muted)]">
+                    <span>0 €</span>
+                    <span>48.000 € (80 %)</span>
+                    <span>54.000 € (90 %)</span>
+                    <span>60.000 € (prag)</span>
+                  </div>
+                </section>
+
+                {/* Quick Action Shortcuts */}
+                <section className="space-y-3">
+                  <h2 className="text-sm font-semibold text-[var(--cp-text-secondary)]">
+                    Hitre povezave
+                  </h2>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {(
+                      [
+                        {
+                          id: "orders" as ConsoleTab,
+                          title: "Naročila in SEPA",
+                          desc: `${pendingSepaCount} čakajočih potrditev`,
+                        },
+                        {
+                          id: "companies" as ConsoleTab,
+                          title: "Podjetja in licence",
+                          desc: "Ponudbe, B2B/B2G kvote in sedeži",
+                        },
+                        {
+                          id: "datasets" as ConsoleTab,
+                          title: "Registri in ETL",
+                          desc: "Svežina GURS / ETN / OPN",
+                        },
+                        {
+                          id: "cron_queue" as ConsoleTab,
+                          title: "Čakalna vrsta in Cron",
+                          desc: "1-klik zagon Allowlist opravil",
+                        },
+                      ] as const
+                    ).map((card) => (
+                      <button
+                        key={card.id}
+                        type="button"
+                        onClick={() => selectTab(card.id)}
+                        className="cp-card p-4 text-left transition hover:border-[var(--cp-accent)] hover:bg-[var(--cp-surface-hover)]"
+                      >
+                        <div className="text-sm font-semibold text-[var(--cp-text)]">
+                          {card.title} →
+                        </div>
+                        <div className="mt-1 text-xs text-[var(--cp-text-muted)]">
+                          {card.desc}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Recent Activity */}
+                <section className="space-y-3">
+                  <h2 className="text-sm font-semibold text-[var(--cp-text-secondary)]">
+                    Zadnja naročila
+                  </h2>
+                  <div className="grid gap-2.5 md:grid-cols-2">
+                    {visibleOrders.slice(0, 6).map((o) => (
+                      <div
+                        key={o.order_id}
+                        className="cp-card flex items-center justify-between gap-3 px-4 py-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="cp-num font-mono font-semibold text-[var(--cp-text)]">
+                            {o.order_id.slice(0, 8)}
+                          </span>{" "}
+                          <span className="text-[var(--cp-text-secondary)]">
+                            ·{" "}
+                            {o.sku
+                              ? formatSkuLabelSl(o.sku)
+                              : formatPaymentMethodSl(o.payment_method)}
+                          </span>
+                        </div>
+                        <span className={getStatusPillClass(o.payment_state)}>
+                          {formatStatusPillLabel(o.payment_state)}
+                        </span>
+                      </div>
+                    ))}
+                    {visibleOrders.length === 0 ? (
+                      <div className="cp-card p-4 text-xs text-[var(--cp-text-muted)] md:col-span-2">
+                        Ni naročil za izbrani filter okolja.
+                      </div>
+                    ) : null}
+                  </div>
+                </section>
+              </div>
+            ) : null}
+
+            {/* Main Operational Container for non-overview tabs */}
+            <div className={tab === "overview" ? "hidden" : "space-y-5"}>
+              {/* TAB 1: Naročila & Računi */}
+              {tab === "orders" ? (
+                <div className="space-y-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-lg font-semibold text-[var(--cp-text)]">
+                        Naročila in računi
+                      </h2>
+                      <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+                        Upravljanje naročil, SEPA potrditev, pripisa podjetja in
+                        dobropisov (ZDDV-1 prag je na Nadzorni plošči).
+                      </p>
+                    </div>
+                    <div className="inline-flex rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] p-0.5 text-xs">
+                      {(
+                        [
+                          { id: "live", label: "Samo produkcija" },
+                          { id: "test", label: "Testni" },
+                          { id: "all", label: "Vsi" },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => handleGlobalModeChange(m.id)}
+                          className={`rounded-md px-2.5 py-1.5 font-medium ${
+                            ordersMode === m.id
+                              ? "bg-[var(--cp-accent)] font-semibold text-white"
+                              : "text-[var(--cp-text-secondary)] hover:text-[var(--cp-text)]"
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="search"
+                      value={ordersSearch}
+                      onChange={(e) => {
+                        const q = e.target.value
+                        setOrdersSearch(q)
+                        setOrdersOffset(0)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter") {
+                          return
+                        }
+
+                        e.preventDefault()
+                        void loadOrders({ search: ordersSearch, offset: 0 })
+                      }}
+                      placeholder="Išči naročilo, e-naslov, podjetje, RF/SI00 ali št. računa..."
+                      className="min-w-60 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono text-xs"
+                    />
+                    <select
+                      value={ordersPaymentFilter}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        setOrdersPaymentFilter(v)
+                        setOrdersOffset(0)
+                        void loadOrders({ paymentMethod: v, offset: 0 })
+                      }}
+                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono text-xs"
+                    >
+                      <option value="all">Vsi načini plačila</option>
+                      <option value="card">Kartica</option>
+                      <option value="bank_transfer">SEPA nakazilo</option>
+                      <option value="promo_100">Promo 100 %</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => void loadOrders({ offset: 0 })}
+                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono text-xs"
+                    >
+                      Išči / Osveži
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+                    {(
+                      [
+                        { id: "all", label: "Vsi statusi" },
+                        { id: "paid", label: "Plačano" },
+                        { id: "awaiting_bank_transfer", label: "Čaka SEPA" },
+                        { id: "pending", label: "V vrsti" },
+                        { id: "refunded", label: "Vračilo / Dobropis" },
+                      ] as const
+                    ).map((pill) => (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => {
+                          setOrdersStatusFilter(pill.id)
+                          setOrdersOffset(0)
+                          void loadOrders({ status: pill.id, offset: 0 })
+                        }}
+                        className={`rounded-full px-2.5 py-1 transition ${
+                          ordersStatusFilter === pill.id
+                            ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
+                            : pill.id === "all"
+                              ? "border border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]"
+                              : getStatusPillClass(pill.id)
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {sepaConfirmOrder ? (
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      className="space-y-3 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 font-mono"
+                    >
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-semibold text-emerald-300">
+                          Potrdi SEPA plačilo ·{" "}
+                          {sepaConfirmOrder.orderId.slice(0, 8)}
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => setSepaConfirmOrder(null)}
+                          className="text-[11px] text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                        >
+                          Prekliči
+                        </button>
+                      </div>
+                      <div className="grid gap-2 text-[11px] sm:grid-cols-2">
+                        <div className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] p-2.5">
+                          <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                            Referenca (RF / SI00)
+                          </div>
+                          <div className="mt-0.5 font-semibold text-[var(--gp-ink)]">
+                            {sepaConfirmOrder.reference}
+                          </div>
+                        </div>
+                        <div className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] p-2.5">
+                          <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                            Znesek za potrditev
+                          </div>
+                          <div className="mt-0.5 font-semibold text-emerald-300">
+                            {formatEur(sepaConfirmOrder.amountCents / 100)}
+                          </div>
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={sepaConfirmOrder.bankNote}
+                        onChange={(e) =>
+                          setSepaConfirmOrder((prev) =>
+                            prev ? { ...prev, bankNote: e.target.value } : null
+                          )
+                        }
+                        placeholder="Bančna referenca / opomba nakazila"
+                        className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={
+                            confirmingOrderId === sepaConfirmOrder.orderId ||
+                            sepaConfirmOrder.bankNote.trim().length === 0
+                          }
+                          onClick={() =>
+                            void markOrderPaid(
+                              sepaConfirmOrder.orderId,
+                              sepaConfirmOrder.amountCents,
+                              sepaConfirmOrder.bankNote
+                            )
+                          }
+                          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                        >
+                          {confirmingOrderId === sepaConfirmOrder.orderId
+                            ? "Potrjujem..."
+                            : "Potrdi SEPA plačilo"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSepaConfirmOrder(null)}
+                          className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 text-xs"
+                        >
+                          Prekliči
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {orderFeedback ? (
+                    <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 font-mono text-[11px] text-emerald-300">
+                      {orderFeedback}
+                    </div>
+                  ) : null}
+
+                  {stornoOrderId ? (
+                    <div className="space-y-2.5 rounded-xl border border-amber-500/40 bg-amber-500/5 p-4">
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-mono text-xs font-semibold text-amber-300">
+                          Storno / Dobropis (copytocreditnote) in ponovna izdaja
+                          · {stornoOrderId.slice(0, 8)}
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => setStornoOrderId(null)}
+                          className="font-mono text-[11px] text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                        >
+                          Prekliči
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-[var(--gp-ink-muted)]">
+                        ZDDV-1 in ZDavPR prepovedujeta naknadno spreminjanje
+                        plačanih in davčno potrjenih računov. Ta akcija bo
+                        zabeležila zahtevo za dobropis in pripravila ponovno
+                        izdajo.
+                      </p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <input
+                          type="text"
+                          value={stornoReason}
+                          onChange={(e) => setStornoReason(e.target.value)}
+                          placeholder="Obvezen razlog stornacije (npr. napačna davčna številka)"
+                          className="rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-3 py-1.5 text-xs"
+                        />
+                        <select
+                          value={stornoNewCompanyId}
+                          onChange={(e) =>
+                            setStornoNewCompanyId(e.target.value)
+                          }
+                          className="rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-3 py-1.5 font-mono text-xs"
+                        >
+                          <option value="">
+                            Ponovna izdaja brez spremembe podjetja
+                          </option>
+                          {companies.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.legal_name} ({c.tax_number ?? "brez DŠ"})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={stornoReason.trim().length < 3}
+                        onClick={() => void submitStornoAndReissue()}
+                        className="rounded-lg bg-amber-500 px-3 py-1.5 font-mono text-xs font-semibold text-zinc-950 disabled:opacity-50"
+                      >
+                        Potrdi: Storno / Dobropis
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {ordersData.orders.length === 0 ? (
+                    <p className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4 text-[var(--gp-ink-muted)]">
+                      {ordersLoading
+                        ? "Osvežujem seznam naročil..."
+                        : "Ni zabeleženih naročil za izbrani filter."}
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto rounded-xl border border-[var(--gp-border)]">
+                      <table className="w-full text-left font-mono text-[11px]">
+                        <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
+                          <tr>
+                            <th className="px-3 py-2">ID / SI00</th>
+                            <th className="px-3 py-2">Kupec in podjetje</th>
+                            <th className="px-3 py-2">Paket</th>
+                            <th className="px-3 py-2">Znesek (EUR)</th>
+                            <th className="px-3 py-2">Plačilo</th>
+                            <th className="px-3 py-2">Stanje</th>
+                            <th className="px-3 py-2">Minimax</th>
+                            <th className="px-3 py-2">Dejanja</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--gp-border)]">
+                          {ordersData.orders.map((ord) => {
+                            const si00 = `SI00 ${ord.order_id.slice(0, 8).toUpperCase()}`
+                            const amtEur = formatEur(
+                              Number(ord.unit_amount_cents ?? 0) / 100
+                            )
+                            const awaitingSepa =
+                              ord.payment_method === "bank_transfer" &&
+                              ord.payment_state === "awaiting_bank_transfer"
+                            const isPaid =
+                              ord.paid_at !== null ||
+                              ord.payment_state === "paid"
+                            const billingLabel =
+                              ord.billing_snapshot_json?.legalName ??
+                              ord.billing_company_name ??
+                              null
+
+                            return (
+                              <tr
+                                key={ord.order_id}
+                                className="hover:bg-[var(--gp-bg)]/50"
+                              >
+                                <td className="px-3 py-2">
+                                  <div className="flex items-center gap-1.5 text-[var(--gp-ink)]">
+                                    <span>{ord.order_id.slice(0, 8)}</span>
+                                    {ord.is_test_mode ? (
+                                      <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1 py-0.5 text-[9px] text-amber-300">
+                                        SANDBOX
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                                    {si00} · {formatSlDate(ord.created_at)}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div className="text-[var(--gp-ink)]">
+                                    {ord.buyer_email ?? "—"}
+                                  </div>
+                                  {billingLabel ? (
+                                    <div className="text-[10px] text-[var(--gp-accent)]">
+                                      {billingLabel}
+                                      {ord.billing_company_tax_number
+                                        ? ` (${ord.billing_company_tax_number})`
+                                        : ""}
+                                    </div>
+                                  ) : (
+                                    <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                                      Fizična oseba (B2C)
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 text-[var(--gp-ink)]">
+                                  {formatSkuLabelSl(ord.sku)}
+                                </td>
+                                <td className="px-3 py-2 text-[var(--gp-ink)]">
+                                  {amtEur}
+                                </td>
+                                <td className="px-3 py-2 text-[var(--gp-ink-muted)]">
+                                  {formatPaymentMethodSl(ord.payment_method)}
+                                </td>
+                                <td className="px-3 py-2">
+                                  <span
+                                    className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${getStatusPillClass(ord.payment_state)}`}
                                   >
-                                    <option value="">B2C (brez)</option>
+                                    {formatStatusPillLabel(ord.payment_state)}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2 text-[var(--gp-ink-muted)]">
+                                  {ord.minimax_invoice_number ? (
+                                    <span className="text-[var(--gp-ink)]">
+                                      {ord.minimax_invoice_number}
+                                    </span>
+                                  ) : ord.minimax_status ? (
+                                    <span
+                                      className={`inline-flex rounded-full px-2 py-0.5 text-[10px] ${getStatusPillClass(ord.minimax_status)}`}
+                                    >
+                                      {formatStatusPillLabel(
+                                        ord.minimax_status
+                                      )}
+                                    </span>
+                                  ) : (
+                                    "—"
+                                  )}
+                                  {ord.credit_note_job_status ? (
+                                    <div className="mt-1">
+                                      <span
+                                        title={
+                                          ord.credit_note_last_error ??
+                                          `Dobropis (${ord.credit_note_attempts ?? 0}/${ord.credit_note_max_attempts ?? 5})`
+                                        }
+                                        className={`inline-flex rounded-full px-2 py-0.5 font-mono text-[10px] ${
+                                          ord.credit_note_job_status ===
+                                          "dead_letter"
+                                            ? "bg-red-500/20 text-red-300"
+                                            : ord.credit_note_job_status ===
+                                                "retrying"
+                                              ? "bg-amber-500/20 text-amber-300"
+                                              : "bg-sky-500/20 text-sky-300"
+                                        }`}
+                                      >
+                                        Dobropis: {ord.credit_note_job_status}
+                                      </span>
+                                      {ord.credit_note_last_error ? (
+                                        <div className="mt-0.5 max-w-48 truncate font-mono text-[9px] text-red-300">
+                                          {ord.credit_note_last_error}
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  ) : null}
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {awaitingSepa &&
+                                    ord.payment_method === "bank_transfer" ? (
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          confirmingOrderId === ord.order_id
+                                        }
+                                        onClick={() =>
+                                          setSepaConfirmOrder({
+                                            orderId: ord.order_id,
+                                            reference:
+                                              ord.revolut_tx_id ?? si00,
+                                            amountCents: Number(
+                                              ord.unit_amount_cents ?? 0
+                                            ),
+                                            bankNote: ord.revolut_tx_id ?? si00,
+                                          })
+                                        }
+                                        className="rounded bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                                      >
+                                        {confirmingOrderId === ord.order_id
+                                          ? "Potrjujem..."
+                                          : "Potrdi SEPA plačilo"}
+                                      </button>
+                                    ) : null}
+
+                                    {!isPaid && companies.length > 0 ? (
+                                      <div className="flex items-center gap-1">
+                                        <select
+                                          value={
+                                            attachCompanyByOrder[
+                                              ord.order_id
+                                            ] ??
+                                            ord.billing_company_id ??
+                                            ""
+                                          }
+                                          onChange={(e) =>
+                                            setAttachCompanyByOrder((prev) => ({
+                                              ...prev,
+                                              [ord.order_id]: e.target.value,
+                                            }))
+                                          }
+                                          className="max-w-32 rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-1.5 py-1 text-[10px]"
+                                        >
+                                          <option value="">B2C (brez)</option>
+                                          {companies.map((c) => (
+                                            <option key={c.id} value={c.id}>
+                                              {c.legal_name}
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            void attachBillingCompany(
+                                              ord.order_id
+                                            )
+                                          }
+                                          className="rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2 py-1 text-[10px] hover:border-[var(--gp-accent)]"
+                                        >
+                                          Pripni
+                                        </button>
+                                      </div>
+                                    ) : null}
+
+                                    {isPaid &&
+                                    ord.payment_state !== "refunded" ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setStornoOrderId(ord.order_id)
+                                          setStornoReason("")
+                                        }}
+                                        className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-300 hover:bg-amber-500/20"
+                                      >
+                                        Storno / Dobropis
+                                      </button>
+                                    ) : null}
+                                  </div>
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                    <span>
+                      Prikazanih: {ordersData.orders.length} /{" "}
+                      {ordersData.totalCount ?? ordersData.orders.length}
+                    </span>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={ordersOffset === 0}
+                        onClick={() => {
+                          const next = Math.max(
+                            0,
+                            ordersOffset - ORDERS_PAGE_LIMIT
+                          )
+                          setOrdersOffset(next)
+                          void loadOrders({ offset: next })
+                        }}
+                        className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1 disabled:opacity-40"
+                      >
+                        Prejšnja
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          ordersOffset + ORDERS_PAGE_LIMIT >=
+                          (ordersData.totalCount ?? ordersData.orders.length)
+                        }
+                        onClick={() => {
+                          const next = ordersOffset + ORDERS_PAGE_LIMIT
+                          setOrdersOffset(next)
+                          void loadOrders({ offset: next })
+                        }}
+                        className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1 disabled:opacity-40"
+                      >
+                        Naslednja
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* TAB 2: Podjetja in licence (sub-tabs) */}
+              {tab === "companies" ? (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--cp-border)] pb-3">
+                    <div>
+                      <h2 className="text-lg font-semibold text-[var(--cp-text)]">
+                        Podjetja in licence
+                      </h2>
+                      <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+                        B2B ponudbe, naročnine ter institucionalne licence po
+                        meri.
+                      </p>
+                    </div>
+                    <div
+                      role="tablist"
+                      aria-label="Podzavihki podjetij in licenc"
+                      className="inline-flex rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] p-0.5"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={companiesSubTab === "companies"}
+                        onClick={() => setCompaniesSubTab("companies")}
+                        className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                          companiesSubTab === "companies"
+                            ? "bg-[var(--cp-accent)] text-white"
+                            : "text-[var(--cp-text-secondary)] hover:text-[var(--cp-text)]"
+                        }`}
+                      >
+                        Podjetja &amp; Ponudbe
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={companiesSubTab === "licenses"}
+                        onClick={() => setCompaniesSubTab("licenses")}
+                        className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                          companiesSubTab === "licenses"
+                            ? "bg-[var(--cp-accent)] text-white"
+                            : "text-[var(--cp-text-secondary)] hover:text-[var(--cp-text)]"
+                        }`}
+                      >
+                        Licence po meri
+                      </button>
+                    </div>
+                  </div>
+
+                  {companiesSubTab === "licenses" ? (
+                    <LicensesPanel />
+                  ) : (
+                    <div className="space-y-5 text-xs">
+                      <div className="flex gap-2">
+                        <input
+                          type="search"
+                          value={companyQuery}
+                          onChange={(e) => {
+                            const nextQ = e.target.value
+                            setCompanyQuery(nextQ)
+                            if (
+                              nextQ.trim().length >= 2 ||
+                              nextQ.trim().length === 0
+                            ) {
+                              void loadCompanies(nextQ, includeTestOrders)
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key !== "Enter") return
+                            e.preventDefault()
+                            void loadCompanies(companyQuery, includeTestOrders)
+                          }}
+                          placeholder="Išči podjetje (naziv ali slovenska davčna številka)..."
+                          className="flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-2"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void loadCompanies()}
+                          className="rounded-lg bg-[var(--gp-accent)] px-4 py-2 font-mono font-semibold text-[var(--gp-accent-contrast)]"
+                        >
+                          Išči
+                        </button>
+                      </div>
+
+                      {billingFeedback ? (
+                        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 font-mono text-[11px] text-emerald-300">
+                          {billingFeedback}
+                        </div>
+                      ) : null}
+
+                      <div className="grid gap-4 lg:grid-cols-2">
+                        <div className="space-y-2">
+                          <h3 className="font-mono text-[11px] font-semibold text-[var(--gp-ink-muted)] uppercase">
+                            Shranjena podjetja ({companies.length})
+                          </h3>
+                          {companies.length === 0 ? (
+                            <p className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4 text-[var(--gp-ink-muted)]">
+                              Ni najdenih podjetij.
+                            </p>
+                          ) : (
+                            <ul className="space-y-1.5 font-mono">
+                              {companies.map((c) => {
+                                const isSelected =
+                                  selectedOfferCompany?.id === c.id
+
+                                return (
+                                  <li key={c.id}>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedOfferCompany(c)
+                                        setOfferWarning(null)
+                                      }}
+                                      className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition ${
+                                        isSelected
+                                          ? "border-[var(--gp-accent)] bg-[var(--gp-accent)]/10"
+                                          : "border-[var(--gp-border)] bg-[var(--gp-bg)] hover:border-[var(--gp-accent)]/60"
+                                      }`}
+                                    >
+                                      <div>
+                                        <div className="text-[var(--gp-ink)]">
+                                          {c.legal_name}
+                                        </div>
+                                        <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                                          DŠ: {c.tax_number ?? "ni podatka"} ·{" "}
+                                          {c.city ?? "SI"}
+                                        </div>
+                                      </div>
+                                      <span className="rounded border border-[var(--gp-border)] px-2 py-0.5 text-[10px]">
+                                        {isSelected ? "Izbrano" : c.status}
+                                      </span>
+                                    </button>
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          )}
+                        </div>
+
+                        <div className="space-y-2">
+                          <h3 className="font-mono text-[11px] font-semibold text-[var(--gp-ink-muted)] uppercase">
+                            Naročnine in privzeto podjetje za prihodnje račune
+                          </h3>
+                          {subscriptions.length === 0 ? (
+                            <p className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4 text-[var(--gp-ink-muted)]">
+                              Ni aktivnih naročnin.
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              {subscriptions.map((sub) => (
+                                <div
+                                  key={sub.id}
+                                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono text-[11px]"
+                                >
+                                  <div>
+                                    <div className="flex flex-wrap items-center gap-1.5 text-[var(--gp-ink)]">
+                                      <span>
+                                        {formatSkuLabelSl(sub.sku)} ·{" "}
+                                        {sub.status}
+                                      </span>
+                                      {sub.is_test_mode ? (
+                                        <span className="rounded bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                                          TEST
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                                      Uporabnik: {sub.user_id.slice(0, 12)} ·
+                                      Podjetje:{" "}
+                                      {sub.billing_company_name ?? "B2C"} ·
+                                      Sedeži: {sub.seats_used ?? 0} /{" "}
+                                      {sub.seats_limit ?? 1}
+                                    </div>
+                                  </div>
+                                  <select
+                                    value={sub.billing_company_id ?? ""}
+                                    onChange={(e) =>
+                                      void updateSubscriptionBilling(
+                                        sub.id,
+                                        e.target.value || null
+                                      )
+                                    }
+                                    className="rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2 py-1 text-[11px]"
+                                  >
+                                    <option value="">
+                                      Fizična oseba (B2C)
+                                    </option>
                                     {companies.map((c) => (
                                       <option key={c.id} value={c.id}>
                                         {c.legal_name}
                                       </option>
                                     ))}
                                   </select>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void attachBillingCompany(ord.order_id)
-                                    }
-                                    className="rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2 py-1 text-[10px] hover:border-[var(--gp-accent)]"
-                                  >
-                                    Pripni
-                                  </button>
                                 </div>
-                              ) : null}
-
-                              {isPaid && ord.payment_state !== "refunded" ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setStornoOrderId(ord.order_id)
-                                    setStornoReason("")
-                                  }}
-                                  className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-300 hover:bg-amber-500/20"
-                                >
-                                  Storno / Dobropis
-                                </button>
-                              ) : null}
+                              ))}
                             </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <div className="flex items-center justify-between font-mono text-[11px] text-[var(--gp-ink-muted)]">
-              <span>
-                Prikazanih: {ordersData.orders.length} /{" "}
-                {ordersData.totalCount ?? ordersData.orders.length}
-              </span>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={ordersOffset === 0}
-                  onClick={() => {
-                    const next = Math.max(0, ordersOffset - ORDERS_PAGE_LIMIT)
-                    setOrdersOffset(next)
-                    void loadOrders({ offset: next })
-                  }}
-                  className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1 disabled:opacity-40"
-                >
-                  Prejšnja
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    ordersOffset + ORDERS_PAGE_LIMIT >=
-                    (ordersData.totalCount ?? ordersData.orders.length)
-                  }
-                  onClick={() => {
-                    const next = ordersOffset + ORDERS_PAGE_LIMIT
-                    setOrdersOffset(next)
-                    void loadOrders({ offset: next })
-                  }}
-                  className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1 disabled:opacity-40"
-                >
-                  Naslednja
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
+                          )}
+                        </div>
+                      </div>
 
-        {/* TAB 2: Podjetja & Stranke */}
-        {tab === "companies" ? (
-          <div className="mt-4 space-y-5 text-xs">
-            <div className="flex gap-2">
-              <input
-                type="search"
-                value={companyQuery}
-                onChange={(e) => {
-                  const nextQ = e.target.value
-                  setCompanyQuery(nextQ)
-                  if (nextQ.trim().length >= 2 || nextQ.trim().length === 0) {
-                    void loadCompanies(nextQ, includeTestOrders)
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter") return
-                  e.preventDefault()
-                  void loadCompanies(companyQuery, includeTestOrders)
-                }}
-                placeholder="Išči podjetje (naziv ali slovenska davčna številka)..."
-                className="flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-2"
-              />
-              <button
-                type="button"
-                onClick={() => void loadCompanies()}
-                className="rounded-lg bg-[var(--gp-accent)] px-4 py-2 font-mono font-semibold text-[var(--gp-accent-contrast)]"
-              >
-                Išči
-              </button>
-            </div>
-
-            {billingFeedback ? (
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 font-mono text-[11px] text-emerald-300">
-                {billingFeedback}
-              </div>
-            ) : null}
-
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="space-y-2">
-                <h3 className="font-mono text-[11px] font-semibold text-[var(--gp-ink-muted)] uppercase">
-                  Shranjena podjetja ({companies.length})
-                </h3>
-                {companies.length === 0 ? (
-                  <p className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4 text-[var(--gp-ink-muted)]">
-                    Ni najdenih podjetij.
-                  </p>
-                ) : (
-                  <ul className="space-y-1.5 font-mono">
-                    {companies.map((c) => {
-                      const isSelected = selectedOfferCompany?.id === c.id
-
-                      return (
-                        <li key={c.id}>
+                      <div className="space-y-2 border-t border-[var(--gp-border)] pt-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                            B2B ponudba
+                            {selectedOfferCompany
+                              ? ` (${selectedOfferCompany.legal_name})`
+                              : ""}
+                            :
+                          </span>
+                          <select
+                            value={offerSku}
+                            onChange={(e) => setOfferSku(e.target.value)}
+                            className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
+                          >
+                            <option value="b2b_pro_monthly">
+                              {formatSkuLabelSl("b2b_pro_monthly")}
+                            </option>
+                            <option value="b2b_pro_plus_monthly">
+                              {formatSkuLabelSl("b2b_pro_plus_monthly")}
+                            </option>
+                            <option value="b2b_studio_monthly">
+                              {formatSkuLabelSl("b2b_studio_monthly")}
+                            </option>
+                          </select>
+                          <input
+                            type="email"
+                            value={offerRecipientEmail}
+                            onChange={(e) =>
+                              setOfferRecipientEmail(e.target.value)
+                            }
+                            placeholder="E-naslov prejemnika (opcijsko)"
+                            className="min-w-52 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
+                          />
+                          <label className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                            <input
+                              type="checkbox"
+                              checked={offerSendEmail}
+                              onChange={(e) =>
+                                setOfferSendEmail(e.target.checked)
+                              }
+                            />
+                            Pošlji po e-pošti
+                          </label>
                           <button
                             type="button"
+                            onClick={() => void createOffer()}
+                            className="rounded-lg bg-[var(--gp-accent)] px-3 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)]"
+                          >
+                            Ustvari B2B ponudbo
+                          </button>
+                        </div>
+                        {offerWarning ? (
+                          <div
+                            role="alert"
+                            className="rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 font-mono text-[11px] text-amber-300"
+                          >
+                            {offerWarning}
+                          </div>
+                        ) : null}
+                        {offerUrl ? (
+                          <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/20 px-3 py-2 font-mono text-[11px] text-emerald-300">
+                            Povezava do ponudbe:{" "}
+                            <a
+                              href={offerUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline"
+                            >
+                              {offerUrl}
+                            </a>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              {/* TAB 3: Sporočila */}
+              {tab === "contacts" ? (
+                <div className="mt-4 space-y-4 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={contactStatusFilter}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        setContactStatusFilter(v)
+                        void loadContacts(
+                          v,
+                          contactCategoryFilter,
+                          contactSearch
+                        )
+                      }}
+                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
+                    >
+                      <option value="all">Vsi statusi</option>
+                      <option value="new">Novo</option>
+                      <option value="in_progress">V obdelavi</option>
+                      <option value="resolved">Rešeno</option>
+                      <option value="archived">Arhivirano</option>
+                    </select>
+                    <select
+                      value={contactCategoryFilter}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        setContactCategoryFilter(v)
+                        void loadContacts(contactStatusFilter, v, contactSearch)
+                      }}
+                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
+                    >
+                      <option value="all">Vse kategorije</option>
+                      <option value="splosno">Splošno</option>
+                      <option value="narocilo">Naročilo</option>
+                      <option value="b2b_ponudba">B2B ponudba</option>
+                      <option value="custom_offer">
+                        Ponudba po meri (B2B/B2G)
+                      </option>
+                      <option value="podatki_opn">Podatki / OPN</option>
+                      <option value="pravno_gdpr">Pravno / GDPR</option>
+                      <option value="tehnicno">Tehnično</option>
+                      <option value="predlog">Predlog</option>
+                    </select>
+                    <input
+                      type="search"
+                      value={contactSearch}
+                      onChange={(e) => setContactSearch(e.target.value)}
+                      placeholder="Išči po e-naslovu, imenu ali zadevi..."
+                      className="flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void loadContacts()}
+                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
+                    >
+                      Osveži
+                    </button>
+                  </div>
+
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="max-h-96 space-y-1.5 overflow-y-auto pr-1">
+                      {contacts.length === 0 ? (
+                        <p className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4 text-[var(--gp-ink-muted)]">
+                          Ni sporočil za izbrani filter.
+                        </p>
+                      ) : (
+                        contacts.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
                             onClick={() => {
-                              setSelectedOfferCompany(c)
-                              setOfferWarning(null)
+                              setSelectedContactId(c.id)
+                              setContactStatusDraft(c.status)
+                              setContactNotesDraft(c.internal_notes ?? "")
                             }}
-                            className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition ${
-                              isSelected
-                                ? "border-[var(--gp-accent)] bg-[var(--gp-accent)]/10"
-                                : "border-[var(--gp-border)] bg-[var(--gp-bg)] hover:border-[var(--gp-accent)]/60"
+                            className={`w-full rounded-xl border p-3 text-left transition ${
+                              selectedContactId === c.id
+                                ? "border-[var(--gp-accent)] bg-[var(--gp-bg)]"
+                                : "border-[var(--gp-border)] bg-[var(--gp-bg)]/60 hover:bg-[var(--gp-bg)]"
                             }`}
                           >
-                            <div>
-                              <div className="text-[var(--gp-ink)]">
-                                {c.legal_name}
-                              </div>
-                              <div className="text-[10px] text-[var(--gp-ink-muted)]">
-                                DŠ: {c.tax_number ?? "ni podatka"} ·{" "}
-                                {c.city ?? "SI"}
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-[var(--gp-ink)]">
+                                {c.full_name}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                {c.category === "predlog" ? (
+                                  <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+                                    Predlog
+                                  </span>
+                                ) : null}
+                                <span className="rounded border border-[var(--gp-border)] px-2 py-0.5 font-mono text-[10px]">
+                                  {CONTACT_STATUS_LABELS[c.status]}
+                                </span>
                               </div>
                             </div>
-                            <span className="rounded border border-[var(--gp-border)] px-2 py-0.5 text-[10px]">
-                              {isSelected ? "Izbrano" : c.status}
-                            </span>
+                            <p className="mt-1 truncate font-medium text-[var(--gp-ink-muted)]">
+                              {c.subject}
+                            </p>
+                            <p className="mt-0.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                              {c.email} · {c.category} ·{" "}
+                              {formatSlDate(c.created_at)}
+                            </p>
                           </button>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                )}
-              </div>
+                        ))
+                      )}
+                    </div>
 
-              <div className="space-y-2">
-                <h3 className="font-mono text-[11px] font-semibold text-[var(--gp-ink-muted)] uppercase">
-                  Naročnine in privzeto podjetje za prihodnje račune
-                </h3>
-                {subscriptions.length === 0 ? (
-                  <p className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4 text-[var(--gp-ink-muted)]">
-                    Ni aktivnih naročnin.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {subscriptions.map((sub) => (
-                      <div
-                        key={sub.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono text-[11px]"
-                      >
-                        <div>
-                          <div className="flex flex-wrap items-center gap-1.5 text-[var(--gp-ink)]">
-                            <span>
-                              {formatSkuLabelSl(sub.sku)} · {sub.status}
-                            </span>
-                            {sub.is_test_mode ? (
-                              <span className="rounded bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                                TEST
-                              </span>
+                    {activeContact ? (
+                      <div className="space-y-3 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4">
+                        <div className="flex items-start justify-between gap-2 border-b border-[var(--gp-border)] pb-2">
+                          <div>
+                            <h3 className="text-sm font-bold text-[var(--gp-ink)]">
+                              {activeContact.subject}
+                            </h3>
+                            <p className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                              {activeContact.full_name} &lt;
+                              {activeContact.email}&gt;
+                              {activeContact.company_name
+                                ? ` · ${activeContact.company_name}`
+                                : ""}
+                            </p>
+                            {activeContact.ko_id &&
+                            activeContact.parcel_number ? (
+                              <p className="mt-0.5 font-mono text-[11px] text-[var(--gp-accent)]">
+                                Parcela: k.o. {activeContact.ko_id} /{" "}
+                                {activeContact.parcel_number}
+                              </p>
                             ) : null}
                           </div>
-                          <div className="text-[10px] text-[var(--gp-ink-muted)]">
-                            Uporabnik: {sub.user_id.slice(0, 12)} · Podjetje:{" "}
-                            {sub.billing_company_name ?? "B2C"} · Sedeži:{" "}
-                            {sub.seats_used ?? 0} / {sub.seats_limit ?? 1}
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReplySubject(`Re: ${activeContact.subject}`)
+                                setReplyBody(
+                                  `Pozdravljeni ${activeContact.full_name},\n\n`
+                                )
+                                setReplyFeedback(null)
+                                setReplyModalOpen(true)
+                              }}
+                              className="rounded-lg bg-[var(--gp-accent)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--gp-accent-contrast)]"
+                            >
+                              Odgovori stranki
+                            </button>
+                            <a
+                              href={`mailto:${activeContact.email}?subject=${encodeURIComponent(`Re: ${activeContact.subject}`)}`}
+                              className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--gp-ink)]"
+                            >
+                              Odpri e-pošto
+                            </a>
                           </div>
                         </div>
-                        <select
-                          value={sub.billing_company_id ?? ""}
-                          onChange={(e) =>
-                            void updateSubscriptionBilling(
-                              sub.id,
-                              e.target.value || null
-                            )
-                          }
-                          className="rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2 py-1 text-[11px]"
-                        >
-                          <option value="">Fizična oseba (B2C)</option>
-                          {companies.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.legal_name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
 
-            <div className="space-y-2 border-t border-[var(--gp-border)] pt-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                  B2B ponudba
-                  {selectedOfferCompany
-                    ? ` (${selectedOfferCompany.legal_name})`
-                    : ""}
-                  :
-                </span>
-                <select
-                  value={offerSku}
-                  onChange={(e) => setOfferSku(e.target.value)}
-                  className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
-                >
-                  <option value="b2b_pro_monthly">
-                    {formatSkuLabelSl("b2b_pro_monthly")}
-                  </option>
-                  <option value="b2b_pro_plus_monthly">
-                    {formatSkuLabelSl("b2b_pro_plus_monthly")}
-                  </option>
-                  <option value="b2b_studio_monthly">
-                    {formatSkuLabelSl("b2b_studio_monthly")}
-                  </option>
-                </select>
-                <input
-                  type="email"
-                  value={offerRecipientEmail}
-                  onChange={(e) => setOfferRecipientEmail(e.target.value)}
-                  placeholder="E-naslov prejemnika (opcijsko)"
-                  className="min-w-52 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
-                />
-                <label className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                  <input
-                    type="checkbox"
-                    checked={offerSendEmail}
-                    onChange={(e) => setOfferSendEmail(e.target.checked)}
-                  />
-                  Pošlji po e-pošti
-                </label>
-                <button
-                  type="button"
-                  onClick={() => void createOffer()}
-                  className="rounded-lg bg-[var(--gp-accent)] px-3 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)]"
-                >
-                  Ustvari B2B ponudbo
-                </button>
-              </div>
-              {offerWarning ? (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 font-mono text-[11px] text-amber-300"
-                >
-                  {offerWarning}
-                </div>
-              ) : null}
-              {offerUrl ? (
-                <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/20 px-3 py-2 font-mono text-[11px] text-emerald-300">
-                  Povezava do ponudbe:{" "}
-                  <a
-                    href={offerUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline"
-                  >
-                    {offerUrl}
-                  </a>
-                </div>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
+                        <p className="rounded-lg bg-[var(--gp-surface)] p-3 text-xs leading-relaxed whitespace-pre-wrap text-[var(--gp-ink)]">
+                          {activeContact.message}
+                        </p>
 
-        {/* TAB 3: Sporočila */}
-        {tab === "contacts" ? (
-          <div className="mt-4 space-y-4 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={contactStatusFilter}
-                onChange={(e) => {
-                  const v = e.target.value
-                  setContactStatusFilter(v)
-                  void loadContacts(v, contactCategoryFilter, contactSearch)
-                }}
-                className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
-              >
-                <option value="all">Vsi statusi</option>
-                <option value="new">Novo</option>
-                <option value="in_progress">V obdelavi</option>
-                <option value="resolved">Rešeno</option>
-                <option value="archived">Arhivirano</option>
-              </select>
-              <select
-                value={contactCategoryFilter}
-                onChange={(e) => {
-                  const v = e.target.value
-                  setContactCategoryFilter(v)
-                  void loadContacts(contactStatusFilter, v, contactSearch)
-                }}
-                className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
-              >
-                <option value="all">Vse kategorije</option>
-                <option value="splosno">Splošno</option>
-                <option value="narocilo">Naročilo</option>
-                <option value="b2b_ponudba">B2B ponudba</option>
-                <option value="custom_offer">Ponudba po meri (B2B/B2G)</option>
-                <option value="podatki_opn">Podatki / OPN</option>
-                <option value="pravno_gdpr">Pravno / GDPR</option>
-                <option value="tehnicno">Tehnično</option>
-                <option value="predlog">Predlog</option>
-              </select>
-              <input
-                type="search"
-                value={contactSearch}
-                onChange={(e) => setContactSearch(e.target.value)}
-                placeholder="Išči po e-naslovu, imenu ali zadevi..."
-                className="flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5"
-              />
-              <button
-                type="button"
-                onClick={() => void loadContacts()}
-                className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
-              >
-                Osveži
-              </button>
-            </div>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <div>
+                            <label className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                              Status obdelave
+                            </label>
+                            <select
+                              value={contactStatusDraft}
+                              onChange={(e) =>
+                                setContactStatusDraft(
+                                  e.target.value as ContactMessageItem["status"]
+                                )
+                              }
+                              className="mt-1 w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+                            >
+                              <option value="new">Novo</option>
+                              <option value="in_progress">V obdelavi</option>
+                              <option value="resolved">Rešeno</option>
+                              <option value="archived">Arhivirano</option>
+                            </select>
+                          </div>
+                          <div className="flex items-end">
+                            <button
+                              type="button"
+                              disabled={savingContact}
+                              onClick={() => void saveContactUpdate(true)}
+                              className="w-full rounded-lg bg-[var(--gp-accent)] px-3 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-60"
+                            >
+                              {savingContact
+                                ? "Shranjevanje..."
+                                : "Shrani in označi odgovor"}
+                            </button>
+                          </div>
+                        </div>
 
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="max-h-96 space-y-1.5 overflow-y-auto pr-1">
-                {contacts.length === 0 ? (
-                  <p className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4 text-[var(--gp-ink-muted)]">
-                    Ni sporočil za izbrani filter.
-                  </p>
-                ) : (
-                  contacts.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedContactId(c.id)
-                        setContactStatusDraft(c.status)
-                        setContactNotesDraft(c.internal_notes ?? "")
-                      }}
-                      className={`w-full rounded-xl border p-3 text-left transition ${
-                        selectedContactId === c.id
-                          ? "border-[var(--gp-accent)] bg-[var(--gp-bg)]"
-                          : "border-[var(--gp-border)] bg-[var(--gp-bg)]/60 hover:bg-[var(--gp-bg)]"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-[var(--gp-ink)]">
-                          {c.full_name}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {c.category === "predlog" ? (
-                            <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
-                              Predlog
-                            </span>
-                          ) : null}
-                          <span className="rounded border border-[var(--gp-border)] px-2 py-0.5 font-mono text-[10px]">
-                            {CONTACT_STATUS_LABELS[c.status]}
-                          </span>
+                        <div>
+                          <label className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                            Interne opombe operaterja
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={contactNotesDraft}
+                            onChange={(e) =>
+                              setContactNotesDraft(e.target.value)
+                            }
+                            placeholder="Interni zapis obdelave..."
+                            className="mt-1 w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-2 font-mono text-xs"
+                          />
                         </div>
                       </div>
-                      <p className="mt-1 truncate font-medium text-[var(--gp-ink-muted)]">
-                        {c.subject}
-                      </p>
-                      <p className="mt-0.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                        {c.email} · {c.category} · {formatSlDate(c.created_at)}
-                      </p>
-                    </button>
-                  ))
-                )}
-              </div>
-
-              {activeContact ? (
-                <div className="space-y-3 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4">
-                  <div className="flex items-start justify-between gap-2 border-b border-[var(--gp-border)] pb-2">
-                    <div>
-                      <h3 className="text-sm font-bold text-[var(--gp-ink)]">
-                        {activeContact.subject}
-                      </h3>
-                      <p className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                        {activeContact.full_name} &lt;{activeContact.email}&gt;
-                        {activeContact.company_name
-                          ? ` · ${activeContact.company_name}`
-                          : ""}
-                      </p>
-                      {activeContact.ko_id && activeContact.parcel_number ? (
-                        <p className="mt-0.5 font-mono text-[11px] text-[var(--gp-accent)]">
-                          Parcela: k.o. {activeContact.ko_id} /{" "}
-                          {activeContact.parcel_number}
-                        </p>
-                      ) : null}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReplySubject(`Re: ${activeContact.subject}`)
-                          setReplyBody(
-                            `Pozdravljeni ${activeContact.full_name},\n\n`
-                          )
-                          setReplyFeedback(null)
-                          setReplyModalOpen(true)
-                        }}
-                        className="rounded-lg bg-[var(--gp-accent)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--gp-accent-contrast)]"
-                      >
-                        Odgovori stranki
-                      </button>
-                      <a
-                        href={`mailto:${activeContact.email}?subject=${encodeURIComponent(`Re: ${activeContact.subject}`)}`}
-                        className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--gp-ink)]"
-                      >
-                        Odpri e-pošto
-                      </a>
-                    </div>
-                  </div>
-
-                  <p className="rounded-lg bg-[var(--gp-surface)] p-3 text-xs leading-relaxed whitespace-pre-wrap text-[var(--gp-ink)]">
-                    {activeContact.message}
-                  </p>
-
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <div>
-                      <label className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                        Status obdelave
-                      </label>
-                      <select
-                        value={contactStatusDraft}
-                        onChange={(e) =>
-                          setContactStatusDraft(
-                            e.target.value as ContactMessageItem["status"]
-                          )
-                        }
-                        className="mt-1 w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-                      >
-                        <option value="new">Novo</option>
-                        <option value="in_progress">V obdelavi</option>
-                        <option value="resolved">Rešeno</option>
-                        <option value="archived">Arhivirano</option>
-                      </select>
-                    </div>
-                    <div className="flex items-end">
-                      <button
-                        type="button"
-                        disabled={savingContact}
-                        onClick={() => void saveContactUpdate(true)}
-                        className="w-full rounded-lg bg-[var(--gp-accent)] px-3 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-60"
-                      >
-                        {savingContact
-                          ? "Shranjevanje..."
-                          : "Shrani in označi odgovor"}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                      Interne opombe operaterja
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={contactNotesDraft}
-                      onChange={(e) => setContactNotesDraft(e.target.value)}
-                      placeholder="Interni zapis obdelave..."
-                      className="mt-1 w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-2 font-mono text-xs"
-                    />
+                    ) : (
+                      <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)]/40 p-4 text-[var(--gp-ink-muted)]">
+                        Izberite sporočilo na levi strani za ogled podrobnosti.
+                      </div>
+                    )}
                   </div>
                 </div>
-              ) : (
-                <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)]/40 p-4 text-[var(--gp-ink-muted)]">
-                  Izberite sporočilo na levi strani za ogled podrobnosti.
-                </div>
-              )}
-            </div>
-          </div>
-        ) : null}
+              ) : null}
 
-        {/* TAB 4: Računovodstvo (Minimax) */}
-        {tab === "accounting" ? (
-          <div className="mt-4 space-y-4 text-xs">
-            {accountingData ? (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono">
-                  <span>
-                    Čakalna vrsta računov (
-                    {accountingData.sandboxMode ? "TESTNI NAČIN" : "PRODUKCIJA"}
-                    ) · ECO-VIVO d.o.o. · {accountingData.nonVatClause}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="text-[var(--gp-ink-muted)]">
-                      V vrsti: {accountingData.counts.pending ?? 0} · Čaka EOR:{" "}
-                      {accountingData.counts.awaiting_eor ?? 0} · Napake:{" "}
-                      {(accountingData.counts.failed ?? 0) +
-                        (accountingData.counts.dead_letter ?? 0)}{" "}
-                      · Sinhronizirana: {accountingData.counts.synced ?? 0}
+              {/* TAB 4: Računovodstvo (Minimax) */}
+              {tab === "accounting" ? (
+                <div className="mt-4 space-y-4 text-xs">
+                  {accountingData ? (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono">
+                        <span>
+                          Čakalna vrsta računov (
+                          {accountingData.sandboxMode
+                            ? "TESTNI NAČIN"
+                            : "PRODUKCIJA"}
+                          ) · ECO-VIVO d.o.o. · {accountingData.nonVatClause}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="text-[var(--gp-ink-muted)]">
+                            V vrsti: {accountingData.counts.pending ?? 0} · Čaka
+                            EOR: {accountingData.counts.awaiting_eor ?? 0} ·
+                            Napake:{" "}
+                            {(accountingData.counts.failed ?? 0) +
+                              (accountingData.counts.dead_letter ?? 0)}{" "}
+                            · Sinhronizirana:{" "}
+                            {accountingData.counts.synced ?? 0}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={accountingRefreshing}
+                            onClick={() => void loadAccounting()}
+                            className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 text-[11px] disabled:opacity-60"
+                          >
+                            {accountingRefreshing ? "Osvežujem..." : "Osveži"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="search"
+                          value={accountingSearch}
+                          onChange={(e) => {
+                            setAccountingSearch(e.target.value)
+                            setAccountingOffset(0)
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key !== "Enter") {
+                              return
+                            }
+
+                            e.preventDefault()
+                            void loadAccounting({
+                              search: accountingSearch,
+                              offset: 0,
+                            })
+                          }}
+                          placeholder="Išči naročilo, e-naslov, podjetje, RF/SI00 ali št. računa..."
+                          className="min-w-60 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono text-xs"
+                        />
+                        <select
+                          value={accountingPaymentFilter}
+                          onChange={(e) => {
+                            const v = e.target.value
+                            setAccountingPaymentFilter(v)
+                            setAccountingOffset(0)
+                            void loadAccounting({ paymentMethod: v, offset: 0 })
+                          }}
+                          className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono text-xs"
+                        >
+                          <option value="all">Vsi načini plačila</option>
+                          <option value="card">Kartica</option>
+                          <option value="bank_transfer">SEPA nakazilo</option>
+                        </select>
+                        <div className="inline-flex rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] p-0.5 font-mono text-[11px]">
+                          {(
+                            [
+                              { id: "live", label: "Samo produkcija" },
+                              { id: "test", label: "Testni" },
+                              { id: "all", label: "Vsi" },
+                            ] as const
+                          ).map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                setAccountingMode(m.id)
+                                setAccountingOffset(0)
+                                void loadAccounting({ mode: m.id, offset: 0 })
+                              }}
+                              className={`rounded-md px-2 py-1 ${
+                                accountingMode === m.id
+                                  ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
+                                  : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+                        {(
+                          [
+                            { id: "all", label: "Vsi statusi" },
+                            { id: "synced", label: "Sinhronizirano" },
+                            { id: "draft_created", label: "Osnutek" },
+                            { id: "pending", label: "V vrsti" },
+                            { id: "awaiting_eor", label: "Čaka EOR" },
+                            { id: "failed", label: "Napaka" },
+                            { id: "dead_letter", label: "Neuspešno" },
+                          ] as const
+                        ).map((pill) => (
+                          <button
+                            key={pill.id}
+                            type="button"
+                            onClick={() => {
+                              setAccountingStatusFilter(pill.id)
+                              setAccountingOffset(0)
+                              void loadAccounting({
+                                status: pill.id,
+                                offset: 0,
+                              })
+                            }}
+                            className={`rounded-full px-2.5 py-1 transition ${
+                              accountingStatusFilter === pill.id
+                                ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
+                                : pill.id === "all"
+                                  ? "border border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]"
+                                  : getStatusPillClass(pill.id)
+                            }`}
+                          >
+                            {pill.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="overflow-x-auto rounded-xl border border-[var(--gp-border)]">
+                        <table className="w-full text-left font-mono text-[11px]">
+                          <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
+                            <tr>
+                              <th className="px-3 py-2">Naročilo</th>
+                              <th className="px-3 py-2">Način / Org</th>
+                              <th className="px-3 py-2">Račun / Faza</th>
+                              <th className="px-3 py-2">Plačilo</th>
+                              <th className="px-3 py-2">Znesek (EUR)</th>
+                              <th className="px-3 py-2">Stanje</th>
+                              <th className="px-3 py-2">Zadnji poskus</th>
+                              <th className="px-3 py-2">Poskusi pošiljanja</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--gp-border)]">
+                            {accountingData.items.map((item) => (
+                              <tr key={item.id}>
+                                <td className="px-3 py-2">
+                                  {item.order_id.slice(0, 8)}
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div className="flex flex-col gap-0.5">
+                                    <span
+                                      className={`inline-flex w-fit rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                        item.is_test_mode
+                                          ? "bg-amber-500/15 text-amber-300"
+                                          : "bg-emerald-500/15 text-emerald-300"
+                                      }`}
+                                    >
+                                      {item.is_test_mode ? "TEST" : "LIVE"}
+                                    </span>
+                                    <span className="text-[10px] text-[var(--gp-ink-muted)]">
+                                      {item.minimax_org_id ?? "—"}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div>{item.invoice_number ?? "—"}</div>
+                                  {item.document_stage ? (
+                                    <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                                      {item.document_stage}
+                                    </div>
+                                  ) : null}
+                                </td>
+                                <td className="px-3 py-2">
+                                  {formatPaymentMethodSl(item.payment_method)}
+                                </td>
+                                <td className="px-3 py-2">
+                                  {formatEur(Number(item.amount_eur))}
+                                </td>
+                                <td className="px-3 py-2">
+                                  <span
+                                    title={
+                                      item.minimax_external_id
+                                        ? `Org: ${item.minimax_org_id ?? "—"} · ID: ${item.minimax_external_id}`
+                                        : undefined
+                                    }
+                                    className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${getStatusPillClass(item.status)}`}
+                                  >
+                                    {formatStatusPillLabel(item.status)}
+                                  </span>
+                                  {item.last_http_status != null ? (
+                                    <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                                      HTTP {item.last_http_status}
+                                    </div>
+                                  ) : null}
+                                  {item.last_error ? (
+                                    <details className="mt-0.5 max-w-[260px] text-[10px] text-rose-400">
+                                      <summary className="cursor-pointer truncate">
+                                        {item.last_error}
+                                      </summary>
+                                      <pre className="mt-1 max-h-40 overflow-auto rounded border border-rose-500/30 bg-rose-500/10 p-1.5 text-[10px] break-words whitespace-pre-wrap text-rose-200">
+                                        {item.last_error}
+                                      </pre>
+                                    </details>
+                                  ) : null}
+                                </td>
+                                <td className="px-3 py-2 text-[10px] text-[var(--gp-ink-muted)]">
+                                  <div>
+                                    {item.last_attempt_at
+                                      ? formatSlDate(item.last_attempt_at)
+                                      : "—"}
+                                  </div>
+                                  <div>Poskusi: {item.attempts}</div>
+                                </td>
+                                <td className="px-3 py-2">
+                                  {item.status === "awaiting_eor" ? (
+                                    <div className="flex gap-1.5">
+                                      <input
+                                        type="text"
+                                        placeholder="EOR koda"
+                                        value={eorInputs[item.id] ?? ""}
+                                        onChange={(e) =>
+                                          setEorInputs((prev) => ({
+                                            ...prev,
+                                            [item.id]: e.target.value,
+                                          }))
+                                        }
+                                        className="w-28 rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px]"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void saveAccountingEor(item.id)
+                                        }
+                                        className="rounded bg-[var(--gp-accent)] px-2 py-1 text-[10px] font-semibold text-[var(--gp-accent-contrast)]"
+                                      >
+                                        Shrani EOR
+                                      </button>
+                                    </div>
+                                  ) : item.status === "failed" ||
+                                    item.status === "dead_letter" ? (
+                                    <div className="flex flex-col gap-1">
+                                      <div className="flex flex-wrap gap-1">
+                                        <button
+                                          type="button"
+                                          title={
+                                            item.minimax_external_id
+                                              ? `Nadaljuj na obstoječem Minimax dokumentu (ID: ${item.minimax_external_id}) brez ponovne izdaje.`
+                                              : "Ponovno pošlji v Minimax"
+                                          }
+                                          onClick={() =>
+                                            void retryAccounting(item.id)
+                                          }
+                                          className="w-fit rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px]"
+                                        >
+                                          Ponovi
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            void dismissAccounting(item.id)
+                                          }
+                                          className="w-fit rounded border border-red-500/40 bg-red-950/30 px-2 py-1 text-[10px] text-red-300"
+                                        >
+                                          Opusti
+                                        </button>
+                                      </div>
+                                      {item.minimax_external_id ? (
+                                        <a
+                                          href={`https://moj.minimax.si/SI/VA/WebUI/IzdanRacun/IzdanRacunView.aspx?iracid=${encodeURIComponent(item.minimax_external_id)}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="w-fit text-[9px] text-amber-300 underline decoration-amber-300/40 underline-offset-2 hover:text-amber-200"
+                                        >
+                                          ID: {item.minimax_external_id}
+                                        </a>
+                                      ) : null}
+                                    </div>
+                                  ) : (
+                                    <div className="flex flex-col gap-0.5">
+                                      <span className="text-[var(--gp-ink-muted)]">
+                                        {item.eor_code ??
+                                          (item.status === "pending"
+                                            ? "V vrsti"
+                                            : "Potrjeno")}
+                                      </span>
+                                      {item.minimax_external_id ? (
+                                        <a
+                                          href={`https://moj.minimax.si/SI/VA/WebUI/IzdanRacun/IzdanRacunView.aspx?iracid=${encodeURIComponent(item.minimax_external_id)}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="w-fit text-[9px] text-[var(--gp-accent)] underline decoration-[var(--gp-accent)]/40 underline-offset-2 hover:opacity-80"
+                                        >
+                                          ID: {item.minimax_external_id}
+                                        </a>
+                                      ) : null}
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="flex items-center justify-between font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                        <span>
+                          Prikazanih: {accountingData.items.length} /{" "}
+                          {accountingData.totalCount ??
+                            accountingData.items.length}
+                        </span>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={accountingOffset === 0}
+                            onClick={() => {
+                              const next = Math.max(
+                                0,
+                                accountingOffset - ACCOUNTING_PAGE_LIMIT
+                              )
+                              setAccountingOffset(next)
+                              void loadAccounting({ offset: next })
+                            }}
+                            className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1 disabled:opacity-40"
+                          >
+                            Prejšnja
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              accountingOffset + ACCOUNTING_PAGE_LIMIT >=
+                              (accountingData.totalCount ??
+                                accountingData.items.length)
+                            }
+                            onClick={() => {
+                              const next =
+                                accountingOffset + ACCOUNTING_PAGE_LIMIT
+                              setAccountingOffset(next)
+                              void loadAccounting({ offset: next })
+                            }}
+                            className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1 disabled:opacity-40"
+                          >
+                            Naslednja
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-[var(--gp-ink-muted)]">
+                      Nalagam Minimax čakalno vrsto...
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
+              {/* Registri in ETL */}
+              {tab === "datasets" ? <DatasetsReadinessCard /> : null}
+
+              {/* Zakonodaja (GZ-1) */}
+              {tab === "legislation" || tab === "opn_rules" ? (
+                <div className="space-y-8">
+                  <LegalizationRegimesPanel />
+                  <Gz1cAlertsPanel />
+                  <CodelistsOverviewCard
+                    data={codelistsData}
+                    onUpdated={refreshCodelists}
+                  />
+                  <div className="border-t border-[var(--cp-border)] pt-6">
+                    <OpnRulesTabPanel />
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Čakalna vrsta in Cron */}
+              {tab === "cron_queue" ? <CronQueuePanel /> : null}
+
+              {/* TAB 6: Analitika */}
+              {tab === "analytics" ? (
+                <div className="mt-4 space-y-4 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[var(--gp-ink-muted)]">
+                      Umami spletna analitika
                     </span>
+                    <div className="flex gap-2">
+                      {(["7d", "30d"] as const).map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => {
+                            setAnalyticsRange(r)
+                            void loadAnalytics(r)
+                          }}
+                          className={`rounded-lg px-2.5 py-1 font-mono ${
+                            analyticsRange === r
+                              ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
+                              : "bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]"
+                          }`}
+                        >
+                          {r === "7d" ? "7 dni" : "30 dni"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {analyticsData ? (
+                    <>
+                      {analyticsData.missingToken ? (
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 font-mono text-[11px] text-amber-200">
+                          Umami API žeton (<code>UMAMI_API_TOKEN</code>) ni
+                          nastavljen v okolju Control Plane — prikazani so
+                          privzeti ničelni podatki.
+                        </div>
+                      ) : !analyticsData.available ? (
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 font-mono text-[11px] text-amber-200">
+                          Umami API trenutno ni dosegljiv. Preverite{" "}
+                          <code>UMAMI_UPSTREAM_URL</code> /{" "}
+                          <code>UMAMI_INTERNAL_URL</code> in veljavnost{" "}
+                          <code>UMAMI_API_TOKEN</code>.
+                        </div>
+                      ) : null}
+
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+                        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
+                          <div className="text-[var(--gp-ink-muted)]">
+                            Aktivni zdaj
+                          </div>
+                          <div className="mt-1 font-mono text-lg font-semibold">
+                            {(analyticsData.activeVisitors ?? 0).toLocaleString(
+                              "sl-SI"
+                            )}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
+                          <div className="text-[var(--gp-ink-muted)]">
+                            Ogledi 7d
+                          </div>
+                          <div className="mt-1 font-mono text-lg font-semibold">
+                            {(
+                              analyticsData.pageviews7d ??
+                              analyticsData.pageviews
+                            ).toLocaleString("sl-SI")}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
+                          <div className="text-[var(--gp-ink-muted)]">
+                            Ogledi 30d
+                          </div>
+                          <div className="mt-1 font-mono text-lg font-semibold">
+                            {(
+                              analyticsData.pageviews30d ??
+                              analyticsData.pageviews
+                            ).toLocaleString("sl-SI")}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
+                          <div className="text-[var(--gp-ink-muted)]">
+                            Edinstveni 30d
+                          </div>
+                          <div className="mt-1 font-mono text-lg font-semibold">
+                            {(
+                              analyticsData.visitors30d ??
+                              analyticsData.visitors
+                            ).toLocaleString("sl-SI")}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
+                          <div className="text-[var(--gp-ink-muted)]">
+                            Obiski 30d
+                          </div>
+                          <div className="mt-1 font-mono text-lg font-semibold">
+                            {(
+                              analyticsData.visits30d ??
+                              analyticsData.visits ??
+                              0
+                            ).toLocaleString("sl-SI")}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
+                          <div className="text-[var(--gp-ink-muted)]">
+                            Odboj (Bounce)
+                          </div>
+                          <div className="mt-1 font-mono text-lg font-semibold">
+                            {analyticsData.bounceRate} %
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
+                          <div className="text-[var(--gp-ink-muted)]">
+                            Povpr. trajanje
+                          </div>
+                          <div className="mt-1 font-mono text-lg font-semibold">
+                            {(() => {
+                              const sec = analyticsData.avgVisitDurationSec ?? 0
+                              const m = Math.floor(sec / 60)
+                              const s = sec % 60
+
+                              return m > 0 ? `${m}m ${s}s` : `${s}s`
+                            })()}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid gap-4 md:grid-cols-2">
+                        {[
+                          {
+                            title: "Najbolj obiskane strani",
+                            items: analyticsData.topPages,
+                          },
+                          {
+                            title: "Viri prometa",
+                            items: analyticsData.referrers,
+                          },
+                          {
+                            title: "Jeziki brskalnika",
+                            items: analyticsData.languages ?? [],
+                          },
+                          {
+                            title: "Dogodki po meri",
+                            items: analyticsData.events ?? [],
+                          },
+                          {
+                            title: "Naprave",
+                            items: analyticsData.devices ?? [],
+                          },
+                          {
+                            title: "Brskalniki",
+                            items: analyticsData.browsers ?? [],
+                          },
+                        ].map((card) => (
+                          <div
+                            key={card.title}
+                            className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3"
+                          >
+                            <div className="mb-2 font-mono text-[var(--gp-ink-muted)]">
+                              {card.title}
+                            </div>
+                            {card.items.length === 0 ? (
+                              <p className="text-[var(--gp-ink-muted)]">
+                                Ni podatkov.
+                              </p>
+                            ) : (
+                              <ul className="space-y-1 font-mono text-[11px]">
+                                {card.items.map((item) => (
+                                  <li
+                                    key={`${card.title}-${item.x}`}
+                                    className="flex justify-between gap-2"
+                                  >
+                                    <span className="truncate">{item.x}</span>
+                                    <span className="text-[var(--gp-ink-muted)]">
+                                      {item.y.toLocaleString("sl-SI")}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-[var(--gp-ink-muted)]">
+                      Nalagam Umami analitiko...
+                    </p>
+                  )}
+
+                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
+                    <div className="mb-2 font-mono text-[var(--gp-ink-muted)]">
+                      Razčlenitev poročil po arhetipu (cadastre.report_cache)
+                    </div>
+                    {!codelistsData ||
+                    codelistsData.archetypeBreakdown.length === 0 ? (
+                      <p className="text-[var(--gp-ink-muted)]">
+                        Ni predpomnjenih poročil v report_cache.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                        {codelistsData.archetypeBreakdown.map((item) => (
+                          <div
+                            key={item.archetype}
+                            className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-2.5"
+                          >
+                            <div className="font-mono text-[10px] text-[var(--gp-ink-muted)]">
+                              {item.archetype}
+                            </div>
+                            <div className="mt-0.5 font-mono text-base font-semibold">
+                              {String(item.cnt)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+
+              {/* NAPREDNO: Ukazi */}
+              {tab === "commands" ? (
+                <div className="mt-4 space-y-4 text-xs">
+                  <div className="flex flex-wrap gap-2">
+                    <select
+                      value={commandName}
+                      onChange={(e) => setCommandName(e.target.value)}
+                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
+                    >
+                      <option value="price_version.publish">
+                        Objava cenika (price_version.publish)
+                      </option>
+                      <option value="order.mark_bank_paid">
+                        Potrditev SEPA plačila (order.mark_bank_paid)
+                      </option>
+                      <option value="invoice.void_and_credit">
+                        Storno / Dobropis (invoice.void_and_credit)
+                      </option>
+                      <option value="tax_regime.switch">
+                        Preklop davčnega režima (tax_regime.switch)
+                      </option>
+                      <option value="cadastre.regime.upsert">
+                        Posodobitev režima legalizacije (cadastre.regime.upsert)
+                      </option>
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="Obvezen razlog operaterja"
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                      className="flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5"
+                    />
                     <button
                       type="button"
-                      disabled={accountingRefreshing}
-                      onClick={() => void loadAccounting()}
-                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 text-[11px] disabled:opacity-60"
+                      onClick={() => void submitCommand()}
+                      className="rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)]"
                     >
-                      {accountingRefreshing ? "Osvežujem..." : "Osveži"}
+                      Izvedi ukaz
                     </button>
                   </div>
+                  <div className="max-h-60 overflow-y-auto rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono text-[11px]">
+                    {commands.length === 0 ? (
+                      <p className="text-[var(--gp-ink-muted)]">
+                        Ni zabeleženih ukazov.
+                      </p>
+                    ) : (
+                      commands.map((cmd) => (
+                        <div
+                          key={cmd.id}
+                          className="flex justify-between border-b border-[var(--gp-border)] py-1.5 last:border-b-0"
+                        >
+                          <span>
+                            {cmd.command_name} ({cmd.status})
+                          </span>
+                          <span className="text-[var(--gp-ink-muted)]">
+                            {cmd.actor_id} · {formatSlDate(cmd.created_at)}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
+              ) : null}
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="search"
-                    value={accountingSearch}
-                    onChange={(e) => {
-                      setAccountingSearch(e.target.value)
-                      setAccountingOffset(0)
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key !== "Enter") {
-                        return
-                      }
+              {/* NAPREDNO: SQL */}
+              {tab === "licenses" ? <LicensesPanel /> : null}
 
-                      e.preventDefault()
-                      void loadAccounting({
-                        search: accountingSearch,
-                        offset: 0,
-                      })
-                    }}
-                    placeholder="Išči naročilo, e-naslov, podjetje, RF/SI00 ali št. računa..."
-                    className="min-w-60 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono text-xs"
-                  />
-                  <select
-                    value={accountingPaymentFilter}
-                    onChange={(e) => {
-                      const v = e.target.value
-                      setAccountingPaymentFilter(v)
-                      setAccountingOffset(0)
-                      void loadAccounting({ paymentMethod: v, offset: 0 })
-                    }}
-                    className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1.5 font-mono text-xs"
-                  >
-                    <option value="all">Vsi načini plačila</option>
-                    <option value="card">Kartica</option>
-                    <option value="bank_transfer">SEPA nakazilo</option>
-                  </select>
-                  <div className="inline-flex rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] p-0.5 font-mono text-[11px]">
-                    {(
-                      [
-                        { id: "live", label: "Samo produkcija" },
-                        { id: "test", label: "Testni" },
-                        { id: "all", label: "Vsi" },
-                      ] as const
-                    ).map((m) => (
+              {tab === "api_keys" ? <ApiKeysPanel /> : null}
+
+              {replyModalOpen && activeContact ? (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+                >
+                  <div className="w-full max-w-xl space-y-3 rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-5 shadow-2xl">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
+                          Odgovori stranki
+                        </h4>
+                        <p className="text-[11px] text-[var(--gp-ink-muted)]">
+                          Prejemnik: {activeContact.full_name} &lt;
+                          {activeContact.email}&gt;
+                        </p>
+                      </div>
                       <button
-                        key={m.id}
                         type="button"
-                        onClick={() => {
-                          setAccountingMode(m.id)
-                          setAccountingOffset(0)
-                          void loadAccounting({ mode: m.id, offset: 0 })
-                        }}
-                        className={`rounded-md px-2 py-1 ${
-                          accountingMode === m.id
-                            ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
-                            : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                        }`}
+                        onClick={() => setReplyModalOpen(false)}
+                        className="rounded border border-[var(--gp-border)] px-2 py-1 font-mono text-[11px]"
                       >
-                        {m.label}
+                        Zapri
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={replySubject}
+                      onChange={(e) => setReplySubject(e.target.value)}
+                      placeholder="Zadeva"
+                      className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-2 font-mono text-xs"
+                    />
+                    <textarea
+                      rows={7}
+                      value={replyBody}
+                      onChange={(e) => setReplyBody(e.target.value)}
+                      placeholder="Vpišite odgovor stranki..."
+                      className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-2 text-xs"
+                    />
+                    {replyFeedback ? (
+                      <p className="font-mono text-[11px] text-amber-300">
+                        {replyFeedback}
+                      </p>
+                    ) : null}
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setReplyModalOpen(false)}
+                        className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono text-xs"
+                      >
+                        Prekliči
+                      </button>
+                      <button
+                        type="button"
+                        disabled={sendingReply}
+                        onClick={() => void sendDirectContactReply()}
+                        className="rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono text-xs font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-60"
+                      >
+                        {sendingReply ? "Pošiljanje..." : "Pošlji odgovor"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {tab === "sql" ? (
+                <div className="space-y-4">
+                  <div>
+                    <h2 className="text-lg font-semibold text-[var(--cp-text)]">
+                      SQL konzola (samo branje)
+                    </h2>
+                    <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+                      Omejitev izvajanja 5 s / 1000 vrstic. Izberite hitri
+                      predlog ali vnesite lastno poizvedbo SELECT.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {SQL_PRESETS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setSqlQuery(preset.sql)}
+                        className="cp-btn-sm cp-btn-secondary font-mono text-xs"
+                      >
+                        {preset.label}
                       </button>
                     ))}
                   </div>
+                  <textarea
+                    rows={5}
+                    value={sqlQuery}
+                    onChange={(e) => setSqlQuery(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] p-3.5 font-mono text-xs text-[var(--cp-text)] focus:border-[var(--cp-accent)] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void runReadOnlySql()}
+                    className="cp-btn cp-btn-primary"
+                  >
+                    Zaženi poizvedbo SELECT
+                  </button>
+                  {sqlResult ? (
+                    <pre className="max-h-[480px] overflow-auto rounded-xl border border-[var(--cp-border)] bg-[var(--cp-surface-2)] p-4 font-mono text-xs text-[var(--cp-text)]">
+                      {sqlResult}
+                    </pre>
+                  ) : null}
                 </div>
+              ) : null}
 
-                <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
-                  {(
-                    [
-                      { id: "all", label: "Vsi statusi" },
-                      { id: "synced", label: "Sinhronizirano" },
-                      { id: "draft_created", label: "Osnutek" },
-                      { id: "pending", label: "V vrsti" },
-                      { id: "awaiting_eor", label: "Čaka EOR" },
-                      { id: "failed", label: "Napaka" },
-                      { id: "dead_letter", label: "Neuspešno" },
-                    ] as const
-                  ).map((pill) => (
-                    <button
-                      key={pill.id}
-                      type="button"
-                      onClick={() => {
-                        setAccountingStatusFilter(pill.id)
-                        setAccountingOffset(0)
-                        void loadAccounting({ status: pill.id, offset: 0 })
-                      }}
-                      className={`rounded-full px-2.5 py-1 transition ${
-                        accountingStatusFilter === pill.id
-                          ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
-                          : pill.id === "all"
-                            ? "border border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]"
-                            : getStatusPillClass(pill.id)
-                      }`}
-                    >
-                      {pill.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="overflow-x-auto rounded-xl border border-[var(--gp-border)]">
-                  <table className="w-full text-left font-mono text-[11px]">
-                    <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
+              {/* NAPREDNO: Status storitev */}
+              {tab === "services" ? (
+                <div className="mt-4 overflow-x-auto rounded-xl border border-[var(--gp-border)]">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[11px] text-[var(--gp-ink-muted)]">
                       <tr>
-                        <th className="px-3 py-2">Naročilo</th>
-                        <th className="px-3 py-2">Način / Org</th>
-                        <th className="px-3 py-2">Račun / Faza</th>
-                        <th className="px-3 py-2">Plačilo</th>
-                        <th className="px-3 py-2">Znesek (EUR)</th>
-                        <th className="px-3 py-2">Stanje</th>
-                        <th className="px-3 py-2">Zadnji poskus</th>
-                        <th className="px-3 py-2">Poskusi pošiljanja</th>
+                        <th className="px-4 py-2.5 font-medium">Storitev</th>
+                        <th className="px-4 py-2.5 font-medium">Segment</th>
+                        <th className="px-4 py-2.5 font-medium">Način</th>
+                        <th className="px-4 py-2.5 font-medium">Moduli</th>
+                        <th className="px-4 py-2.5 font-medium">Stanje</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--gp-border)]">
-                      {accountingData.items.map((item) => (
-                        <tr key={item.id}>
-                          <td className="px-3 py-2">
-                            {item.order_id.slice(0, 8)}
-                          </td>
-                          <td className="px-3 py-2">
-                            <div className="flex flex-col gap-0.5">
-                              <span
-                                className={`inline-flex w-fit rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                                  item.is_test_mode
-                                    ? "bg-amber-500/15 text-amber-300"
-                                    : "bg-emerald-500/15 text-emerald-300"
-                                }`}
-                              >
-                                {item.is_test_mode ? "TEST" : "LIVE"}
-                              </span>
-                              <span className="text-[10px] text-[var(--gp-ink-muted)]">
-                                {item.minimax_org_id ?? "—"}
-                              </span>
+                      {tenants.map((tenant) => (
+                        <tr key={tenant.brandId}>
+                          <td className="px-4 py-3">
+                            <div className="font-medium text-[var(--gp-ink)]">
+                              {tenant.displayName}
+                            </div>
+                            <div className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                              {tenant.brandId} · {tenant.tier}
                             </div>
                           </td>
-                          <td className="px-3 py-2">
-                            <div>{item.invoice_number ?? "—"}</div>
-                            {item.document_stage ? (
-                              <div className="text-[10px] text-[var(--gp-ink-muted)]">
-                                {item.document_stage}
-                              </div>
-                            ) : null}
+                          <td className="px-4 py-3 text-[var(--gp-ink-muted)]">
+                            {tenant.segment}
                           </td>
-                          <td className="px-3 py-2">
-                            {formatPaymentMethodSl(item.payment_method)}
+                          <td className="px-4 py-3 font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                            {tenant.entitlementMode}
                           </td>
-                          <td className="px-3 py-2">
-                            {formatEur(Number(item.amount_eur))}
-                          </td>
-                          <td className="px-3 py-2">
-                            <span
-                              title={
-                                item.minimax_external_id
-                                  ? `Org: ${item.minimax_org_id ?? "—"} · ID: ${item.minimax_external_id}`
-                                  : undefined
-                              }
-                              className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${getStatusPillClass(item.status)}`}
-                            >
-                              {formatStatusPillLabel(item.status)}
-                            </span>
-                            {item.last_http_status != null ? (
-                              <div className="text-[10px] text-[var(--gp-ink-muted)]">
-                                HTTP {item.last_http_status}
-                              </div>
-                            ) : null}
-                            {item.last_error ? (
-                              <details className="mt-0.5 max-w-[260px] text-[10px] text-rose-400">
-                                <summary className="cursor-pointer truncate">
-                                  {item.last_error}
-                                </summary>
-                                <pre className="mt-1 max-h-40 overflow-auto rounded border border-rose-500/30 bg-rose-500/10 p-1.5 text-[10px] break-words whitespace-pre-wrap text-rose-200">
-                                  {item.last_error}
-                                </pre>
-                              </details>
-                            ) : null}
-                          </td>
-                          <td className="px-3 py-2 text-[10px] text-[var(--gp-ink-muted)]">
-                            <div>
-                              {item.last_attempt_at
-                                ? formatSlDate(item.last_attempt_at)
-                                : "—"}
-                            </div>
-                            <div>Poskusi: {item.attempts}</div>
-                          </td>
-                          <td className="px-3 py-2">
-                            {item.status === "awaiting_eor" ? (
-                              <div className="flex gap-1.5">
-                                <input
-                                  type="text"
-                                  placeholder="EOR koda"
-                                  value={eorInputs[item.id] ?? ""}
-                                  onChange={(e) =>
-                                    setEorInputs((prev) => ({
-                                      ...prev,
-                                      [item.id]: e.target.value,
-                                    }))
-                                  }
-                                  className="w-28 rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px]"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void saveAccountingEor(item.id)
-                                  }
-                                  className="rounded bg-[var(--gp-accent)] px-2 py-1 text-[10px] font-semibold text-[var(--gp-accent-contrast)]"
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap gap-1">
+                              {tenant.effectiveModules.map((mod) => (
+                                <span
+                                  key={mod}
+                                  className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-0.5 font-mono text-[10px]"
                                 >
-                                  Shrani EOR
-                                </button>
-                              </div>
-                            ) : item.status === "failed" ||
-                              item.status === "dead_letter" ? (
-                              <div className="flex flex-col gap-1">
-                                <div className="flex flex-wrap gap-1">
-                                  <button
-                                    type="button"
-                                    title={
-                                      item.minimax_external_id
-                                        ? `Nadaljuj na obstoječem Minimax dokumentu (ID: ${item.minimax_external_id}) brez ponovne izdaje.`
-                                        : "Ponovno pošlji v Minimax"
-                                    }
-                                    onClick={() =>
-                                      void retryAccounting(item.id)
-                                    }
-                                    className="w-fit rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px]"
-                                  >
-                                    Ponovi
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void dismissAccounting(item.id)
-                                    }
-                                    className="w-fit rounded border border-red-500/40 bg-red-950/30 px-2 py-1 text-[10px] text-red-300"
-                                  >
-                                    Opusti
-                                  </button>
-                                </div>
-                                {item.minimax_external_id ? (
-                                  <a
-                                    href={`https://moj.minimax.si/SI/VA/WebUI/IzdanRacun/IzdanRacunView.aspx?iracid=${encodeURIComponent(item.minimax_external_id)}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="w-fit text-[9px] text-amber-300 underline decoration-amber-300/40 underline-offset-2 hover:text-amber-200"
-                                  >
-                                    ID: {item.minimax_external_id}
-                                  </a>
-                                ) : null}
-                              </div>
-                            ) : (
-                              <div className="flex flex-col gap-0.5">
-                                <span className="text-[var(--gp-ink-muted)]">
-                                  {item.eor_code ??
-                                    (item.status === "pending"
-                                      ? "V vrsti"
-                                      : "Potrjeno")}
+                                  {mod}
                                 </span>
-                                {item.minimax_external_id ? (
-                                  <a
-                                    href={`https://moj.minimax.si/SI/VA/WebUI/IzdanRacun/IzdanRacunView.aspx?iracid=${encodeURIComponent(item.minimax_external_id)}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="w-fit text-[9px] text-[var(--gp-accent)] underline decoration-[var(--gp-accent)]/40 underline-offset-2 hover:opacity-80"
-                                  >
-                                    ID: {item.minimax_external_id}
-                                  </a>
-                                ) : null}
-                              </div>
-                            )}
+                              ))}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-400">
+                              {tenant.healthStatus}
+                            </span>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                <div className="flex items-center justify-between font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                  <span>
-                    Prikazanih: {accountingData.items.length} /{" "}
-                    {accountingData.totalCount ?? accountingData.items.length}
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={accountingOffset === 0}
-                      onClick={() => {
-                        const next = Math.max(
-                          0,
-                          accountingOffset - ACCOUNTING_PAGE_LIMIT
-                        )
-                        setAccountingOffset(next)
-                        void loadAccounting({ offset: next })
-                      }}
-                      className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1 disabled:opacity-40"
-                    >
-                      Prejšnja
-                    </button>
-                    <button
-                      type="button"
-                      disabled={
-                        accountingOffset + ACCOUNTING_PAGE_LIMIT >=
-                        (accountingData.totalCount ??
-                          accountingData.items.length)
-                      }
-                      onClick={() => {
-                        const next = accountingOffset + ACCOUNTING_PAGE_LIMIT
-                        setAccountingOffset(next)
-                        void loadAccounting({ offset: next })
-                      }}
-                      className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2.5 py-1 disabled:opacity-40"
-                    >
-                      Naslednja
-                    </button>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <p className="text-[var(--gp-ink-muted)]">
-                Nalagam Minimax čakalno vrsto...
-              </p>
-            )}
-          </div>
-        ) : null}
-
-        {/* TAB 5: OPN & Zakonodaja */}
-        {tab === "opn_rules" ? (
-          <div className="mt-4 space-y-8">
-            <DatasetsReadinessCard />
-            <LegalizationRegimesPanel />
-            <Gz1cAlertsPanel />
-            <CodelistsOverviewCard
-              data={codelistsData}
-              onUpdated={refreshCodelists}
-            />
-            <div className="border-t border-[var(--gp-border)] pt-6">
-              <OpnRulesTabPanel />
-            </div>
-          </div>
-        ) : null}
-
-        {/* TAB 6: Analitika */}
-        {tab === "analytics" ? (
-          <div className="mt-4 space-y-4 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-[var(--gp-ink-muted)]">
-                Umami spletna analitika
-              </span>
-              <div className="flex gap-2">
-                {(["7d", "30d"] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => {
-                      setAnalyticsRange(r)
-                      void loadAnalytics(r)
-                    }}
-                    className={`rounded-lg px-2.5 py-1 font-mono ${
-                      analyticsRange === r
-                        ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
-                        : "bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]"
-                    }`}
-                  >
-                    {r === "7d" ? "7 dni" : "30 dni"}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {analyticsData ? (
-              <>
-                {analyticsData.missingToken ? (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 font-mono text-[11px] text-amber-200">
-                    Umami API žeton (<code>UMAMI_API_TOKEN</code>) ni nastavljen
-                    v okolju Control Plane — prikazani so privzeti ničelni
-                    podatki.
-                  </div>
-                ) : !analyticsData.available ? (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 font-mono text-[11px] text-amber-200">
-                    Umami API trenutno ni dosegljiv. Preverite{" "}
-                    <code>UMAMI_UPSTREAM_URL</code> /{" "}
-                    <code>UMAMI_INTERNAL_URL</code> in veljavnost{" "}
-                    <code>UMAMI_API_TOKEN</code>.
-                  </div>
-                ) : null}
-
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
-                    <div className="text-[var(--gp-ink-muted)]">
-                      Aktivni zdaj
-                    </div>
-                    <div className="mt-1 font-mono text-lg font-semibold">
-                      {(analyticsData.activeVisitors ?? 0).toLocaleString(
-                        "sl-SI"
-                      )}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
-                    <div className="text-[var(--gp-ink-muted)]">Ogledi 7d</div>
-                    <div className="mt-1 font-mono text-lg font-semibold">
-                      {(
-                        analyticsData.pageviews7d ?? analyticsData.pageviews
-                      ).toLocaleString("sl-SI")}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
-                    <div className="text-[var(--gp-ink-muted)]">Ogledi 30d</div>
-                    <div className="mt-1 font-mono text-lg font-semibold">
-                      {(
-                        analyticsData.pageviews30d ?? analyticsData.pageviews
-                      ).toLocaleString("sl-SI")}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
-                    <div className="text-[var(--gp-ink-muted)]">
-                      Edinstveni 30d
-                    </div>
-                    <div className="mt-1 font-mono text-lg font-semibold">
-                      {(
-                        analyticsData.visitors30d ?? analyticsData.visitors
-                      ).toLocaleString("sl-SI")}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
-                    <div className="text-[var(--gp-ink-muted)]">Obiski 30d</div>
-                    <div className="mt-1 font-mono text-lg font-semibold">
-                      {(
-                        analyticsData.visits30d ??
-                        analyticsData.visits ??
-                        0
-                      ).toLocaleString("sl-SI")}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
-                    <div className="text-[var(--gp-ink-muted)]">
-                      Odboj (Bounce)
-                    </div>
-                    <div className="mt-1 font-mono text-lg font-semibold">
-                      {analyticsData.bounceRate} %
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
-                    <div className="text-[var(--gp-ink-muted)]">
-                      Povpr. trajanje
-                    </div>
-                    <div className="mt-1 font-mono text-lg font-semibold">
-                      {(() => {
-                        const sec = analyticsData.avgVisitDurationSec ?? 0
-                        const m = Math.floor(sec / 60)
-                        const s = sec % 60
-
-                        return m > 0 ? `${m}m ${s}s` : `${s}s`
-                      })()}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid gap-4 md:grid-cols-2">
-                  {[
-                    {
-                      title: "Najbolj obiskane strani",
-                      items: analyticsData.topPages,
-                    },
-                    {
-                      title: "Viri prometa",
-                      items: analyticsData.referrers,
-                    },
-                    {
-                      title: "Jeziki brskalnika",
-                      items: analyticsData.languages ?? [],
-                    },
-                    {
-                      title: "Dogodki po meri",
-                      items: analyticsData.events ?? [],
-                    },
-                    {
-                      title: "Naprave",
-                      items: analyticsData.devices ?? [],
-                    },
-                    {
-                      title: "Brskalniki",
-                      items: analyticsData.browsers ?? [],
-                    },
-                  ].map((card) => (
-                    <div
-                      key={card.title}
-                      className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3"
-                    >
-                      <div className="mb-2 font-mono text-[var(--gp-ink-muted)]">
-                        {card.title}
-                      </div>
-                      {card.items.length === 0 ? (
-                        <p className="text-[var(--gp-ink-muted)]">
-                          Ni podatkov.
-                        </p>
-                      ) : (
-                        <ul className="space-y-1 font-mono text-[11px]">
-                          {card.items.map((item) => (
-                            <li
-                              key={`${card.title}-${item.x}`}
-                              className="flex justify-between gap-2"
-                            >
-                              <span className="truncate">{item.x}</span>
-                              <span className="text-[var(--gp-ink-muted)]">
-                                {item.y.toLocaleString("sl-SI")}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <p className="text-[var(--gp-ink-muted)]">
-                Nalagam Umami analitiko...
-              </p>
-            )}
-
-            <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
-              <div className="mb-2 font-mono text-[var(--gp-ink-muted)]">
-                Razčlenitev poročil po arhetipu (cadastre.report_cache)
-              </div>
-              {!codelistsData ||
-              codelistsData.archetypeBreakdown.length === 0 ? (
-                <p className="text-[var(--gp-ink-muted)]">
-                  Ni predpomnjenih poročil v report_cache.
-                </p>
-              ) : (
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  {codelistsData.archetypeBreakdown.map((item) => (
-                    <div
-                      key={item.archetype}
-                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-2.5"
-                    >
-                      <div className="font-mono text-[10px] text-[var(--gp-ink-muted)]">
-                        {item.archetype}
-                      </div>
-                      <div className="mt-0.5 font-mono text-base font-semibold">
-                        {String(item.cnt)}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        ) : null}
-
-        {/* NAPREDNO: Ukazi */}
-        {tab === "commands" ? (
-          <div className="mt-4 space-y-4 text-xs">
-            <div className="flex flex-wrap gap-2">
-              <select
-                value={commandName}
-                onChange={(e) => setCommandName(e.target.value)}
-                className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
-              >
-                <option value="price_version.publish">
-                  Objava cenika (price_version.publish)
-                </option>
-                <option value="order.mark_bank_paid">
-                  Potrditev SEPA plačila (order.mark_bank_paid)
-                </option>
-                <option value="invoice.void_and_credit">
-                  Storno / Dobropis (invoice.void_and_credit)
-                </option>
-                <option value="tax_regime.switch">
-                  Preklop davčnega režima (tax_regime.switch)
-                </option>
-                <option value="cadastre.regime.upsert">
-                  Posodobitev režima legalizacije (cadastre.regime.upsert)
-                </option>
-              </select>
-              <input
-                type="text"
-                placeholder="Obvezen razlog operaterja"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                className="flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5"
-              />
-              <button
-                type="button"
-                onClick={() => void submitCommand()}
-                className="rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)]"
-              >
-                Izvedi ukaz
-              </button>
-            </div>
-            <div className="max-h-60 overflow-y-auto rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono text-[11px]">
-              {commands.length === 0 ? (
-                <p className="text-[var(--gp-ink-muted)]">
-                  Ni zabeleženih ukazov.
-                </p>
-              ) : (
-                commands.map((cmd) => (
-                  <div
-                    key={cmd.id}
-                    className="flex justify-between border-b border-[var(--gp-border)] py-1.5 last:border-b-0"
-                  >
-                    <span>
-                      {cmd.command_name} ({cmd.status})
-                    </span>
-                    <span className="text-[var(--gp-ink-muted)]">
-                      {cmd.actor_id} · {formatSlDate(cmd.created_at)}
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        ) : null}
-
-        {/* NAPREDNO: SQL */}
-        {tab === "licenses" ? <LicensesPanel /> : null}
-
-        {tab === "api_keys" ? <ApiKeysPanel /> : null}
-
-        {replyModalOpen && activeContact ? (
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          >
-            <div className="w-full max-w-xl space-y-3 rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-5 shadow-2xl">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h4 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
-                    Odgovori stranki
-                  </h4>
-                  <p className="text-[11px] text-[var(--gp-ink-muted)]">
-                    Prejemnik: {activeContact.full_name} &lt;
-                    {activeContact.email}&gt;
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setReplyModalOpen(false)}
-                  className="rounded border border-[var(--gp-border)] px-2 py-1 font-mono text-[11px]"
-                >
-                  Zapri
-                </button>
-              </div>
-              <input
-                type="text"
-                value={replySubject}
-                onChange={(e) => setReplySubject(e.target.value)}
-                placeholder="Zadeva"
-                className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-2 font-mono text-xs"
-              />
-              <textarea
-                rows={7}
-                value={replyBody}
-                onChange={(e) => setReplyBody(e.target.value)}
-                placeholder="Vpišite odgovor stranki..."
-                className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-2 text-xs"
-              />
-              {replyFeedback ? (
-                <p className="font-mono text-[11px] text-amber-300">
-                  {replyFeedback}
-                </p>
               ) : null}
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setReplyModalOpen(false)}
-                  className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono text-xs"
-                >
-                  Prekliči
-                </button>
-                <button
-                  type="button"
-                  disabled={sendingReply}
-                  onClick={() => void sendDirectContactReply()}
-                  className="rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono text-xs font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-60"
-                >
-                  {sendingReply ? "Pošiljanje..." : "Pošlji odgovor"}
-                </button>
-              </div>
+
+              {/* Promocijske kode */}
+              {tab === "promo_codes" ? <PromoCodesTabPanel /> : null}
+
+              {/* Uporabniki */}
+              {tab === "users" ? <UsersTabPanel /> : null}
+
+              {/* Odposlana e-pošta */}
+              {tab === "emails" ? <EmailsTabPanel /> : null}
             </div>
           </div>
-        ) : null}
-
-        {tab === "sql" ? (
-          <div className="mt-4 space-y-3 text-xs">
-            <textarea
-              rows={3}
-              value={sqlQuery}
-              onChange={(e) => setSqlQuery(e.target.value)}
-              className="w-full rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono"
-            />
-            <button
-              type="button"
-              onClick={() => void runReadOnlySql()}
-              className="rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)]"
-            >
-              Zaženi poizvedbo SELECT (omejitev 5 s / 1000 vrstic)
-            </button>
-            {sqlResult ? (
-              <pre className="overflow-x-auto rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3 font-mono text-[11px]">
-                {sqlResult}
-              </pre>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* NAPREDNO: Status storitev */}
-        {tab === "services" ? (
-          <div className="mt-4 overflow-x-auto rounded-xl border border-[var(--gp-border)]">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[11px] text-[var(--gp-ink-muted)]">
-                <tr>
-                  <th className="px-4 py-2.5 font-medium">Storitev</th>
-                  <th className="px-4 py-2.5 font-medium">Segment</th>
-                  <th className="px-4 py-2.5 font-medium">Način</th>
-                  <th className="px-4 py-2.5 font-medium">Moduli</th>
-                  <th className="px-4 py-2.5 font-medium">Stanje</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--gp-border)]">
-                {tenants.map((tenant) => (
-                  <tr key={tenant.brandId}>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-[var(--gp-ink)]">
-                        {tenant.displayName}
-                      </div>
-                      <div className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                        {tenant.brandId} · {tenant.tier}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-[var(--gp-ink-muted)]">
-                      {tenant.segment}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                      {tenant.entitlementMode}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-1">
-                        {tenant.effectiveModules.map((mod) => (
-                          <span
-                            key={mod}
-                            className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-0.5 font-mono text-[10px]"
-                          >
-                            {mod}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-400">
-                        {tenant.healthStatus}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-
-        {/* Promocijske kode */}
-        {tab === "promo_codes" ? <PromoCodesTabPanel /> : null}
-
-        {/* Uporabniki */}
-        {tab === "users" ? <UsersTabPanel /> : null}
-
-        {/* Odposlana e-pošta */}
-        {tab === "emails" ? <EmailsTabPanel /> : null}
-      </div>
-
-      {/* Bottom Zadnje aktivnosti summary feed */}
-      <div className="border-t border-[var(--gp-border)] pt-4">
-        <h3 className="text-xs font-semibold tracking-wide text-[var(--gp-ink-muted)] uppercase">
-          Zadnje aktivnosti
-        </h3>
-        <div className="mt-2 grid gap-2 md:grid-cols-2">
-          {visibleOrders.slice(0, 4).map((o) => (
-            <div
-              key={o.order_id}
-              className="flex items-center justify-between rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] px-3 py-2 font-mono text-[11px]"
-            >
-              <span className="truncate text-[var(--gp-ink)]">
-                Naročilo {o.order_id.slice(0, 8)} ·{" "}
-                {o.sku
-                  ? formatSkuLabelSl(o.sku)
-                  : formatPaymentMethodSl(o.payment_method)}
-              </span>
-              <span className="text-[var(--gp-ink-muted)]">
-                {formatOrderStatusSl(o.payment_state)}
-              </span>
-            </div>
-          ))}
-        </div>
+        </main>
       </div>
 
       {/* Mobile bottom navigation bar (<= 5 items) */}
       <nav
         aria-label="Mobilna navigacija nadzorne plošče"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[var(--gp-border)] bg-[var(--gp-nav-bg)] py-2 text-center font-mono text-[10px] backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[var(--cp-border)] bg-[var(--cp-nav-bg)] py-2.5 text-center font-mono text-[11px] backdrop-blur lg:hidden"
       >
+        <button
+          type="button"
+          onClick={() => selectTab("overview")}
+          className={
+            tab === "overview"
+              ? "font-semibold text-[var(--cp-accent)]"
+              : "text-[var(--cp-text-muted)]"
+          }
+        >
+          Pregled
+        </button>
         <button
           type="button"
           onClick={() => selectTab("orders")}
           className={
             tab === "orders"
-              ? "text-[var(--gp-accent)]"
-              : "text-[var(--gp-ink-muted)]"
+              ? "font-semibold text-[var(--cp-accent)]"
+              : "text-[var(--cp-text-muted)]"
           }
         >
           Naročila
@@ -3021,8 +3523,8 @@ export function OpsConsolePanel({
           onClick={() => selectTab("companies")}
           className={
             tab === "companies"
-              ? "text-[var(--gp-accent)]"
-              : "text-[var(--gp-ink-muted)]"
+              ? "font-semibold text-[var(--cp-accent)]"
+              : "text-[var(--cp-text-muted)]"
           }
         >
           Podjetja
@@ -3032,36 +3534,21 @@ export function OpsConsolePanel({
           onClick={() => selectTab("contacts")}
           className={
             tab === "contacts"
-              ? "text-[var(--gp-accent)]"
-              : "text-[var(--gp-ink-muted)]"
+              ? "font-semibold text-[var(--cp-accent)]"
+              : "text-[var(--cp-text-muted)]"
           }
         >
-          Sporočila
+          CRM
         </button>
         <button
           type="button"
-          onClick={() => selectTab("opn_rules")}
-          className={
-            tab === "opn_rules"
-              ? "text-[var(--gp-accent)]"
-              : "text-[var(--gp-ink-muted)]"
-          }
+          onClick={() => setMobileMenuOpen(true)}
+          className="text-[var(--cp-text-muted)]"
         >
-          Zakonodaja
-        </button>
-        <button
-          type="button"
-          onClick={() => selectTab("analytics")}
-          className={
-            tab === "analytics"
-              ? "text-[var(--gp-accent)]"
-              : "text-[var(--gp-ink-muted)]"
-          }
-        >
-          Analitika
+          Meni ☰
         </button>
       </nav>
-    </section>
+    </div>
   )
 }
 

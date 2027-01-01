@@ -25,6 +25,8 @@ export interface DatasetSnapshotRow {
   row_count: number
   updated_at: string | null
   status: "full" | "sample"
+  freshness: "fresh" | "warn" | "stale"
+  age_days: number | null
   latestRun: PipelineRunSummary | null
 }
 
@@ -46,6 +48,33 @@ function classifyDatasetStatus(
   }
 
   return rowCount >= 100 ? "full" : "sample"
+}
+
+function classifyFreshness(
+  status: "full" | "sample",
+  asOf: string | null,
+  cadenceDays: number | null
+): { freshness: "fresh" | "warn" | "stale"; ageDays: number | null } {
+  if (!asOf) {
+    return { freshness: status === "full" ? "warn" : "stale", ageDays: null }
+  }
+  const ts = Date.parse(asOf)
+  if (!Number.isFinite(ts)) {
+    return { freshness: status === "full" ? "warn" : "stale", ageDays: null }
+  }
+  const ageDays = Math.max(0, Math.floor((Date.now() - ts) / 86_400_000))
+  if (status === "sample") {
+    return { freshness: "stale", ageDays }
+  }
+  const cadence = cadenceDays && cadenceDays > 0 ? cadenceDays : 30
+  if (ageDays <= cadence) {
+    return { freshness: "fresh", ageDays }
+  }
+  if (ageDays <= cadence * 2) {
+    return { freshness: "warn", ageDays }
+  }
+
+  return { freshness: "stale", ageDays }
 }
 
 export async function GET(req: NextRequest) {
@@ -147,6 +176,12 @@ export async function GET(req: NextRequest) {
       if (snapRes.status === "fulfilled") {
         for (const r of snapRes.value.rows) {
           const rowCount = Number(r.row_count ?? 0)
+          const status = classifyDatasetStatus(r.dataset_key, rowCount)
+          const { freshness, ageDays } = classifyFreshness(
+            status,
+            r.as_of,
+            r.cadence_days
+          )
           snapshots.push({
             dataset_key: r.dataset_key,
             source: r.source,
@@ -154,7 +189,9 @@ export async function GET(req: NextRequest) {
             cadence_days: r.cadence_days,
             row_count: rowCount,
             updated_at: r.updated_at,
-            status: classifyDatasetStatus(r.dataset_key, rowCount),
+            status,
+            freshness,
+            age_days: ageDays,
             latestRun: latestRunsByDataset.get(r.dataset_key) ?? null,
           })
         }
@@ -222,11 +259,22 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  const parcelCountMeta = {
+    source: geoSql ? "geo_db" : "unavailable",
+    note: geoSql
+      ? liveCounts.parcelPublicView > 0 && liveCounts.parcelPublicView < 1000
+        ? "Prikazano je dejansko število vrstic v cadastre.parcel_public_view (Geo DB). Nizka vrednost pomeni vzorčni/delni izvoz, ne celotnega katastra RS (~1,7 M parcel)."
+        : "Neposredni count(*) iz cadastre.parcel_public_view v povezani Geo DB."
+      : "DATABASE_URL_GEO ni nastavljen — število parcel ni na voljo.",
+  }
+
   return NextResponse.json({
     snapshots,
     pipelineRuns,
     liveCounts,
+    parcelCountMeta,
     cronState,
+    geoDbConnected: Boolean(geoSql),
     ingestConfigured: Boolean(process.env.GURS_ETN_ZIP_URL?.trim()),
     thresholds: {
       etnFullMinRows: 500,

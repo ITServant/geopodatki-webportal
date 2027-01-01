@@ -129,9 +129,19 @@ export async function GET(req: NextRequest) {
       hasFilters ? [...whereParams, limit, offset] : [limit, offset]
     ),
     sql.query<{ status: string; count: string | number }>(
-      `SELECT status, COUNT(*)::int AS count
-       FROM ops.accounting_outbox
-       GROUP BY status`
+      modeParam === "live"
+        ? `SELECT status, COUNT(*)::int AS count
+           FROM ops.accounting_outbox
+           WHERE COALESCE(is_test_mode, false) = false
+           GROUP BY status`
+        : modeParam === "test"
+          ? `SELECT status, COUNT(*)::int AS count
+             FROM ops.accounting_outbox
+             WHERE COALESCE(is_test_mode, false) = true
+             GROUP BY status`
+          : `SELECT status, COUNT(*)::int AS count
+             FROM ops.accounting_outbox
+             GROUP BY status`
     ),
     hasFilters
       ? sql.query<{ total: string | number }>(

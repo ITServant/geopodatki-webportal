@@ -2,11 +2,7 @@ import { desc } from "@repo/db"
 import { headers } from "next/headers"
 
 import { AdminHeader } from "@/components/AdminHeader"
-import {
-  type AlertRow,
-  CommandCenterClient,
-  type TenantRow,
-} from "@/components/CommandCenterClient"
+import type { AlertRow, TenantRow } from "@/components/CommandCenterClient"
 import { OpsConsolePanel } from "@/components/OpsConsolePanel"
 import {
   cpAdvisoryAlerts,
@@ -300,20 +296,14 @@ export default async function ControlPlanePage() {
   )
 
   return (
-    <div className="min-h-screen bg-[var(--gp-bg)] pb-16 text-[var(--gp-ink)]">
-      <AdminHeader
+    <div className="min-h-screen bg-[var(--cp-bg)] text-[var(--cp-text)]">
+      <OpsConsolePanel
+        tenants={tenants}
+        alerts={alerts}
+        initialVisitors30d={initialVisitors30d}
         paymentMode={paymentMode}
         umamiBaseUrl={umamiBaseUrl}
-        showOperatorActions
       />
-      <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-8">
-        <CommandCenterClient tenants={tenants} alerts={alerts} />
-        <OpsConsolePanel
-          tenants={tenants}
-          initialVisitors30d={initialVisitors30d}
-          paymentMode={paymentMode}
-        />
-      </div>
     </div>
   )
 }

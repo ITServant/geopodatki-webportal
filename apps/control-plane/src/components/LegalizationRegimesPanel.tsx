@@ -262,18 +262,18 @@ export function LegalizationRegimesPanel() {
                       {regime.act} · {regime.article}
                     </span>
                     <span
-                      className={`rounded-full border px-2 py-0.5 font-mono text-[10px] ${
+                      className={`cp-badge font-mono text-[10px] ${
                         regime.status === "enacted"
-                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                          ? "cp-badge-ok"
                           : regime.status === "proposed"
-                            ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
-                            : "border-zinc-700 bg-zinc-800 text-zinc-400"
+                            ? "cp-badge-warn"
+                            : ""
                       }`}
                     >
                       {STATUS_LABELS[regime.status]}
                     </span>
                     {!regime.reviewedBy && regime.status !== "repealed" ? (
-                      <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                      <span className="cp-badge cp-badge-warn font-mono text-[10px]">
                         Čaka na pregled
                       </span>
                     ) : null}

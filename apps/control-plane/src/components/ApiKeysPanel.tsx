@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react"
 
+import { Drawer } from "@/components/Drawer"
+
 interface ApiKeyRow {
   id: string
   user_id: string
@@ -33,6 +35,7 @@ export function ApiKeysPanel() {
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
 
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [createEmail, setCreateEmail] = useState("")
   const [createLabel, setCreateLabel] = useState("Produkcijski API ključ")
   const [creating, setCreating] = useState(false)
@@ -124,6 +127,7 @@ export function ApiKeysPanel() {
         setCopied(false)
       }
       setCreateEmail("")
+      setDrawerOpen(false)
       await loadKeys()
     } catch {
       setError("Omrežna napaka pri ustvarjanju API ključa.")
@@ -196,136 +200,131 @@ export function ApiKeysPanel() {
   }
 
   return (
-    <div className="mt-4 space-y-4 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
-            API ključi in mesečna poraba
-          </h3>
-          <p className="text-[11px] text-[var(--gp-ink-muted)]">
-            Upravljanje ključev (`gp_live_...` SHA-256) in ponastavitev mesečnih
-            kvot{periodYm ? ` · Obdobje: ${periodYm}` : ""}
+          <h2 className="text-lg font-semibold text-[var(--cp-text)]">
+            API ključi in kvote
+          </h2>
+          <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+            Upravljanje ključev (<code className="font-mono">gp_live_...</code>{" "}
+            SHA-256) in ponastavitev mesečnih kvot
+            {periodYm ? ` · Obdobje: ${periodYm}` : ""}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadKeys()}
-          className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
-        >
-          Osveži
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadKeys()}
+            className="cp-btn cp-btn-secondary"
+          >
+            Osveži
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null)
+              setDrawerOpen(true)
+            }}
+            className="cp-btn cp-btn-primary"
+          >
+            + Nov API ključ
+          </button>
+        </div>
       </div>
 
       {error ? (
-        <div className="rounded-lg border border-red-500/40 bg-red-950/30 px-3 py-2 font-mono text-[11px] text-red-300">
+        <div
+          role="alert"
+          className="rounded-xl border border-[var(--cp-err-border)] bg-[var(--cp-err-soft)] px-4 py-3 text-sm text-[var(--cp-err)]"
+        >
           {error}
         </div>
       ) : null}
       {feedback ? (
-        <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/20 px-3 py-2 font-mono text-[11px] text-emerald-300">
+        <div
+          role="status"
+          className="rounded-xl border border-[var(--cp-ok-border)] bg-[var(--cp-ok-soft)] px-4 py-3 text-sm text-[var(--cp-ok)]"
+        >
           {feedback}
         </div>
       ) : null}
 
-      <form
-        onSubmit={(e) => void handleCreate(e)}
-        className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3"
-      >
-        <input
-          type="email"
-          required
-          value={createEmail}
-          onChange={(e) => setCreateEmail(e.target.value)}
-          placeholder="E-naslov uporabnika..."
-          className="min-w-56 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-        />
-        <input
-          type="text"
-          value={createLabel}
-          onChange={(e) => setCreateLabel(e.target.value)}
-          placeholder="Oznaka ključa"
-          className="min-w-44 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5"
-        />
-        <button
-          type="submit"
-          disabled={creating}
-          className="rounded-lg bg-[var(--gp-accent)] px-3.5 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-60"
-        >
-          {creating ? "Ustvarjanje..." : "Ustvari API ključ"}
-        </button>
-      </form>
-
       {loading ? (
-        <p className="font-mono text-[var(--gp-ink-muted)]">Nalaganje...</p>
+        <div className="cp-card p-6 text-sm text-[var(--cp-text-muted)]">
+          Nalaganje API ključev...
+        </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-[var(--gp-border)]">
-          <table className="w-full text-left font-mono text-[11px]">
-            <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
+        <div className="cp-table-wrap">
+          <table className="cp-table">
+            <thead>
               <tr>
-                <th className="px-3 py-2">Ključ</th>
-                <th className="px-3 py-2">Uporabnik / Podjetje</th>
-                <th className="px-3 py-2">Paket</th>
-                <th className="px-3 py-2">Mesečna poraba ({periodYm})</th>
-                <th className="px-3 py-2">Status</th>
-                <th className="px-3 py-2">Dejanja</th>
+                <th>Ključ</th>
+                <th>Uporabnik / Podjetje</th>
+                <th>Paket</th>
+                <th>Mesečna poraba ({periodYm})</th>
+                <th>Status</th>
+                <th className="text-right">Dejanja</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--gp-border)]">
+            <tbody>
               {keys.length === 0 ? (
                 <tr>
                   <td
                     colSpan={6}
-                    className="px-3 py-4 text-center text-[var(--gp-ink-muted)]"
+                    className="py-8 text-center text-sm text-[var(--cp-text-muted)]"
                   >
                     Ni ustvarjenih API ključev.
                   </td>
                 </tr>
               ) : (
                 keys.map((k) => (
-                  <tr key={k.id} className="bg-[var(--gp-surface)]">
-                    <td className="px-3 py-2">
-                      <div className="font-semibold text-[var(--gp-ink)]">
+                  <tr key={k.id}>
+                    <td>
+                      <div className="font-semibold text-[var(--cp-text)]">
                         {k.name}
                       </div>
-                      <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                      <div className="cp-num font-mono text-xs text-[var(--cp-text-muted)]">
                         {k.key_prefix}… · skupaj {k.request_count}
                       </div>
                     </td>
-                    <td className="px-3 py-2">
-                      <div className="text-[var(--gp-ink)]">
+                    <td>
+                      <div className="text-[var(--cp-text)]">
                         {k.user_email ?? k.user_id}
                       </div>
                       {k.company_name ? (
-                        <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                        <div className="text-xs text-[var(--cp-text-muted)]">
                           {k.company_name}
                         </div>
                       ) : null}
                     </td>
-                    <td className="px-3 py-2 uppercase">{k.effective_tier}</td>
-                    <td className="px-3 py-2">
-                      {k.requests_used.toLocaleString("sl-SI")} /{" "}
-                      {k.monthly_cap.toLocaleString("sl-SI")}
-                      <div className="text-[10px] text-[var(--gp-ink-muted)]">
+                    <td>
+                      <span className="cp-badge font-mono uppercase">
+                        {k.effective_tier}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="cp-num font-mono text-sm font-semibold">
+                        {k.requests_used.toLocaleString("sl-SI")} /{" "}
+                        {k.monthly_cap.toLocaleString("sl-SI")}
+                      </div>
+                      <div className="font-mono text-xs text-[var(--cp-text-muted)]">
                         {k.scope_key}
                       </div>
                     </td>
-                    <td className="px-3 py-2">
+                    <td>
                       {k.revoked_at ? (
-                        <span className="rounded-full bg-red-500/20 px-2 py-0.5 text-[10px] text-red-300">
-                          Preklican
-                        </span>
+                        <span className="cp-badge cp-badge-err">Preklican</span>
                       ) : (
-                        <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-300">
-                          Aktiven
-                        </span>
+                        <span className="cp-badge cp-badge-ok">Aktiven</span>
                       )}
                     </td>
-                    <td className="px-3 py-2">
-                      <div className="flex flex-wrap gap-1.5">
+                    <td className="text-right">
+                      <div className="inline-flex flex-wrap justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => void handleResetUsage(k.scope_key)}
-                          className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px]"
+                          className="cp-btn-sm cp-btn-secondary"
                         >
                           Nastavi porabo
                         </button>
@@ -333,7 +332,7 @@ export function ApiKeysPanel() {
                           <button
                             type="button"
                             onClick={() => void handleRevoke(k.id)}
-                            className="rounded border border-red-500/40 bg-red-950/30 px-2 py-1 text-[10px] text-red-300"
+                            className="cp-btn-sm cp-btn-danger"
                           >
                             Prekliči
                           </button>
@@ -348,17 +347,65 @@ export function ApiKeysPanel() {
         </div>
       )}
 
+      <Drawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title="Nov API ključ"
+        subtitle="Ustvari nov ključ gp_live_... (shranjen kot SHA-256 hash)"
+        widthClass="max-w-lg"
+      >
+        <form onSubmit={(e) => void handleCreate(e)} className="space-y-4">
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+            E-naslov obstoječega uporabnika
+            <input
+              type="email"
+              required
+              value={createEmail}
+              onChange={(e) => setCreateEmail(e.target.value)}
+              placeholder="uporabnik@podjetje.si"
+              className="cp-input font-mono"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+            Oznaka ključa
+            <input
+              type="text"
+              value={createLabel}
+              onChange={(e) => setCreateLabel(e.target.value)}
+              placeholder="Produkcijski API ključ"
+              className="cp-input"
+            />
+          </label>
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--cp-border)] pt-4">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(false)}
+              className="cp-btn cp-btn-secondary"
+            >
+              Prekliči
+            </button>
+            <button
+              type="submit"
+              disabled={creating}
+              className="cp-btn cp-btn-primary"
+            >
+              {creating ? "Ustvarjanje..." : "Ustvari API ključ"}
+            </button>
+          </div>
+        </form>
+      </Drawer>
+
       {oneTimeKey ? (
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-[2px]"
         >
-          <div className="w-full max-w-lg space-y-3 rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-5 shadow-2xl">
-            <h4 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
+          <div className="w-full max-w-lg space-y-4 rounded-2xl border border-[var(--cp-border-strong)] bg-[var(--cp-surface)] p-6 shadow-[var(--cp-shadow-lg)]">
+            <h4 className="text-base font-semibold text-[var(--cp-text)]">
               Enkratni prikaz API ključa
             </h4>
-            <p className="text-[11px] text-amber-300">
+            <p className="rounded-lg border border-[var(--cp-warn-border)] bg-[var(--cp-warn-soft)] px-3 py-2 text-xs text-[var(--cp-warn)]">
               Shranite ključ takoj — zaradi varnosti ga ne shranjujemo v čisti
               obliki in ne bo nikoli več prikazan.
             </p>
@@ -367,12 +414,12 @@ export function ApiKeysPanel() {
                 type="text"
                 readOnly
                 value={oneTimeKey}
-                className="flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-2 font-mono text-[11px] text-[var(--gp-ink)]"
+                className="cp-input flex-1 font-mono text-xs"
               />
               <button
                 type="button"
                 onClick={() => void copyOneTimeKey()}
-                className="rounded-lg bg-[var(--gp-accent)] px-3 py-2 font-mono font-semibold text-[var(--gp-accent-contrast)]"
+                className="cp-btn cp-btn-primary"
               >
                 {copied ? "Kopirano!" : "Kopiraj"}
               </button>
@@ -381,7 +428,7 @@ export function ApiKeysPanel() {
               <button
                 type="button"
                 onClick={() => setOneTimeKey(null)}
-                className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
+                className="cp-btn cp-btn-secondary"
               >
                 Zapri
               </button>

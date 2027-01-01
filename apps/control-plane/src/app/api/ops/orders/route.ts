@@ -290,12 +290,30 @@ export async function GET(req: NextRequest) {
       refunded_count: string | number
       active_subs_count: string | number
       past_due_subs_count: string | number
+      prod_pending_sepa_count?: string | number
+      prod_refunded_count?: string | number
+      prod_active_subs_count?: string | number
+      prod_past_due_subs_count?: string | number
+      test_paid_count?: string | number
+      test_pending_sepa_count?: string | number
+      test_refunded_count?: string | number
+      test_active_subs_count?: string | number
+      test_past_due_subs_count?: string | number
     }>(
       `SELECT COUNT(*) FILTER (WHERE COALESCE(is_test_mode, false) = false AND payment_state = 'paid')::int AS paid_prod_count,
               COUNT(*) FILTER (WHERE payment_method = 'bank_transfer' AND payment_state = 'awaiting_bank_transfer')::int AS pending_sepa_count,
               COUNT(*) FILTER (WHERE payment_state = 'refunded')::int AS refunded_count,
               COUNT(*) FILTER (WHERE subscription_status = 'active')::int AS active_subs_count,
-              COUNT(*) FILTER (WHERE subscription_status = 'past_due')::int AS past_due_subs_count
+              COUNT(*) FILTER (WHERE subscription_status = 'past_due')::int AS past_due_subs_count,
+              COUNT(*) FILTER (WHERE COALESCE(is_test_mode, false) = false AND payment_method = 'bank_transfer' AND payment_state = 'awaiting_bank_transfer')::int AS prod_pending_sepa_count,
+              COUNT(*) FILTER (WHERE COALESCE(is_test_mode, false) = false AND payment_state = 'refunded')::int AS prod_refunded_count,
+              COUNT(*) FILTER (WHERE COALESCE(is_test_mode, false) = false AND subscription_status = 'active')::int AS prod_active_subs_count,
+              COUNT(*) FILTER (WHERE COALESCE(is_test_mode, false) = false AND subscription_status = 'past_due')::int AS prod_past_due_subs_count,
+              COUNT(*) FILTER (WHERE COALESCE(is_test_mode, false) = true AND payment_state = 'paid')::int AS test_paid_count,
+              COUNT(*) FILTER (WHERE COALESCE(is_test_mode, false) = true AND payment_method = 'bank_transfer' AND payment_state = 'awaiting_bank_transfer')::int AS test_pending_sepa_count,
+              COUNT(*) FILTER (WHERE COALESCE(is_test_mode, false) = true AND payment_state = 'refunded')::int AS test_refunded_count,
+              COUNT(*) FILTER (WHERE COALESCE(is_test_mode, false) = true AND subscription_status = 'active')::int AS test_active_subs_count,
+              COUNT(*) FILTER (WHERE COALESCE(is_test_mode, false) = true AND subscription_status = 'past_due')::int AS test_past_due_subs_count
        FROM ops.order_ext`
     ),
   ])
@@ -327,6 +345,26 @@ export async function GET(req: NextRequest) {
     activeSubsCount: Number(summaryRow?.active_subs_count ?? 0),
     pastDueSubsCount: Number(summaryRow?.past_due_subs_count ?? 0),
   }
+  const prodSummary = {
+    paidProdCount: Number(summaryRow?.paid_prod_count ?? 0),
+    pendingSepaCount: Number(summaryRow?.prod_pending_sepa_count ?? 0),
+    refundedCount: Number(summaryRow?.prod_refunded_count ?? 0),
+    activeSubsCount: Number(summaryRow?.prod_active_subs_count ?? 0),
+    pastDueSubsCount: Number(summaryRow?.prod_past_due_subs_count ?? 0),
+  }
+  const testSummary = {
+    paidProdCount: Number(summaryRow?.test_paid_count ?? 0),
+    pendingSepaCount: Number(summaryRow?.test_pending_sepa_count ?? 0),
+    refundedCount: Number(summaryRow?.test_refunded_count ?? 0),
+    activeSubsCount: Number(summaryRow?.test_active_subs_count ?? 0),
+    pastDueSubsCount: Number(summaryRow?.test_past_due_subs_count ?? 0),
+  }
+  const scopedSummary =
+    modeParam === "test"
+      ? testSummary
+      : modeParam === "all"
+        ? summary
+        : prodSummary
 
   return NextResponse.json({
     orders: ordersRes.rows,
@@ -335,6 +373,9 @@ export async function GET(req: NextRequest) {
     limit,
     offset,
     summary,
+    prodSummary,
+    testSummary,
+    scopedSummary,
     ytdEur,
     vatThresholdEur: threshold,
     alertPct,

@@ -1,87 +1,150 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
+/*
+ * Semantic Control Plane Design Tokens (Dark-Mode First)
+ * Light mode overrides ONLY these --cp-* tokens under [data-theme="light"].
+ */
 :root {
-  color-scheme: light;
-
-  /* Core Theme Tokens (Light) */
-  --bg: #faf8f5;
-  --surface: #ffffff;
-  --surface-elevated: #f3efe8;
-  --text: #14171a;
-  --muted: #4b5563;
-  --border: #e2ddd5;
-
-  /* Surface & Paper */
-  --gp-bg: var(--bg);
-  --gp-surface: var(--surface);
-  --gp-surface-muted: var(--surface-elevated);
-
-  /* Ink & Borders */
-  --gp-ink: var(--text);
-  --gp-ink-muted: var(--muted);
-  --gp-line: var(--border);
-  --gp-border: var(--border);
-  --gp-line-control: #64748b;
-
-  /* Brand Accent */
-  --gp-accent: #b4532a;
-  --gp-accent-strong: #96411e;
-  --gp-accent-contrast: #ffffff;
-
-  /* Status */
-  --gp-status-ok: #0f766e;
-  --gp-status-warn: #b45309;
-  --gp-status-danger: #b91c1c;
-  --gp-status-contrast: #ffffff;
-
-  /* Navigation */
-  --gp-nav-bg: rgb(255 255 255 / 0.92);
-}
-
-html[data-theme="dark"],
-html.dark {
   color-scheme: dark;
 
-  /* Core Theme Tokens (Dark) */
-  --bg: #0f1419;
-  --surface: #161d24;
-  --surface-elevated: #1e2730;
-  --text: #f3f4f6;
-  --muted: #9ca3af;
-  --border: #2a3441;
+  /* Core Surfaces */
+  --cp-bg: #0b0f14;
+  --cp-surface: #121821;
+  --cp-surface-2: #18202c;
+  --cp-surface-hover: #1f2a39;
+  --cp-nav-bg: rgb(11 15 20 / 0.88);
 
-  /* Surface & Paper */
-  --gp-bg: var(--bg);
-  --gp-surface: var(--surface);
-  --gp-surface-muted: var(--surface-elevated);
+  /* Borders */
+  --cp-border: #253040;
+  --cp-border-strong: #354459;
 
-  /* Ink & Borders */
-  --gp-ink: var(--text);
-  --gp-ink-muted: var(--muted);
-  --gp-line: var(--border);
-  --gp-border: var(--border);
-  --gp-line-control: #4b5563;
+  /* Typography */
+  --cp-text: #f3f6fa;
+  --cp-text-secondary: #c5cedb;
+  --cp-text-muted: #8b98aa;
 
-  /* Brand Accent */
-  --gp-accent: #d96b3e;
-  --gp-accent-strong: #b4532a;
+  /* Brand Accent (Geopodatki Terracotta) */
+  --cp-accent: #e07244;
+  --cp-accent-hover: #ea8459;
+  --cp-accent-soft: rgb(224 114 68 / 0.14);
+  --cp-accent-border: rgb(224 114 68 / 0.36);
+  --cp-accent-contrast: #0b0f14;
+
+  /* Semantic Status */
+  --cp-ok: #34d399;
+  --cp-ok-soft: rgb(16 185 129 / 0.14);
+  --cp-ok-border: rgb(52 211 153 / 0.35);
+
+  --cp-warn: #fbbf24;
+  --cp-warn-soft: rgb(245 158 11 / 0.14);
+  --cp-warn-border: rgb(251 191 36 / 0.35);
+
+  --cp-err: #f87171;
+  --cp-err-soft: rgb(239 68 68 / 0.14);
+  --cp-err-border: rgb(248 113 113 / 0.35);
+
+  --cp-info: #38bdf8;
+  --cp-info-soft: rgb(14 165 233 / 0.14);
+  --cp-info-border: rgb(56 189 248 / 0.35);
+
+  --cp-purple: #c084fc;
+  --cp-purple-soft: rgb(168 85 247 / 0.14);
+  --cp-purple-border: rgb(192 132 252 / 0.35);
+
+  /* Radii */
+  --cp-radius-sm: 0.5rem;
+  --cp-radius-md: 0.75rem;
+  --cp-radius-lg: 1rem;
+  --cp-radius-xl: 1.25rem;
+
+  /* Elevation */
+  --cp-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
+  --cp-shadow-md: 0 8px 24px rgb(0 0 0 / 0.38);
+  --cp-shadow-lg: 0 18px 48px rgb(0 0 0 / 0.52);
+
+  /* Back-compat aliases for shared packages & login */
+  --bg: var(--cp-bg);
+  --surface: var(--cp-surface);
+  --surface-elevated: var(--cp-surface-2);
+  --text: var(--cp-text);
+  --muted: var(--cp-text-muted);
+  --border: var(--cp-border);
+
+  --gp-bg: var(--cp-bg);
+  --gp-surface: var(--cp-surface);
+  --gp-surface-muted: var(--cp-surface-2);
+  --gp-surface-alt: var(--cp-surface-hover);
+  --gp-ink: var(--cp-text);
+  --gp-ink-muted: var(--cp-text-muted);
+  --gp-line: var(--cp-border);
+  --gp-border: var(--cp-border);
+  --gp-line-control: var(--cp-border-strong);
+  --gp-accent: var(--cp-accent);
+  --gp-accent-strong: var(--cp-accent-hover);
   --gp-accent-contrast: #ffffff;
+  --gp-status-ok: var(--cp-ok);
+  --gp-status-warn: var(--cp-warn);
+  --gp-status-danger: var(--cp-err);
+  --gp-status-contrast: #0b0f14;
+  --gp-nav-bg: var(--cp-nav-bg);
+}
 
-  /* Status */
-  --gp-status-ok: #14b8a6;
-  --gp-status-warn: #f59e0b;
-  --gp-status-danger: #ef4444;
+html[data-theme="light"],
+[data-theme="light"] {
+  color-scheme: light;
+
+  --cp-bg: #f5f3ef;
+  --cp-surface: #ffffff;
+  --cp-surface-2: #f0ece5;
+  --cp-surface-hover: #e8e2d8;
+  --cp-nav-bg: rgb(255 255 255 / 0.92);
+
+  --cp-border: #dfd8cd;
+  --cp-border-strong: #bdb3a4;
+
+  --cp-text: #151a20;
+  --cp-text-secondary: #374151;
+  --cp-text-muted: #5f6b7a;
+
+  --cp-accent: #b4532a;
+  --cp-accent-hover: #96411e;
+  --cp-accent-soft: rgb(180 83 42 / 0.1);
+  --cp-accent-border: rgb(180 83 42 / 0.28);
+  --cp-accent-contrast: #ffffff;
+
+  --cp-ok: #047857;
+  --cp-ok-soft: rgb(16 185 129 / 0.12);
+  --cp-ok-border: rgb(4 120 87 / 0.28);
+
+  --cp-warn: #b45309;
+  --cp-warn-soft: rgb(245 158 11 / 0.14);
+  --cp-warn-border: rgb(180 83 9 / 0.28);
+
+  --cp-err: #b91c1c;
+  --cp-err-soft: rgb(239 68 68 / 0.1);
+  --cp-err-border: rgb(185 28 28 / 0.28);
+
+  --cp-info: #0369a1;
+  --cp-info-soft: rgb(14 165 233 / 0.12);
+  --cp-info-border: rgb(3 105 161 / 0.28);
+
+  --cp-purple: #7e22ce;
+  --cp-purple-soft: rgb(168 85 247 / 0.12);
+  --cp-purple-border: rgb(126 34 206 / 0.28);
+
+  --cp-shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
+  --cp-shadow-md: 0 8px 24px rgb(15 23 42 / 0.08);
+  --cp-shadow-lg: 0 18px 48px rgb(15 23 42 / 0.14);
+
+  --gp-accent-contrast: #ffffff;
   --gp-status-contrast: #ffffff;
-
-  /* Navigation */
-  --gp-nav-bg: rgb(15 20 25 / 0.92);
 }
 
 html,
 body {
-  background-color: var(--bg);
-  color: var(--text);
+  background-color: var(--cp-bg);
+  color: var(--cp-text);
 }
 
 @theme inline {
@@ -93,6 +156,218 @@ body {
     monospace;
 }
 
-.gp-num {
+.gp-num,
+.cp-num {
   font-variant-numeric: tabular-nums;
+}
+
+/* Ergonomic reusable control-plane primitives */
+.cp-card {
+  background-color: var(--cp-surface);
+  border: 1px solid var(--cp-border);
+  border-radius: var(--cp-radius-lg);
+  box-shadow: var(--cp-shadow-sm);
+}
+
+.cp-card-muted {
+  background-color: var(--cp-surface-2);
+  border: 1px solid var(--cp-border);
+  border-radius: var(--cp-radius-md);
+}
+
+.cp-input {
+  height: 2.5rem;
+  border-radius: var(--cp-radius-sm);
+  border: 1px solid var(--cp-border-strong);
+  background-color: var(--cp-surface-2);
+  color: var(--cp-text);
+  padding: 0 0.75rem;
+  font-size: 0.875rem;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.cp-input::placeholder {
+  color: var(--cp-text-muted);
+}
+
+.cp-input:focus {
+  outline: none;
+  border-color: var(--cp-accent);
+  box-shadow: 0 0 0 3px var(--cp-accent-soft);
+}
+
+.cp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.5rem;
+  padding: 0 1rem;
+  border-radius: var(--cp-radius-sm);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.cp-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.cp-btn-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  height: 2.25rem;
+  padding: 0 0.75rem;
+  border-radius: var(--cp-radius-sm);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.cp-btn-sm:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.cp-btn-primary {
+  background-color: var(--cp-accent);
+  border: 1px solid var(--cp-accent);
+  color: #ffffff;
+}
+
+.cp-btn-primary:hover:not(:disabled) {
+  background-color: var(--cp-accent-hover);
+  border-color: var(--cp-accent-hover);
+}
+
+.cp-btn-secondary {
+  background-color: var(--cp-surface-2);
+  border: 1px solid var(--cp-border-strong);
+  color: var(--cp-text);
+}
+
+.cp-btn-secondary:hover:not(:disabled) {
+  background-color: var(--cp-surface-hover);
+  border-color: var(--cp-accent);
+}
+
+.cp-btn-danger {
+  background-color: var(--cp-err-soft);
+  border: 1px solid var(--cp-err-border);
+  color: var(--cp-err);
+}
+
+.cp-btn-danger:hover:not(:disabled) {
+  background-color: var(--cp-err);
+  color: #ffffff;
+}
+
+/* Badges */
+.cp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 9999px;
+  border: 1px solid var(--cp-border-strong);
+  background-color: var(--cp-surface-2);
+  color: var(--cp-text-secondary);
+  padding: 0.125rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.cp-badge-ok {
+  border-color: var(--cp-ok-border);
+  background-color: var(--cp-ok-soft);
+  color: var(--cp-ok);
+}
+
+.cp-badge-warn {
+  border-color: var(--cp-warn-border);
+  background-color: var(--cp-warn-soft);
+  color: var(--cp-warn);
+}
+
+.cp-badge-err {
+  border-color: var(--cp-err-border);
+  background-color: var(--cp-err-soft);
+  color: var(--cp-err);
+}
+
+.cp-badge-info {
+  border-color: var(--cp-info-border);
+  background-color: var(--cp-info-soft);
+  color: var(--cp-info);
+}
+
+.cp-badge-purple {
+  border-color: var(--cp-purple-border);
+  background-color: var(--cp-purple-soft);
+  color: var(--cp-purple);
+}
+
+/* Table standards */
+.cp-table-wrap {
+  overflow-x: auto;
+  border-radius: var(--cp-radius-lg);
+  border: 1px solid var(--cp-border);
+  background-color: var(--cp-surface);
+}
+
+.cp-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.875rem;
+}
+
+.cp-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background-color: var(--cp-surface-2);
+  color: var(--cp-text-secondary);
+  border-bottom: 1px solid var(--cp-border-strong);
+}
+
+.cp-table th {
+  padding: 0.75rem 1rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cp-table td {
+  padding: 0.875rem 1rem;
+  border-bottom: 1px solid var(--cp-border);
+  color: var(--cp-text);
+  vertical-align: top;
+}
+
+.cp-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.cp-table tbody tr:hover {
+  background-color: var(--cp-surface-hover);
 }

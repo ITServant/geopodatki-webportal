@@ -1,6 +1,19 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
+
+interface PipelineRunSummary {
+  id: string
+  dataset_key: string
+  source_register: string
+  datum_stanja: string | null
+  started_at: string
+  finished_at: string | null
+  row_count: number | null
+  prev_row_count: number | null
+  status: "running" | "swapped" | "aborted_drop" | "failed"
+  error_text: string | null
+}
 
 interface DatasetSnapshotItem {
   dataset_key: string
@@ -10,6 +23,9 @@ interface DatasetSnapshotItem {
   row_count: number
   updated_at: string | null
   status: "full" | "sample"
+  freshness?: "fresh" | "warn" | "stale"
+  age_days?: number | null
+  latestRun?: PipelineRunSummary | null
 }
 
 interface CronStateItem {
@@ -23,6 +39,7 @@ interface CronStateItem {
 
 interface DatasetsReadinessPayload {
   snapshots: DatasetSnapshotItem[]
+  pipelineRuns?: PipelineRunSummary[]
   liveCounts: {
     opnEupZones: number
     parcelPublicView: number
@@ -30,13 +47,64 @@ interface DatasetsReadinessPayload {
     etnSalesPriced: number
     etnMunicipalitiesWith5Plus: number
   }
+  parcelCountMeta?: {
+    source: string
+    note: string
+  }
   cronState: CronStateItem[]
+  geoDbConnected?: boolean
   ingestConfigured?: boolean
   thresholds: {
     etnFullMinRows: number
     defaultFullMinRows: number
   }
 }
+
+interface EtlJobButton {
+  key: string
+  label: string
+  description: string
+  requiresEtnEnv?: boolean
+}
+
+const ETL_JOB_BUTTONS: EtlJobButton[] = [
+  {
+    key: "s51.etn_transactions_ingest",
+    label: "Uvoz GURS ETN",
+    description: "cadastre.etn_sales (potrebuje GURS_ETN_ZIP_URL)",
+    requiresEtnEnv: true,
+  },
+  {
+    key: "s51.opn_eup_hash_guard",
+    label: "OPN EUP hash guard",
+    description: "Preveri spremembe poligonov OPN",
+  },
+  {
+    key: "s51.evrd_rnpd_ingest",
+    label: "EVRD / RNPD režimi",
+    description: "Varstveni režimi dediščine in narave",
+  },
+  {
+    key: "s51.deli_stavb_prostori_ingest",
+    label: "Deli stavb / prostori",
+    description: "GURS WFS deli stavb in prostori",
+  },
+  {
+    key: "s51.dmr_urban_terrain",
+    label: "DMR urbani teren",
+    description: "Predizračun naklonov in reliefa",
+  },
+  {
+    key: "gurs.incremental_sync",
+    label: "GURS inkrem. sync",
+    description: "Inkrementalna posodobitev katastra",
+  },
+  {
+    key: "gurs.monthly_reconcile",
+    label: "GURS mesečni reconcile",
+    description: "Mesečna uskladitev števila vrstic",
+  },
+]
 
 const SL_INT = new Intl.NumberFormat("sl-SI", {
   maximumFractionDigits: 0,
@@ -47,198 +115,342 @@ function fmtInt(value: number): string {
   return SL_INT.format(value)
 }
 
+function renderFreshnessBadge(row: DatasetSnapshotItem) {
+  const f = row.freshness ?? (row.status === "full" ? "fresh" : "stale")
+  if (f === "fresh") {
+    return (
+      <span className="cp-badge cp-badge-ok">
+        <span className="h-1.5 w-1.5 rounded-full bg-[var(--cp-ok)]" />
+        Sveže{row.age_days != null ? ` (${row.age_days} d)` : ""}
+      </span>
+    )
+  }
+  if (f === "warn") {
+    return (
+      <span className="cp-badge cp-badge-warn">
+        <span className="h-1.5 w-1.5 rounded-full bg-[var(--cp-warn)]" />
+        Opozorilo{row.age_days != null ? ` (${row.age_days} d)` : ""}
+      </span>
+    )
+  }
+
+  return (
+    <span className="cp-badge cp-badge-err">
+      <span className="h-1.5 w-1.5 rounded-full bg-[var(--cp-err)]" />
+      Vzorec / Zastarelo{row.age_days != null ? ` (${row.age_days} d)` : ""}
+    </span>
+  )
+}
+
 export function DatasetsReadinessCard() {
   const [data, setData] = useState<DatasetsReadinessPayload | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [triggering, setTriggering] = useState(false)
+  const [triggeringKey, setTriggeringKey] = useState<string | null>(null)
   const [triggerMessage, setTriggerMessage] = useState<string | null>(null)
 
-  async function handleTriggerEtnIngest() {
-    setTriggering(true)
-    setTriggerMessage(null)
-    setError(null)
+  const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/ops/datasets/ingest-etn", {
-        method: "POST",
-      })
-      const json = (await res.json()) as { message?: string; error?: string }
+      const res = await fetch("/api/ops/datasets", { cache: "no-store" })
       if (!res.ok) {
-        setError(json.error ?? "Sprožitev uvoza ETN ni uspela.")
+        setError("Napaka pri branju stanja registrov.")
 
         return
       }
-      setTriggerMessage(
-        json.message ?? "Uvoz GURS ETN je bil dodan v čakalno vrsto."
-      )
+      const json = (await res.json()) as DatasetsReadinessPayload
+      setData(json)
     } catch {
-      setError("Omrežna napaka pri sprožitvi uvoza ETN.")
-    } finally {
-      setTriggering(false)
+      setError("Omrežna napaka pri branju stanja registrov.")
     }
-  }
+  }, [])
 
   useEffect(() => {
     let active = true
-    async function load() {
+    const run = async () => {
       try {
-        const res = await fetch("/api/ops/datasets")
-        if (!res.ok) {
-          if (active) setError("Napaka pri branju stanja registrov.")
-
-          return
+        const res = await fetch("/api/ops/datasets", { cache: "no-store" })
+        if (active) {
+          if (!res.ok) {
+            setError("Napaka pri branju stanja registrov.")
+          } else {
+            const json = (await res.json()) as DatasetsReadinessPayload
+            setData(json)
+          }
         }
-        const json = (await res.json()) as DatasetsReadinessPayload
-        if (active) setData(json)
       } catch {
         if (active) setError("Omrežna napaka pri branju stanja registrov.")
       }
     }
-    void load()
+    void run()
 
     return () => {
       active = false
     }
   }, [])
 
+  async function handleTriggerEtl(jobKey: string) {
+    setTriggeringKey(jobKey)
+    setTriggerMessage(null)
+    setError(null)
+    try {
+      const endpoint =
+        jobKey === "s51.etn_transactions_ingest"
+          ? "/api/ops/datasets/ingest-etn"
+          : "/api/ops/cron"
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body:
+          endpoint === "/api/ops/cron"
+            ? JSON.stringify({ action: "trigger_etl", jobKey })
+            : undefined,
+      })
+      const json = (await res.json()) as { message?: string; error?: string }
+      if (!res.ok) {
+        setError(json.error ?? `Sprožitev naloge ${jobKey} ni uspela.`)
+
+        return
+      }
+      setTriggerMessage(
+        json.message ?? `Naloga ${jobKey} je bila dodana v čakalno vrsto.`
+      )
+    } catch {
+      setError(`Omrežna napaka pri sprožitvi naloge ${jobKey}.`)
+    } finally {
+      setTriggeringKey(null)
+    }
+  }
+
   return (
-    <div className="space-y-4 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
-          Stanje registrov in pokritost (GURS / ETN / OPN)
-        </h3>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-[var(--cp-text)]">
+            Registri in ETL (GURS / ETN / OPN)
+          </h2>
+          <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+            Svežina javnih registrov, dejansko število vrstic v Geo DB in ročni
+            zagon podprtih worker ETL nalog.
+          </p>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           {data ? (
-            <span className="font-mono text-[var(--gp-ink-muted)]">
-              Prag ETN: {fmtInt(data.thresholds.etnFullMinRows)} · Privzeti
-              prag: {fmtInt(data.thresholds.defaultFullMinRows)}
+            <span className="cp-badge cp-num font-mono">
+              Prag ETN: {fmtInt(data.thresholds.etnFullMinRows)} · Privzeti:{" "}
+              {fmtInt(data.thresholds.defaultFullMinRows)}
             </span>
           ) : null}
           <button
             type="button"
-            disabled={!data?.ingestConfigured || triggering}
-            title={
-              data?.ingestConfigured
-                ? "Dodaj nalogo s51.etn_transactions_ingest v čakalno vrsto"
-                : "Onemogočeno: okoljska spremenljivka GURS_ETN_ZIP_URL ni nastavljena"
-            }
-            onClick={() => void handleTriggerEtnIngest()}
-            className="rounded-md border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--gp-ink)] transition hover:border-[var(--gp-accent)] disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={() => void load()}
+            className="cp-btn cp-btn-secondary"
           >
-            {triggering ? "Dodajam..." : "Sproži uvoz ETN"}
+            Osveži stanje
           </button>
         </div>
       </div>
 
       {triggerMessage ? (
-        <p className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-emerald-900">
+        <div
+          role="status"
+          className="rounded-xl border border-[var(--cp-ok-border)] bg-[var(--cp-ok-soft)] px-4 py-3 text-sm text-[var(--cp-ok)]"
+        >
           {triggerMessage}
-        </p>
+        </div>
       ) : null}
 
       {error ? (
-        <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-900">
+        <div
+          role="alert"
+          className="rounded-xl border border-[var(--cp-err-border)] bg-[var(--cp-err-soft)] px-4 py-3 text-sm text-[var(--cp-err)]"
+        >
           {error}
-        </p>
+        </div>
       ) : null}
 
       {!data && !error ? (
-        <p className="text-[var(--gp-ink-muted)]">
+        <div className="cp-card p-6 text-sm text-[var(--cp-text-muted)]">
           Nalagam stanje registrov...
-        </p>
+        </div>
       ) : null}
 
       {data ? (
         <>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-            <div className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-2.5">
-              <div className="font-mono text-[10px] text-[var(--gp-ink-muted)]">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="cp-card p-4">
+              <div className="font-mono text-xs text-[var(--cp-text-muted)]">
                 opn_eup_zones
               </div>
-              <div className="mt-0.5 font-mono text-base font-semibold">
+              <div className="cp-num mt-1.5 font-mono text-2xl font-bold text-[var(--cp-text)]">
                 {fmtInt(data.liveCounts.opnEupZones)}
               </div>
             </div>
-            <div className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-2.5">
-              <div className="font-mono text-[10px] text-[var(--gp-ink-muted)]">
-                parcel_public_view
+            <div className="cp-card p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-xs text-[var(--cp-text-muted)]">
+                  parcel_public_view
+                </span>
+                <span
+                  className={`cp-badge text-[10px] ${
+                    data.liveCounts.parcelPublicView < 1000
+                      ? "cp-badge-warn"
+                      : "cp-badge-ok"
+                  }`}
+                >
+                  {data.geoDbConnected === false
+                    ? "Brez Geo DB"
+                    : data.liveCounts.parcelPublicView < 1000
+                      ? "Vzorec"
+                      : "Geo DB"}
+                </span>
               </div>
-              <div className="mt-0.5 font-mono text-base font-semibold">
+              <div className="cp-num mt-1.5 font-mono text-2xl font-bold text-[var(--cp-text)]">
                 {fmtInt(data.liveCounts.parcelPublicView)}
               </div>
             </div>
-            <div className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-2.5">
-              <div className="font-mono text-[10px] text-[var(--gp-ink-muted)]">
+            <div className="cp-card p-4">
+              <div className="font-mono text-xs text-[var(--cp-text-muted)]">
                 etn_sales (vse)
               </div>
-              <div className="mt-0.5 font-mono text-base font-semibold">
+              <div className="cp-num mt-1.5 font-mono text-2xl font-bold text-[var(--cp-text)]">
                 {fmtInt(data.liveCounts.etnSalesTotal)}
               </div>
             </div>
-            <div className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-2.5">
-              <div className="font-mono text-[10px] text-[var(--gp-ink-muted)]">
+            <div className="cp-card p-4">
+              <div className="font-mono text-xs text-[var(--cp-text-muted)]">
                 etn_sales (s ceno)
               </div>
-              <div className="mt-0.5 font-mono text-base font-semibold">
+              <div className="cp-num mt-1.5 font-mono text-2xl font-bold text-[var(--cp-text)]">
                 {fmtInt(data.liveCounts.etnSalesPriced)}
               </div>
             </div>
-            <div className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-2.5">
-              <div className="font-mono text-[10px] text-[var(--gp-ink-muted)]">
+            <div className="cp-card p-4">
+              <div className="font-mono text-xs text-[var(--cp-text-muted)]">
                 Občine z ETN (n ≥ 5)
               </div>
-              <div className="mt-0.5 font-mono text-base font-semibold">
+              <div className="cp-num mt-1.5 font-mono text-2xl font-bold text-[var(--cp-text)]">
                 {fmtInt(data.liveCounts.etnMunicipalitiesWith5Plus)}
               </div>
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-3">
-            <p className="mb-2 font-mono font-semibold text-[var(--gp-ink-muted)]">
-              cadastre.dataset_snapshot ({String(data.snapshots.length)})
-            </p>
-            <table className="w-full border-collapse text-left text-[11px]">
-              <thead className="text-[var(--gp-ink-muted)]">
-                <tr className="border-b border-[var(--gp-border)]">
-                  <th className="py-1 pr-2 font-mono">dataset_key</th>
-                  <th className="py-1 pr-2">Vir</th>
-                  <th className="py-1 pr-2 font-mono">Stanje (as_of)</th>
-                  <th className="py-1 pr-2 text-right font-mono">Vrstice</th>
-                  <th className="py-1 text-right font-mono">Status</th>
+          {data.parcelCountMeta?.note ? (
+            <div className="rounded-xl border border-[var(--cp-info-border)] bg-[var(--cp-info-soft)] px-4 py-3 text-xs leading-relaxed text-[var(--cp-text-secondary)]">
+              <strong className="text-[var(--cp-info)]">
+                Vir parcel_public_view:
+              </strong>{" "}
+              {data.parcelCountMeta.note}
+            </div>
+          ) : null}
+
+          <section className="cp-card p-5">
+            <div className="mb-3">
+              <h3 className="text-sm font-semibold text-[var(--cp-text)]">
+                Ročni zagon podprtih ETL / uvoznih nalog
+              </h3>
+              <p className="text-xs text-[var(--cp-text-muted)]">
+                Vsak gumb doda idempotentno nalogo v{" "}
+                <code className="font-mono">core.job_queue</code> za workerja
+                (brez duplikatov).
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {ETL_JOB_BUTTONS.map((btn) => {
+                const disabled =
+                  triggeringKey === btn.key ||
+                  (btn.requiresEtnEnv && !data.ingestConfigured)
+
+                return (
+                  <div
+                    key={btn.key}
+                    className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--cp-border)] bg-[var(--cp-surface-2)] p-3.5"
+                  >
+                    <div>
+                      <div className="text-sm font-semibold text-[var(--cp-text)]">
+                        {btn.label}
+                      </div>
+                      <div className="mt-0.5 text-xs text-[var(--cp-text-muted)]">
+                        {btn.description}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => void handleTriggerEtl(btn.key)}
+                      title={
+                        btn.requiresEtnEnv && !data.ingestConfigured
+                          ? "Onemogočeno: GURS_ETN_ZIP_URL ni nastavljen"
+                          : `Dodaj ${btn.key} v čakalno vrsto`
+                      }
+                      className="cp-btn-sm cp-btn-secondary w-full font-mono text-xs"
+                    >
+                      {triggeringKey === btn.key
+                        ? "Dodajam..."
+                        : "Sproži nalogo"}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+
+          <div className="cp-table-wrap">
+            <div className="flex items-center justify-between border-b border-[var(--cp-border)] px-4 py-3">
+              <h3 className="font-mono text-xs font-semibold text-[var(--cp-text-secondary)]">
+                cadastre.dataset_snapshot ({String(data.snapshots.length)})
+              </h3>
+            </div>
+            <table className="cp-table">
+              <thead>
+                <tr>
+                  <th>Register (dataset_key)</th>
+                  <th>Vir</th>
+                  <th>Stanje (as_of)</th>
+                  <th className="text-right">Vrstice</th>
+                  <th>Zadnji zagon</th>
+                  <th className="text-right">Svežina</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--gp-border)]">
+              <tbody>
                 {data.snapshots.map((row) => (
                   <tr key={row.dataset_key}>
-                    <td className="py-1 pr-2 font-mono font-semibold">
+                    <td className="font-mono font-semibold text-[var(--cp-text)]">
                       {row.dataset_key}
                     </td>
-                    <td className="py-1 pr-2 text-[var(--gp-ink-muted)]">
+                    <td className="text-[var(--cp-text-secondary)]">
                       {row.source ?? "—"}
                     </td>
-                    <td className="py-1 pr-2 font-mono text-[var(--gp-ink-muted)]">
+                    <td className="cp-num font-mono text-[var(--cp-text-muted)]">
                       {row.as_of ?? "—"}
                     </td>
-                    <td className="py-1 pr-2 text-right font-mono">
+                    <td className="cp-num text-right font-mono font-semibold">
                       {fmtInt(row.row_count)}
                     </td>
-                    <td className="py-1 text-right font-mono">
-                      <span
-                        className={
-                          row.status === "full"
-                            ? "text-emerald-700"
-                            : "text-amber-700"
-                        }
-                      >
-                        {row.status === "full" ? "full" : "sample"}
-                      </span>
+                    <td className="font-mono text-xs text-[var(--cp-text-muted)]">
+                      {row.latestRun ? (
+                        <span
+                          className={`cp-badge ${
+                            row.latestRun.status === "swapped"
+                              ? "cp-badge-ok"
+                              : row.latestRun.status === "failed" ||
+                                  row.latestRun.status === "aborted_drop"
+                                ? "cp-badge-err"
+                                : "cp-badge-info"
+                          }`}
+                        >
+                          {row.latestRun.status}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
                     </td>
+                    <td className="text-right">{renderFreshnessBadge(row)}</td>
                   </tr>
                 ))}
                 {data.snapshots.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={5}
-                      className="py-3 text-center text-[var(--gp-ink-muted)]"
+                      colSpan={6}
+                      className="py-8 text-center text-sm text-[var(--cp-text-muted)]"
                     >
                       Ni vnosov v cadastre.dataset_snapshot.
                     </td>
@@ -247,46 +459,6 @@ export function DatasetsReadinessCard() {
               </tbody>
             </table>
           </div>
-
-          {data.cronState.length > 0 ? (
-            <div className="overflow-x-auto rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-3">
-              <p className="mb-2 font-mono font-semibold text-[var(--gp-ink-muted)]">
-                core.cron_state ({String(data.cronState.length)})
-              </p>
-              <table className="w-full border-collapse text-left text-[11px]">
-                <thead className="text-[var(--gp-ink-muted)]">
-                  <tr className="border-b border-[var(--gp-border)]">
-                    <th className="py-1 pr-2 font-mono">job_key</th>
-                    <th className="py-1 pr-2 font-mono">Zadnji zagon</th>
-                    <th className="py-1 pr-2 font-mono">Naslednji zagon</th>
-                    <th className="py-1 pr-2 font-mono">Status</th>
-                    <th className="py-1">Napaka</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--gp-border)]">
-                  {data.cronState.map((c) => (
-                    <tr key={c.job_key}>
-                      <td className="py-1 pr-2 font-mono font-semibold">
-                        {c.job_key}
-                      </td>
-                      <td className="py-1 pr-2 font-mono text-[var(--gp-ink-muted)]">
-                        {c.last_run_at ?? c.updated_at ?? "—"}
-                      </td>
-                      <td className="py-1 pr-2 font-mono text-[var(--gp-ink-muted)]">
-                        {c.next_run_at ?? "—"}
-                      </td>
-                      <td className="py-1 pr-2 font-mono">
-                        {c.last_status ?? "—"}
-                      </td>
-                      <td className="max-w-[260px] truncate py-1 text-[var(--gp-ink-muted)]">
-                        {c.last_error ?? "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
         </>
       ) : null}
     </div>

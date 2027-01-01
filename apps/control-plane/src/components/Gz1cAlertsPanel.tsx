@@ -79,29 +79,31 @@ export function Gz1cAlertsPanel() {
   }, [])
 
   return (
-    <section className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-4">
+    <section className="cp-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-bold text-[var(--gp-ink)]">
+          <h3 className="text-base font-semibold text-[var(--cp-text)]">
             GZ-1C Obvestila
           </h3>
-          <p className="text-xs text-[var(--gp-ink-muted)]">
+          <p className="text-xs text-[var(--cp-text-muted)]">
             Aktivni naročniki (brez naslovov na seznamu zavrnitev{" "}
             <code className="font-mono">ops.email_suppressions</code>):{" "}
-            <strong className="text-[var(--gp-ink)]">{totalOptedIn}</strong>
+            <strong className="cp-num text-[var(--cp-text)]">
+              {totalOptedIn}
+            </strong>
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => void load()}
-            className="rounded-lg border border-[var(--gp-border)] px-3 py-1.5 text-xs font-medium text-[var(--gp-ink)] transition hover:bg-[var(--gp-surface-alt)]"
+            className="cp-btn-sm cp-btn-secondary"
           >
             Osveži
           </button>
           <a
             href="/api/ops/gz1c-alerts?format=csv"
-            className="rounded-lg bg-[var(--gp-accent)] px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90"
+            className="cp-btn-sm cp-btn-primary"
           >
             Izvozi CSV
           </a>
@@ -109,42 +111,39 @@ export function Gz1cAlertsPanel() {
       </div>
 
       {error ? (
-        <p className="mt-3 text-xs text-red-600">{error}</p>
+        <p className="mt-3 text-sm text-[var(--cp-err)]">{error}</p>
       ) : loading ? (
-        <p className="mt-3 text-xs text-[var(--gp-ink-muted)]">Nalaganje…</p>
+        <p className="mt-3 text-sm text-[var(--cp-text-muted)]">Nalaganje…</p>
       ) : subscribers.length === 0 ? (
-        <p className="mt-3 text-xs text-[var(--gp-ink-muted)]">
+        <p className="mt-3 text-sm text-[var(--cp-text-muted)]">
           Trenutno ni aktivnih prijav za obvestilo ob uveljavitvi uredbe GZ-1C.
         </p>
       ) : (
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-left text-xs">
+        <div className="cp-table-wrap mt-4">
+          <table className="cp-table">
             <thead>
-              <tr className="border-b border-[var(--gp-border)] text-[var(--gp-ink-muted)]">
-                <th className="py-1.5 pr-3 font-semibold">E-pošta</th>
-                <th className="py-1.5 pr-3 font-semibold">k.o. / parcela</th>
-                <th className="py-1.5 pr-3 font-semibold">Soglasje (audit)</th>
-                <th className="py-1.5 font-semibold">Prijava</th>
+              <tr>
+                <th>E-pošta</th>
+                <th>k.o. / parcela</th>
+                <th>Soglasje (audit)</th>
+                <th>Prijava</th>
               </tr>
             </thead>
             <tbody>
               {subscribers.slice(0, 25).map((sub) => (
-                <tr
-                  key={sub.contact_id}
-                  className="border-b border-[var(--gp-border)]/60 last:border-b-0"
-                >
-                  <td className="py-1.5 pr-3 font-mono text-[var(--gp-ink)]">
+                <tr key={sub.contact_id}>
+                  <td className="font-mono text-xs text-[var(--cp-text)]">
                     {sub.email}
                   </td>
-                  <td className="py-1.5 pr-3 text-[var(--gp-ink-muted)]">
+                  <td className="cp-num text-xs text-[var(--cp-text-secondary)]">
                     {sub.ko_id && sub.parcel_number
                       ? `${sub.ko_id} / ${sub.parcel_number}`
                       : "—"}
                   </td>
-                  <td className="py-1.5 pr-3 font-mono text-[var(--gp-ink-muted)]">
+                  <td className="font-mono text-xs text-[var(--cp-text-muted)]">
                     {sub.consent_audit_id ?? "—"}
                   </td>
-                  <td className="py-1.5 text-[var(--gp-ink-muted)]">
+                  <td className="cp-num text-xs text-[var(--cp-text-muted)]">
                     {formatDateSl(sub.created_at)}
                   </td>
                 </tr>

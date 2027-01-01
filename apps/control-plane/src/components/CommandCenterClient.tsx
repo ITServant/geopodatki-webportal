@@ -35,14 +35,16 @@ interface GeneratedManifestPreview {
 export function CommandCenterClient({
   tenants,
   alerts,
+  defaultExpanded = false,
 }: {
   tenants: TenantRow[]
   alerts: AlertRow[]
+  defaultExpanded?: boolean
 }) {
   const [preview, setPreview] = useState<GeneratedManifestPreview | null>(null)
   const [generatingBrand, setGeneratingBrand] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [alertsExpanded, setAlertsExpanded] = useState(false)
+  const [alertsExpanded, setAlertsExpanded] = useState(defaultExpanded)
 
   const handleGenerateTrialManifest = async (
     brandId: string,
@@ -85,23 +87,23 @@ export function CommandCenterClient({
   )
 
   return (
-    <div className="space-y-4 pt-5">
+    <div className="space-y-4">
       {errorMsg ? (
         <div
           role="alert"
-          className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-400"
+          className="rounded-xl border border-[var(--cp-err-border)] bg-[var(--cp-err-soft)] px-4 py-3 text-sm text-[var(--cp-err)]"
         >
           {errorMsg}
         </div>
       ) : null}
 
       {alerts.length === 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-4 py-2.5 text-xs">
-          <div className="flex items-center gap-2 font-medium text-emerald-400">
-            <span className="inline-block h-2 w-2 rounded-full bg-emerald-400" />
-            <span>Vsi sistemi delujejo · 0 opozoril</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--cp-ok-border)] bg-[var(--cp-ok-soft)] px-4 py-3 text-sm">
+          <div className="flex items-center gap-2 font-medium text-[var(--cp-ok)]">
+            <span className="inline-block h-2 w-2 rounded-full bg-[var(--cp-ok)]" />
+            <span>Vsi sistemi delujejo · 0 aktivnih opozoril</span>
           </div>
-          <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+          <span className="font-mono text-xs text-[var(--cp-text-secondary)]">
             ECO-VIVO d.o.o. · Ne-DDV zavezanec (94. člen ZDDV-1)
           </span>
         </div>
@@ -110,20 +112,20 @@ export function CommandCenterClient({
           aria-label="Sistemska opozorila"
           className={`rounded-xl border p-4 ${
             hasCritical
-              ? "border-red-500/40 bg-red-500/5"
-              : "border-amber-500/40 bg-amber-500/5"
+              ? "border-[var(--cp-err-border)] bg-[var(--cp-err-soft)]"
+              : "border-[var(--cp-warn-border)] bg-[var(--cp-warn-soft)]"
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <span
                 className={`inline-block h-2.5 w-2.5 rounded-full ${
-                  hasCritical ? "bg-red-400" : "bg-amber-400"
+                  hasCritical ? "bg-[var(--cp-err)]" : "bg-[var(--cp-warn)]"
                 }`}
               />
               <h2
                 className={`text-sm font-semibold ${
-                  hasCritical ? "text-red-300" : "text-amber-300"
+                  hasCritical ? "text-[var(--cp-err)]" : "text-[var(--cp-warn)]"
                 }`}
               >
                 Sistemska opozorila ({alerts.length})
@@ -132,49 +134,46 @@ export function CommandCenterClient({
             <button
               type="button"
               onClick={() => setAlertsExpanded((prev) => !prev)}
-              className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+              className="cp-btn-sm cp-btn-secondary font-mono text-xs"
             >
               {alertsExpanded ? "Strni" : "Prikaži podrobnosti"}
             </button>
           </div>
 
           {alertsExpanded ? (
-            <div className="mt-3 grid gap-3 md:grid-cols-2">
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
               {alerts.map((alert) => {
                 const tenant = tenants.find((t) => t.brandId === alert.brandId)
 
                 return (
-                  <article
-                    key={alert.id}
-                    className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-4"
-                  >
+                  <article key={alert.id} className="cp-card p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <span className="font-mono text-[10px] font-medium text-[var(--gp-ink-muted)] uppercase">
+                        <span className="font-mono text-[11px] font-medium text-[var(--cp-text-muted)] uppercase">
                           {alert.brandId} · {alert.ruleCode}
                         </span>
-                        <h3 className="mt-0.5 text-sm font-semibold text-[var(--gp-ink)]">
+                        <h3 className="mt-0.5 text-sm font-semibold text-[var(--cp-text)]">
                           {alert.title}
                         </h3>
                       </div>
                       <span
-                        className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase ${
+                        className={`cp-badge font-mono text-[10px] uppercase ${
                           alert.severity === "critical" ||
                           alert.severity === "high"
-                            ? "border-red-500/30 bg-red-500/10 text-red-400"
-                            : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                            ? "cp-badge-err"
+                            : "cp-badge-warn"
                         }`}
                       >
                         {alert.severity}
                       </span>
                     </div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[var(--gp-ink-muted)]">
+                    <p className="mt-1.5 text-xs leading-relaxed text-[var(--cp-text-secondary)]">
                       {alert.rationale}
                     </p>
                     {alert.ruleCode.startsWith("MODULE") ||
                     alert.recommendedModule ? (
                       <div className="mt-3 flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-[var(--gp-ink-muted)]">
+                        <span className="text-xs text-[var(--cp-text-muted)]">
                           Stanje: {alert.status}
                         </span>
                         <button
@@ -187,7 +186,7 @@ export function CommandCenterClient({
                               tenant?.effectiveModules ?? ["consent", "forms"]
                             )
                           }
-                          className="rounded-lg bg-[var(--gp-accent)] px-3 py-1.5 text-xs font-semibold text-[var(--gp-accent-contrast)] hover:bg-[var(--gp-accent-strong)] disabled:opacity-50"
+                          className="cp-btn-sm cp-btn-primary"
                         >
                           {generatingBrand === alert.brandId
                             ? "Pripravljam..."
@@ -204,26 +203,23 @@ export function CommandCenterClient({
       )}
 
       {preview ? (
-        <section
-          aria-label="Generiran manifest"
-          className="rounded-2xl border border-[var(--gp-border)] bg-[var(--gp-surface)] p-5"
-        >
+        <section aria-label="Generiran manifest" className="cp-card p-5">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-[var(--gp-ink)]">
+            <h2 className="text-base font-semibold text-[var(--cp-text)]">
               Pripravljen manifest za {preview.brandId}
             </h2>
             <button
               type="button"
               onClick={() => setPreview(null)}
-              className="rounded-lg border border-[var(--gp-border)] px-3 py-1 text-xs text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
+              className="cp-btn-sm cp-btn-secondary"
             >
               Zapri
             </button>
           </div>
-          <p className="mt-2 font-mono text-xs text-[var(--gp-accent)]">
+          <p className="mt-2 font-mono text-xs text-[var(--cp-accent)]">
             {preview.cliCommand}
           </p>
-          <pre className="mt-3 max-h-72 overflow-auto rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4 font-mono text-xs text-[var(--gp-ink)]">
+          <pre className="mt-3 max-h-72 overflow-auto rounded-xl border border-[var(--cp-border)] bg-[var(--cp-bg)] p-4 font-mono text-xs text-[var(--cp-text)]">
             {preview.manifestJson}
           </pre>
         </section>

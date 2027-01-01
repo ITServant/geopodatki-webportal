@@ -38,7 +38,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-screen bg-[var(--gp-bg)] font-sans text-[var(--gp-ink)] antialiased">
+      <body className="min-h-screen bg-[var(--cp-bg)] font-sans text-[var(--cp-text)] antialiased">
         <PwaRegister
           swUrl="/sw.js"
           enabled={process.env.NODE_ENV === "production"}

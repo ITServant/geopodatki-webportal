@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react"
 
+import { Drawer } from "@/components/Drawer"
+
 interface LicenseMember {
   id: string
   company_id: string
@@ -33,10 +35,10 @@ interface LicenseRow {
 }
 
 const STATUS_BADGE: Record<LicenseRow["status"], string> = {
-  active: "bg-emerald-500/20 text-emerald-300",
-  draft: "bg-amber-500/20 text-amber-300",
-  expired: "bg-zinc-500/20 text-zinc-300",
-  revoked: "bg-red-500/20 text-red-300",
+  active: "cp-badge-ok",
+  draft: "cp-badge-warn",
+  expired: "",
+  revoked: "cp-badge-err",
 }
 
 const STATUS_LABEL: Record<LicenseRow["status"], string> = {
@@ -71,6 +73,7 @@ export function LicensesPanel() {
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
 
   // Form state (create / edit)
   const dates = defaultDates()
@@ -166,6 +169,13 @@ export function LicensesPanel() {
     setNotes("")
   }
 
+  function openCreateDrawer() {
+    resetForm()
+    setError(null)
+    setFeedback(null)
+    setDrawerOpen(true)
+  }
+
   function startEdit(lic: LicenseRow) {
     setEditingId(lic.id)
     setFursTaxId(lic.tax_number ?? "")
@@ -183,6 +193,7 @@ export function LicensesPanel() {
     setNotes(lic.notes ?? "")
     setFeedback(null)
     setError(null)
+    setDrawerOpen(true)
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -223,6 +234,7 @@ export function LicensesPanel() {
           ? "Licenca je bila uspešno posodobljena."
           : "Nova B2B/B2G licenca je bila ustvarjena."
       )
+      setDrawerOpen(false)
       resetForm()
       await loadLicenses()
     } catch {
@@ -281,216 +293,70 @@ export function LicensesPanel() {
   }
 
   return (
-    <div className="mt-4 space-y-5 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
-            B2B/B2G licence po meri (ops.org_institutional_license)
+          <h3 className="text-base font-semibold text-[var(--cp-text)]">
+            B2B/B2G licence po meri
           </h3>
-          <p className="text-[11px] text-[var(--gp-ink-muted)]">
+          <p className="text-xs text-[var(--cp-text-muted)]">
             Pogajane API kvote, sedeži, UJP e-Račun/naročilnice in člani
             podjetij
             {periodYm ? ` · Obdobje porabe: ${periodYm}` : ""}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadLicenses()}
-          className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
-        >
-          Osveži
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadLicenses()}
+            className="cp-btn cp-btn-secondary"
+          >
+            Osveži
+          </button>
+          <button
+            type="button"
+            onClick={openCreateDrawer}
+            className="cp-btn cp-btn-primary"
+          >
+            + Nova licenca
+          </button>
+        </div>
       </div>
 
       {error ? (
-        <div className="rounded-lg border border-red-500/40 bg-red-950/30 px-3 py-2 font-mono text-[11px] text-red-300">
+        <div
+          role="alert"
+          className="rounded-xl border border-[var(--cp-err-border)] bg-[var(--cp-err-soft)] px-4 py-3 text-sm text-[var(--cp-err)]"
+        >
           {error}
         </div>
       ) : null}
       {feedback ? (
-        <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/20 px-3 py-2 font-mono text-[11px] text-emerald-300">
+        <div
+          role="status"
+          className="rounded-xl border border-[var(--cp-ok-border)] bg-[var(--cp-ok-soft)] px-4 py-3 text-sm text-[var(--cp-ok)]"
+        >
           {feedback}
         </div>
       ) : null}
 
-      <form
-        onSubmit={(e) => void handleSave(e)}
-        className="space-y-3 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4"
-      >
-        <div className="flex items-center justify-between">
-          <span className="font-mono font-semibold text-[var(--gp-ink)]">
-            {editingId ? "Uredi licenco" : "Nova licenca po meri"}
-          </span>
-          {editingId ? (
-            <button
-              type="button"
-              onClick={resetForm}
-              className="rounded border border-[var(--gp-border)] px-2 py-1 font-mono text-[11px]"
-            >
-              Prekliči urejanje
-            </button>
-          ) : null}
+      {loading ? (
+        <div className="cp-card p-6 text-sm text-[var(--cp-text-muted)]">
+          Nalaganje licenc...
         </div>
-
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          {!editingId ? (
-            <>
-              <input
-                type="text"
-                value={fursTaxId}
-                onChange={(e) => setFursTaxId(e.target.value)}
-                placeholder="Davčna št. (FURS, 8 mest)"
-                className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-              />
-              <input
-                type="text"
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                placeholder="Ime podjetja (ročni vnos)"
-                className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5"
-              />
-            </>
-          ) : (
-            <div className="flex items-center rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono text-[var(--gp-ink-muted)] sm:col-span-2">
-              {companyName} {fursTaxId ? `(${fursTaxId})` : ""}
-            </div>
-          )}
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value as LicenseRow["status"])}
-            className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-          >
-            <option value="draft">Osnutek (draft)</option>
-            <option value="active">Aktivna (active)</option>
-            <option value="expired">Potekla (expired)</option>
-            <option value="revoked">Preklicana (revoked)</option>
-          </select>
-          <select
-            value={taxRegime}
-            onChange={(e) => setTaxRegime(e.target.value as "non_vat" | "vat")}
-            className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-          >
-            <option value="non_vat">Ni zavezanec za DDV</option>
-            <option value="vat">DDV zavezanec</option>
-          </select>
-
-          <label className="flex flex-col gap-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-            Začetek obdobja
-            <input
-              type="date"
-              required
-              value={periodStart}
-              onChange={(e) => setPeriodStart(e.target.value)}
-              className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs text-[var(--gp-ink)]"
-            />
-          </label>
-          <label className="flex flex-col gap-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-            Konec obdobja
-            <input
-              type="date"
-              required
-              value={periodEnd}
-              onChange={(e) => setPeriodEnd(e.target.value)}
-              className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs text-[var(--gp-ink)]"
-            />
-          </label>
-          <label className="flex flex-col gap-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-            Sedeži (seats_cap)
-            <input
-              type="number"
-              min={1}
-              required
-              value={seatsCap}
-              onChange={(e) => setSeatsCap(e.target.value)}
-              className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs text-[var(--gp-ink)]"
-            />
-          </label>
-          <label className="flex flex-col gap-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-            Mesečna poročila
-            <input
-              type="number"
-              min={1}
-              required
-              value={reportsCap}
-              onChange={(e) => setReportsCap(e.target.value)}
-              className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs text-[var(--gp-ink)]"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-            API kvota / mesec
-            <input
-              type="number"
-              min={1}
-              required
-              value={apiCap}
-              onChange={(e) => setApiCap(e.target.value)}
-              className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs text-[var(--gp-ink)]"
-            />
-          </label>
-          <label className="flex flex-col gap-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-            ZJN-3 prag (EUR)
-            <input
-              type="number"
-              min={1}
-              required
-              value={zjn3Cap}
-              onChange={(e) => setZjn3Cap(e.target.value)}
-              className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs text-[var(--gp-ink)]"
-            />
-          </label>
-          <label className="flex flex-col gap-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-            Naročilnica (PO ref)
-            <input
-              type="text"
-              value={poRef}
-              onChange={(e) => setPoRef(e.target.value)}
-              placeholder="PO-2027-001"
-              className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs text-[var(--gp-ink)]"
-            />
-          </label>
-          <label className="flex flex-col gap-1 font-mono text-[10px] text-[var(--gp-ink-muted)]">
-            UJP e-Račun ref
-            <input
-              type="text"
-              value={ujpRef}
-              onChange={(e) => setUjpRef(e.target.value)}
-              placeholder="UJP-..."
-              className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 text-xs text-[var(--gp-ink)]"
-            />
-          </label>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <input
-            type="text"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Interne opombe (pogoji pogodbe, SLA, kontakt)..."
-            className="flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5"
-          />
+      ) : licenses.length === 0 ? (
+        <div className="cp-card p-8 text-center text-sm text-[var(--cp-text-muted)]">
+          <p>Trenutno ni ustvarjenih licenc po meri.</p>
           <button
-            type="submit"
-            disabled={saving}
-            className="rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-60"
+            type="button"
+            onClick={openCreateDrawer}
+            className="cp-btn cp-btn-primary mt-4"
           >
-            {saving
-              ? "Shranjevanje..."
-              : editingId
-                ? "Shrani spremembe"
-                : "Ustvari licenco"}
+            + Ustvari prvo licenco
           </button>
         </div>
-      </form>
-
-      {loading ? (
-        <p className="font-mono text-[var(--gp-ink-muted)]">Nalaganje...</p>
-      ) : licenses.length === 0 ? (
-        <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4 text-[var(--gp-ink-muted)]">
-          Trenutno ni ustvarjenih licenc po meri.
-        </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-4">
           {licenses.map((lic) => {
             const pct =
               lic.monthly_api_req_cap > 0
@@ -503,28 +369,23 @@ export function LicensesPanel() {
                 : 0
 
             return (
-              <div
-                key={lic.id}
-                className="space-y-2.5 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
+              <div key={lic.id} className="cp-card space-y-4 p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-[var(--gp-ink)]">
+                      <span className="text-base font-semibold text-[var(--cp-text)]">
                         {lic.legal_name}
                       </span>
                       {lic.tax_number ? (
-                        <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                        <span className="cp-num font-mono text-xs text-[var(--cp-text-muted)]">
                           SI{lic.tax_number}
                         </span>
                       ) : null}
-                      <span
-                        className={`rounded-full px-2 py-0.5 font-mono text-[10px] ${STATUS_BADGE[lic.status]}`}
-                      >
+                      <span className={`cp-badge ${STATUS_BADGE[lic.status]}`}>
                         {STATUS_LABEL[lic.status]}
                       </span>
                     </div>
-                    <p className="mt-0.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                    <p className="cp-num mt-1 font-mono text-xs text-[var(--cp-text-secondary)]">
                       {lic.annual_period_start.slice(0, 10)} →{" "}
                       {lic.annual_period_end.slice(0, 10)} · Sedeži:{" "}
                       {lic.active_members_count}/{lic.seats_cap} · Poročila:{" "}
@@ -532,45 +393,58 @@ export function LicensesPanel() {
                       {lic.api_requests_used.toLocaleString("sl-SI")} /{" "}
                       {lic.monthly_api_req_cap.toLocaleString("sl-SI")} ({pct}%)
                     </p>
+                    <div className="mt-2 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-[var(--cp-surface-2)]">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${pct}%`,
+                          backgroundColor:
+                            pct >= 90
+                              ? "var(--cp-err)"
+                              : pct >= 75
+                                ? "var(--cp-warn)"
+                                : "var(--cp-ok)",
+                        }}
+                      />
+                    </div>
                     {lic.purchase_order_ref || lic.ujp_eracun_ref ? (
-                      <p className="mt-0.5 font-mono text-[10px] text-[var(--gp-ink-muted)]">
+                      <p className="mt-2 font-mono text-xs text-[var(--cp-text-muted)]">
                         {lic.purchase_order_ref
                           ? `PO: ${lic.purchase_order_ref} `
                           : ""}
-                        {lic.ujp_eracun_ref ? `UJP: ${lic.ujp_eracun_ref}` : ""}
+                        {lic.ujp_eracun_ref
+                          ? `· UJP: ${lic.ujp_eracun_ref}`
+                          : ""}
                       </p>
                     ) : null}
                   </div>
                   <button
                     type="button"
                     onClick={() => startEdit(lic)}
-                    className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 font-mono text-[11px]"
+                    className="cp-btn-sm cp-btn-secondary"
                   >
                     Uredi
                   </button>
                 </div>
 
                 {lic.notes ? (
-                  <p className="rounded-lg bg-[var(--gp-surface)] px-2.5 py-1.5 text-[11px] text-[var(--gp-ink-muted)]">
+                  <p className="rounded-lg border border-[var(--cp-border)] bg-[var(--cp-surface-2)] px-3 py-2 text-xs text-[var(--cp-text-secondary)]">
                     {lic.notes}
                   </p>
                 ) : null}
 
-                <div className="border-t border-[var(--gp-border)] pt-2">
-                  <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-[10px] text-[var(--gp-ink-muted)]">
+                <div className="space-y-2.5 border-t border-[var(--cp-border)] pt-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-medium text-[var(--cp-text-muted)]">
                       Aktivni člani:
                     </span>
                     {(lic.members ?? []).length === 0 ? (
-                      <span className="font-mono text-[10px] text-[var(--gp-ink-muted)]">
+                      <span className="text-xs text-[var(--cp-text-muted)]">
                         ni dodeljenih članov
                       </span>
                     ) : (
                       (lic.members ?? []).map((m) => (
-                        <span
-                          key={m.id}
-                          className="inline-flex items-center gap-1 rounded-full border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2 py-0.5 font-mono text-[10px]"
-                        >
+                        <span key={m.id} className="cp-badge font-mono text-xs">
                           {m.invited_email} ({m.role})
                           <button
                             type="button"
@@ -580,7 +454,7 @@ export function LicensesPanel() {
                                 m.invited_email
                               )
                             }
-                            className="ml-0.5 text-red-400 hover:text-red-300"
+                            className="ml-1 text-[var(--cp-err)] hover:opacity-75"
                             title="Odstrani člana"
                           >
                             ×
@@ -589,7 +463,7 @@ export function LicensesPanel() {
                       ))
                     )}
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-2">
                     <input
                       type="email"
                       value={memberEmails[lic.company_id] ?? ""}
@@ -600,12 +474,12 @@ export function LicensesPanel() {
                         }))
                       }
                       placeholder="E-naslov obstoječega uporabnika..."
-                      className="min-w-56 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 font-mono text-[11px]"
+                      className="cp-input min-w-60 flex-1 font-mono text-xs"
                     />
                     <button
                       type="button"
                       onClick={() => void handleAddMember(lic.company_id)}
-                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 font-mono text-[11px] hover:border-[var(--gp-accent)]"
+                      className="cp-btn cp-btn-secondary"
                     >
                       Dodaj člana
                     </button>
@@ -616,6 +490,206 @@ export function LicensesPanel() {
           })}
         </div>
       )}
+
+      <Drawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title={editingId ? "Uredi licenco" : "Nova licenca po meri"}
+        subtitle="Pogajani pogoji B2B/B2G licence (ops.org_institutional_license)"
+        widthClass="max-w-2xl"
+      >
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+          {error ? (
+            <div className="rounded-xl border border-[var(--cp-err-border)] bg-[var(--cp-err-soft)] px-3 py-2 text-xs text-[var(--cp-err)]">
+              {error}
+            </div>
+          ) : null}
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            {!editingId ? (
+              <>
+                <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+                  Davčna št. (FURS, 8 mest)
+                  <input
+                    type="text"
+                    value={fursTaxId}
+                    onChange={(e) => setFursTaxId(e.target.value)}
+                    placeholder="12345678"
+                    className="cp-input font-mono"
+                  />
+                </label>
+                <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+                  Ime podjetja (ročni vnos)
+                  <input
+                    type="text"
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    placeholder="Podjetje d.o.o."
+                    className="cp-input"
+                  />
+                </label>
+              </>
+            ) : (
+              <div className="rounded-lg border border-[var(--cp-border)] bg-[var(--cp-surface-2)] px-3 py-2.5 text-sm font-medium text-[var(--cp-text)] sm:col-span-2">
+                {companyName} {fursTaxId ? `(SI${fursTaxId})` : ""}
+              </div>
+            )}
+
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+              Status licence
+              <select
+                value={status}
+                onChange={(e) =>
+                  setStatus(e.target.value as LicenseRow["status"])
+                }
+                className="cp-input"
+              >
+                <option value="draft">Osnutek (draft)</option>
+                <option value="active">Aktivna (active)</option>
+                <option value="expired">Potekla (expired)</option>
+                <option value="revoked">Preklicana (revoked)</option>
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+              Davčni režim
+              <select
+                value={taxRegime}
+                onChange={(e) =>
+                  setTaxRegime(e.target.value as "non_vat" | "vat")
+                }
+                className="cp-input"
+              >
+                <option value="non_vat">Ni zavezanec za DDV</option>
+                <option value="vat">DDV zavezanec</option>
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+              Začetek obdobja
+              <input
+                type="date"
+                required
+                value={periodStart}
+                onChange={(e) => setPeriodStart(e.target.value)}
+                className="cp-input cp-num font-mono"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+              Konec obdobja
+              <input
+                type="date"
+                required
+                value={periodEnd}
+                onChange={(e) => setPeriodEnd(e.target.value)}
+                className="cp-input cp-num font-mono"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+              Sedeži (seats_cap)
+              <input
+                type="number"
+                min={1}
+                required
+                value={seatsCap}
+                onChange={(e) => setSeatsCap(e.target.value)}
+                className="cp-input cp-num font-mono"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+              Mesečna poročila
+              <input
+                type="number"
+                min={1}
+                required
+                value={reportsCap}
+                onChange={(e) => setReportsCap(e.target.value)}
+                className="cp-input cp-num font-mono"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+              API kvota / mesec
+              <input
+                type="number"
+                min={1}
+                required
+                value={apiCap}
+                onChange={(e) => setApiCap(e.target.value)}
+                className="cp-input cp-num font-mono"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+              ZJN-3 prag (EUR)
+              <input
+                type="number"
+                min={1}
+                required
+                value={zjn3Cap}
+                onChange={(e) => setZjn3Cap(e.target.value)}
+                className="cp-input cp-num font-mono"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+              Naročilnica (PO ref)
+              <input
+                type="text"
+                value={poRef}
+                onChange={(e) => setPoRef(e.target.value)}
+                placeholder="PO-2027-001"
+                className="cp-input font-mono"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+              UJP e-Račun ref
+              <input
+                type="text"
+                value={ujpRef}
+                onChange={(e) => setUjpRef(e.target.value)}
+                placeholder="UJP-..."
+                className="cp-input font-mono"
+              />
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--cp-text-secondary)]">
+            Interne opombe (pogoji pogodbe, SLA, kontakt)
+            <textarea
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] p-3 text-sm text-[var(--cp-text)] focus:border-[var(--cp-accent)] focus:outline-none"
+            />
+          </label>
+
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--cp-border)] pt-4">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(false)}
+              className="cp-btn cp-btn-secondary"
+            >
+              Prekliči
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="cp-btn cp-btn-primary"
+            >
+              {saving
+                ? "Shranjevanje..."
+                : editingId
+                  ? "Shrani spremembe"
+                  : "Ustvari licenco"}
+            </button>
+          </div>
+        </form>
+      </Drawer>
     </div>
   )
 }
