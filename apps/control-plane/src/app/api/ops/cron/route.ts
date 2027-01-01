@@ -169,7 +169,8 @@ export async function GET(req: NextRequest) {
        LIMIT 50`
     )
     cronRows = cronRes.rows
-  } catch {
+  } catch (err) {
+    console.error("[ops/cron] core.cron_state query failed:", err)
     cronRows = []
   }
 
@@ -240,7 +241,8 @@ export async function GET(req: NextRequest) {
       retrying: Number(sr?.retrying ?? 0),
       deadLetter: Number(sr?.dead_letter ?? 0),
     }
-  } catch {
+  } catch (err) {
+    console.error("[ops/cron] core.job_queue query failed:", err)
     jobRows = []
   }
 
@@ -370,8 +372,8 @@ export async function POST(req: NextRequest) {
         JSON.stringify({ jobKey: def.key, queue: def.queue, queued }),
       ]
     )
-  } catch {
-    // Audit logging is best-effort for manual triggers
+  } catch (err) {
+    console.error("[ops/cron] audit command insert failed:", err)
   }
 
   return NextResponse.json(

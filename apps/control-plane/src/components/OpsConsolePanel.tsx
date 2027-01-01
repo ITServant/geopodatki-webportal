@@ -15,9 +15,11 @@ import {
 } from "@/components/CommandCenterClient"
 import { CronQueuePanel } from "@/components/CronQueuePanel"
 import { DatasetsReadinessCard } from "@/components/DatasetsReadinessCard"
+import { Drawer } from "@/components/Drawer"
 import { Gz1cAlertsPanel } from "@/components/Gz1cAlertsPanel"
 import { LegalizationRegimesPanel } from "@/components/LegalizationRegimesPanel"
 import { LicensesPanel } from "@/components/LicensesPanel"
+import { ToastBanner, type ToastMessage } from "@/components/Toast"
 import {
   formatDateSl,
   formatEurSl,
@@ -228,7 +230,7 @@ const SQL_PRESETS: { label: string; sql: string }[] = [
   {
     label: "Mesečna API poraba",
     sql: `SELECT scope_key, period_ym, requests_used, updated_at
-FROM ops.api_usage_monthly
+FROM ops.api_key_usage_monthly
 ORDER BY requests_used DESC
 LIMIT 50`,
   },
@@ -385,6 +387,13 @@ export function OpsConsolePanel({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [globalMode, setGlobalMode] = useState<OpsModeFilter>("live")
+  const [toast, setToast] = useState<ToastMessage | null>(null)
+  const [deadLetterJobsCount, setDeadLetterJobsCount] = useState(0)
+  const [unreviewedRegimesCount, setUnreviewedRegimesCount] = useState(0)
+
+  const pushToast = useCallback((tone: "ok" | "err", text: string) => {
+    setToast({ id: Date.now(), tone, text })
+  }, [])
 
   // Commands & SQL
   const [commands, setCommands] = useState<
@@ -742,6 +751,31 @@ export function OpsConsolePanel({
     }
     run()
 
+    void (async () => {
+      try {
+        const [cronRes, regRes] = await Promise.all([
+          fetch("/api/ops/cron?status=dead_letter", { cache: "no-store" }),
+          fetch("/api/ops/regimes", { cache: "no-store" }),
+        ])
+        if (!active) return
+        if (cronRes.ok) {
+          const cj = (await cronRes.json()) as {
+            summary?: { deadLetter?: number; retrying?: number }
+          }
+          setDeadLetterJobsCount(
+            Number(cj.summary?.deadLetter ?? 0) +
+              Number(cj.summary?.retrying ?? 0)
+          )
+        }
+        if (regRes.ok) {
+          const rj = (await regRes.json()) as { unreviewedCount?: number }
+          setUnreviewedRegimesCount(Number(rj.unreviewedCount ?? 0))
+        }
+      } catch {
+        // Non-fatal sidebar badge fetch
+      }
+    })()
+
     return () => {
       active = false
     }
@@ -787,9 +821,9 @@ export function OpsConsolePanel({
         }),
       })
       if (res.ok) {
-        setOrderFeedback(
-          "SEPA plačilo je potrjeno in račun je v čakalni vrsti."
-        )
+        const msg = "SEPA plačilo je potrjeno in račun je v čakalni vrsti."
+        setOrderFeedback(msg)
+        pushToast("ok", msg)
         setSepaConfirmOrder(null)
         await loadOrders()
         await loadAccounting()
@@ -802,6 +836,7 @@ export function OpsConsolePanel({
           // Ignore non-JSON error body
         }
         setOrderFeedback(errMessage)
+        pushToast("err", errMessage)
       }
     } finally {
       setConfirmingOrderId(null)
@@ -822,11 +857,15 @@ export function OpsConsolePanel({
     })
     const json = (await res.json()) as { error?: string }
     if (!res.ok) {
-      setOrderFeedback(json.error ?? "Pripis podjetja ni uspel.")
+      const err = json.error ?? "Pripis podjetja ni uspel."
+      setOrderFeedback(err)
+      pushToast("err", err)
 
       return
     }
-    setOrderFeedback("Podatki podjetja za račun so posodobljeni.")
+    const okMsg = "Podatki podjetja za račun so posodobljeni."
+    setOrderFeedback(okMsg)
+    pushToast("ok", okMsg)
     await loadOrders()
   }
 
@@ -845,13 +884,16 @@ export function OpsConsolePanel({
     })
     const json = (await res.json()) as { error?: string }
     if (!res.ok) {
-      setOrderFeedback(json.error ?? "Storno / Dobropis ni uspel.")
+      const err = json.error ?? "Storno / Dobropis ni uspel."
+      setOrderFeedback(err)
+      pushToast("err", err)
 
       return
     }
-    setOrderFeedback(
+    const okMsg =
       "Storno / Dobropis (copytocreditnote) in zahteva za ponovno izdajo sta zabeležena."
-    )
+    setOrderFeedback(okMsg)
+    pushToast("ok", okMsg)
     setStornoOrderId(null)
     setStornoReason("")
     setStornoNewCompanyId("")
@@ -1104,6 +1146,22 @@ export function OpsConsolePanel({
     (accountingData?.counts.failed ?? 0) +
     (accountingData?.counts.dead_letter ?? 0) +
     (accountingData?.counts.awaiting_eor ?? 0)
+  const totalActionable =
+    pendingSepaCount +
+    unreadContactsCount +
+    accountingAttentionCount +
+    deadLetterJobsCount +
+    unreviewedRegimesCount
+
+  useEffect(() => {
+    const baseTitle = "Nadzorna plošča | admin.geopodatki.si"
+    document.title =
+      totalActionable > 0 ? `(${totalActionable}) ${baseTitle}` : baseTitle
+
+    return () => {
+      document.title = baseTitle
+    }
+  }, [totalActionable])
   const nowDate = new Date()
   const currentYear = nowDate.getFullYear()
   const ytdPct =
@@ -1186,9 +1244,21 @@ export function OpsConsolePanel({
       title: "Podatki in sistem",
       items: [
         { id: "datasets", label: "Registri in ETL", shortLabel: "ET" },
-        { id: "legislation", label: "Zakonodaja (GZ-1)", shortLabel: "GZ" },
+        {
+          id: "legislation",
+          label: "Zakonodaja (GZ-1)",
+          shortLabel: "GZ",
+          badge: unreviewedRegimesCount,
+          badgeTone: "warn",
+        },
         { id: "analytics", label: "Analitika (Umami)", shortLabel: "UM" },
-        { id: "cron_queue", label: "Čakalna vrsta in Cron", shortLabel: "CQ" },
+        {
+          id: "cron_queue",
+          label: "Čakalna vrsta in Cron",
+          shortLabel: "CQ",
+          badge: deadLetterJobsCount,
+          badgeTone: "err",
+        },
         { id: "sql", label: "SQL konzola", shortLabel: "SQ" },
         { id: "services", label: "Stanje storitev", shortLabel: "SS" },
       ],
@@ -1218,6 +1288,17 @@ export function OpsConsolePanel({
         onToggleSidebarCollapse={() => setSidebarCollapsed((prev) => !prev)}
         sidebarCollapsed={sidebarCollapsed}
       />
+
+      {/* Test-Mode Visual Guardrail Banner */}
+      {globalMode !== "live" ? (
+        <div
+          role="alert"
+          className="border-b border-[var(--cp-warn-border)] bg-[var(--cp-warn-soft)] px-4 py-2 text-center text-xs font-semibold tracking-wide text-[var(--cp-warn)]"
+        >
+          TESTNI POGLED — prikazani so testni ali mešani zapisi (
+          {globalMode === "test" ? "Samo testni" : "Vsi: produkcija + testni"})
+        </div>
+      ) : null}
 
       {/* Mobile Mode Switch Strip */}
       <div className="flex items-center justify-between gap-2 border-b border-[var(--cp-border)] bg-[var(--cp-surface)] px-4 py-2 md:hidden">
@@ -1294,16 +1375,27 @@ export function OpsConsolePanel({
                       <span className="truncate">
                         {item[sidebarCollapsed ? "shortLabel" : "label"]}
                       </span>
-                      {!sidebarCollapsed && item.badge && item.badge > 0 ? (
-                        <span
-                          className={`cp-num inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
-                            item.badgeTone === "err"
-                              ? "bg-[var(--cp-err-soft)] text-[var(--cp-err)]"
-                              : "bg-[var(--cp-warn-soft)] text-[var(--cp-warn)]"
-                          }`}
-                        >
-                          {item.badge}
-                        </span>
+                      {item.badge && item.badge > 0 ? (
+                        sidebarCollapsed ? (
+                          <span
+                            aria-label={`${item.badge} opozoril`}
+                            className={`h-2 w-2 shrink-0 rounded-full ${
+                              item.badgeTone === "err"
+                                ? "bg-[var(--cp-err)]"
+                                : "bg-[var(--cp-warn)]"
+                            }`}
+                          />
+                        ) : (
+                          <span
+                            className={`cp-num inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
+                              item.badgeTone === "err"
+                                ? "bg-[var(--cp-err-soft)] text-[var(--cp-err)]"
+                                : "bg-[var(--cp-warn-soft)] text-[var(--cp-warn)]"
+                            }`}
+                          >
+                            {item.badge}
+                          </span>
+                        )
                       ) : null}
                     </button>
                   )
@@ -3548,6 +3640,7 @@ export function OpsConsolePanel({
           Meni ☰
         </button>
       </nav>
+      <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
     </div>
   )
 }
@@ -3812,6 +3905,7 @@ function PromoCodesTabPanel() {
   const [items, setItems] = useState<PromoCodeItem[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
@@ -3991,197 +4085,222 @@ function PromoCodesTabPanel() {
   }
 
   return (
-    <div className="mt-4 space-y-5 text-xs">
-      <form
-        onSubmit={(e) => void handleCreate(e)}
-        className="space-y-3 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
-            Nova promocijska koda
-          </h3>
-          <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
-            Ustvaril: prijavljen operater (avtomatsko)
-          </span>
-        </div>
-
-        <div className="grid gap-3 md:grid-cols-3">
-          <div>
-            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
-              Koda (prazno = samodejno GP-XXXX-XXXX)
-            </label>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase())}
-                placeholder="GP-XXXX-XXXX"
-                className="min-w-0 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono uppercase"
-              />
-              <button
-                type="button"
-                onClick={() => setCode(generateClientPromoCode())}
-                className="shrink-0 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono text-[11px] hover:border-[var(--gp-accent)]"
-              >
-                Generiraj novo
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
-              Vrsta popusta
-            </label>
-            <div className="flex gap-1.5">
-              <select
-                value={discountType}
-                onChange={(e) =>
-                  setDiscountType(
-                    e.target.value as "free_100" | "percent" | "fixed_eur"
-                  )
-                }
-                className="min-w-0 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-              >
-                <option value="free_100">100 % brezplačno (tester)</option>
-                <option value="percent">% popust</option>
-                <option value="fixed_eur">Fiksni znesek €</option>
-              </select>
-              {discountType !== "free_100" ? (
-                <input
-                  type="number"
-                  step={discountType === "percent" ? "1" : "0.01"}
-                  min="0.01"
-                  max={discountType === "percent" ? "100" : undefined}
-                  value={discountValue}
-                  onChange={(e) => setDiscountValue(e.target.value)}
-                  aria-label="Vrednost popusta"
-                  className="w-24 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-                />
-              ) : null}
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
-              Število uporab
-            </label>
-            <div className="flex gap-1.5">
-              <select
-                value={usageMode}
-                onChange={(e) =>
-                  setUsageMode(
-                    e.target.value as "single" | "multi" | "unlimited"
-                  )
-                }
-                className="min-w-0 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-              >
-                <option value="single">Enkratna (1×)</option>
-                <option value="multi">Večkratna (N×)</option>
-                <option value="unlimited">Neomejena</option>
-              </select>
-              {usageMode === "multi" ? (
-                <input
-                  type="number"
-                  min="2"
-                  value={multiCount}
-                  onChange={(e) => setMultiCount(e.target.value)}
-                  aria-label="Maksimalno število uporab"
-                  className="w-20 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-                />
-              ) : null}
-            </div>
-          </div>
-        </div>
-
-        <div className="grid gap-3 md:grid-cols-3">
-          <div>
-            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
-              Velja do (dd. mm. llll, neobvezno)
-            </label>
-            <input
-              type="text"
-              inputMode="numeric"
-              lang="sl"
-              placeholder="dd. mm. llll"
-              value={expiresAt}
-              onChange={(e) => setExpiresAt(e.target.value)}
-              className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-            />
-          </div>
-
-          <div className="md:col-span-2">
-            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
-              Opis / namen (priporočeno)
-            </label>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="npr. Testni dostop za geodeta Janeza"
-                className="min-w-0 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5"
-              />
-              <button
-                type="submit"
-                disabled={busy}
-                className="shrink-0 rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-50"
-              >
-                {busy ? "Shranjujem..." : "Ustvari promocijsko kodo"}
-              </button>
-            </div>
-          </div>
-        </div>
-
+    <div className="space-y-5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-            <label className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
-              Veljavni paketi (prazno = vsi paketi)
-            </label>
-            {allowedSkus.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => setAllowedSkus([])}
-                className="font-mono text-[10px] text-[var(--gp-accent)] hover:underline"
-              >
-                Počisti izbor ({allowedSkus.length})
-              </button>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {PROMO_SKU_OPTIONS.map((opt) => {
-              const checked = allowedSkus.includes(opt.sku)
-
-              return (
-                <label
-                  key={opt.sku}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
-                    checked
-                      ? "border-[var(--gp-accent)] bg-[var(--gp-accent)]/15 text-[var(--gp-ink)]"
-                      : "border-[var(--gp-border)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)] hover:border-[var(--gp-ink-muted)]"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleAllowedSku(opt.sku)}
-                    className="h-3 w-3 accent-[var(--gp-accent)]"
-                  />
-                  <span>{opt.label}</span>
-                </label>
-              )
-            })}
-          </div>
+          <h2 className="text-lg font-semibold text-[var(--cp-text)]">
+            Promocijske kode
+          </h2>
+          <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+            Upravljanje kod za popust in 100 % brezplačnih testnih kod.
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          className="cp-btn cp-btn-primary"
+        >
+          + Nova promocijska koda
+        </button>
+      </div>
 
-        {errorMsg ? (
-          <p className="font-mono text-[11px] text-red-400">{errorMsg}</p>
-        ) : null}
-        {successMsg ? (
-          <p className="font-mono text-[11px] text-emerald-400">{successMsg}</p>
-        ) : null}
-      </form>
+      <Drawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title="Nova promocijska koda"
+        subtitle="Ustvaril: prijavljen operater (avtomatsko)"
+        widthClass="max-w-2xl"
+      >
+        <form onSubmit={(e) => void handleCreate(e)} className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
+              Nova promocijska koda
+            </h3>
+            <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              Ustvaril: prijavljen operater (avtomatsko)
+            </span>
+          </div>
 
-      <div className="overflow-x-auto rounded-xl border border-[var(--gp-border)]">
+          <div className="grid gap-3 md:grid-cols-3">
+            <div>
+              <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                Koda (prazno = samodejno GP-XXXX-XXXX)
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.toUpperCase())}
+                  placeholder="GP-XXXX-XXXX"
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono uppercase"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCode(generateClientPromoCode())}
+                  className="shrink-0 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono text-[11px] hover:border-[var(--gp-accent)]"
+                >
+                  Generiraj novo
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                Vrsta popusta
+              </label>
+              <div className="flex gap-1.5">
+                <select
+                  value={discountType}
+                  onChange={(e) =>
+                    setDiscountType(
+                      e.target.value as "free_100" | "percent" | "fixed_eur"
+                    )
+                  }
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+                >
+                  <option value="free_100">100 % brezplačno (tester)</option>
+                  <option value="percent">% popust</option>
+                  <option value="fixed_eur">Fiksni znesek €</option>
+                </select>
+                {discountType !== "free_100" ? (
+                  <input
+                    type="number"
+                    step={discountType === "percent" ? "1" : "0.01"}
+                    min="0.01"
+                    max={discountType === "percent" ? "100" : undefined}
+                    value={discountValue}
+                    onChange={(e) => setDiscountValue(e.target.value)}
+                    aria-label="Vrednost popusta"
+                    className="w-24 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+                  />
+                ) : null}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                Število uporab
+              </label>
+              <div className="flex gap-1.5">
+                <select
+                  value={usageMode}
+                  onChange={(e) =>
+                    setUsageMode(
+                      e.target.value as "single" | "multi" | "unlimited"
+                    )
+                  }
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+                >
+                  <option value="single">Enkratna (1×)</option>
+                  <option value="multi">Večkratna (N×)</option>
+                  <option value="unlimited">Neomejena</option>
+                </select>
+                {usageMode === "multi" ? (
+                  <input
+                    type="number"
+                    min="2"
+                    value={multiCount}
+                    onChange={(e) => setMultiCount(e.target.value)}
+                    aria-label="Maksimalno število uporab"
+                    className="w-20 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+                  />
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-3">
+            <div>
+              <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                Velja do (dd. mm. llll, neobvezno)
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                lang="sl"
+                placeholder="dd. mm. llll"
+                value={expiresAt}
+                onChange={(e) => setExpiresAt(e.target.value)}
+                className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                Opis / namen (priporočeno)
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="npr. Testni dostop za geodeta Janeza"
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5"
+                />
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="shrink-0 rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-50"
+                >
+                  {busy ? "Shranjujem..." : "Ustvari promocijsko kodo"}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <label className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                Veljavni paketi (prazno = vsi paketi)
+              </label>
+              {allowedSkus.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setAllowedSkus([])}
+                  className="font-mono text-[10px] text-[var(--gp-accent)] hover:underline"
+                >
+                  Počisti izbor ({allowedSkus.length})
+                </button>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {PROMO_SKU_OPTIONS.map((opt) => {
+                const checked = allowedSkus.includes(opt.sku)
+
+                return (
+                  <label
+                    key={opt.sku}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
+                      checked
+                        ? "border-[var(--gp-accent)] bg-[var(--gp-accent)]/15 text-[var(--gp-ink)]"
+                        : "border-[var(--gp-border)] bg-[var(--gp-surface)] text-[var(--gp-ink-muted)] hover:border-[var(--gp-ink-muted)]"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleAllowedSku(opt.sku)}
+                      className="h-3 w-3 accent-[var(--gp-accent)]"
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+
+          {errorMsg ? (
+            <p className="font-mono text-[11px] text-red-400">{errorMsg}</p>
+          ) : null}
+          {successMsg ? (
+            <p className="font-mono text-[11px] text-emerald-400">
+              {successMsg}
+            </p>
+          ) : null}
+        </form>
+      </Drawer>
+
+      <div className="overflow-x-auto rounded-xl border border-[var(--cp-border)]">
         <table className="w-full text-left font-mono text-[11px]">
           <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
             <tr>
@@ -4325,6 +4444,7 @@ function UsersTabPanel() {
   const [companies, setCompanies] = useState<CompanySelectOption[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [email, setEmail] = useState("")
   const [name, setName] = useState("")
   const [role, setRole] = useState<UserRoleOption>("admin")
@@ -4480,133 +4600,156 @@ function UsersTabPanel() {
   }
 
   return (
-    <div className="mt-4 space-y-5 text-xs">
-      <form
-        onSubmit={(e) => void handleInvite(e)}
-        className="space-y-3 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4"
+    <div className="space-y-5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-[var(--cp-text)]">
+            Uporabniki
+          </h2>
+          <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+            Povabila brez gesla, vloge in dostop do nadzorne plošče.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          className="cp-btn cp-btn-primary"
+        >
+          + Povabi uporabnika
+        </button>
+      </div>
+
+      <Drawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title="Povabi uporabnika (brez gesla)"
+        subtitle="Enkratna čarobna povezava za prijavo in Passkey"
+        widthClass="max-w-xl"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
-            Povabi uporabnika (brez gesla)
-          </h3>
-          <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
-            Enkratna čarobna povezava za prijavo in Passkey
-          </span>
-        </div>
-
-        <div className="grid gap-3 md:grid-cols-4">
-          <div>
-            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
-              E-naslov
-            </label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="anze@podjetje.si"
-              className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-            />
+        <form onSubmit={(e) => void handleInvite(e)} className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-mono text-sm font-semibold text-[var(--gp-ink)]">
+              Povabi uporabnika (brez gesla)
+            </h3>
+            <span className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
+              Enkratna čarobna povezava za prijavo in Passkey
+            </span>
           </div>
 
-          <div>
-            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
-              Ime in priimek
-            </label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Anže Novak"
-              className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
-              Vloga
-            </label>
-            <select
-              value={role}
-              onChange={(e) =>
-                setRole(e.target.value as "admin" | "user" | "b2b")
-              }
-              className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-            >
-              <option value="admin">Administrator</option>
-              <option value="user">Uporabnik</option>
-              <option value="b2b">Podjetje / B2B</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
-              Povezano podjetje (neobvezno)
-            </label>
-            <select
-              value={companyId}
-              onChange={(e) => setCompanyId(e.target.value)}
-              className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-            >
-              <option value="">Brez podjetja</option>
-              {companies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.legal_name}
-                  {c.tax_number ? ` (${c.tax_number})` : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="submit"
-            disabled={busy}
-            className="rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-50"
-          >
-            {busy ? "Pošiljam povabilo..." : "Povabi uporabnika"}
-          </button>
-
-          {errorMsg ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-red-500/40 bg-red-950/30 px-3 py-1.5 font-mono text-[11px] text-red-300"
-            >
-              {errorMsg}
+          <div className="grid gap-3 md:grid-cols-4">
+            <div>
+              <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                E-naslov
+              </label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="anze@podjetje.si"
+                className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+              />
             </div>
-          ) : null}
-        </div>
 
-        {inviteResult ? (
-          <div className="space-y-1.5 rounded-lg border border-emerald-500/40 bg-emerald-950/20 p-3 font-mono text-[11px]">
-            <p className="text-emerald-300">
-              Povabilo pripravljeno za {inviteResult.email}
-              {inviteResult.emailSent
-                ? " (e-pošta poslana prek Resend)."
-                : " (kopirajte spodnjo povezavo in jo pošljite uporabniku)."}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
+            <div>
+              <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                Ime in priimek
+              </label>
               <input
                 type="text"
-                readOnly
-                value={inviteResult.inviteUrl}
-                className="min-w-0 flex-1 rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2 py-1 text-[10px] text-[var(--gp-ink)]"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Anže Novak"
+                className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5"
               />
-              <button
-                type="button"
-                onClick={() => void handleCopyInvite()}
-                className="rounded border border-emerald-500/40 px-2.5 py-1 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/10"
+            </div>
+
+            <div>
+              <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                Vloga
+              </label>
+              <select
+                value={role}
+                onChange={(e) =>
+                  setRole(e.target.value as "admin" | "user" | "b2b")
+                }
+                className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
               >
-                {copiedInvite ? "Kopirano" : "Kopiraj povezavo"}
-              </button>
+                <option value="admin">Administrator</option>
+                <option value="user">Uporabnik</option>
+                <option value="b2b">Podjetje / B2B</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block font-mono text-[11px] text-[var(--gp-ink-muted)]">
+                Povezano podjetje (neobvezno)
+              </label>
+              <select
+                value={companyId}
+                onChange={(e) => setCompanyId(e.target.value)}
+                className="w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
+              >
+                <option value="">Brez podjetja</option>
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.legal_name}
+                    {c.tax_number ? ` (${c.tax_number})` : ""}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
-        ) : null}
-      </form>
 
-      <div className="overflow-x-auto rounded-xl border border-[var(--gp-border)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-lg bg-[var(--gp-accent)] px-4 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-50"
+            >
+              {busy ? "Pošiljam povabilo..." : "Povabi uporabnika"}
+            </button>
+
+            {errorMsg ? (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-500/40 bg-red-950/30 px-3 py-1.5 font-mono text-[11px] text-red-300"
+              >
+                {errorMsg}
+              </div>
+            ) : null}
+          </div>
+
+          {inviteResult ? (
+            <div className="space-y-1.5 rounded-lg border border-emerald-500/40 bg-emerald-950/20 p-3 font-mono text-[11px]">
+              <p className="text-emerald-300">
+                Povabilo pripravljeno za {inviteResult.email}
+                {inviteResult.emailSent
+                  ? " (e-pošta poslana prek Resend)."
+                  : " (kopirajte spodnjo povezavo in jo pošljite uporabniku)."}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={inviteResult.inviteUrl}
+                  className="min-w-0 flex-1 rounded border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2 py-1 text-[10px] text-[var(--gp-ink)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleCopyInvite()}
+                  className="rounded border border-emerald-500/40 px-2.5 py-1 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/10"
+                >
+                  {copiedInvite ? "Kopirano" : "Kopiraj povezavo"}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </form>
+      </Drawer>
+
+      <div className="overflow-x-auto rounded-xl border border-[var(--cp-border)]">
         <table className="w-full text-left font-mono text-[11px]">
           <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
             <tr>

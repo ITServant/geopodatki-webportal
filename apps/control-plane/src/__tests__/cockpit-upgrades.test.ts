@@ -209,4 +209,43 @@ describe("POST /api/ops/contacts/reply", () => {
     expect(updatedNotes).toContain("Prva opomba")
     expect(updatedNotes).toContain("Re: Ponudba po meri")
   })
+
+  it("returns 503 and does not resolve contact when RESEND_API_KEY is missing", async () => {
+    delete process.env.RESEND_API_KEY
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "33333333-3333-4333-8333-333333333333",
+          email: "kupec@podjetje.si",
+          full_name: "Ana Novak",
+          internal_notes: null,
+          status: "new",
+        },
+      ],
+    })
+    // email_delivery_log insert for skipped/no-key mode (if attempted)
+    mockQuery.mockResolvedValueOnce({ rows: [] })
+
+    const req = new NextRequest(
+      "http://localhost:3003/api/ops/contacts/reply",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          contactId: "33333333-3333-4333-8333-333333333333",
+          subject: "Re: Brez ključa",
+          body: "Testno sporočilo.",
+        }),
+      }
+    )
+
+    const res = await replyContactPost(req)
+    expect(res.status).toBe(503)
+    const data = (await res.json()) as { error?: string }
+    expect(data.error).toContain("RESEND_API_KEY")
+    const updateCalls = mockQuery.mock.calls.filter((c) =>
+      String(c[0] ?? "").includes("UPDATE ops.contact_message")
+    )
+    expect(updateCalls).toHaveLength(0)
+  })
 })

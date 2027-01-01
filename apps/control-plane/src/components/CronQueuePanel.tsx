@@ -182,7 +182,7 @@ export function CronQueuePanel() {
         <button
           type="button"
           onClick={() => void load(statusFilter)}
-          className="cp-btn cp-btn-secondary"
+          className="cp-btn cp-btn-ghost"
         >
           Osveži
         </button>
@@ -283,7 +283,7 @@ export function CronQueuePanel() {
                       type="button"
                       disabled={triggeringKey === def.key}
                       onClick={() => void triggerCron(def.key)}
-                      className="cp-btn-sm cp-btn-primary"
+                      className="cp-btn-sm cp-btn-warn"
                     >
                       {triggeringKey === def.key ? "Dodajam..." : "Zaženi zdaj"}
                     </button>
@@ -412,7 +412,7 @@ export function CronQueuePanel() {
                         type="button"
                         disabled={triggeringKey === job.id}
                         onClick={() => void retryJob(job.id)}
-                        className="cp-btn-sm cp-btn-secondary"
+                        className="cp-btn-sm cp-btn-warn"
                       >
                         Ponovi
                       </button>

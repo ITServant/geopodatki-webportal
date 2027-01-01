@@ -85,23 +85,31 @@ export async function POST(req: NextRequest) {
     replyTo: "podpora@geopodatki.si",
   })
 
-  if (!emailResult.sent && emailResult.mode === "error") {
+  if (!emailResult.sent) {
+    if (emailResult.mode === "error") {
+      return NextResponse.json(
+        {
+          error: emailResult.error ?? "Pošiljanje e-pošte ni uspelo.",
+          emailResult,
+        },
+        { status: 502 }
+      )
+    }
+
     return NextResponse.json(
       {
-        error: emailResult.error ?? "Pošiljanje e-pošte ni uspelo.",
+        error:
+          "RESEND_API_KEY ni nastavljen — odgovora ni bilo mogoče poslati po e-pošti. Sporočilo ostaja nerešeno.",
         emailResult,
       },
-      { status: 502 }
+      { status: 503 }
     )
   }
 
   const now = new Date()
   const ts = now.toISOString()
   const preview = body.length > 260 ? `${body.slice(0, 260)}...` : body
-  const statusTag = emailResult.sent
-    ? "poslano"
-    : "zabeleženo brez RESEND_API_KEY"
-  const noteEntry = `[${ts}] Odgovor (${actor}, ${statusTag}) — Zadeva: ${subject}\n${preview}`
+  const noteEntry = `[${ts}] Odgovor (${actor}, poslano) — Zadeva: ${subject}\n${preview}`
   const updatedNotes = contact.internal_notes
     ? `${contact.internal_notes}\n\n${noteEntry}`
     : noteEntry

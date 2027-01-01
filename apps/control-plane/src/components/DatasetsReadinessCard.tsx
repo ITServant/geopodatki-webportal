@@ -242,7 +242,7 @@ export function DatasetsReadinessCard() {
           <button
             type="button"
             onClick={() => void load()}
-            className="cp-btn cp-btn-secondary"
+            className="cp-btn cp-btn-ghost"
           >
             Osveži stanje
           </button>
@@ -381,7 +381,7 @@ export function DatasetsReadinessCard() {
                           ? "Onemogočeno: GURS_ETN_ZIP_URL ni nastavljen"
                           : `Dodaj ${btn.key} v čakalno vrsto`
                       }
-                      className="cp-btn-sm cp-btn-secondary w-full font-mono text-xs"
+                      className="cp-btn-sm cp-btn-warn w-full font-mono text-xs"
                     >
                       {triggeringKey === btn.key
                         ? "Dodajam..."
