@@ -51,6 +51,15 @@ type ActionKind =
   | "cancel_now"
   | "send_reminder"
 
+const ACTION_LABELS_SL: Record<ActionKind, string> = {
+  suspend: "Začasna ustavitev",
+  reactivate: "Ponovna aktivacija",
+  extend_period: "Podaljšanje obdobja",
+  cancel_at_period_end: "Preklic ob koncu obdobja",
+  cancel_now: "Takojšnji preklic",
+  send_reminder: "Pošlji opomnik",
+}
+
 function formatDateSl(raw: string | null): string {
   if (!raw) return "—"
   const d = new Date(raw)
@@ -260,7 +269,7 @@ export function SubscriptionsPanel({
                 <th className="px-4 py-3 font-medium">Stanje</th>
                 <th className="px-4 py-3 font-medium">Obdobje do</th>
                 <th className="px-4 py-3 font-medium">Sedeži</th>
-                <th className="px-4 py-3 font-medium">Stripe ID</th>
+                <th className="px-4 py-3 font-medium">ID Stripe</th>
                 <th className="px-4 py-3 text-right font-medium">Dejanja</th>
               </tr>
             </thead>
@@ -396,7 +405,10 @@ export function SubscriptionsPanel({
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
             <div className="cp-card-muted space-y-1 p-3 text-xs">
               <div className="text-[var(--cp-text)]">
-                Dejanje: <strong className="font-semibold">{actionKind}</strong>
+                Dejanje:{" "}
+                <strong className="font-semibold">
+                  {ACTION_LABELS_SL[actionKind]}
+                </strong>
               </div>
               <div className="text-[var(--cp-text-muted)]">
                 {selected.stripe_subscription_id && stripeConfigured

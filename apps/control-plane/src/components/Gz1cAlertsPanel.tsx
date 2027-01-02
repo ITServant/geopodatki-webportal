@@ -86,8 +86,7 @@ export function Gz1cAlertsPanel() {
             GZ-1C Obvestila
           </h3>
           <p className="text-xs text-[var(--cp-text-muted)]">
-            Aktivni naročniki (brez naslovov na seznamu zavrnitev{" "}
-            <code className="font-mono">ops.email_suppressions</code>):{" "}
+            Aktivni naročniki (brez naslovov na seznamu zavrnitev):{" "}
             <strong className="cp-num text-[var(--cp-text)]">
               {totalOptedIn}
             </strong>
@@ -124,8 +123,8 @@ export function Gz1cAlertsPanel() {
             <thead>
               <tr>
                 <th>E-pošta</th>
-                <th>k.o. / parcela</th>
-                <th>Soglasje (audit)</th>
+                <th>K.o. / parcela</th>
+                <th>Soglasje</th>
                 <th>Prijava</th>
               </tr>
             </thead>

@@ -15,22 +15,48 @@ const EXTRA_CRON_LABELS: Record<
   },
 }
 
-function CronTimestampCell({ value }: { value: string | null | undefined }) {
+function CronTimestampCell({
+  value,
+  showStatusDot = false,
+}: {
+  value: string | null | undefined
+  showStatusDot?: boolean
+}) {
   if (!value) {
-    return <span className="text-[var(--cp-text-muted)]">—</span>
+    return (
+      <span className="inline-flex items-center gap-2 text-[var(--cp-text-muted)]">
+        {showStatusDot ? (
+          <span
+            aria-label="Še ni bilo zagnano"
+            title="Še ni bilo zagnano"
+            className="h-2 w-2 shrink-0 rounded-full bg-[var(--cp-border-strong)]"
+          />
+        ) : null}
+        <span>—</span>
+      </span>
+    )
   }
   const relative = formatRelativeTimeSl(value)
 
   return (
-    <div className="cp-num font-mono text-xs whitespace-nowrap">
-      <div className="text-[var(--cp-text-secondary)]">
-        {formatDateTimeSl(value)}
-      </div>
-      {relative ? (
-        <div className="text-[11px] text-[var(--cp-text-muted)]">
-          {relative}
-        </div>
+    <div className="cp-num flex items-start gap-2 font-mono text-xs whitespace-nowrap">
+      {showStatusDot ? (
+        <span
+          aria-label="Uspešno zagnano"
+          title="Zabeležen zagon"
+          className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[var(--cp-ok)]"
+        />
       ) : null}
+      <div>
+        <div className="text-[var(--cp-text-secondary)]">
+          {formatDateTimeSl(value)}
+        </div>
+        {relative ? (
+          <div className="text-[11px] text-[var(--cp-text-muted)]">
+            {relative}
+          </div>
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -82,10 +108,10 @@ const JOB_STATUS_BADGE: Record<JobQueueRow["job_status"], string> = {
 }
 
 const JOB_STATUS_LABEL: Record<JobQueueRow["job_status"], string> = {
-  pending: "Čaka",
+  pending: "V vrsti",
   processing: "V teku",
   retrying: "Ponovni poskus",
-  dead_letter: "Napaka (dead letter)",
+  dead_letter: "Trajna napaka",
 }
 
 export function CronQueuePanel() {
@@ -105,7 +131,7 @@ export function CronQueuePanel() {
           { cache: "no-store" }
         )
         if (!res.ok) {
-          setError("Napaka pri branju core.cron_state in core.job_queue.")
+          setError("Napaka pri branju urnikov in čakalne vrste opravil.")
 
           return
         }
@@ -129,7 +155,7 @@ export function CronQueuePanel() {
         )
         if (active) {
           if (!res.ok) {
-            setError("Napaka pri branju core.cron_state in core.job_queue.")
+            setError("Napaka pri branju urnikov in čakalne vrste opravil.")
           } else {
             setData((await res.json()) as CronApiPayload)
           }
@@ -205,9 +231,8 @@ export function CronQueuePanel() {
             Čakalna vrsta in Cron
           </h2>
           <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
-            Stanje urnikov (<code className="font-mono">core.cron_state</code>)
-            in delovna vrsta (<code className="font-mono">core.job_queue</code>)
-            z varnim 1-klik zagonom dovoljenih nalog.
+            Stanje urnikov in delovna vrsta opravil z varnim 1-klik zagonom
+            dovoljenih nalog.
           </p>
         </div>
         <button
@@ -262,7 +287,7 @@ export function CronQueuePanel() {
         </div>
         <div className="cp-card p-4">
           <div className="text-xs text-[var(--cp-text-muted)]">
-            Neuspešno (dead letter)
+            Trajna napaka
           </div>
           <div className="cp-num mt-1 font-mono text-2xl font-bold text-[var(--cp-err)]">
             {data?.summary.deadLetter ?? 0}
@@ -272,14 +297,14 @@ export function CronQueuePanel() {
 
       <section className="cp-table-wrap">
         <div className="border-b border-[var(--cp-border)] px-4 py-3">
-          <h3 className="font-mono text-xs font-semibold text-[var(--cp-text-secondary)]">
-            Dovoljeni periodični opravki (core.cron_state)
+          <h3 className="text-xs font-semibold text-[var(--cp-text-secondary)]">
+            Dovoljeni periodični opravki
           </h3>
         </div>
         <table className="cp-table">
           <thead>
             <tr>
-              <th>Opravilo (job_key)</th>
+              <th>Opravilo</th>
               <th>Opis</th>
               <th>Zadnji zagon</th>
               <th>Naslednji zagon</th>
@@ -304,7 +329,7 @@ export function CronQueuePanel() {
                     {def.description}
                   </td>
                   <td>
-                    <CronTimestampCell value={row?.last_run_at} />
+                    <CronTimestampCell value={row?.last_run_at} showStatusDot />
                   </td>
                   <td>
                     <CronTimestampCell value={row?.next_run_at} />
@@ -352,7 +377,10 @@ export function CronQueuePanel() {
                         "Sistemski urnik (brez ročnega gumba)"}
                     </td>
                     <td>
-                      <CronTimestampCell value={extra.last_run_at} />
+                      <CronTimestampCell
+                        value={extra.last_run_at}
+                        showStatusDot
+                      />
                     </td>
                     <td>
                       <CronTimestampCell value={extra.next_run_at} />
@@ -369,8 +397,8 @@ export function CronQueuePanel() {
 
       <section className="cp-table-wrap">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--cp-border)] px-4 py-3">
-          <h3 className="font-mono text-xs font-semibold text-[var(--cp-text-secondary)]">
-            core.job_queue ({data?.jobs.length ?? 0})
+          <h3 className="text-xs font-semibold text-[var(--cp-text-secondary)]">
+            Čakalna vrsta opravil ({data?.jobs.length ?? 0})
           </h3>
           <div className="flex flex-wrap gap-1.5">
             {(
@@ -379,7 +407,7 @@ export function CronQueuePanel() {
                 ["dead_letter", "Napake"],
                 ["retrying", "Ponovni"],
                 ["processing", "V teku"],
-                ["pending", "Čaka"],
+                ["pending", "V vrsti"],
               ] as const
             ).map(([val, label]) => (
               <button
@@ -398,7 +426,7 @@ export function CronQueuePanel() {
         <table className="cp-table">
           <thead>
             <tr>
-              <th>Vrsta (queue)</th>
+              <th>Čakalna vrsta</th>
               <th>Status</th>
               <th className="text-right">Poskusi</th>
               <th>Napaka</th>

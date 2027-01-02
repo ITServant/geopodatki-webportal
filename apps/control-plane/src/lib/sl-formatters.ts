@@ -181,3 +181,192 @@ export function formatOrderStatusSl(status: string | null | undefined): string {
 
   return STATUS_LABELS_SL[key] ?? status
 }
+
+const ARCHETYPE_LABELS_SL: Record<string, string> = {
+  hisa: "Hiša",
+  stanovanje: "Stanovanje",
+  stavba: "Stavba",
+  kmetijsko: "Kmetijsko",
+  gozd: "Gozd",
+  zazidljivo: "Zazidljivo",
+  parcela: "Parcela",
+  poslovni: "Poslovni prostor",
+  industrija: "Industrijski objekt",
+  none: "Brez",
+  unknown: "Neznano",
+}
+
+const HEALTH_STATUS_LABELS_SL: Record<string, string> = {
+  healthy: "Zdravo",
+  ok: "V redu",
+  degraded: "Oslabljeno",
+  warning: "Opozorilo",
+  stale: "Zastarelo",
+  down: "Nedosegljivo",
+  unhealthy: "Nedosegljivo",
+  error: "Napaka",
+  unknown: "Neznano",
+}
+
+const MODULE_LABELS_SL: Record<string, string> = {
+  consent: "Soglasja",
+  forms: "Obrazci",
+  billing: "Zaračunavanje",
+  cadastre: "Kataster",
+  reports: "Poročila",
+  analytics: "Analitika",
+  email: "E-pošta",
+  emails: "E-pošta",
+  crm: "CRM",
+  api: "API",
+  auth: "Prijava",
+  ops: "Operacije",
+  seo: "SEO",
+  search: "Iskanje",
+  maps: "Zemljevidi",
+  admin: "Administracija",
+  payments: "Plačila",
+}
+
+const JOB_STATUS_LABELS_SL: Record<string, string> = {
+  pending: "V vrsti",
+  queued: "V vrsti",
+  processing: "V teku",
+  running: "V teku",
+  retrying: "Ponovni poskus",
+  dead_letter: "Trajna napaka",
+  failed: "Napaka",
+  aborted_drop: "Prekinjeno",
+  swapped: "Uspešno",
+  completed: "Dokončano",
+  ok: "Uspešno",
+}
+
+const ENTITLEMENT_MODE_LABELS_SL: Record<string, string> = {
+  enforced: "Uveljavljeno",
+  observe: "Opazovanje",
+  shadow: "Senčni način",
+  permissive: "Dovolilno",
+  trial: "Preizkusno",
+}
+
+const DB_TABLE_LABELS_SL: Record<string, string> = {
+  "ops.email_delivery_log": "Dnevnik dostave e-pošte",
+  "ops.email_suppressions": "Seznam zavrnitev e-pošte",
+  "ops.org_institutional_license": "B2B/B2G licence po meri",
+  "core.cron_state": "Stanje urnikov",
+  "core.job_queue": "Čakalna vrsta opravil",
+  "cadastre.dataset_snapshot": "Posnetki registrov",
+  "cadastre.report_cache": "Predpomnilnik poročil",
+  "cadastre.opn_eup_zones": "Cone OPN/EUP",
+  "cadastre.etn_sales": "Transakcije ETN",
+  "cadastre.nrp_class": "Šifrant NRP",
+  "cadastre.municipality_preemption": "Občinski odloki o predkupni pravici",
+  "cadastre.pipeline_run": "Zagoni ETL",
+  opn_eup_zones: "Cone OPN/EUP",
+  parcel_public_view: "Parcele (javni pogled)",
+}
+
+const PISRS_ALERT_LABELS_SL: Record<string, string> = {
+  none: "Brez sprememb",
+  not_configured: "Ni nastavljeno",
+  fetch_error: "Napaka prenosa",
+  law_changed: "Sprememba predpisa",
+}
+
+/**
+ * Formats a cadastre archetype code (e.g. `HISA`) into Slovenian sentence case (`Hiša`).
+ */
+export function formatArchetypeLabelSl(
+  archetype: string | null | undefined
+): string {
+  if (!archetype) return "—"
+  const trimmed = archetype.trim()
+  if (!trimmed) return "—"
+
+  return ARCHETYPE_LABELS_SL[trimmed.toLowerCase()] ?? trimmed
+}
+
+/**
+ * Formats a tenant/service health status into Slovenian.
+ */
+export function formatHealthStatusSl(
+  status: string | null | undefined
+): string {
+  if (!status) return "Neznano"
+  const key = status.trim().toLowerCase()
+
+  return HEALTH_STATUS_LABELS_SL[key] ?? status
+}
+
+/**
+ * Formats a lowercase module tag (e.g. `consent`, `forms`) into Slovenian.
+ */
+export function formatModuleLabelSl(mod: string | null | undefined): string {
+  if (!mod) return "—"
+  const trimmed = mod.trim()
+  if (!trimmed) return "—"
+
+  return MODULE_LABELS_SL[trimmed.toLowerCase()] ?? trimmed
+}
+
+/**
+ * Formats a job queue or ETL pipeline status into Slovenian.
+ */
+export function formatJobStatusSl(status: string | null | undefined): string {
+  if (!status) return "—"
+  const key = status.trim().toLowerCase()
+
+  return JOB_STATUS_LABELS_SL[key] ?? status
+}
+
+/**
+ * Formats an entitlement mode string into Slovenian.
+ */
+export function formatEntitlementModeSl(
+  mode: string | null | undefined
+): string {
+  if (!mode) return "—"
+  const key = mode.trim().toLowerCase()
+
+  return ENTITLEMENT_MODE_LABELS_SL[key] ?? mode
+}
+
+/**
+ * Translates raw DB table identifiers into readable Slovenian labels.
+ */
+export function formatDbTableLabelSl(
+  tableName: string | null | undefined
+): string {
+  if (!tableName) return "—"
+  const trimmed = tableName.trim()
+
+  return DB_TABLE_LABELS_SL[trimmed] ?? trimmed
+}
+
+/**
+ * Formats a PISRS alert classification (e.g. `NONE`) into Slovenian.
+ */
+export function formatPisrsAlertLabelSl(
+  kind: string | null | undefined
+): string {
+  if (!kind) return "Brez sprememb"
+  const key = kind.trim().toLowerCase()
+
+  return PISRS_ALERT_LABELS_SL[key] ?? kind
+}
+
+/**
+ * Shortens long UUID-like strings for compact display with copy buttons.
+ */
+export function shortenUuid(
+  id: string | null | undefined,
+  head = 8,
+  tail = 4
+): string {
+  if (!id) return "—"
+  const trimmed = id.trim()
+  if (trimmed.length <= head + tail + 1) return trimmed
+
+  return `${trimmed.slice(0, head)}…${trimmed.slice(-tail)}`
+}

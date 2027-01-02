@@ -52,6 +52,7 @@ function GeopodatkiDatumMark({ size = 18 }: { size?: number }) {
 }
 
 export function AdminHeader({
+  sectionLabel = "Nadzorna plošča",
   paymentMode,
   umamiBaseUrl,
   showOperatorActions = false,
@@ -61,6 +62,7 @@ export function AdminHeader({
   onToggleSidebarCollapse,
   sidebarCollapsed = false,
 }: {
+  sectionLabel?: string
   paymentMode?: "live" | "test"
   umamiBaseUrl?: string
   showOperatorActions?: boolean
@@ -218,8 +220,11 @@ export function AdminHeader({
               <span>podatki</span>
             </span>
           </Link>
-          <span className="cp-badge hidden font-mono text-[10px] sm:inline-flex">
-            Nadzorna plošča
+          <span
+            data-testid="admin-header-section-label"
+            className="cp-badge hidden font-mono text-[10px] sm:inline-flex"
+          >
+            {sectionLabel}
           </span>
           {paymentMode ? (
             <span

@@ -25,8 +25,14 @@ import { LicensesPanel } from "@/components/LicensesPanel"
 import { SubscriptionsPanel } from "@/components/SubscriptionsPanel"
 import { ToastBanner, type ToastMessage } from "@/components/Toast"
 import {
+  formatArchetypeLabelSl,
   formatDateSl,
+  formatDateTimeSl,
+  formatEntitlementModeSl,
   formatEurSl,
+  formatHealthStatusSl,
+  formatJobStatusSl,
+  formatModuleLabelSl,
   formatOrderStatusSl,
   formatPaymentMethodSl,
   formatSkuLabelSl,
@@ -510,6 +516,37 @@ export function OpsConsolePanel({
   const [accountingOffset, setAccountingOffset] = useState(0)
   const ACCOUNTING_PAGE_LIMIT = 50
   const [eorInputs, setEorInputs] = useState<Record<string, string>>({})
+
+  // Service health check state
+  const [healthChecking, setHealthChecking] = useState(false)
+  const [healthLatencyMs, setHealthLatencyMs] = useState<number | null>(null)
+  const [healthCheckedAt, setHealthCheckedAt] = useState<string | null>(null)
+  const [healthStatus, setHealthStatus] = useState<string | null>(null)
+
+  const checkServiceHealth = useCallback(async () => {
+    setHealthChecking(true)
+    const start = performance.now()
+    try {
+      const res = await fetch("/api/health", { cache: "no-store" })
+      const elapsed = Math.max(1, Math.round(performance.now() - start))
+      const checkedAt = new Date()
+      setHealthLatencyMs(elapsed)
+      setHealthCheckedAt(checkedAt.toISOString())
+      if (res.ok) {
+        const json = (await res.json()) as { status?: string }
+        setHealthStatus(json.status ?? "ok")
+      } else {
+        setHealthStatus("error")
+      }
+    } catch {
+      const checkedAt = new Date()
+      setHealthLatencyMs(null)
+      setHealthCheckedAt(checkedAt.toISOString())
+      setHealthStatus("down")
+    } finally {
+      setHealthChecking(false)
+    }
+  }, [])
 
   const loadOrders = useCallback(
     async (opts?: {
@@ -1241,7 +1278,27 @@ export function OpsConsolePanel({
     },
   ]
 
+  const activeSectionLabel = (() => {
+    const resolvedTab: ConsoleTab =
+      tab === "licenses"
+        ? "companies"
+        : tab === "opn_rules"
+          ? "legislation"
+          : tab === "commands"
+            ? "cron_queue"
+            : tab
+    for (const group of navGroups) {
+      const match = group.items.find((item) => item.id === resolvedTab)
+      if (match) return match.label
+    }
+
+    return "Nadzorna plošča"
+  })()
+
   const selectTab = (next: ConsoleTab) => {
+    if (next !== "contacts") {
+      setCrmFocusContactId(null)
+    }
     setTab(next)
     setMobileMenuOpen(false)
     if (next === "orders") void loadOrders({ mode: globalMode })
@@ -1250,11 +1307,13 @@ export function OpsConsolePanel({
     if (next === "accounting") void loadAccounting({ mode: globalMode })
     if (next === "analytics") void loadAnalytics(analyticsRange)
     if (next === "commands") void loadCommands()
+    if (next === "services") void checkServiceHealth()
   }
 
   return (
     <div className="min-h-screen bg-[var(--cp-bg)] text-[var(--cp-text)]">
       <AdminHeader
+        sectionLabel={activeSectionLabel}
         paymentMode={paymentMode}
         umamiBaseUrl={umamiBaseUrl}
         showOperatorActions
@@ -1951,7 +2010,7 @@ export function OpsConsolePanel({
                       <table className="w-full text-left font-mono text-[11px]">
                         <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
                           <tr>
-                            <th className="px-3 py-2">ID / SI00</th>
+                            <th className="px-3 py-2">ID / sklic SI00</th>
                             <th className="px-3 py-2">Kupec in podjetje</th>
                             <th className="px-3 py-2">Paket</th>
                             <th className="px-3 py-2">Znesek (EUR)</th>
@@ -1988,7 +2047,7 @@ export function OpsConsolePanel({
                                     <span>{ord.order_id.slice(0, 8)}</span>
                                     {ord.is_test_mode ? (
                                       <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1 py-0.5 text-[9px] text-amber-300">
-                                        SANDBOX
+                                        TEST
                                       </span>
                                     ) : null}
                                   </div>
@@ -2062,7 +2121,10 @@ export function OpsConsolePanel({
                                               : "bg-sky-500/20 text-sky-300"
                                         }`}
                                       >
-                                        Dobropis: {ord.credit_note_job_status}
+                                        Dobropis:{" "}
+                                        {formatJobStatusSl(
+                                          ord.credit_note_job_status
+                                        )}
                                       </span>
                                       {ord.credit_note_last_error ? (
                                         <div className="mt-0.5 max-w-48 truncate font-mono text-[9px] text-red-300">
@@ -2461,7 +2523,7 @@ export function OpsConsolePanel({
                               setOfferRecipientEmail(e.target.value)
                             }
                             placeholder="E-naslov prejemnika (opcijsko)"
-                            className="min-w-52 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
+                            className="min-w-72 flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono sm:max-w-sm"
                           />
                           <label className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
                             <input
@@ -2552,10 +2614,13 @@ export function OpsConsolePanel({
                           <button
                             type="button"
                             disabled={accountingRefreshing}
+                            title="Osveži čakalno vrsto računov Minimax"
                             onClick={() => void loadAccounting()}
                             className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 text-[11px] disabled:opacity-60"
                           >
-                            {accountingRefreshing ? "Osvežujem..." : "Osveži"}
+                            {accountingRefreshing
+                              ? "Osvežujem Minimax..."
+                              : "Osveži Minimax"}
                           </button>
                         </div>
                       </div>
@@ -2596,32 +2661,22 @@ export function OpsConsolePanel({
                           <option value="card">Kartica</option>
                           <option value="bank_transfer">SEPA nakazilo</option>
                         </select>
-                        <div className="inline-flex rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] p-0.5 font-mono text-[11px]">
-                          {(
-                            [
-                              { id: "live", label: "Samo produkcija" },
-                              { id: "test", label: "Testni" },
-                              { id: "all", label: "Vsi" },
-                            ] as const
-                          ).map((m) => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => {
-                                setAccountingMode(m.id)
-                                setAccountingOffset(0)
-                                void loadAccounting({ mode: m.id, offset: 0 })
-                              }}
-                              className={`rounded-md px-2 py-1 ${
-                                accountingMode === m.id
-                                  ? "bg-[var(--gp-accent)] font-semibold text-[var(--gp-accent-contrast)]"
-                                  : "text-[var(--gp-ink-muted)] hover:text-[var(--gp-ink)]"
-                              }`}
-                            >
-                              {m.label}
-                            </button>
-                          ))}
-                        </div>
+                        <span
+                          title="Okolje upravlja globalno stikalo v zgornji vrstici"
+                          className={`cp-badge text-[11px] ${
+                            accountingMode === "live"
+                              ? "cp-badge-ok"
+                              : accountingMode === "test"
+                                ? "cp-badge-warn"
+                                : "cp-badge-info"
+                          }`}
+                        >
+                          {accountingMode === "live"
+                            ? "Okolje: Produkcija"
+                            : accountingMode === "test"
+                              ? "Okolje: Testni"
+                              : "Okolje: Vsi"}
+                        </span>
                       </div>
 
                       <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
@@ -2664,7 +2719,7 @@ export function OpsConsolePanel({
                           <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
                             <tr>
                               <th className="px-3 py-2">Naročilo</th>
-                              <th className="px-3 py-2">Način / Org</th>
+                              <th className="px-3 py-2">Okolje / org.</th>
                               <th className="px-3 py-2">Račun / Faza</th>
                               <th className="px-3 py-2">Plačilo</th>
                               <th className="px-3 py-2">Znesek (EUR)</th>
@@ -2688,7 +2743,9 @@ export function OpsConsolePanel({
                                           : "bg-emerald-500/15 text-emerald-300"
                                       }`}
                                     >
-                                      {item.is_test_mode ? "TEST" : "LIVE"}
+                                      {item.is_test_mode
+                                        ? "Test"
+                                        : "Produkcija"}
                                     </span>
                                     <span className="text-[10px] text-[var(--gp-ink-muted)]">
                                       {item.minimax_org_id ?? "—"}
@@ -2890,6 +2947,15 @@ export function OpsConsolePanel({
               {/* Zakonodaja (GZ-1) */}
               {tab === "legislation" || tab === "opn_rules" ? (
                 <div className="space-y-8">
+                  <div>
+                    <h1 className="text-xl font-bold text-[var(--cp-text)]">
+                      Zakonodaja (GZ-1)
+                    </h1>
+                    <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+                      Režimi legalizacije, obvestila GZ-1C, šifranti in občinska
+                      pravila OPN.
+                    </p>
+                  </div>
                   <LegalizationRegimesPanel />
                   <Gz1cAlertsPanel />
                   <CodelistsOverviewCard
@@ -3014,7 +3080,7 @@ export function OpsConsolePanel({
                         </div>
                         <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
                           <div className="text-[var(--gp-ink-muted)]">
-                            Odboj (Bounce)
+                            Stopnja odboja
                           </div>
                           <div className="mt-1 font-mono text-lg font-semibold">
                             {analyticsData.bounceRate} %
@@ -3100,13 +3166,13 @@ export function OpsConsolePanel({
                   )}
 
                   <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-3">
-                    <div className="mb-2 font-mono text-[var(--gp-ink-muted)]">
-                      Razčlenitev poročil po arhetipu (cadastre.report_cache)
+                    <div className="mb-2 text-[var(--gp-ink-muted)]">
+                      Razčlenitev poročil po vrsti objekta
                     </div>
                     {!codelistsData ||
                     codelistsData.archetypeBreakdown.length === 0 ? (
                       <p className="text-[var(--gp-ink-muted)]">
-                        Ni predpomnjenih poročil v report_cache.
+                        Ni predpomnjenih poročil.
                       </p>
                     ) : (
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -3115,8 +3181,8 @@ export function OpsConsolePanel({
                             key={item.archetype}
                             className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-2.5"
                           >
-                            <div className="font-mono text-[10px] text-[var(--gp-ink-muted)]">
-                              {item.archetype}
+                            <div className="text-[11px] font-medium text-[var(--gp-ink-muted)]">
+                              {formatArchetypeLabelSl(item.archetype)}
                             </div>
                             <div className="mt-0.5 font-mono text-base font-semibold">
                               {String(item.cnt)}
@@ -3275,16 +3341,25 @@ export function OpsConsolePanel({
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {SQL_PRESETS.map((preset) => (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => setSqlQuery(preset.sql)}
-                        className="cp-btn-sm cp-btn-secondary font-mono text-xs"
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
+                    {SQL_PRESETS.map((preset) => {
+                      const isActive = sqlQuery.trim() === preset.sql.trim()
+
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          aria-pressed={isActive}
+                          onClick={() => setSqlQuery(preset.sql)}
+                          className={`cp-btn-sm font-mono text-xs ${
+                            isActive
+                              ? "cp-btn-primary ring-2 ring-[var(--cp-accent-soft)]"
+                              : "cp-btn-secondary"
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      )
+                    })}
                   </div>
                   <textarea
                     rows={5}
@@ -3310,14 +3385,41 @@ export function OpsConsolePanel({
               {/* NAPREDNO: Status storitev */}
               {tab === "services" ? (
                 <div className="space-y-4">
-                  <div>
-                    <h1 className="text-xl font-bold text-[var(--cp-text)]">
-                      Stanje storitev
-                    </h1>
-                    <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
-                      Pregled aktivnih najemnikov, modulov in trenutnega stanja
-                      zdravja storitev.
-                    </p>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h1 className="text-xl font-bold text-[var(--cp-text)]">
+                        Stanje storitev
+                      </h1>
+                      <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
+                        Pregled aktivnih najemnikov, modulov in trenutnega
+                        stanja zdravja storitev.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {healthCheckedAt ? (
+                        <span
+                          className={`cp-badge font-mono text-[11px] ${
+                            healthStatus === "ok"
+                              ? "cp-badge-ok"
+                              : "cp-badge-err"
+                          }`}
+                        >
+                          {formatHealthStatusSl(healthStatus)}
+                          {healthLatencyMs !== null
+                            ? ` · ${healthLatencyMs} ms`
+                            : ""}
+                          {` · ${formatDateTimeSl(healthCheckedAt)}`}
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={healthChecking}
+                        onClick={() => void checkServiceHealth()}
+                        className="cp-btn-sm cp-btn-secondary"
+                      >
+                        {healthChecking ? "Preverjam..." : "Osveži"}
+                      </button>
+                    </div>
                   </div>
                   <div className="cp-table-wrap">
                     <table className="cp-table text-left text-xs">
@@ -3344,24 +3446,25 @@ export function OpsConsolePanel({
                             <td className="px-4 py-3 text-[var(--gp-ink-muted)]">
                               {tenant.segment}
                             </td>
-                            <td className="px-4 py-3 font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                              {tenant.entitlementMode}
+                            <td className="px-4 py-3 text-xs text-[var(--gp-ink-muted)]">
+                              {formatEntitlementModeSl(tenant.entitlementMode)}
                             </td>
                             <td className="px-4 py-3">
                               <div className="flex flex-wrap gap-1">
                                 {tenant.effectiveModules.map((mod) => (
                                   <span
                                     key={mod}
-                                    className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-0.5 font-mono text-[10px]"
+                                    title={mod}
+                                    className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-0.5 text-[11px]"
                                   >
-                                    {mod}
+                                    {formatModuleLabelSl(mod)}
                                   </span>
                                 ))}
                               </div>
                             </td>
                             <td className="px-4 py-3">
-                              <span className="inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-400">
-                                {tenant.healthStatus}
+                              <span className="inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] text-emerald-400">
+                                {formatHealthStatusSl(tenant.healthStatus)}
                               </span>
                             </td>
                           </tr>
@@ -3579,73 +3682,154 @@ function OpnRulesTabPanel() {
         </button>
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-3">
-        <input
-          value={ruleId}
-          onChange={(e) => setRuleId(e.target.value)}
-          placeholder="Šifra pravila (npr. LJU-SS-FZ-01)"
-          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
-        />
-        <input
-          value={municipalityId}
-          onChange={(e) => setMunicipalityId(e.target.value)}
-          placeholder="Občina"
-          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
-        />
-        <input
-          value={eupCode}
-          onChange={(e) => setEupCode(e.target.value)}
-          placeholder="Oznaka EUP"
-          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
-        />
-        <input
-          value={nrpCode}
-          onChange={(e) => setNrpCode(e.target.value)}
-          placeholder="Oznaka NRP"
-          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
-        />
-        <input
-          value={parameter}
-          onChange={(e) => setParameter(e.target.value)}
-          placeholder="Parameter (npr. FZ_MAX)"
-          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
-        />
-        <input
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="Vrednost"
-          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
-        />
-        <input
-          value={sourceAct}
-          onChange={(e) => setSourceAct(e.target.value)}
-          placeholder="Predpis (vir)"
-          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
-        />
-        <input
-          value={citationLocator}
-          onChange={(e) => setCitationLocator(e.target.value)}
-          placeholder="Člen / odstavek"
-          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
-        />
-        <select
-          value={confidence}
-          onChange={(e) =>
-            setConfidence(
-              e.target.value as
-                | "verbatim"
-                | "derived"
-                | "curated"
-                | "unverified"
-            )
-          }
-          className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
-        >
-          <option value="verbatim">Dobesedno (verbatim)</option>
-          <option value="derived">Izpeljano (derived)</option>
-          <option value="curated">Urejeno (preverjeno)</option>
-          <option value="unverified">Nepreverjeno (unverified)</option>
-        </select>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="opn-rule-id"
+            className="text-[11px] font-medium text-[var(--cp-text-secondary)]"
+          >
+            Šifra pravila
+          </label>
+          <input
+            id="opn-rule-id"
+            value={ruleId}
+            onChange={(e) => setRuleId(e.target.value)}
+            placeholder="npr. LJU-SS-FZ-01"
+            className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="opn-municipality"
+            className="text-[11px] font-medium text-[var(--cp-text-secondary)]"
+          >
+            Občina
+          </label>
+          <input
+            id="opn-municipality"
+            value={municipalityId}
+            onChange={(e) => setMunicipalityId(e.target.value)}
+            placeholder="npr. Ljubljana"
+            className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="opn-eup-code"
+            className="text-[11px] font-medium text-[var(--cp-text-secondary)]"
+          >
+            Oznaka EUP
+          </label>
+          <input
+            id="opn-eup-code"
+            value={eupCode}
+            onChange={(e) => setEupCode(e.target.value)}
+            placeholder="npr. EUP-VI-04"
+            className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="opn-nrp-code"
+            className="text-[11px] font-medium text-[var(--cp-text-secondary)]"
+          >
+            Oznaka NRP
+          </label>
+          <input
+            id="opn-nrp-code"
+            value={nrpCode}
+            onChange={(e) => setNrpCode(e.target.value)}
+            placeholder="npr. SS"
+            className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="opn-parameter"
+            className="text-[11px] font-medium text-[var(--cp-text-secondary)]"
+          >
+            Parameter
+          </label>
+          <input
+            id="opn-parameter"
+            value={parameter}
+            onChange={(e) => setParameter(e.target.value)}
+            placeholder="npr. FZ_MAX"
+            className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="opn-value"
+            className="text-[11px] font-medium text-[var(--cp-text-secondary)]"
+          >
+            Vrednost
+          </label>
+          <input
+            id="opn-value"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder="npr. 0.40"
+            className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="opn-source-act"
+            className="text-[11px] font-medium text-[var(--cp-text-secondary)]"
+          >
+            Predpis (vir)
+          </label>
+          <input
+            id="opn-source-act"
+            value={sourceAct}
+            onChange={(e) => setSourceAct(e.target.value)}
+            placeholder="npr. OPN MOL"
+            className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="opn-citation"
+            className="text-[11px] font-medium text-[var(--cp-text-secondary)]"
+          >
+            Člen / odstavek
+          </label>
+          <input
+            id="opn-citation"
+            value={citationLocator}
+            onChange={(e) => setCitationLocator(e.target.value)}
+            placeholder="npr. 42. člen"
+            className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="opn-confidence"
+            className="text-[11px] font-medium text-[var(--cp-text-secondary)]"
+          >
+            Zanesljivost vira
+          </label>
+          <select
+            id="opn-confidence"
+            value={confidence}
+            onChange={(e) =>
+              setConfidence(
+                e.target.value as
+                  | "verbatim"
+                  | "derived"
+                  | "curated"
+                  | "unverified"
+              )
+            }
+            className="w-full min-w-0 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-[var(--cp-text)]"
+          >
+            <option value="verbatim">Dobesedno</option>
+            <option value="derived">Izpeljano</option>
+            <option value="curated">Urejeno (preverjeno)</option>
+            <option value="unverified">Nepreverjeno</option>
+          </select>
+        </div>
       </div>
 
       <button
@@ -4116,12 +4300,12 @@ function PromoCodesTabPanel() {
               <th className="px-3 py-2.5">Koda</th>
               <th className="px-3 py-2.5">Popust</th>
               <th className="px-3 py-2.5">Paketi</th>
-              <th className="px-3 py-2.5">Poraba (used/max)</th>
+              <th className="px-3 py-2.5">Poraba (uporabljeno / največ)</th>
               <th className="px-3 py-2.5">Velja do</th>
               <th className="px-3 py-2.5">Ustvaril</th>
               <th className="px-3 py-2.5">Opis</th>
               <th className="px-3 py-2.5">Stanje</th>
-              <th className="px-3 py-2.5 text-right">Akcija</th>
+              <th className="px-3 py-2.5 text-right">Dejanja</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--gp-border)]">
@@ -4186,7 +4370,10 @@ function PromoCodesTabPanel() {
                     <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
                       {item.created_by}
                     </td>
-                    <td className="max-w-[220px] truncate px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                    <td
+                      title={item.note || undefined}
+                      className="max-w-[260px] truncate px-3 py-2.5 text-[var(--gp-ink-muted)]"
+                    >
                       {item.note || "—"}
                     </td>
                     <td className="px-3 py-2.5">
@@ -4265,6 +4452,13 @@ function UsersTabPanel() {
     emailSent: boolean
   }>(null)
   const [copiedInvite, setCopiedInvite] = useState(false)
+  const [userSearch, setUserSearch] = useState("")
+  const [userRoleFilter, setUserRoleFilter] = useState<
+    "all" | "admin" | "user" | "b2b" | "revoked"
+  >("all")
+  const [userStatusFilter, setUserStatusFilter] = useState<
+    "all" | "verified" | "unverified" | "passkey"
+  >("all")
 
   const loadUsers = useCallback(async () => {
     try {
@@ -4558,11 +4752,53 @@ function UsersTabPanel() {
         </form>
       </Drawer>
 
+      <div className="flex flex-wrap items-center gap-2.5">
+        <input
+          type="search"
+          value={userSearch}
+          onChange={(e) => setUserSearch(e.target.value)}
+          placeholder="Išči po imenu, e-naslovu ali podjetju..."
+          aria-label="Išči uporabnike"
+          className="cp-input min-w-[220px] flex-1"
+        />
+        <select
+          value={userRoleFilter}
+          aria-label="Filter vloge uporabnika"
+          onChange={(e) =>
+            setUserRoleFilter(
+              e.target.value as "all" | "admin" | "user" | "b2b" | "revoked"
+            )
+          }
+          className="cp-input"
+        >
+          <option value="all">Vse vloge</option>
+          <option value="admin">Administrator</option>
+          <option value="user">Uporabnik</option>
+          <option value="b2b">Podjetje / B2B</option>
+          <option value="revoked">Preklican dostop</option>
+        </select>
+        <select
+          value={userStatusFilter}
+          aria-label="Filter statusa uporabnika"
+          onChange={(e) =>
+            setUserStatusFilter(
+              e.target.value as "all" | "verified" | "unverified" | "passkey"
+            )
+          }
+          className="cp-input"
+        >
+          <option value="all">Vsi statusi</option>
+          <option value="verified">E-pošta preverjena</option>
+          <option value="unverified">Nepreverjena e-pošta</option>
+          <option value="passkey">Ima Passkey</option>
+        </select>
+      </div>
+
       <div className="overflow-x-auto rounded-xl border border-[var(--cp-border)]">
         <table className="w-full text-left font-mono text-[11px]">
           <thead className="border-b border-[var(--gp-border)] bg-[var(--gp-bg)] text-[var(--gp-ink-muted)]">
             <tr>
-              <th className="px-3 py-2.5">Ime / Tip</th>
+              <th className="px-3 py-2.5">Ime / tip</th>
               <th className="px-3 py-2.5">E-naslov</th>
               <th className="px-3 py-2.5">Vloga</th>
               <th className="px-3 py-2.5">Preverjanje / Passkey</th>
@@ -4572,26 +4808,44 @@ function UsersTabPanel() {
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--gp-border)]">
-            {loading ? (
-              <tr>
-                <td
-                  colSpan={7}
-                  className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
-                >
-                  Nalagam uporabnike...
-                </td>
-              </tr>
-            ) : users.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={7}
-                  className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
-                >
-                  Ni registriranih uporabnikov.
-                </td>
-              </tr>
-            ) : (
-              [...users]
+            {(() => {
+              if (loading) {
+                return (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
+                    >
+                      Nalagam uporabnike...
+                    </td>
+                  </tr>
+                )
+              }
+
+              const q = userSearch.trim().toLowerCase()
+              const filteredUsers = [...users]
+                .filter((u) => {
+                  if (userRoleFilter !== "all" && u.role !== userRoleFilter) {
+                    return false
+                  }
+                  if (userStatusFilter === "verified" && !u.email_verified) {
+                    return false
+                  }
+                  if (userStatusFilter === "unverified" && u.email_verified) {
+                    return false
+                  }
+                  if (
+                    userStatusFilter === "passkey" &&
+                    (u.passkey_count ?? 0) === 0
+                  ) {
+                    return false
+                  }
+                  if (!q) return true
+
+                  return `${u.name ?? ""} ${u.email} ${u.company_name ?? ""} ${u.company_tax_number ?? ""}`
+                    .toLowerCase()
+                    .includes(q)
+                })
                 .sort((a, b) =>
                   a.role === "admin" && b.role !== "admin"
                     ? -1
@@ -4599,26 +4853,43 @@ function UsersTabPanel() {
                       ? 1
                       : 0
                 )
-                .map((u) => (
-                  <tr key={u.id} className="hover:bg-[var(--gp-bg)]/50">
-                    <td className="px-3 py-2.5 font-semibold text-[var(--gp-ink)]">
-                      <div>{u.name || "—"}</div>
-                      <span
-                        className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[9px] font-medium ${
-                          u.role === "admin"
-                            ? "bg-purple-950/60 text-purple-300"
-                            : "bg-zinc-800 text-zinc-300"
-                        }`}
-                      >
-                        {u.role === "admin"
-                          ? "Operater platforme"
-                          : "Stranka / B2B"}
-                      </span>
+
+              if (filteredUsers.length === 0) {
+                return (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="px-3 py-6 text-center text-[var(--gp-ink-muted)]"
+                    >
+                      {users.length === 0
+                        ? "Ni registriranih uporabnikov."
+                        : "Ni uporabnikov za izbrani filter."}
                     </td>
-                    <td className="px-3 py-2.5 text-[var(--gp-ink)]">
-                      {u.email}
-                    </td>
-                    <td className="px-3 py-2.5">
+                  </tr>
+                )
+              }
+
+              return filteredUsers.map((u) => (
+                <tr key={u.id} className="hover:bg-[var(--gp-bg)]/50">
+                  <td className="px-3 py-2.5 font-semibold text-[var(--gp-ink)]">
+                    <div>{u.name || "—"}</div>
+                    <span
+                      className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[9px] font-medium ${
+                        u.role === "admin"
+                          ? "bg-purple-950/60 text-purple-300"
+                          : "bg-zinc-800 text-zinc-300"
+                      }`}
+                    >
+                      {u.role === "admin"
+                        ? "Operater platforme"
+                        : "Stranka / B2B"}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5 text-[var(--gp-ink)]">
+                    {u.email}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="flex flex-col items-start gap-1">
                       <select
                         aria-label={`Vloga za ${u.email}`}
                         value={u.role === "revoked" ? "user" : u.role}
@@ -4629,73 +4900,78 @@ function UsersTabPanel() {
                             e.target.value as "admin" | "user" | "b2b"
                           )
                         }
-                        className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px]"
+                        className="rounded border border-[var(--gp-border)] bg-[var(--gp-bg)] px-2 py-1 text-[10px] disabled:opacity-60"
                       >
                         <option value="admin">Administrator</option>
                         <option value="user">Uporabnik</option>
                         <option value="b2b">Podjetje / B2B</option>
                       </select>
                       {u.role === "revoked" ? (
-                        <span className="ml-1.5 rounded bg-red-950/60 px-1.5 py-0.5 text-[10px] text-red-300">
+                        <span className="inline-flex items-center rounded bg-red-950/60 px-1.5 py-0.5 text-[10px] font-medium text-red-300">
                           {USER_ROLE_LABELS.revoked}
                         </span>
                       ) : null}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] ${
-                            u.email_verified
-                              ? "bg-emerald-950/60 text-emerald-300"
-                              : "bg-amber-950/60 text-amber-300"
-                          }`}
-                        >
-                          {u.email_verified ? "E-pošta OK" : "Nepreverjen"}
-                        </span>
-                        <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">
-                          Passkey: {u.passkey_count ?? 0}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
-                      {u.company_name
-                        ? `${u.company_name}${u.company_tax_number ? ` (${u.company_tax_number})` : ""}`
-                        : "—"}
-                    </td>
-                    <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
-                      {formatDateSl(u.created_at)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right">
-                      <div className="inline-flex items-center justify-end gap-1.5">
-                        {u.role !== "revoked" ? (
-                          <button
-                            type="button"
-                            onClick={() => void handleRevoke(u.id)}
-                            className="rounded-lg border border-red-500/40 px-2.5 py-1 text-[10px] font-semibold text-red-300 hover:bg-red-500/10"
-                          >
-                            Odstrani dostop
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => void handleRoleChange(u.id, "user")}
-                            className="rounded-lg border border-emerald-500/40 px-2.5 py-1 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/10"
-                          >
-                            Obnovi dostop
-                          </button>
-                        )}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] ${
+                          u.email_verified
+                            ? "bg-emerald-950/60 text-emerald-300"
+                            : "bg-amber-950/60 text-amber-300"
+                        }`}
+                      >
+                        {u.email_verified ? "E-pošta OK" : "Nepreverjen"}
+                      </span>
+                      <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">
+                        Passkey: {u.passkey_count ?? 0}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                    {u.company_name
+                      ? `${u.company_name}${u.company_tax_number ? ` (${u.company_tax_number})` : ""}`
+                      : "—"}
+                  </td>
+                  <td className="px-3 py-2.5 text-[var(--gp-ink-muted)]">
+                    {formatDateSl(u.created_at)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <div className="inline-flex items-center justify-end gap-2">
+                      {u.role !== "revoked" ? (
                         <button
                           type="button"
-                          onClick={() => void handleDeleteUser(u)}
-                          className="rounded-lg border border-[var(--gp-border)] px-2.5 py-1 text-[10px] font-semibold text-[var(--gp-ink-muted)] hover:border-red-500/40 hover:text-red-300"
+                          onClick={() => void handleRevoke(u.id)}
+                          className="rounded-lg border border-amber-500/40 px-2.5 py-1 text-[10px] font-semibold text-amber-300 hover:bg-amber-500/10"
                         >
-                          Izbriši
+                          Odstrani dostop
                         </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-            )}
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleRoleChange(u.id, "user")}
+                          className="rounded-lg border border-emerald-500/40 px-2.5 py-1 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/10"
+                        >
+                          Obnovi dostop
+                        </button>
+                      )}
+                      <span
+                        aria-hidden="true"
+                        className="h-4 w-px bg-[var(--cp-border-strong)]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteUser(u)}
+                        className="rounded-lg border border-red-500/30 px-2.5 py-1 text-[10px] font-semibold text-red-300 hover:border-red-500/60 hover:bg-red-500/10"
+                      >
+                        Izbriši
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            })()}
           </tbody>
         </table>
       </div>

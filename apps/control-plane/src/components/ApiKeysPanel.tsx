@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react"
 
 import { Drawer } from "@/components/Drawer"
+import { shortenUuid } from "@/lib/sl-formatters"
 
 interface ApiKeyRow {
   id: string
@@ -43,6 +44,19 @@ export function ApiKeysPanel() {
   // One-time reveal modal state
   const [oneTimeKey, setOneTimeKey] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+
+  const handleCopyId = useCallback(async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopiedId(value)
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === value ? null : prev))
+      }, 1800)
+    } catch {
+      // Clipboard unavailable — ignore silently
+    }
+  }, [])
 
   const loadKeys = useCallback(async () => {
     setLoading(true)
@@ -289,9 +303,27 @@ export function ApiKeysPanel() {
                       </div>
                     </td>
                     <td>
-                      <div className="text-[var(--cp-text)]">
-                        {k.user_email ?? k.user_id}
-                      </div>
+                      {k.user_email ? (
+                        <div className="text-[var(--cp-text)]">
+                          {k.user_email}
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-1.5">
+                          <span
+                            title={k.user_id}
+                            className="font-mono text-xs text-[var(--cp-text)]"
+                          >
+                            {shortenUuid(k.user_id)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyId(k.user_id)}
+                            className="rounded border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--cp-text-secondary)] transition hover:border-[var(--cp-accent-border)] hover:text-[var(--cp-text)]"
+                          >
+                            {copiedId === k.user_id ? "Kopirano" : "Kopiraj"}
+                          </button>
+                        </div>
+                      )}
                       {k.company_name ? (
                         <div className="text-xs text-[var(--cp-text-muted)]">
                           {k.company_name}
@@ -299,7 +331,7 @@ export function ApiKeysPanel() {
                       ) : null}
                     </td>
                     <td>
-                      <span className="cp-badge font-mono uppercase">
+                      <span className="cp-badge font-mono">
                         {k.effective_tier}
                       </span>
                     </td>
@@ -308,8 +340,19 @@ export function ApiKeysPanel() {
                         {k.requests_used.toLocaleString("sl-SI")} /{" "}
                         {k.monthly_cap.toLocaleString("sl-SI")}
                       </div>
-                      <div className="font-mono text-xs text-[var(--cp-text-muted)]">
-                        {k.scope_key}
+                      <div className="inline-flex items-center gap-1.5 font-mono text-xs text-[var(--cp-text-muted)]">
+                        <span title={k.scope_key}>
+                          {shortenUuid(k.scope_key, 10, 4)}
+                        </span>
+                        {k.scope_key.length > 15 ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyId(k.scope_key)}
+                            className="rounded border border-[var(--cp-border)] bg-[var(--cp-surface-2)] px-1 py-0.25 text-[10px] text-[var(--cp-text-secondary)] transition hover:border-[var(--cp-accent-border)] hover:text-[var(--cp-text)]"
+                          >
+                            {copiedId === k.scope_key ? "Kopirano" : "Kopiraj"}
+                          </button>
+                        ) : null}
                       </div>
                     </td>
                     <td>

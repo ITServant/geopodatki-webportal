@@ -219,7 +219,7 @@ function CodelistsOverviewCardInner({
       {data.opnNeedsReview.length > 0 ? (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">
           <p className="font-semibold">
-            OPN EUP zaznana sprememba poligonov (needs_review):{" "}
+            OPN EUP zaznana sprememba poligonov (zahteva pregled):{" "}
             {String(data.opnNeedsReview.length)}
           </p>
           <p className="mt-1">
@@ -231,14 +231,14 @@ function CodelistsOverviewCardInner({
         </div>
       ) : (
         <div className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-3 py-2 text-[var(--gp-ink-muted)]">
-          Vsi OPN EUP poligoni so preverjeni (0 statusov needs_review).
+          Vsi OPN EUP poligoni so preverjeni (0 čaka na pregled).
         </div>
       )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="max-h-80 min-w-0 overflow-y-auto rounded-lg border border-[var(--cp-border)] bg-[var(--cp-surface)] p-3">
-          <p className="mb-2 font-mono font-semibold text-[var(--cp-text-muted)]">
-            cadastre.nrp_class ({String(data.nrpClasses.length)})
+          <p className="mb-2 font-semibold text-[var(--cp-text-muted)]">
+            Šifrant NRP ({String(data.nrpClasses.length)})
           </p>
           <ul className="space-y-1">
             {data.nrpClasses.slice(0, 20).map((n) => (
@@ -263,8 +263,8 @@ function CodelistsOverviewCardInner({
 
         <div className="min-w-0 rounded-lg border border-[var(--cp-border)] bg-[var(--cp-surface)] p-3 lg:col-span-2">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="min-w-0 font-mono font-semibold text-[var(--cp-text-muted)]">
-              cadastre.municipality_preemption (
+            <p className="min-w-0 font-semibold text-[var(--cp-text-muted)]">
+              Občinski odloki o predkupni pravici (
               {String(data.totalMunicipalities)} občin)
             </p>
             <input

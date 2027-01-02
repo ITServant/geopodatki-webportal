@@ -257,7 +257,7 @@ export function CreditPacksPanel({
             <thead>
               <tr className="border-b border-[var(--cp-border)] text-[var(--cp-text-muted)]">
                 <th className="px-4 py-3 font-medium">Uporabnik / Podjetje</th>
-                <th className="px-4 py-3 font-medium">SKU</th>
+                <th className="px-4 py-3 font-medium">Paket</th>
                 <th className="px-4 py-3 font-medium">Stanje</th>
                 <th className="px-4 py-3 font-medium">Preostalo / Skupaj</th>
                 <th className="px-4 py-3 font-medium">Veljavnost</th>
@@ -412,7 +412,7 @@ export function CreditPacksPanel({
                   checked={isTestMode}
                   onChange={(e) => setIsTestMode(e.target.checked)}
                 />
-                Testni paket (is_test_mode = true)
+                Testni paket (testni način)
               </label>
             </>
           ) : null}

@@ -290,6 +290,12 @@ export function ContactsCrmPanel({
             ? list.find((c) => c.id === initialContactId)
             : undefined) ?? list[0]
         if (target) {
+          if (initialContactId && target.id === initialContactId) {
+            setMailboxFilter("all")
+            setStatusFilter("all")
+            setCategoryFilter("all")
+            setSearch("")
+          }
           setSelectedId(target.id)
           syncSelectionDrafts(target)
         } else {
@@ -307,7 +313,7 @@ export function ContactsCrmPanel({
       active = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [initialContactId])
 
   const loadThread = useCallback(async (contactId: string) => {
     setThreadLoading(true)

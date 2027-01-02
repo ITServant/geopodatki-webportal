@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react"
 
+import { formatDbTableLabelSl, formatJobStatusSl } from "@/lib/sl-formatters"
+
 interface PipelineRunSummary {
   id: string
   dataset_key: string
@@ -71,7 +73,7 @@ const ETL_JOB_BUTTONS: EtlJobButton[] = [
   {
     key: "s51.etn_transactions_ingest",
     label: "Uvoz GURS ETN",
-    description: "cadastre.etn_sales (potrebuje GURS_ETN_ZIP_URL)",
+    description: "Transakcije ETN (potrebuje GURS_ETN_ZIP_URL)",
     requiresEtnEnv: true,
   },
   {
@@ -287,10 +289,10 @@ export function DatasetsReadinessCard() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <div className="cp-card p-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-xs text-[var(--cp-text-muted)]">
-                  opn_eup_zones
+                <span className="text-xs text-[var(--cp-text-muted)]">
+                  {formatDbTableLabelSl("opn_eup_zones")}
                 </span>
-                <span className="cp-badge text-[10px]">Live count</span>
+                <span className="cp-badge text-[10px]">V živo</span>
               </div>
               <div className="cp-num mt-1.5 font-mono text-2xl font-bold text-[var(--cp-text)]">
                 {fmtInt(data.liveCounts.opnEupZones)}
@@ -298,8 +300,8 @@ export function DatasetsReadinessCard() {
             </div>
             <div className="cp-card p-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-xs text-[var(--cp-text-muted)]">
-                  parcel_public_view
+                <span className="text-xs text-[var(--cp-text-muted)]">
+                  {formatDbTableLabelSl("parcel_public_view")}
                 </span>
                 <span
                   className={`cp-badge text-[10px] ${
@@ -320,23 +322,23 @@ export function DatasetsReadinessCard() {
               </div>
             </div>
             <div className="cp-card p-4">
-              <div className="font-mono text-xs text-[var(--cp-text-muted)]">
-                etn_sales (vse)
+              <div className="text-xs text-[var(--cp-text-muted)]">
+                Transakcije ETN (vse)
               </div>
               <div className="cp-num mt-1.5 font-mono text-2xl font-bold text-[var(--cp-text)]">
                 {fmtInt(data.liveCounts.etnSalesTotal)}
               </div>
             </div>
             <div className="cp-card p-4">
-              <div className="font-mono text-xs text-[var(--cp-text-muted)]">
-                etn_sales (s ceno)
+              <div className="text-xs text-[var(--cp-text-muted)]">
+                Transakcije ETN (s ceno)
               </div>
               <div className="cp-num mt-1.5 font-mono text-2xl font-bold text-[var(--cp-text)]">
                 {fmtInt(data.liveCounts.etnSalesPriced)}
               </div>
             </div>
             <div className="cp-card p-4">
-              <div className="font-mono text-xs text-[var(--cp-text-muted)]">
+              <div className="text-xs text-[var(--cp-text-muted)]">
                 Občine z ETN (n ≥ 5)
               </div>
               <div className="cp-num mt-1.5 font-mono text-2xl font-bold text-[var(--cp-text)]">
@@ -363,11 +365,11 @@ export function DatasetsReadinessCard() {
             return (
               <div className="rounded-xl border border-[var(--cp-warn-border)] bg-[var(--cp-warn-soft)] px-4 py-3 text-xs leading-relaxed text-[var(--cp-text-secondary)]">
                 <strong className="text-[var(--cp-warn)]">
-                  Razlika opn_eup_zones vs. dataset_snapshot:
+                  Razlika med conami OPN/EUP in posnetki registrov:
                 </strong>{" "}
                 {isMissingSnapshot || !opnSnapshot
-                  ? `Tabela cadastre.opn_eup_zones ima ${fmtInt(data.liveCounts.opnEupZones)} vrstic, vendar ni vnosa v cadastre.dataset_snapshot.`
-                  : `Live tabela ima ${fmtInt(data.liveCounts.opnEupZones)} vrstic, medtem ko dataset_snapshot beleži ${fmtInt(opnSnapshot.row_count)} vrstic.`}
+                  ? `Cone OPN/EUP imajo ${fmtInt(data.liveCounts.opnEupZones)} vrstic, vendar ni vnosa v posnetkih registrov.`
+                  : `V živo je ${fmtInt(data.liveCounts.opnEupZones)} vrstic, posnetek registra pa beleži ${fmtInt(opnSnapshot.row_count)} vrstic.`}
               </div>
             )
           })()}
@@ -375,7 +377,7 @@ export function DatasetsReadinessCard() {
           {data.parcelCountMeta?.note ? (
             <div className="rounded-xl border border-[var(--cp-info-border)] bg-[var(--cp-info-soft)] px-4 py-3 text-xs leading-relaxed text-[var(--cp-text-secondary)]">
               <strong className="text-[var(--cp-info)]">
-                Vir parcel_public_view:
+                Vir javnega pogleda parcel:
               </strong>{" "}
               {data.parcelCountMeta.note}
             </div>
@@ -387,8 +389,7 @@ export function DatasetsReadinessCard() {
                 Ročni zagon podprtih ETL / uvoznih nalog
               </h3>
               <p className="text-xs text-[var(--cp-text-muted)]">
-                Vsak gumb doda idempotentno nalogo v{" "}
-                <code className="font-mono">core.job_queue</code> za workerja
+                Vsak gumb doda idempotentno nalogo v čakalno vrsto za workerja
                 (brez duplikatov).
               </p>
             </div>
@@ -434,16 +435,16 @@ export function DatasetsReadinessCard() {
 
           <div className="cp-table-wrap">
             <div className="flex items-center justify-between border-b border-[var(--cp-border)] px-4 py-3">
-              <h3 className="font-mono text-xs font-semibold text-[var(--cp-text-secondary)]">
-                cadastre.dataset_snapshot ({String(data.snapshots.length)})
+              <h3 className="text-xs font-semibold text-[var(--cp-text-secondary)]">
+                Posnetki registrov ({String(data.snapshots.length)})
               </h3>
             </div>
             <table className="cp-table">
               <thead>
                 <tr>
-                  <th>Register (dataset_key)</th>
+                  <th>Register</th>
                   <th>Vir</th>
-                  <th>Stanje (as_of)</th>
+                  <th>Stanje na dan</th>
                   <th className="text-right">Vrstice</th>
                   <th>Zadnji zagon</th>
                   <th className="text-right">Svežina</th>
@@ -464,7 +465,7 @@ export function DatasetsReadinessCard() {
                     <td className="cp-num text-right font-mono font-semibold">
                       {fmtInt(row.row_count)}
                     </td>
-                    <td className="font-mono text-xs text-[var(--cp-text-muted)]">
+                    <td className="text-xs text-[var(--cp-text-muted)]">
                       {row.latestRun ? (
                         <span
                           className={`cp-badge ${
@@ -476,11 +477,11 @@ export function DatasetsReadinessCard() {
                                 : "cp-badge-info"
                           }`}
                         >
-                          {row.latestRun.status}
+                          {formatJobStatusSl(row.latestRun.status)}
                         </span>
                       ) : (
                         <span
-                          title="Ni zabeleženega zagona v cadastre.pipeline_run"
+                          title="Ni zabeleženega zagona ETL"
                           className="text-[11px] text-[var(--cp-text-muted)]"
                         >
                           Ni zagona
@@ -496,7 +497,7 @@ export function DatasetsReadinessCard() {
                       colSpan={6}
                       className="py-8 text-center text-sm text-[var(--cp-text-muted)]"
                     >
-                      Ni vnosov v cadastre.dataset_snapshot.
+                      Ni vnosov posnetkov registrov.
                     </td>
                   </tr>
                 ) : null}

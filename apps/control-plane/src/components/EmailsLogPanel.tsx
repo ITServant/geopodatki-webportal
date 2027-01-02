@@ -395,10 +395,9 @@ export function EmailsLogPanel({
                 Povzetek dnevnika dostave
               </h4>
               <p className="mt-1.5 text-xs leading-relaxed text-[var(--cp-text-secondary)]">
-                Tabela <code className="font-mono">ops.email_delivery_log</code>{" "}
-                hrani le metapodatke dostave (brez telesa e-pošte). Celotna
-                vsebina je na voljo v pogovorni niti CRM, če je sporočilo
-                povezano z zahtevkom.
+                Dnevnik dostave e-pošte hrani le metapodatke dostave (brez
+                telesa e-pošte). Celotna vsebina je na voljo v pogovorni niti
+                CRM, če je sporočilo povezano z zahtevkom.
               </p>
             </div>
 

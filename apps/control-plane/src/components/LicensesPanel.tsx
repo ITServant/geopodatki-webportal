@@ -495,7 +495,7 @@ export function LicensesPanel() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         title={editingId ? "Uredi licenco" : "Nova licenca po meri"}
-        subtitle="Pogajani pogoji B2B/B2G licence (ops.org_institutional_license)"
+        subtitle="Pogajani pogoji B2B/B2G licence po meri"
         widthClass="max-w-2xl"
       >
         <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
