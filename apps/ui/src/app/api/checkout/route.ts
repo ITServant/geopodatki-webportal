@@ -91,7 +91,7 @@ const CheckoutRequestSchema = z.object({
   parcelEid: z.string().max(64).optional().nullable(),
   parcelEids: z.array(z.string().max(64)).max(50).optional(),
   koId: z.number().int().positive().optional().nullable(),
-  parcelNumber: z.string().max(64).optional().nullable(),
+  parcelNumber: z.string().max(512).optional().nullable(),
   parcelNumbers: z.array(z.string().max(64)).max(50).optional(),
   archetype: z
     .enum(["PARCELA", "HISA", "STANOVANJE", "KMETIJSKO", "POSLOVNO"])
@@ -286,22 +286,27 @@ export async function POST(req: NextRequest) {
   // authoritative default-linked building (stavbišče) set for (koId, parcelNumber),
   // resolved with the EXACT same lookupParcelByKoSt resolver and normalization
   // used by /analiza and the Map drawer.
+  // Hoisted parcel-parsing helper: split combined display strings ("19/6 + 19/5")
+  // and deduplicate before Safeguard A, bundle_deep_opn, and enrichedAcquisition.
   const normalizeParcelNum = (raw: string): string => {
     const trimmed = raw.trim()
     if (!trimmed) return ""
 
     return trimmed.includes("/") ? trimmed : trimmed.replaceAll("-", "/")
   }
+  const splitParcelTokens = (raw: string | null | undefined): string[] => {
+    if (!raw) return []
+
+    return raw.split(/[+,]/).map(normalizeParcelNum).filter(Boolean)
+  }
+  const primaryTokens = splitParcelTokens(bodyParcelNumber)
   const dedupedSubmittedParcels = Array.from(
-    new Set(
-      [
-        ...(bodyParcelNumbers ?? []),
-        ...(bodyParcelNumber?.trim() ? [bodyParcelNumber.trim()] : []),
-      ]
-        .map(normalizeParcelNum)
-        .filter(Boolean)
-    )
+    new Set([
+      ...primaryTokens,
+      ...(bodyParcelNumbers ?? []).flatMap(splitParcelTokens),
+    ])
   )
+  const normalizedPrimary = primaryTokens[0] ?? dedupedSubmittedParcels[0] ?? ""
   const dedupedSubmittedEids = Array.from(
     new Set(
       [...(parcelEids ?? []), ...(parcelEid?.trim() ? [parcelEid.trim()] : [])]
@@ -323,9 +328,6 @@ export async function POST(req: NextRequest) {
         },
         { status: 400 }
       )
-    const normalizedPrimary = bodyParcelNumber?.trim()
-      ? normalizeParcelNum(bodyParcelNumber)
-      : ""
     if (!bodyKoId || !normalizedPrimary) {
       return manualCapError()
     }
@@ -443,22 +445,8 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const allParcelEids = Array.from(
-      new Set(
-        [
-          ...(parcelEid?.trim() ? [parcelEid.trim()] : []),
-          ...(parcelEids ?? []).map((e) => e.trim()).filter(Boolean),
-        ].filter(Boolean)
-      )
-    )
-    const allParcelNumbers = Array.from(
-      new Set(
-        [
-          ...(bodyParcelNumber?.trim() ? [bodyParcelNumber.trim()] : []),
-          ...(bodyParcelNumbers ?? []).map((n) => n.trim()).filter(Boolean),
-        ].filter(Boolean)
-      )
-    )
+    const allParcelEids = dedupedSubmittedEids
+    const allParcelNumbers = dedupedSubmittedParcels
 
     let resolvedEids = [...allParcelEids]
     if (resolvedEids.length === 0 && bodyKoId && allParcelNumbers.length > 0) {
@@ -591,19 +579,8 @@ export async function POST(req: NextRequest) {
       ? "company"
       : "personal")
 
-  const normalizedPrimaryParcel = bodyParcelNumber?.trim()
-    ? normalizeParcelNum(bodyParcelNumber.split("+", 1)[0] ?? "")
-    : ""
-  const normalizedAllParcels = Array.from(
-    new Set(
-      [
-        ...dedupedSubmittedParcels.flatMap((p) => p.split(/[+,]/)),
-        ...(normalizedPrimaryParcel ? [normalizedPrimaryParcel] : []),
-      ]
-        .map(normalizeParcelNum)
-        .filter(Boolean)
-    )
-  )
+  const normalizedPrimaryParcel = normalizedPrimary
+  const normalizedAllParcels = dedupedSubmittedParcels
   const parcelFields =
     normalizedAllParcels.length > 1
       ? {

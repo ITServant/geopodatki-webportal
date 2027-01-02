@@ -343,6 +343,23 @@ export function AnalizaUnlockClient({
       const cleanQs = returnSearch.toString()
       const returnPath = `${window.location.pathname}${cleanQs ? `?${cleanQs}` : ""}`
 
+      const primaryParcelToken =
+        parcelNumber
+          .split(/[+,]/)
+          .map((p) => p.trim())
+          .find(Boolean) ?? parcelNumber.trim()
+      const normalizedParcelNumbers =
+        parcelNumbers && parcelNumbers.length > 0
+          ? Array.from(
+              new Set(
+                parcelNumbers
+                  .flatMap((p) => p.split(/[+,]/))
+                  .map((p) => p.trim())
+                  .filter(Boolean)
+              )
+            )
+          : undefined
+
       const res = await fetch("/api/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -352,10 +369,10 @@ export function AnalizaUnlockClient({
           billingMode: "personal",
           parcelEid,
           koId,
-          parcelNumber,
+          parcelNumber: primaryParcelToken,
           parcelNumbers:
-            parcelNumbers && parcelNumbers.length > 0
-              ? parcelNumbers
+            normalizedParcelNumbers && normalizedParcelNumbers.length > 0
+              ? normalizedParcelNumbers
               : undefined,
           buyerEmail: trimmedEmail || undefined,
           saveCompanyToBook: false,

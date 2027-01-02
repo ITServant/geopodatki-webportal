@@ -57,8 +57,9 @@ describe("Batch 2 — Data Parity & Integrity (Anže QA #2, #4, #5, #6, #11, #17
         path.resolve(process.cwd(), "src/app/api/checkout/route.ts"),
         "utf8"
       )
+      expect(checkoutSrc).toContain("raw.split(/[+,]/).map(normalizeParcelNum)")
       expect(checkoutSrc).toContain(
-        'normalizeParcelNum(bodyParcelNumber.split("+", 1)[0] ?? "")'
+        'const normalizedPrimary = primaryTokens[0] ?? dedupedSubmittedParcels[0] ?? ""'
       )
       expect(checkoutSrc).toContain("koId: bodyKoId ?? null")
       expect(checkoutSrc).toContain(

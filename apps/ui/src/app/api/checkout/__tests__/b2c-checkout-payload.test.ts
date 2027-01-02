@@ -352,4 +352,83 @@ describe("Safeguard A: multi-parcel checkout cap", () => {
     expect(res.status).toBe(200)
     expect(mockLookupParcelByKoSt).not.toHaveBeenCalled()
   })
+
+  it("allows 5 manually merged parcels when parcelNumber is a combined '+' display string", async () => {
+    const res = await checkoutPost(
+      new NextRequest("http://localhost/api/checkout", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "198.51.100.24",
+        },
+        body: JSON.stringify({
+          sku: "bundle_pdf_dxf",
+          paymentMethod: "card",
+          billingMode: "personal",
+          parcelEid: "100100000400686196",
+          koId: 1720,
+          parcelNumber: "19/6 + 19/5 + 19/4 + 19/1 + 19/3",
+          parcelNumbers: ["19/6", "19/5", "19/4", "19/1", "19/3"],
+          buyerEmail: "kupec@example.com",
+          zvpot1WaiverAccepted: true,
+          returnPath: "/analiza/1720/19-6",
+        }),
+      })
+    )
+
+    expect(res.status).toBe(200)
+    expect(mockLookupParcelByKoSt).not.toHaveBeenCalled()
+    const body = (await res.json()) as {
+      orderId?: string
+      stripeMetadata?: { acquisition?: string }
+    }
+    expect(body.orderId).toBeTruthy()
+    const acq = JSON.parse(body.stripeMetadata?.acquisition ?? "{}") as {
+      parcelNumber?: string
+      parcelNumbers?: string[]
+    }
+    expect(acq.parcelNumber).toBe("19/6")
+    expect(acq.parcelNumbers).toEqual(["19/6", "19/5", "19/4", "19/1", "19/3"])
+  })
+
+  it("allows 11-parcel auto-linked complex when combined parcelNumber exceeds 64 chars", async () => {
+    const combinedParcelNumber = STAVBISCE_11_NUMS.join(" + ")
+    expect(combinedParcelNumber.length).toBeGreaterThan(64)
+
+    const res = await checkoutPost(
+      new NextRequest("http://localhost/api/checkout", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "198.51.100.25",
+        },
+        body: JSON.stringify({
+          sku: "bundle_pdf_dxf",
+          paymentMethod: "card",
+          billingMode: "personal",
+          parcelEid: "10010000017272007",
+          koId: 1727,
+          parcelNumber: combinedParcelNumber,
+          parcelNumbers: STAVBISCE_11_NUMS,
+          buyerEmail: "kupec@example.com",
+          zvpot1WaiverAccepted: true,
+          returnPath: "/analiza/1727/200-7",
+        }),
+      })
+    )
+
+    expect(res.status).toBe(200)
+    expect(mockLookupParcelByKoSt).toHaveBeenCalledWith(1727, "200/7")
+    const body = (await res.json()) as {
+      orderId?: string
+      stripeMetadata?: { acquisition?: string }
+    }
+    expect(body.orderId).toBeTruthy()
+    const acq = JSON.parse(body.stripeMetadata?.acquisition ?? "{}") as {
+      parcelNumber?: string
+      parcelNumbers?: string[]
+    }
+    expect(acq.parcelNumber).toBe("200/7")
+    expect(acq.parcelNumbers).toEqual(STAVBISCE_11_NUMS)
+  })
 })
