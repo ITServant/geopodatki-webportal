@@ -32,12 +32,21 @@ import {
   POST as inboundEmailPost,
 } from "@/app/api/v1/ingest/inbound-email/route"
 import { POST as resendWebhookPost } from "@/app/api/v1/webhooks/resend/route"
-import { splitQuotedEmailBody } from "@/lib/email-identities"
+import {
+  extractAttachmentMetadata,
+  extractContactIdFromDedupeScope,
+  formatAttachmentSize,
+  formatTicketId,
+  resolveEmailTemplateLabel,
+  splitQuotedEmailBody,
+  truncateDedupeScope,
+} from "@/lib/email-identities"
 import {
   EMAIL_LOGO_URL,
   renderDirectEmailHtml,
   renderDirectEmailText,
 } from "@/lib/resend-mailer"
+import { fetchUmamiAnalyticsReport } from "@/lib/umami-client"
 
 function signSvix(
   secret: string,
@@ -622,5 +631,148 @@ describe("splitQuotedEmailBody", () => {
       main: quoteOnly,
       quoted: null,
     })
+  })
+
+  it("splits wrapped two-line English and Slovenian reply headers", () => {
+    const wrappedEn = [
+      "Hvala, potrjujem prejem.",
+      "",
+      "On Sat, Jan 2, 2027 at 10:00 AM Geopodatki.si <podpora@geopodatki.si>",
+      "wrote:",
+      "> Pozdravljeni,",
+    ].join("\n")
+
+    expect(splitQuotedEmailBody(wrappedEn)).toEqual({
+      main: "Hvala, potrjujem prejem.",
+      quoted:
+        "On Sat, Jan 2, 2027 at 10:00 AM Geopodatki.si <podpora@geopodatki.si>\nwrote:\n> Pozdravljeni,",
+    })
+
+    const wrappedSl = [
+      "Odlično, prosim pošljite predračun.",
+      "",
+      "Dne sob., 2. jan. 2027 ob 10:15 Geopodatki.si Podpora <podpora@geopodatki.si>",
+      "je napisal(-a):",
+      "> Lep pozdrav",
+    ].join("\n")
+
+    const slParsed = splitQuotedEmailBody(wrappedSl)
+    expect(slParsed.main).toBe("Odlično, prosim pošljite predračun.")
+    expect(slParsed.quoted).toContain("je napisal(-a):")
+
+    const wrappedQuoteOnly = [
+      "On Sat, Jan 2, 2027 <podpora@geopodatki.si>",
+      "wrote:",
+      "> Samo citat",
+    ].join("\n")
+    expect(splitQuotedEmailBody(wrappedQuoteOnly)).toEqual({
+      main: wrappedQuoteOnly,
+      quoted: null,
+    })
+  })
+})
+
+describe("email template, identity, and attachment metadata helpers", () => {
+  it("maps template keys to readable Slovenian labels", () => {
+    expect(resolveEmailTemplateLabel("contact_direct_reply")).toBe(
+      "Odgovor podpore"
+    )
+    expect(resolveEmailTemplateLabel("order_sepa_instructions")).toBe(
+      "Predračun in navodila za SEPA nakazilo"
+    )
+    expect(resolveEmailTemplateLabel("custom_new_event")).toBe(
+      "Custom new event"
+    )
+    expect(resolveEmailTemplateLabel(null)).toBe("Neznana predloga")
+  })
+
+  it("extracts CRM contact UUID from reply/compose dedupe scopes", () => {
+    const uuid = "12345678-1234-4123-8123-123456789abc"
+    expect(extractContactIdFromDedupeScope(`contact_reply:${uuid}`)).toBe(uuid)
+    expect(extractContactIdFromDedupeScope(`contact_compose:${uuid}`)).toBe(
+      uuid
+    )
+    expect(extractContactIdFromDedupeScope(`order_paid:${uuid}`)).toBeNull()
+    expect(extractContactIdFromDedupeScope(null)).toBeNull()
+  })
+
+  it("formats ticket IDs and truncates long dedupe scopes", () => {
+    expect(formatTicketId("ABCDEF12-3456-4789-8000-000000000001")).toBe(
+      "#GP-abcdef12"
+    )
+    expect(truncateDedupeScope("short_scope", 28)).toBe("short_scope")
+    const longScope = "contact_reply:12345678-1234-4123-8123-123456789abc"
+    const truncated = truncateDedupeScope(longScope, 24)
+    expect(truncated).toContain("…")
+    expect(truncated.endsWith("6789abc")).toBe(true)
+  })
+
+  it("extracts attachment metadata and formats sizes", () => {
+    const meta = extractAttachmentMetadata([
+      "porocilo.pdf",
+      {
+        filename: "nacrt.dxf",
+        size: 15_360,
+        content_type: "application/dxf",
+      },
+      { name: "mapa.zip", sizeBytes: 2_621_440 },
+      { invalid: true },
+    ])
+    expect(meta).toEqual([
+      { filename: "porocilo.pdf", sizeBytes: null, contentType: null },
+      {
+        filename: "nacrt.dxf",
+        sizeBytes: 15_360,
+        contentType: "application/dxf",
+      },
+      { filename: "mapa.zip", sizeBytes: 2_621_440, contentType: null },
+    ])
+    expect(formatAttachmentSize(512)).toBe("512 B")
+    expect(formatAttachmentSize(15_360)).toBe("15 KB")
+    expect(formatAttachmentSize(2_621_440)).toBe("2.5 MB")
+    expect(formatAttachmentSize(null)).toBeNull()
+  })
+})
+
+describe("fetchUmamiAnalyticsReport window parity", () => {
+  it("queries distinct 7d and 30d windows for pageviews7d and pageviews30d", async () => {
+    const statsWindows: number[] = []
+    const mockFetch = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/stats")) {
+        const startAt = Number(url.searchParams.get("startAt"))
+        const endAt = Number(url.searchParams.get("endAt"))
+        const days = Math.round((endAt - startAt) / 86_400_000)
+        statsWindows.push(days)
+
+        return Response.json(
+          {
+            visitors: days === 7 ? 12 : 48,
+            pageviews: days === 7 ? 35 : 140,
+            visits: days === 7 ? 15 : 60,
+            bounces: 5,
+            totaltime: 1200,
+          },
+          { status: 200 }
+        )
+      }
+      if (url.pathname.endsWith("/active")) {
+        return Response.json([{ x: 2 }], { status: 200 })
+      }
+
+      return Response.json([], { status: 200 })
+    })
+
+    const report = await fetchUmamiAnalyticsReport("site-123", {
+      range: "30d",
+      baseUrl: "https://stats.example.test",
+      apiToken: "test-token",
+      fetchFn: mockFetch as unknown as typeof fetch,
+    })
+
+    expect(statsWindows.sort((a, b) => a - b)).toEqual([7, 30])
+    expect(report.pageviews7d).toBe(35)
+    expect(report.pageviews30d).toBe(140)
+    expect(report.visitors30d).toBe(48)
   })
 })

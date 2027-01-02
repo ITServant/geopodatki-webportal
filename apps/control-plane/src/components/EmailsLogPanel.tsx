@@ -4,8 +4,13 @@ import { useCallback, useEffect, useState } from "react"
 
 import { Drawer } from "@/components/Drawer"
 import {
+  extractAttachmentMetadata,
+  extractContactIdFromDedupeScope,
+  formatAttachmentSize,
   formatShortAlias,
   resolveEmailDisplaySubject,
+  resolveEmailTemplateLabel,
+  truncateDedupeScope,
 } from "@/lib/email-identities"
 import { formatDateTimeSl, formatRelativeTimeSl } from "@/lib/sl-formatters"
 
@@ -68,22 +73,11 @@ function resolveDeliveryBadge(row: EmailDeliveryLogRow): {
   }
 }
 
-function formatAttachmentList(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return []
-
-  return raw
-    .map((item) => {
-      if (typeof item === "string") return item
-      if (item && typeof item === "object" && "filename" in item) {
-        return String((item as { filename?: unknown }).filename ?? "")
-      }
-
-      return ""
-    })
-    .filter(Boolean)
-}
-
-export function EmailsLogPanel() {
+export function EmailsLogPanel({
+  onOpenContactThread,
+}: {
+  onOpenContactThread?: (contactId: string) => void
+} = {}) {
   const [emails, setEmails] = useState<EmailDeliveryLogRow[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -91,6 +85,19 @@ export function EmailsLogPanel() {
   const [statusFilter, setStatusFilter] = useState<StatusChip>("all")
   const [selectedEmail, setSelectedEmail] =
     useState<EmailDeliveryLogRow | null>(null)
+  const [copiedScope, setCopiedScope] = useState<string | null>(null)
+
+  const handleCopyScope = useCallback(async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopiedScope(value)
+      window.setTimeout(() => {
+        setCopiedScope((prev) => (prev === value ? null : prev))
+      }, 1800)
+    } catch {
+      // Clipboard unavailable — ignore silently
+    }
+  }, [])
 
   const loadEmails = useCallback(async () => {
     setLoading(true)
@@ -157,8 +164,14 @@ export function EmailsLogPanel() {
     ? resolveDeliveryBadge(selectedEmail)
     : null
   const selectedAttachments = selectedEmail
-    ? formatAttachmentList(selectedEmail.attachments)
+    ? extractAttachmentMetadata(selectedEmail.attachments)
     : []
+  const selectedContactId = selectedEmail
+    ? extractContactIdFromDedupeScope(selectedEmail.dedupe_scope)
+    : null
+  const selectedScopeFull = selectedEmail
+    ? (selectedEmail.dedupe_scope ?? selectedEmail.dedupe_key)
+    : ""
 
   return (
     <div className="space-y-5">
@@ -268,6 +281,7 @@ export function EmailsLogPanel() {
               filteredEmails.map((em) => {
                 const badge = resolveDeliveryBadge(em)
                 const rel = formatRelativeTimeSl(em.sent_at)
+                const rowAttachments = extractAttachmentMetadata(em.attachments)
 
                 return (
                   <tr
@@ -284,9 +298,25 @@ export function EmailsLogPanel() {
                       </span>
                     </td>
                     <td className="max-w-md text-[var(--cp-text-secondary)]">
-                      <span className="line-clamp-1 font-medium text-[var(--cp-text)]">
-                        {resolveEmailDisplaySubject(em)}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="line-clamp-1 font-medium text-[var(--cp-text)]">
+                          {resolveEmailDisplaySubject(em)}
+                        </span>
+                        {rowAttachments.length > 0 ? (
+                          <span
+                            title="Metapodatki prilog (brez shranjene vsebine)"
+                            className="shrink-0 rounded-md border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--cp-text-secondary)]"
+                          >
+                            {rowAttachments.length}{" "}
+                            {rowAttachments.length === 1 ? "priloga" : "prilog"}
+                          </span>
+                        ) : null}
+                      </div>
+                      {em.template ? (
+                        <div className="mt-0.5 text-xs text-[var(--cp-text-muted)]">
+                          {resolveEmailTemplateLabel(em.template)}
+                        </div>
+                      ) : null}
                     </td>
                     <td>
                       <span className={badge.className}>{badge.label}</span>
@@ -325,13 +355,51 @@ export function EmailsLogPanel() {
       >
         {selectedEmail && selectedBadge ? (
           <div className="space-y-5 text-sm">
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--cp-border)] bg-[var(--cp-surface-2)] p-4">
-              <span className="text-xs font-semibold tracking-wide text-[var(--cp-text-muted)] uppercase">
-                Status dostave
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--cp-border)] bg-[var(--cp-surface-2)] p-4">
+              <div>
+                <div className="text-xs font-semibold tracking-wide text-[var(--cp-text-muted)] uppercase">
+                  Status dostave
+                </div>
+                <div className="mt-1 text-xs text-[var(--cp-text-secondary)]">
+                  Predloga:{" "}
+                  <strong className="text-[var(--cp-text)]">
+                    {resolveEmailTemplateLabel(selectedEmail.template)}
+                  </strong>
+                </div>
+              </div>
               <span className={selectedBadge.className}>
                 {selectedBadge.label}
               </span>
+            </div>
+
+            {selectedContactId && onOpenContactThread ? (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--cp-accent-border)] bg-[var(--cp-accent-soft)] px-4 py-3">
+                <div className="text-xs text-[var(--cp-text-secondary)]">
+                  Povezano s pogovorno nitjo v CRM.
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedEmail(null)
+                    onOpenContactThread(selectedContactId)
+                  }}
+                  className="cp-btn-sm cp-btn-primary shrink-0"
+                >
+                  Odpri nit v Sporočila (CRM)
+                </button>
+              </div>
+            ) : null}
+
+            <div className="rounded-xl border border-[var(--cp-border)] bg-[var(--cp-surface-2)] p-4">
+              <h4 className="text-xs font-semibold tracking-wide text-[var(--cp-text-muted)] uppercase">
+                Povzetek dnevnika dostave
+              </h4>
+              <p className="mt-1.5 text-xs leading-relaxed text-[var(--cp-text-secondary)]">
+                Tabela <code className="font-mono">ops.email_delivery_log</code>{" "}
+                hrani le metapodatke dostave (brez telesa e-pošte). Celotna
+                vsebina je na voljo v pogovorni niti CRM, če je sporočilo
+                povezano z zahtevkom.
+              </p>
             </div>
 
             <dl className="divide-y divide-[var(--cp-border)] rounded-xl border border-[var(--cp-border)] bg-[var(--cp-surface-2)] px-4">
@@ -370,6 +438,16 @@ export function EmailsLogPanel() {
                   </dd>
                 </div>
               ) : null}
+              {selectedEmail.last_event_at ? (
+                <div className="flex justify-between gap-4 py-3">
+                  <dt className="text-[var(--cp-text-muted)]">
+                    Zadnji dogodek
+                  </dt>
+                  <dd className="cp-num text-right text-[var(--cp-text-secondary)]">
+                    {formatDateTimeSl(selectedEmail.last_event_at)}
+                  </dd>
+                </div>
+              ) : null}
               <div className="flex justify-between gap-4 py-3">
                 <dt className="text-[var(--cp-text-muted)]">Resend ID</dt>
                 <dd className="text-right font-mono text-xs break-all text-[var(--cp-text-secondary)]">
@@ -378,14 +456,39 @@ export function EmailsLogPanel() {
               </div>
               <div className="flex justify-between gap-4 py-3">
                 <dt className="text-[var(--cp-text-muted)]">Predloga</dt>
-                <dd className="text-right font-mono text-xs text-[var(--cp-text-secondary)]">
-                  {selectedEmail.template ?? "—"}
+                <dd className="text-right">
+                  <div className="text-xs font-medium text-[var(--cp-text)]">
+                    {resolveEmailTemplateLabel(selectedEmail.template)}
+                  </div>
+                  {selectedEmail.template ? (
+                    <div className="mt-0.5 font-mono text-[11px] text-[var(--cp-text-muted)]">
+                      {selectedEmail.template}
+                    </div>
+                  ) : null}
                 </dd>
               </div>
-              <div className="flex justify-between gap-4 py-3">
-                <dt className="text-[var(--cp-text-muted)]">Obseg (scope)</dt>
-                <dd className="text-right font-mono text-xs break-all text-[var(--cp-text-secondary)]">
-                  {selectedEmail.dedupe_scope ?? selectedEmail.dedupe_key}
+              <div className="flex items-center justify-between gap-4 py-3">
+                <dt className="shrink-0 text-[var(--cp-text-muted)]">
+                  Obseg (scope)
+                </dt>
+                <dd className="flex min-w-0 items-center gap-2">
+                  <span
+                    title={selectedScopeFull}
+                    className="truncate font-mono text-xs text-[var(--cp-text-secondary)]"
+                  >
+                    {truncateDedupeScope(selectedScopeFull)}
+                  </span>
+                  {selectedScopeFull ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyScope(selectedScopeFull)}
+                      className="cp-btn-sm cp-btn-secondary shrink-0 font-mono text-[11px]"
+                    >
+                      {copiedScope === selectedScopeFull
+                        ? "Kopirano"
+                        : "Kopiraj"}
+                    </button>
+                  ) : null}
                 </dd>
               </div>
             </dl>
@@ -393,18 +496,34 @@ export function EmailsLogPanel() {
             {selectedAttachments.length > 0 ? (
               <div className="space-y-2">
                 <h4 className="text-xs font-semibold tracking-wide text-[var(--cp-text-muted)] uppercase">
-                  Priloge ({selectedAttachments.length})
+                  Priloge — metapodatki ({selectedAttachments.length})
                 </h4>
-                <ul className="space-y-1.5">
-                  {selectedAttachments.map((file) => (
-                    <li
-                      key={file}
-                      className="rounded-lg border border-[var(--cp-border)] bg-[var(--cp-surface-2)] px-3 py-2 font-mono text-xs text-[var(--cp-text)]"
-                    >
-                      {file}
-                    </li>
-                  ))}
-                </ul>
+                <div className="flex flex-wrap gap-2">
+                  {selectedAttachments.map((file, idx) => {
+                    const sizeLabel = formatAttachmentSize(file.sizeBytes)
+
+                    return (
+                      <span
+                        key={`${file.filename}-${idx}`}
+                        title={
+                          file.contentType
+                            ? `${file.filename} (${file.contentType}) — samo metapodatki`
+                            : `${file.filename} — samo metapodatki`
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] px-2.5 py-1.5 font-mono text-xs text-[var(--cp-text)]"
+                      >
+                        <span className="max-w-[220px] truncate">
+                          {file.filename}
+                        </span>
+                        {sizeLabel ? (
+                          <span className="text-[11px] text-[var(--cp-text-muted)]">
+                            {sizeLabel}
+                          </span>
+                        ) : null}
+                      </span>
+                    )
+                  })}
+                </div>
               </div>
             ) : null}
 

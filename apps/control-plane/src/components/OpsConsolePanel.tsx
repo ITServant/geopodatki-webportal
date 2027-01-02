@@ -479,6 +479,9 @@ export function OpsConsolePanel({
     useCodelistsOverview()
   const [contacts, setContacts] = useState<ContactMessageItem[]>([])
   const [unreadContactsCount, setUnreadContactsCount] = useState<number>(0)
+  const [crmFocusContactId, setCrmFocusContactId] = useState<string | null>(
+    null
+  )
   const [contactStatusFilter] = useState<string>("all")
   const [contactCategoryFilter] = useState<string>("all")
   const [contactSearch] = useState<string>("")
@@ -2508,7 +2511,9 @@ export function OpsConsolePanel({
               {/* TAB 3: Sporočila (CRM) */}
               {tab === "contacts" ? (
                 <ContactsCrmPanel
+                  key={crmFocusContactId ?? "default"}
                   onUnreadCountChange={setUnreadContactsCount}
+                  initialContactId={crmFocusContactId}
                 />
               ) : null}
 
@@ -3374,7 +3379,14 @@ export function OpsConsolePanel({
               {tab === "users" ? <UsersTabPanel /> : null}
 
               {/* Odposlana e-pošta */}
-              {tab === "emails" ? <EmailsLogPanel /> : null}
+              {tab === "emails" ? (
+                <EmailsLogPanel
+                  onOpenContactThread={(contactId) => {
+                    setCrmFocusContactId(contactId)
+                    selectTab("contacts")
+                  }}
+                />
+              ) : null}
             </div>
           </div>
         </main>

@@ -10,7 +10,10 @@ import {
   SENDER_IDENTITIES,
   SIGNATURE_PRESETS,
   SIGNATURE_PRESET_LABELS,
+  extractAttachmentMetadata,
+  formatAttachmentSize,
   formatShortAlias,
+  formatTicketId,
   isAllowedMailboxAlias,
   splitQuotedEmailBody,
   type MailboxAlias,
@@ -93,8 +96,10 @@ function statusBadgeClass(status: ContactCrmItem["status"]): string {
 
 export function ContactsCrmPanel({
   onUnreadCountChange,
+  initialContactId,
 }: {
   onUnreadCountChange?: (count: number) => void
+  initialContactId?: string | null
 }) {
   const [contacts, setContacts] = useState<ContactCrmItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -142,7 +147,20 @@ export function ContactsCrmPanel({
   const [quickActionBusy, setQuickActionBusy] = useState<
     "read" | "archive" | null
   >(null)
+  const [copiedTicketId, setCopiedTicketId] = useState<string | null>(null)
   const threadScrollRef = useRef<HTMLDivElement | null>(null)
+
+  const handleCopyTicketId = useCallback(async (ticketId: string) => {
+    try {
+      await navigator.clipboard.writeText(ticketId)
+      setCopiedTicketId(ticketId)
+      window.setTimeout(() => {
+        setCopiedTicketId((prev) => (prev === ticketId ? null : prev))
+      }, 1800)
+    } catch {
+      // Clipboard unavailable — ignore silently
+    }
+  }, [])
 
   // Compose drawer (+ Novo sporočilo)
   const [composeOpen, setComposeOpen] = useState(false)
@@ -267,10 +285,13 @@ export function ContactsCrmPanel({
         if (typeof data.unreadCount === "number") {
           onUnreadCountChange?.(data.unreadCount)
         }
-        const first = list[0]
-        if (first) {
-          setSelectedId(first.id)
-          syncSelectionDrafts(first)
+        const target =
+          (initialContactId
+            ? list.find((c) => c.id === initialContactId)
+            : undefined) ?? list[0]
+        if (target) {
+          setSelectedId(target.id)
+          syncSelectionDrafts(target)
         } else {
           setSelectedId(null)
         }
@@ -683,7 +704,9 @@ export function ContactsCrmPanel({
                     className={`w-full rounded-xl border p-4 text-left transition ${
                       isSelected
                         ? "border-[var(--cp-accent)] bg-[var(--cp-surface-2)] shadow-[var(--cp-shadow-sm)]"
-                        : "border-[var(--cp-border)] bg-[var(--cp-surface)] hover:border-[var(--cp-border-strong)] hover:bg-[var(--cp-surface-hover)]"
+                        : isUnread
+                          ? "border-l-4 border-[var(--cp-accent-border)] border-l-[var(--cp-accent)] bg-[var(--cp-surface-2)] hover:border-[var(--cp-accent)] hover:bg-[var(--cp-surface-hover)]"
+                          : "border-[var(--cp-border)] bg-[var(--cp-surface)] hover:border-[var(--cp-border-strong)] hover:bg-[var(--cp-surface-hover)]"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -691,10 +714,16 @@ export function ContactsCrmPanel({
                         {isUnread ? (
                           <span
                             aria-label="Neprebrano"
-                            className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--cp-accent)]"
+                            className="h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--cp-accent)] ring-2 ring-[var(--cp-accent-soft)]"
                           />
                         ) : null}
-                        <span className="truncate text-sm font-semibold text-[var(--cp-text)]">
+                        <span
+                          className={`truncate text-sm ${
+                            isUnread
+                              ? "font-bold text-[var(--cp-text)]"
+                              : "font-semibold text-[var(--cp-text-secondary)]"
+                          }`}
+                        >
                           {c.full_name}
                         </span>
                       </div>
@@ -703,7 +732,13 @@ export function ContactsCrmPanel({
                       </span>
                     </div>
 
-                    <p className="mt-1.5 truncate text-[14px] font-medium text-[var(--cp-text-secondary)]">
+                    <p
+                      className={`mt-1.5 truncate text-[14px] ${
+                        isUnread
+                          ? "font-semibold text-[var(--cp-text)]"
+                          : "font-medium text-[var(--cp-text-secondary)]"
+                      }`}
+                    >
                       {c.subject}
                     </p>
 
@@ -741,6 +776,20 @@ export function ContactsCrmPanel({
                     <span className={statusBadgeClass(activeContact.status)}>
                       {CONTACT_STATUS_LABELS[activeContact.status]}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyTicketId(
+                          formatTicketId(activeContact.id)
+                        )
+                      }
+                      title="Kopiraj oznako zahtevka"
+                      className="rounded-md border border-[var(--cp-border-strong)] bg-[var(--cp-surface)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--cp-text-secondary)] transition hover:border-[var(--cp-accent-border)] hover:text-[var(--cp-text)]"
+                    >
+                      {copiedTicketId === formatTicketId(activeContact.id)
+                        ? "Kopirano"
+                        : formatTicketId(activeContact.id)}
+                    </button>
                   </div>
                   <p className="text-sm text-[var(--cp-text-secondary)]">
                     {activeContact.full_name.trim() || activeContact.email}
@@ -826,6 +875,9 @@ export function ContactsCrmPanel({
                       ? { main: msg.body_text, quoted: null }
                       : splitQuotedEmailBody(msg.body_text)
                     const isQuoteOpen = expandedQuotes.has(msg.id)
+                    const attachments = extractAttachmentMetadata(
+                      msg.attachments
+                    )
 
                     return (
                       <div
@@ -861,6 +913,32 @@ export function ContactsCrmPanel({
                         <p className="text-[14px] leading-relaxed whitespace-pre-wrap text-[var(--cp-text)]">
                           {parsed.main}
                         </p>
+                        {attachments.length > 0 ? (
+                          <div className="mt-2.5 flex flex-wrap gap-1.5">
+                            {attachments.map((att, idx) => {
+                              const sizeLabel = formatAttachmentSize(
+                                att.sizeBytes
+                              )
+
+                              return (
+                                <span
+                                  key={`${att.filename}-${idx}`}
+                                  title="Metapodatki priloge (brez shranjene vsebine)"
+                                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--cp-border-strong)] bg-[var(--cp-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--cp-text-secondary)]"
+                                >
+                                  <span className="max-w-[200px] truncate text-[var(--cp-text)]">
+                                    {att.filename}
+                                  </span>
+                                  {sizeLabel ? (
+                                    <span className="text-[var(--cp-text-muted)]">
+                                      {sizeLabel}
+                                    </span>
+                                  ) : null}
+                                </span>
+                              )
+                            })}
+                          </div>
+                        ) : null}
                         {parsed.quoted ? (
                           <div className="mt-2.5">
                             <button
@@ -1091,9 +1169,15 @@ export function ContactsCrmPanel({
                 <div>
                   <label
                     htmlFor="crm-internal-notes"
-                    className="mb-1 block text-xs font-semibold text-[var(--cp-text-muted)]"
+                    className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--cp-text-muted)]"
                   >
-                    Interne opombe operaterja
+                    <span>Interne opombe operaterja</span>
+                    {activeContact.replied_at ? (
+                      <span className="cp-num font-normal">
+                        Zadnji odgovor:{" "}
+                        {formatDateTimeSl(activeContact.replied_at)}
+                      </span>
+                    ) : null}
                   </label>
                   <textarea
                     id="crm-internal-notes"

@@ -177,6 +177,105 @@ export function resolveEmailDisplaySubject(row: {
   return "Transakcijsko sporočilo"
 }
 
+export interface AttachmentMetadata {
+  filename: string
+  sizeBytes: number | null
+  contentType: string | null
+}
+
+/**
+ * Extracts interim attachment metadata (filename, optional size/content-type)
+ * from inbound/outbound JSON payloads without claiming full blob storage.
+ */
+export function extractAttachmentMetadata(raw: unknown): AttachmentMetadata[] {
+  if (!Array.isArray(raw)) return []
+
+  const result: AttachmentMetadata[] = []
+  for (const item of raw) {
+    if (typeof item === "string") {
+      const filename = item.trim()
+      if (filename) {
+        result.push({ filename, sizeBytes: null, contentType: null })
+      }
+      continue
+    }
+    if (item && typeof item === "object") {
+      const rec = item as Record<string, unknown>
+      const rawName = rec.filename ?? rec.name
+      const filename = typeof rawName === "string" ? rawName.trim() : ""
+      if (!filename) continue
+
+      const rawSize = rec.size ?? rec.size_bytes ?? rec.sizeBytes
+      const parsedSize =
+        typeof rawSize === "number" && Number.isFinite(rawSize) && rawSize >= 0
+          ? rawSize
+          : null
+
+      const rawType = rec.content_type ?? rec.contentType ?? rec.mimeType
+      const contentType =
+        typeof rawType === "string" && rawType.trim() ? rawType.trim() : null
+
+      result.push({ filename, sizeBytes: parsedSize, contentType })
+    }
+  }
+
+  return result
+}
+
+export function formatAttachmentSize(sizeBytes: number | null): string | null {
+  if (sizeBytes === null || !Number.isFinite(sizeBytes) || sizeBytes < 0) {
+    return null
+  }
+  if (sizeBytes < 1024) return `${Math.round(sizeBytes)} B`
+  if (sizeBytes < 1024 * 1024) return `${Math.round(sizeBytes / 1024)} KB`
+
+  return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+export function resolveEmailTemplateLabel(
+  template: string | null | undefined
+): string {
+  const tpl = template?.trim() ?? ""
+  if (!tpl) return "Neznana predloga"
+  const mapped = Object.hasOwn(EMAIL_TEMPLATE_FALLBACK_SL, tpl)
+    ? EMAIL_TEMPLATE_FALLBACK_SL[tpl]
+    : undefined
+  if (mapped) return mapped
+
+  return tpl.replaceAll("_", " ").replace(/^\w/, (c) => c.toUpperCase())
+}
+
+const CONTACT_SCOPE_RE =
+  /^contact_(?:reply|compose):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+
+/**
+ * Extracts the CRM contact UUID from `ops.email_delivery_log.dedupe_scope`
+ * when the outbound email belongs to a CRM reply or direct compose thread.
+ */
+export function extractContactIdFromDedupeScope(
+  scope: string | null | undefined
+): string | null {
+  const trimmed = (scope ?? "").trim()
+  const match = CONTACT_SCOPE_RE.exec(trimmed)
+
+  return match?.[1]?.toLowerCase() ?? null
+}
+
+export function formatTicketId(contactId: string): string {
+  return `#GP-${contactId.slice(0, 8).toLowerCase()}`
+}
+
+export function truncateDedupeScope(
+  scope: string | null | undefined,
+  maxLength = 28
+): string {
+  const trimmed = (scope ?? "").trim()
+  if (!trimmed) return "—"
+  if (trimmed.length <= maxLength) return trimmed
+
+  return `${trimmed.slice(0, Math.max(8, maxLength - 9))}…${trimmed.slice(-8)}`
+}
+
 export function formatShortAlias(email: string | null | undefined): string {
   const addr = extractEmailAddress(email)
   if (!addr) return "podpora@"
@@ -193,6 +292,26 @@ const QUOTE_DELIMITER_PATTERNS: readonly RegExp[] = [
   /^-{2,}\s*(?:Original Message|Izvirno sporočilo)/i,
 ]
 
+const WRAPPED_QUOTE_HEAD_PATTERN = /^(?:On|Dne)\s+\S+/i
+const WRAPPED_QUOTE_TAIL_PATTERN =
+  /^(?:<[^>]+>\s+)?(?:(?:je\s+)?napisal(?:\(-a\)|\/a)?|napisala|wrote)\s*:\s*$/i
+
+function isQuoteDelimiterAt(lines: readonly string[], index: number): boolean {
+  const trimmed = (lines[index] ?? "").trim()
+  if (!trimmed) return false
+  if (QUOTE_DELIMITER_PATTERNS.some((re) => re.test(trimmed))) {
+    return true
+  }
+  if (index + 1 < lines.length && WRAPPED_QUOTE_HEAD_PATTERN.test(trimmed)) {
+    const nextTrimmed = (lines[index + 1] ?? "").trim()
+    if (WRAPPED_QUOTE_TAIL_PATTERN.test(nextTrimmed)) {
+      return true
+    }
+  }
+
+  return false
+}
+
 /**
  * Splits an inbound email body into the new reply (`main`) and any quoted
  * history (`quoted`) without modifying the stored DB message. Never hides the
@@ -206,20 +325,17 @@ export function splitQuotedEmailBody(text: string): {
 
   const lines = text.replaceAll("\r\n", "\n").split("\n")
 
-  // 1. Explicit reply delimiter line (Gmail EN/SL, Outlook / Thunderbird)
+  // 1. Explicit reply delimiter line (single-line or wrapped 2-line Gmail EN/SL, Outlook / Thunderbird)
   for (let i = 0; i < lines.length; i += 1) {
-    const trimmed = (lines[i] ?? "").trim()
-    if (!trimmed) continue
-    if (QUOTE_DELIMITER_PATTERNS.some((re) => re.test(trimmed))) {
-      const main = lines.slice(0, i).join("\n").trimEnd()
-      const quoted = lines.slice(i).join("\n").trim()
-      if (main.trim().length > 0 && quoted.length > 0) {
-        return { main, quoted }
-      }
-
-      // If delimiter starts at the very top, do not hide the whole message.
-      return { main: text, quoted: null }
+    if (!isQuoteDelimiterAt(lines, i)) continue
+    const main = lines.slice(0, i).join("\n").trimEnd()
+    const quoted = lines.slice(i).join("\n").trim()
+    if (main.trim().length > 0 && quoted.length > 0) {
+      return { main, quoted }
     }
+
+    // If delimiter starts at the very top, do not hide the whole message.
+    return { main: text, quoted: null }
   }
 
   // 2. Trailing `>` quoted block

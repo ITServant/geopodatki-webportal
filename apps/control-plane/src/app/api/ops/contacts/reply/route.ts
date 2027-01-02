@@ -18,6 +18,7 @@ import {
   renderDirectEmailText,
   sendAndLogDirectEmail,
 } from "@/lib/resend-mailer"
+import { formatDateTimeSl } from "@/lib/sl-formatters"
 
 const ContactReplySchema = z.object({
   contactId: z.string().uuid(),
@@ -169,7 +170,7 @@ export async function POST(req: NextRequest) {
   }
 
   const now = new Date()
-  const ts = now.toISOString()
+  const ts = formatDateTimeSl(now)
   const preview = body.length > 260 ? `${body.slice(0, 260)}...` : body
   const noteEntry = `[${ts}] Odgovor (${actor} prek ${senderIdentity.email}, poslano) — Zadeva: ${taggedSubject}\n${preview}`
   const updatedNotes = contact.internal_notes

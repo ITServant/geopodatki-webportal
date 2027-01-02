@@ -116,7 +116,16 @@ function fmtInt(value: number): string {
 }
 
 function renderFreshnessBadge(row: DatasetSnapshotItem) {
-  const f = row.freshness ?? (row.status === "full" ? "fresh" : "stale")
+  if (row.status === "sample") {
+    return (
+      <span className="cp-badge cp-badge-warn">
+        <span className="h-1.5 w-1.5 rounded-full bg-[var(--cp-warn)]" />
+        Vzorec{row.age_days != null ? ` (${row.age_days} d)` : ""}
+      </span>
+    )
+  }
+
+  const f = row.freshness ?? "stale"
   if (f === "fresh") {
     return (
       <span className="cp-badge cp-badge-ok">
@@ -137,7 +146,7 @@ function renderFreshnessBadge(row: DatasetSnapshotItem) {
   return (
     <span className="cp-badge cp-badge-err">
       <span className="h-1.5 w-1.5 rounded-full bg-[var(--cp-err)]" />
-      Vzorec / Zastarelo{row.age_days != null ? ` (${row.age_days} d)` : ""}
+      Zastarelo{row.age_days != null ? ` (${row.age_days} d)` : ""}
     </span>
   )
 }
@@ -277,8 +286,11 @@ export function DatasetsReadinessCard() {
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <div className="cp-card p-4">
-              <div className="font-mono text-xs text-[var(--cp-text-muted)]">
-                opn_eup_zones
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-xs text-[var(--cp-text-muted)]">
+                  opn_eup_zones
+                </span>
+                <span className="cp-badge text-[10px]">Live count</span>
               </div>
               <div className="cp-num mt-1.5 font-mono text-2xl font-bold text-[var(--cp-text)]">
                 {fmtInt(data.liveCounts.opnEupZones)}
@@ -332,6 +344,33 @@ export function DatasetsReadinessCard() {
               </div>
             </div>
           </div>
+
+          {(() => {
+            const opnSnapshot = data.snapshots.find(
+              (s) => s.dataset_key === "opn_eup_zones"
+            )
+            const hasMismatch =
+              data.geoDbConnected !== false &&
+              opnSnapshot &&
+              opnSnapshot.row_count !== data.liveCounts.opnEupZones
+            const isMissingSnapshot =
+              data.geoDbConnected !== false &&
+              data.liveCounts.opnEupZones > 0 &&
+              !opnSnapshot
+
+            if (!hasMismatch && !isMissingSnapshot) return null
+
+            return (
+              <div className="rounded-xl border border-[var(--cp-warn-border)] bg-[var(--cp-warn-soft)] px-4 py-3 text-xs leading-relaxed text-[var(--cp-text-secondary)]">
+                <strong className="text-[var(--cp-warn)]">
+                  Razlika opn_eup_zones vs. dataset_snapshot:
+                </strong>{" "}
+                {isMissingSnapshot || !opnSnapshot
+                  ? `Tabela cadastre.opn_eup_zones ima ${fmtInt(data.liveCounts.opnEupZones)} vrstic, vendar ni vnosa v cadastre.dataset_snapshot.`
+                  : `Live tabela ima ${fmtInt(data.liveCounts.opnEupZones)} vrstic, medtem ko dataset_snapshot beleži ${fmtInt(opnSnapshot.row_count)} vrstic.`}
+              </div>
+            )
+          })()}
 
           {data.parcelCountMeta?.note ? (
             <div className="rounded-xl border border-[var(--cp-info-border)] bg-[var(--cp-info-soft)] px-4 py-3 text-xs leading-relaxed text-[var(--cp-text-secondary)]">
@@ -440,7 +479,12 @@ export function DatasetsReadinessCard() {
                           {row.latestRun.status}
                         </span>
                       ) : (
-                        "—"
+                        <span
+                          title="Ni zabeleženega zagona v cadastre.pipeline_run"
+                          className="text-[11px] text-[var(--cp-text-muted)]"
+                        >
+                          Ni zagona
+                        </span>
                       )}
                     </td>
                     <td className="text-right">{renderFreshnessBadge(row)}</td>
