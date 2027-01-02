@@ -93,6 +93,8 @@ export function ContactsCrmPanel({
 }) {
   const [contacts, setContacts] = useState<ContactCrmItem[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [metaError, setMetaError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [thread, setThread] = useState<ContactThreadItem[]>([])
   const [threadLoading, setThreadLoading] = useState(false)
@@ -152,6 +154,7 @@ export function ContactsCrmPanel({
         : `Re: ${item.subject}`
     )
     setReplyFeedback(null)
+    setMetaError(null)
   }, [])
 
   const loadContacts = useCallback(
@@ -162,6 +165,7 @@ export function ContactsCrmPanel({
       q?: string
     }) => {
       setLoading(true)
+      setLoadError(null)
       try {
         const params = new URLSearchParams()
         const mb = opts?.mailbox ?? mailboxFilter
@@ -176,7 +180,11 @@ export function ContactsCrmPanel({
         const res = await fetch(`/api/ops/contacts?${params.toString()}`, {
           cache: "no-store",
         })
-        if (!res.ok) return
+        if (!res.ok) {
+          setLoadError("Nalaganje sporočil ni uspelo.")
+
+          return
+        }
         const data = (await res.json()) as {
           contacts?: ContactCrmItem[]
           unreadCount?: number
@@ -186,17 +194,23 @@ export function ContactsCrmPanel({
         if (typeof data.unreadCount === "number") {
           onUnreadCountChange?.(data.unreadCount)
         }
-        setSelectedId((prev) => {
-          if (prev && list.some((c) => c.id === prev)) return prev
+        const existing = selectedId
+          ? list.find((c) => c.id === selectedId)
+          : undefined
+        if (existing) {
+          setStatusDraft(existing.status)
+          setNotesDraft(existing.internal_notes ?? "")
+        } else {
           const first = list[0]
           if (first) {
+            setSelectedId(first.id)
             syncSelectionDrafts(first)
-
-            return first.id
+          } else {
+            setSelectedId(null)
           }
-
-          return null
-        })
+        }
+      } catch {
+        setLoadError("Omrežna napaka pri nalaganju sporočil.")
       } finally {
         setLoading(false)
       }
@@ -206,6 +220,7 @@ export function ContactsCrmPanel({
       mailboxFilter,
       onUnreadCountChange,
       search,
+      selectedId,
       statusFilter,
       syncSelectionDrafts,
     ]
@@ -215,8 +230,14 @@ export function ContactsCrmPanel({
     let active = true
     const run = async () => {
       try {
+        // eslint-disable-next-line unicorn/no-declarations-before-early-exit -- active flag checked after await
         const res = await fetch("/api/ops/contacts", { cache: "no-store" })
-        if (!active || !res.ok) return
+        if (!active) return
+        if (!res.ok) {
+          setLoadError("Nalaganje sporočil ni uspelo.")
+
+          return
+        }
         const data = (await res.json()) as {
           contacts?: ContactCrmItem[]
           unreadCount?: number
@@ -226,17 +247,15 @@ export function ContactsCrmPanel({
         if (typeof data.unreadCount === "number") {
           onUnreadCountChange?.(data.unreadCount)
         }
-        setSelectedId((prev) => {
-          if (prev && list.some((c) => c.id === prev)) return prev
-          const first = list[0]
-          if (first) {
-            syncSelectionDrafts(first)
-
-            return first.id
-          }
-
-          return null
-        })
+        const first = list[0]
+        if (first) {
+          setSelectedId(first.id)
+          syncSelectionDrafts(first)
+        } else {
+          setSelectedId(null)
+        }
+      } catch {
+        if (active) setLoadError("Omrežna napaka pri nalaganju sporočil.")
       } finally {
         if (active) setLoading(false)
       }
@@ -272,6 +291,8 @@ export function ContactsCrmPanel({
     if (!selectedId) return
     let active = true
     const run = async () => {
+      setThreadLoading(true)
+      setThread([])
       try {
         // eslint-disable-next-line unicorn/no-declarations-before-early-exit -- active flag checked after await
         const res = await fetch(`/api/ops/contacts/${selectedId}/thread`, {
@@ -299,10 +320,13 @@ export function ContactsCrmPanel({
   }, [selectedId])
 
   const activeContact = contacts.find((c) => c.id === selectedId) ?? null
+  const isAnonymousSuggestion =
+    activeContact?.email.trim().toLowerCase() === "predlog@geopodatki.si"
 
   async function handleSaveMeta(markReplied = false) {
     if (!activeContact) return
     setSavingMeta(true)
+    setMetaError(null)
     try {
       const res = await fetch("/api/ops/contacts", {
         method: "PATCH",
@@ -314,9 +338,14 @@ export function ContactsCrmPanel({
           markReplied,
         }),
       })
-      if (res.ok) {
-        await loadContacts()
+      if (!res.ok) {
+        setMetaError("Shranjevanje statusa in opomb ni uspelo.")
+
+        return
       }
+      await loadContacts()
+    } catch {
+      setMetaError("Omrežna napaka pri shranjevanju statusa in opomb.")
     } finally {
       setSavingMeta(false)
     }
@@ -553,6 +582,15 @@ export function ContactsCrmPanel({
         />
       </div>
 
+      {loadError ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--cp-err-border)] bg-[var(--cp-err-soft)] px-4 py-2.5 text-xs font-medium text-[var(--cp-err)]"
+        >
+          {loadError}
+        </p>
+      ) : null}
+
       {/* Two-column Inbox + Thread View */}
       <div className="grid gap-5 lg:grid-cols-12">
         {/* Left List */}
@@ -744,6 +782,15 @@ export function ContactsCrmPanel({
 
               {/* Inline Reply Composer */}
               <div className="space-y-3 border-t border-[var(--cp-border)] bg-[var(--cp-surface-2)] px-6 py-5">
+                {isAnonymousSuggestion ? (
+                  <p
+                    role="status"
+                    className="rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface)] px-3.5 py-2.5 text-xs font-medium text-[var(--cp-text-secondary)]"
+                  >
+                    Anonimni predlog brez e-naslova — odgovor po e-pošti ni
+                    mogoč.
+                  </p>
+                ) : null}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label
@@ -754,11 +801,12 @@ export function ContactsCrmPanel({
                     </label>
                     <select
                       id="crm-reply-from"
+                      disabled={isAnonymousSuggestion}
                       value={replyFrom}
                       onChange={(e) =>
                         setReplyFrom(e.target.value as MailboxAlias)
                       }
-                      className="cp-input w-full"
+                      className="cp-input w-full disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {MAILBOX_ALIASES.map((alias) => (
                         <option key={alias} value={alias}>
@@ -777,9 +825,10 @@ export function ContactsCrmPanel({
                     <input
                       id="crm-reply-subject"
                       type="text"
+                      disabled={isAnonymousSuggestion}
                       value={replySubject}
                       onChange={(e) => setReplySubject(e.target.value)}
-                      className="cp-input w-full"
+                      className="cp-input w-full disabled:cursor-not-allowed disabled:opacity-60"
                     />
                   </div>
                 </div>
@@ -794,10 +843,11 @@ export function ContactsCrmPanel({
                   <textarea
                     id="crm-reply-body"
                     rows={5}
+                    disabled={isAnonymousSuggestion}
                     value={replyBody}
                     onChange={(e) => setReplyBody(e.target.value)}
                     placeholder="Napišite odgovor stranki..."
-                    className="w-full rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface)] p-3 text-[14px] leading-relaxed text-[var(--cp-text)] placeholder:text-[var(--cp-text-muted)] focus:border-[var(--cp-accent)] focus:ring-2 focus:ring-[var(--cp-accent-soft)] focus:outline-none"
+                    className="w-full rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface)] p-3 text-[14px] leading-relaxed text-[var(--cp-text)] placeholder:text-[var(--cp-text-muted)] focus:border-[var(--cp-accent)] focus:ring-2 focus:ring-[var(--cp-accent-soft)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                   />
                 </div>
 
@@ -817,7 +867,7 @@ export function ContactsCrmPanel({
                 <div className="flex flex-wrap items-center justify-end gap-2.5">
                   <button
                     type="button"
-                    disabled={sendingReply !== null}
+                    disabled={isAnonymousSuggestion || sendingReply !== null}
                     onClick={() => void handleSendReply("in_progress")}
                     className="cp-btn cp-btn-primary"
                   >
@@ -827,7 +877,7 @@ export function ContactsCrmPanel({
                   </button>
                   <button
                     type="button"
-                    disabled={sendingReply !== null}
+                    disabled={isAnonymousSuggestion || sendingReply !== null}
                     onClick={() => void handleSendReply("resolved")}
                     className="cp-btn cp-btn-success"
                   >
@@ -840,6 +890,14 @@ export function ContactsCrmPanel({
 
               {/* Status & Internal Notes */}
               <div className="space-y-3 border-t border-[var(--cp-border)] px-6 py-4">
+                {metaError ? (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-[var(--cp-err-border)] bg-[var(--cp-err-soft)] px-3 py-2 text-xs font-medium text-[var(--cp-err)]"
+                  >
+                    {metaError}
+                  </p>
+                ) : null}
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
                     <label

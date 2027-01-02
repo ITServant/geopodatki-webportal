@@ -27,7 +27,10 @@ vi.mock("@/lib/ops-request", async () => {
 })
 
 import { POST as replyContactPost } from "@/app/api/ops/contacts/reply/route"
-import { POST as inboundEmailPost } from "@/app/api/v1/ingest/inbound-email/route"
+import {
+  collectReferenceIds,
+  POST as inboundEmailPost,
+} from "@/app/api/v1/ingest/inbound-email/route"
 import { POST as resendWebhookPost } from "@/app/api/v1/webhooks/resend/route"
 
 function signSvix(
@@ -209,6 +212,81 @@ describe("POST /api/v1/ingest/inbound-email", () => {
     expect(data.createdNew).toBe(false)
     expect(data.contactId).toBe("abcdef12-3456-4789-8000-000000000001")
   })
+
+  it("ignores @geopodatki.si self-sender, MAILER-DAEMON@, and Auto-Submitted: auto-replied", async () => {
+    process.env.INBOUND_EMAIL_WEBHOOK_SECRET = "super-secret-token-123"
+    const cases = [
+      {
+        name: "self-sender",
+        body: {
+          fromEmail: "podpora@geopodatki.si",
+          toEmail: "podpora@geopodatki.si",
+          subject: "Novo sporočilo s kontaktnega obrazca",
+          text: "alert",
+        },
+        expectedReason: "internal_self_sender",
+      },
+      {
+        name: "mailer-daemon",
+        body: {
+          fromEmail: "MAILER-DAEMON@mx.example.com",
+          toEmail: "podpora@geopodatki.si",
+          subject: "Undelivered Mail Returned to Sender",
+          text: "bounce",
+        },
+        expectedReason: "bounce_sender:mailer-daemon",
+      },
+      {
+        name: "auto-submitted",
+        body: {
+          fromEmail: "stranka@primer.si",
+          toEmail: "info@geopodatki.si",
+          subject: "Out of Office",
+          text: "Odsoten sem.",
+          autoSubmitted: "auto-replied",
+        },
+        expectedReason: "auto_submitted:auto-replied",
+      },
+    ]
+
+    for (const c of cases) {
+      const req = new NextRequest(
+        "https://admin.geopodatki.si/api/v1/ingest/inbound-email",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer super-secret-token-123",
+          },
+          body: JSON.stringify(c.body),
+        }
+      )
+      const res = await inboundEmailPost(req)
+      expect(res.status, c.name).toBe(200)
+      const data = (await res.json()) as {
+        ok: boolean
+        ignored: boolean
+        reason: string
+      }
+      expect(data.ok, c.name).toBe(true)
+      expect(data.ignored, c.name).toBe(true)
+      expect(data.reason, c.name).toBe(c.expectedReason)
+    }
+    expect(mockQuery).not.toHaveBeenCalled()
+  })
+
+  it("collectReferenceIds emits both angle-bracketed and stripped variants", () => {
+    const ids = collectReferenceIds(
+      "<reply-1@geopodatki.si>",
+      "plain-2@example.com <ref-3@example.com>"
+    )
+    expect(ids).toContain("<reply-1@geopodatki.si>")
+    expect(ids).toContain("reply-1@geopodatki.si")
+    expect(ids).toContain("<plain-2@example.com>")
+    expect(ids).toContain("plain-2@example.com")
+    expect(ids).toContain("<ref-3@example.com>")
+    expect(ids).toContain("ref-3@example.com")
+  })
 })
 
 describe("POST /api/v1/webhooks/resend", () => {
@@ -288,6 +366,38 @@ describe("POST /api/v1/webhooks/resend", () => {
     expect(mockQuery).toHaveBeenCalledTimes(1)
     expect(String(mockQuery.mock.calls[0]?.[0] ?? "")).toContain(
       "delivery_status = 'delivered'"
+    )
+  })
+
+  it("guards email.delivery_delayed from overwriting terminal delivery states", async () => {
+    process.env.RESEND_WEBHOOK_SECRET = testSecret
+    mockQuery.mockResolvedValueOnce({ rows: [] })
+    const rawBody = JSON.stringify({
+      type: "email.delivery_delayed",
+      created_at: "2027-01-02T09:05:00Z",
+      data: { email_id: "em_already_delivered" },
+    })
+    const ts = String(Math.floor(Date.now() / 1000))
+    const req = new NextRequest(
+      "https://admin.geopodatki.si/api/v1/webhooks/resend",
+      {
+        method: "POST",
+        headers: {
+          "svix-id": "msg_delayed_1",
+          "svix-timestamp": ts,
+          "svix-signature": signSvix(testSecret, "msg_delayed_1", ts, rawBody),
+        },
+        body: rawBody,
+      }
+    )
+
+    const res = await resendWebhookPost(req)
+    expect(res.status).toBe(200)
+    expect(mockQuery).toHaveBeenCalledTimes(1)
+    const updateSql = String(mockQuery.mock.calls[0]?.[0] ?? "")
+    expect(updateSql).toContain("delivery_status = 'delayed'")
+    expect(updateSql).toContain(
+      "delivery_status NOT IN ('delivered', 'bounced', 'complained')"
     )
   })
 })

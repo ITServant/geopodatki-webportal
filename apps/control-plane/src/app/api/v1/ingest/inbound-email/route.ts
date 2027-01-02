@@ -15,7 +15,10 @@ const InboundAttachmentSchema = z.object({
   size: z.number().int().nonnegative().optional(),
 })
 
-const ReferencesSchema = z.union([z.string(), z.array(z.string())])
+const ReferencesSchema = z.union([
+  z.string().max(4000),
+  z.array(z.string().max(500)).max(50),
+])
 
 const InboundEmailSchema = z.object({
   messageId: z.string().trim().min(1).max(500).optional().nullable(),
@@ -27,8 +30,64 @@ const InboundEmailSchema = z.object({
   subject: z.string().trim().max(500).optional().default("(brez zadeve)"),
   text: z.string().max(200_000).optional().default(""),
   html: z.string().max(400_000).optional().nullable(),
+  returnPath: z.string().trim().max(500).optional().nullable(),
+  autoSubmitted: z.string().trim().max(200).optional().nullable(),
+  xAutoResponseSuppress: z.string().trim().max(200).optional().nullable(),
+  precedence: z.string().trim().max(200).optional().nullable(),
   attachments: z.array(InboundAttachmentSchema).max(50).optional().default([]),
 })
+
+const IGNORED_PRECEDENCE = new Set(["auto_reply", "bulk", "junk", "list"])
+
+export function getInboundIgnoreReason(params: {
+  fromEmail: string
+  returnPath?: string | null
+  autoSubmitted?: string | null
+  xAutoResponseSuppress?: string | null
+  precedence?: string | null
+}): string | null {
+  const rp = params.returnPath?.trim()
+  if (
+    params.returnPath !== undefined &&
+    params.returnPath !== null &&
+    (!rp || rp === "<>")
+  ) {
+    return "null_return_path"
+  }
+
+  const normalizedFrom = extractEmailAddress(params.fromEmail)
+  if (!normalizedFrom || normalizedFrom === "<>") {
+    return "null_return_path"
+  }
+
+  const atIdx = normalizedFrom.lastIndexOf("@")
+  if (atIdx !== -1) {
+    const localPart = normalizedFrom.slice(0, atIdx)
+    if (localPart === "mailer-daemon" || localPart === "postmaster") {
+      return `bounce_sender:${localPart}`
+    }
+    const domain = normalizedFrom.slice(atIdx + 1)
+    if (domain === "geopodatki.si") {
+      return "internal_self_sender"
+    }
+  }
+
+  const autoSub = params.autoSubmitted?.trim().toLowerCase()
+  if (autoSub && autoSub !== "no") {
+    return `auto_submitted:${autoSub}`
+  }
+
+  if (params.xAutoResponseSuppress?.trim()) {
+    return "x_auto_response_suppress"
+  }
+
+  const prec = params.precedence?.trim().toLowerCase()
+  if (prec && IGNORED_PRECEDENCE.has(prec)) {
+    return `precedence:${prec}`
+  }
+
+  return null
+}
 
 function verifyBearerSecret(
   authHeader: string | null
@@ -45,20 +104,27 @@ function verifyBearerSecret(
   return timingSafeEqual(a, b) ? "ok" : "invalid"
 }
 
-function collectReferenceIds(
+export function collectReferenceIds(
   inReplyTo: string | null | undefined,
   references: string | string[] | null | undefined
 ): string[] {
   const out = new Set<string>()
+  const addVariants = (raw: string) => {
+    const trimmed = raw.trim()
+    if (!trimmed) return
+    const bare = trimmed.replace(/^<+/, "").replace(/>+$/, "").trim()
+    if (!bare) return
+    out.add(`<${bare}>`)
+    out.add(bare)
+  }
   const pushTokens = (value: string) => {
     const matches = value.match(/<[^>]+>/g)
     if (matches && matches.length > 0) {
-      for (const m of matches) out.add(m.trim())
-    } else {
-      for (const part of value.split(/\s+/)) {
-        const t = part.trim()
-        if (t) out.add(t)
-      }
+      for (const m of matches) addVariants(m)
+    }
+    const remainder = value.replaceAll(/<[^>]+>/g, " ")
+    for (const part of remainder.split(/\s+/)) {
+      addVariants(part)
     }
   }
 
@@ -110,15 +176,39 @@ export async function POST(req: NextRequest) {
   }
 
   const data = parsed.data
-  const rfcMessageId = data.messageId?.trim() || null
-  // Idempotency check on rfc_message_id
+  const ignoreReason = getInboundIgnoreReason({
+    fromEmail: data.fromEmail,
+    returnPath: data.returnPath,
+    autoSubmitted: data.autoSubmitted,
+    xAutoResponseSuppress: data.xAutoResponseSuppress,
+    precedence: data.precedence,
+  })
+  if (ignoreReason) {
+    return NextResponse.json({
+      ok: true,
+      ignored: true,
+      reason: ignoreReason,
+    })
+  }
+
+  const normalizeAngleId = (raw: string | null | undefined): string | null => {
+    const trimmed = raw?.trim()
+    if (!trimmed) return null
+    const bare = trimmed.replace(/^<+/, "").replace(/>+$/, "").trim()
+
+    return bare ? `<${bare}>` : null
+  }
+
+  const rfcMessageId = normalizeAngleId(data.messageId)
+  // Idempotency check on rfc_message_id (match both <id> and stripped id)
   if (rfcMessageId) {
+    const bareMsgId = rfcMessageId.slice(1, -1)
     const existing = await sql.query<{ id: string; contact_id: string }>(
       `SELECT id, contact_id
        FROM ops.contact_thread
-       WHERE rfc_message_id = $1
+       WHERE rfc_message_id = ANY($1::text[])
        LIMIT 1`,
-      [rfcMessageId]
+      [[rfcMessageId, bareMsgId]]
     )
     if (existing.rows.length > 0) {
       return NextResponse.json({
@@ -132,7 +222,7 @@ export async function POST(req: NextRequest) {
   const fromEmail = extractEmailAddress(data.fromEmail)
   const fromName = data.fromName?.trim() || fromEmail
   const receivedOn = normalizeReceivedOn(data.toEmail)
-  const inReplyTo = data.inReplyTo?.trim() || null
+  const inReplyTo = normalizeAngleId(data.inReplyTo)
   const subject = data.subject.trim() || "(brez zadeve)"
 
   const bodyText =

@@ -173,7 +173,8 @@ export async function POST(req: NextRequest) {
       `UPDATE ops.email_delivery_log
        SET delivery_status = 'delayed',
            last_event_at = $2::timestamptz
-       WHERE provider_message_id = $1`,
+       WHERE provider_message_id = $1
+         AND delivery_status NOT IN ('delivered', 'bounced', 'complained')`,
       [emailId, eventAt]
     )
   }

@@ -75,7 +75,10 @@ WHERE last_message_at IS DISTINCT FROM COALESCE(replied_at, created_at)
 UPDATE ops.contact_message
 SET unread_count = CASE WHEN status = 'new' THEN 1 ELSE 0 END
 WHERE unread_count = 0
-  AND status = 'new';
+  AND status = 'new'
+  AND NOT EXISTS (
+    SELECT 1 FROM ops.contact_thread ct WHERE ct.contact_id = ops.contact_message.id
+  );
 
 -- 3. Create ops.contact_thread for chronological 2-way conversation threads
 CREATE TABLE IF NOT EXISTS ops.contact_thread (

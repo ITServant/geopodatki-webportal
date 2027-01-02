@@ -46,18 +46,18 @@ function resolveDeliveryBadge(row: EmailDeliveryLogRow): {
       bucket: "errors",
     }
   }
-  if (st === "delayed") {
-    return {
-      label: "Zakasnjeno",
-      className: "cp-badge cp-badge-warn",
-      bucket: "errors",
-    }
-  }
   if (st === "delivered" || row.delivered_at) {
     return {
       label: "Dostavljeno",
       className: "cp-badge cp-badge-ok",
       bucket: "delivered",
+    }
+  }
+  if (st === "delayed") {
+    return {
+      label: "Zakasnjeno",
+      className: "cp-badge cp-badge-warn",
+      bucket: "errors",
     }
   }
 
@@ -86,6 +86,7 @@ function formatAttachmentList(raw: unknown): string[] {
 export function EmailsLogPanel() {
   const [emails, setEmails] = useState<EmailDeliveryLogRow[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<StatusChip>("all")
   const [selectedEmail, setSelectedEmail] =
@@ -93,12 +94,18 @@ export function EmailsLogPanel() {
 
   const loadEmails = useCallback(async () => {
     setLoading(true)
+    setLoadError(null)
     try {
       const res = await fetch("/api/ops/emails", { cache: "no-store" })
-      if (res.ok) {
-        const data = (await res.json()) as { emails?: EmailDeliveryLogRow[] }
-        setEmails(data.emails ?? [])
+      if (!res.ok) {
+        setLoadError("Nalaganje dnevnika e-pošte ni uspelo.")
+
+        return
       }
+      const data = (await res.json()) as { emails?: EmailDeliveryLogRow[] }
+      setEmails(data.emails ?? [])
+    } catch {
+      setLoadError("Omrežna napaka pri nalaganju dnevnika e-pošte.")
     } finally {
       setLoading(false)
     }
@@ -108,11 +115,19 @@ export function EmailsLogPanel() {
     let active = true
     const run = async () => {
       try {
+        // eslint-disable-next-line unicorn/no-declarations-before-early-exit -- active flag checked after await
         const res = await fetch("/api/ops/emails", { cache: "no-store" })
-        if (active && res.ok) {
-          const data = (await res.json()) as { emails?: EmailDeliveryLogRow[] }
-          setEmails(data.emails ?? [])
+        if (!active) return
+        if (!res.ok) {
+          setLoadError("Nalaganje dnevnika e-pošte ni uspelo.")
+
+          return
         }
+        const data = (await res.json()) as { emails?: EmailDeliveryLogRow[] }
+        setEmails(data.emails ?? [])
+      } catch {
+        if (active)
+          setLoadError("Omrežna napaka pri nalaganju dnevnika e-pošte.")
       } finally {
         if (active) setLoading(false)
       }
@@ -206,6 +221,15 @@ export function EmailsLogPanel() {
           )
         })}
       </div>
+
+      {loadError ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--cp-err-border)] bg-[var(--cp-err-soft)] px-4 py-2.5 text-xs font-medium text-[var(--cp-err)]"
+        >
+          {loadError}
+        </p>
+      ) : null}
 
       {/* Resend-grade Table */}
       <div className="cp-table-wrap">

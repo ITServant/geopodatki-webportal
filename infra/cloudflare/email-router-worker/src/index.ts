@@ -36,6 +36,57 @@ function getHeader(
   return found?.value?.trim() || null
 }
 
+function extractBareEmail(raw: string | null | undefined): string {
+  if (!raw) return ""
+  const match = /<([^>]+)>/.exec(raw)
+
+  return (match?.[1] ?? raw).trim().toLowerCase()
+}
+
+function getSkipReason(params: {
+  messageFrom: string
+  fromEmail: string
+  returnPath: string | null
+  autoSubmitted: string | null
+  xAutoResponseSuppress: string | null
+  precedence: string | null
+}): string | null {
+  const envelopeFrom = params.messageFrom.trim()
+  const rp = params.returnPath?.trim() ?? ""
+  if (!envelopeFrom || envelopeFrom === "<>" || rp === "<>") {
+    return "null_return_path"
+  }
+
+  const addr = extractBareEmail(params.fromEmail || envelopeFrom)
+  const atIdx = addr.lastIndexOf("@")
+  if (atIdx !== -1) {
+    const localPart = addr.slice(0, atIdx)
+    if (localPart === "mailer-daemon" || localPart === "postmaster") {
+      return `bounce_sender:${localPart}`
+    }
+    const domain = addr.slice(atIdx + 1)
+    if (domain === "geopodatki.si") {
+      return "internal_self_sender"
+    }
+  }
+
+  const autoSub = params.autoSubmitted?.trim().toLowerCase()
+  if (autoSub && autoSub !== "no") {
+    return `auto_submitted:${autoSub}`
+  }
+
+  if (params.xAutoResponseSuppress?.trim()) {
+    return "x_auto_response_suppress"
+  }
+
+  const prec = params.precedence?.trim().toLowerCase()
+  if (prec && ["auto_reply", "bulk", "junk", "list"].includes(prec)) {
+    return `precedence:${prec}`
+  }
+
+  return null
+}
+
 async function forwardToAdminWebhook(
   message: ForwardableEmailMessage,
   env: Env
@@ -69,6 +120,45 @@ async function forwardToAdminWebhook(
       getHeader(parsed.headers, "references") ||
       message.headers.get("references") ||
       null
+    const autoSubmitted =
+      getHeader(parsed.headers, "auto-submitted") ||
+      message.headers.get("auto-submitted") ||
+      null
+    const xAutoResponseSuppress =
+      getHeader(parsed.headers, "x-auto-response-suppress") ||
+      message.headers.get("x-auto-response-suppress") ||
+      null
+    const precedence =
+      getHeader(parsed.headers, "precedence") ||
+      message.headers.get("precedence") ||
+      null
+    const returnPath =
+      getHeader(parsed.headers, "return-path") ||
+      message.headers.get("return-path") ||
+      message.from ||
+      null
+
+    const fromEmail = parsed.from?.address || message.from
+    const skipReason = getSkipReason({
+      messageFrom: message.from,
+      fromEmail,
+      returnPath,
+      autoSubmitted,
+      xAutoResponseSuppress,
+      precedence,
+    })
+
+    if (skipReason) {
+      console.info(
+        JSON.stringify({
+          event: "email_router.ingest.skipped",
+          reason: skipReason,
+          to: message.to,
+        })
+      )
+
+      return
+    }
 
     const attachments = (parsed.attachments ?? []).map((att) => ({
       filename: att.filename || "priloga",
@@ -83,12 +173,16 @@ async function forwardToAdminWebhook(
       messageId,
       inReplyTo,
       references,
-      fromEmail: parsed.from?.address || message.from,
+      fromEmail,
       fromName: parsed.from?.name || null,
       toEmail: message.to,
       subject: parsed.subject || "(brez zadeve)",
       text: parsed.text || "",
       html: parsed.html || null,
+      returnPath,
+      autoSubmitted,
+      xAutoResponseSuppress,
+      precedence,
       attachments,
     }
 
@@ -99,6 +193,7 @@ async function forwardToAdminWebhook(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10_000),
     })
 
     if (!res.ok) {
@@ -115,13 +210,13 @@ const worker = {
     env: Env,
     ctx: ExecutionContext
   ): Promise<void> {
-    // Run webhook ingestion in waitUntil so a webhook hiccup never blocks backup forwarding
-    ctx.waitUntil(forwardToAdminWebhook(message, env))
-
+    // Always forward backup mail FIRST so delivery is guaranteed and never double-buffers with PostalMime
     const backupTo = env.BACKUP_FORWARD_TO?.trim()
     if (backupTo) {
       await message.forward(backupTo)
     }
+
+    ctx.waitUntil(forwardToAdminWebhook(message, env))
   },
 }
 
