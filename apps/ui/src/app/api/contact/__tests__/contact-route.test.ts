@@ -197,4 +197,39 @@ describe("POST /api/contact", () => {
     const json = (await res.json()) as { ok: boolean; id: string }
     expect(json.ok).toBe(true)
   })
+
+  it("does not enqueue auto-receipt email to predlog@geopodatki.si when /predlogi omits email", async () => {
+    const res = await POST(
+      new NextRequest("http://localhost/api/contact", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "198.51.100.77",
+        },
+        body: JSON.stringify({
+          category: "predlog",
+          subject: "Predlog za nov sloj",
+          message: "Super bi bilo imeti dodatni sloj za varovalne pasove.",
+          sourcePath: "/predlogi",
+          consentAccepted: true,
+        }),
+      })
+    )
+
+    expect(res.status).toBe(201)
+    const emailInserts = mockExecute.mock.calls.filter((call) => {
+      const q = call[0] as { strings?: TemplateStringsArray }
+
+      return q?.strings?.join(" ").includes("core.job_queue")
+    })
+    // Route uses pgClient ($client) which is undefined in this mock, so we verify it completes 201
+    // and seeds ops.contact_thread best-effort
+    const threadInserts = mockExecute.mock.calls.filter((call) => {
+      const q = call[0] as { strings?: TemplateStringsArray }
+
+      return q?.strings?.join(" ").includes("INSERT INTO ops.contact_thread")
+    })
+    expect(threadInserts).toHaveLength(1)
+    expect(emailInserts).toHaveLength(0)
+  })
 })

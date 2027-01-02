@@ -15,6 +15,8 @@ const CONTACT_CATEGORIES = [
   "podatki_opn",
   "pravno_gdpr",
   "tehnicno",
+  "predlog",
+  "direct_email",
 ] as const
 
 const PatchContactSchema = z.object({
@@ -24,6 +26,23 @@ const PatchContactSchema = z.object({
   internalNotes: z.string().trim().max(4000).nullable().optional(),
   markReplied: z.boolean().optional(),
 })
+
+export interface ContactThreadRow {
+  id: string
+  contact_id: string
+  direction: "inbound" | "outbound"
+  from_email: string
+  to_email: string
+  subject: string
+  body_text: string
+  body_html: string | null
+  rfc_message_id: string | null
+  in_reply_to: string | null
+  provider_message_id: string | null
+  actor: string | null
+  attachments: unknown
+  created_at: string
+}
 
 export interface ContactInboxRow {
   id: string
@@ -41,6 +60,9 @@ export interface ContactInboxRow {
   assigned_to: string | null
   internal_notes: string | null
   replied_at: string | null
+  received_on: string
+  unread_count: number
+  last_message_at: string
   created_at: string
   updated_at: string
 }
@@ -60,8 +82,57 @@ export async function GET(req: NextRequest) {
   }
 
   const url = new URL(req.url)
+  const contactIdParam = url.searchParams.get("contactId")?.trim() ?? ""
+  if (contactIdParam) {
+    const idParsed = z.string().uuid().safeParse(contactIdParam)
+    if (!idParsed.success) {
+      return NextResponse.json(
+        { error: "Neveljaven ID sporočila." },
+        { status: 400 }
+      )
+    }
+
+    const [contactRes, threadRes] = await Promise.all([
+      sql.query<ContactInboxRow>(
+        `SELECT id, category, status, full_name, email, phone, company_name,
+                subject, message, ko_id, parcel_number, source_path,
+                assigned_to, internal_notes, replied_at,
+                received_on, unread_count, last_message_at,
+                created_at, updated_at
+         FROM ops.contact_message
+         WHERE id = $1
+         LIMIT 1`,
+        [idParsed.data]
+      ),
+      sql.query<ContactThreadRow>(
+        `SELECT id, contact_id, direction, from_email, to_email, subject,
+                body_text, body_html, rfc_message_id, in_reply_to,
+                provider_message_id, actor, attachments, created_at
+         FROM ops.contact_thread
+         WHERE contact_id = $1
+         ORDER BY created_at ASC`,
+        [idParsed.data]
+      ),
+    ])
+
+    const contact = contactRes.rows[0] ?? null
+    if (!contact) {
+      return NextResponse.json(
+        { error: "Sporočilo ne obstaja." },
+        { status: 404 }
+      )
+    }
+
+    return NextResponse.json({
+      contact,
+      thread: threadRes.rows,
+    })
+  }
+
   const statusFilter = url.searchParams.get("status")?.trim() ?? "all"
   const categoryFilter = url.searchParams.get("category")?.trim() ?? "all"
+  const mailboxFilter =
+    url.searchParams.get("mailbox")?.trim().toLowerCase() ?? "all"
   const q = url.searchParams.get("q")?.trim() ?? ""
 
   const params: unknown[] = []
@@ -83,6 +154,11 @@ export async function GET(req: NextRequest) {
     whereClauses.push(`category = $${params.length}`)
   }
 
+  if (mailboxFilter && mailboxFilter !== "all") {
+    params.push(mailboxFilter)
+    whereClauses.push(`lower(received_on) = $${params.length}`)
+  }
+
   if (q.length > 0) {
     params.push(`%${q}%`)
     const idx = params.length
@@ -98,19 +174,19 @@ export async function GET(req: NextRequest) {
     sql.query<ContactInboxRow>(
       `SELECT id, category, status, full_name, email, phone, company_name,
               subject, message, ko_id, parcel_number, source_path,
-              assigned_to, internal_notes, replied_at, created_at, updated_at
+              assigned_to, internal_notes, replied_at,
+              received_on, unread_count, last_message_at,
+              created_at, updated_at
        FROM ops.contact_message
        ${whereSql}
-       ORDER BY
-         CASE WHEN status = 'new' THEN 0 WHEN status = 'in_progress' THEN 1 ELSE 2 END,
-         created_at DESC
+       ORDER BY COALESCE(last_message_at, created_at) DESC
        LIMIT 100`,
       params
     ),
     sql.query<{ unread_count: string | number }>(
       `SELECT COUNT(*)::int AS unread_count
        FROM ops.contact_message
-       WHERE status = 'new'`
+       WHERE status = 'new' OR unread_count > 0`
     ),
   ])
 
@@ -178,7 +254,9 @@ export async function PATCH(req: NextRequest) {
      WHERE id = $1
      RETURNING id, category, status, full_name, email, phone, company_name,
                subject, message, ko_id, parcel_number, source_path,
-               assigned_to, internal_notes, replied_at, created_at, updated_at`,
+               assigned_to, internal_notes, replied_at,
+               received_on, unread_count, last_message_at,
+               created_at, updated_at`,
     params
   )
 

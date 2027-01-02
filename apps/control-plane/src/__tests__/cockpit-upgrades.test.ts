@@ -150,9 +150,11 @@ describe("POST /api/ops/contacts/reply", () => {
         },
       ],
     })
-    // 2. INSERT ops.email_delivery_log
+    // 2. SELECT latest inbound rfc_message_id
     mockQuery.mockResolvedValueOnce({ rows: [] })
-    // 3. UPDATE ops.contact_message
+    // 3. INSERT ops.email_delivery_log
+    mockQuery.mockResolvedValueOnce({ rows: [] })
+    // 4. UPDATE ops.contact_message
     mockQuery.mockResolvedValueOnce({
       rows: [
         {
@@ -162,6 +164,8 @@ describe("POST /api/ops/contacts/reply", () => {
         },
       ],
     })
+    // 5. INSERT ops.contact_thread
+    mockQuery.mockResolvedValueOnce({ rows: [] })
 
     const req = new NextRequest(
       "http://localhost:3003/api/ops/contacts/reply",
@@ -195,23 +199,26 @@ describe("POST /api/ops/contacts/reply", () => {
       to: string[]
       subject: string
     }
-    expect(sentPayload.from).toBe("Geopodatki.si <podpora@geopodatki.si>")
+    expect(sentPayload.from).toBe(
+      "Geopodatki.si Podpora <podpora@geopodatki.si>"
+    )
     expect(sentPayload.to).toEqual(["kupec@podjetje.si"])
 
     // Verify DB log and valid status ('resolved', NOT invalid 'replied')
-    expect(mockQuery).toHaveBeenCalledTimes(3)
-    const logSql = String(mockQuery.mock.calls[1]?.[0] ?? "")
+    expect(mockQuery).toHaveBeenCalledTimes(5)
+    const logSql = String(mockQuery.mock.calls[2]?.[0] ?? "")
     expect(logSql).toContain("ops.email_delivery_log")
-    const updateSql = String(mockQuery.mock.calls[2]?.[0] ?? "")
+    const updateSql = String(mockQuery.mock.calls[3]?.[0] ?? "")
     expect(updateSql).toContain("status = 'resolved'")
     expect(updateSql).toContain("replied_at = now()")
-    const updatedNotes = String(mockQuery.mock.calls[2]?.[1]?.[1] ?? "")
+    const updatedNotes = String(mockQuery.mock.calls[3]?.[1]?.[1] ?? "")
     expect(updatedNotes).toContain("Prva opomba")
     expect(updatedNotes).toContain("Re: Ponudba po meri")
   })
 
   it("returns 503 and does not resolve contact when RESEND_API_KEY is missing", async () => {
     delete process.env.RESEND_API_KEY
+    // 1. SELECT contact
     mockQuery.mockResolvedValueOnce({
       rows: [
         {
@@ -223,7 +230,9 @@ describe("POST /api/ops/contacts/reply", () => {
         },
       ],
     })
-    // email_delivery_log insert for skipped/no-key mode (if attempted)
+    // 2. SELECT latest inbound rfc_message_id
+    mockQuery.mockResolvedValueOnce({ rows: [] })
+    // 3. email_delivery_log insert for skipped/no-key mode
     mockQuery.mockResolvedValueOnce({ rows: [] })
 
     const req = new NextRequest(

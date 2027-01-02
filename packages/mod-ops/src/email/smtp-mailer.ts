@@ -142,26 +142,34 @@ async function findRecordedDelivery(
 async function recordEmailDelivery(
   options: SendTransactionalEmailOptions | undefined,
   job: EmailSendJobPayload,
-  messageId: string | undefined,
-  error?: string
+  meta: {
+    fromEmail: string
+    subject: string
+    messageId: string | undefined
+    deliveryStatus: "sent" | "failed"
+    error?: string
+  }
 ): Promise<void> {
   const dedupeKey = options?.dedupeKey?.trim() || null
   if (!dedupeKey || !options?.db) return
   try {
     await options.db.query(
       `INSERT INTO ops.email_delivery_log (
-         dedupe_key, dedupe_scope, to_email, template,
-         provider_message_id, attachments, error
-       ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+         dedupe_key, dedupe_scope, to_email, from_email, subject, template,
+         provider_message_id, delivery_status, attachments, error
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
        ON CONFLICT (dedupe_key) DO NOTHING`,
       [
         dedupeKey,
         `email:${job.templatePayload.template}`,
         job.to,
+        meta.fromEmail,
+        meta.subject,
         job.templatePayload.template,
-        messageId ?? null,
+        meta.messageId ?? null,
+        meta.deliveryStatus,
         emailAttachmentsMetadata(job),
-        error ?? null,
+        meta.error ?? null,
       ]
     )
   } catch {
@@ -241,7 +249,12 @@ export async function sendTransactionalEmail(
         } catch {
           data = {}
         }
-        await recordEmailDelivery(options, job, data.id)
+        await recordEmailDelivery(options, job, {
+          fromEmail: from,
+          subject: rendered.subject,
+          messageId: data.id,
+          deliveryStatus: "sent",
+        })
 
         return {
           sent: true,
@@ -295,6 +308,13 @@ export async function sendTransactionalEmail(
           "resend_4xx",
           options?.jobId ? String(options.jobId) : null
         )
+        await recordEmailDelivery(options, job, {
+          fromEmail: from,
+          subject: rendered.subject,
+          messageId: undefined,
+          deliveryStatus: "failed",
+          error: `Resend 4xx permanent failure (${String(res.status)}): ${errText.slice(0, 300)}`,
+        })
 
         return {
           sent: false,
@@ -371,7 +391,12 @@ export async function sendTransactionalEmail(
         }
       : undefined),
   })
-  await recordEmailDelivery(options, job, info.messageId)
+  await recordEmailDelivery(options, job, {
+    fromEmail: from,
+    subject: rendered.subject,
+    messageId: info.messageId,
+    deliveryStatus: "sent",
+  })
 
   return {
     sent: true,

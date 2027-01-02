@@ -395,9 +395,11 @@ body {
 }
 
 .cp-table td {
-  padding: 0.875rem 1rem;
+  padding: 0.9375rem 1rem;
   border-bottom: 1px solid var(--cp-border);
   color: var(--cp-text);
+  font-size: 0.875rem;
+  line-height: 1.55;
   vertical-align: top;
 }
 

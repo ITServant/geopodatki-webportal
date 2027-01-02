@@ -1,0 +1,10 @@
+name = "geopodatki-email-router"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+ADMIN_INGEST_URL = "https://admin.geopodatki.si/api/v1/ingest/inbound-email"
+
+# Set secrets via Wrangler (never commit values):
+#   wrangler secret put INBOUND_EMAIL_WEBHOOK_SECRET
+#   wrangler secret put BACKUP_FORWARD_TO

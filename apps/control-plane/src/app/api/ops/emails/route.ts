@@ -19,15 +19,21 @@ export async function GET(req: NextRequest) {
     const res = await sql.query(
       `SELECT dedupe_key,
               to_email,
+              from_email,
+              subject,
               template,
               provider_message_id,
+              delivery_status,
+              delivered_at,
+              bounced_at,
+              last_event_at,
               sent_at,
               error,
               dedupe_scope,
               attachments
        FROM ops.email_delivery_log
        ORDER BY sent_at DESC
-       LIMIT 100`
+       LIMIT 150`
     )
 
     return NextResponse.json({ emails: res.rows })

@@ -119,11 +119,14 @@ export async function POST(req: NextRequest) {
     sessionUserId = null
   }
 
-  const normalizedEmail = (
+  const hasRealEmail = Boolean(
     parsed.data.email && parsed.data.email.trim().length > 0
-      ? parsed.data.email.trim()
-      : "predlog@geopodatki.si"
+  )
+  const normalizedEmail = (
+    hasRealEmail ? parsed.data.email!.trim() : "predlog@geopodatki.si"
   ).toLowerCase()
+  const isSyntheticFeedbackEmail =
+    normalizedEmail === "predlog@geopodatki.si" || !hasRealEmail
   const resolvedFullName =
     parsed.data.fullName && parsed.data.fullName.trim().length >= 2
       ? parsed.data.fullName.trim()
@@ -179,6 +182,39 @@ export async function POST(req: NextRequest) {
 
       if (!messageId) {
         throw new Error("Failed to insert ops.contact_message")
+      }
+
+      // Best-effort seed of ops.contact_thread + received_on for 2-way cockpit
+      await tx.execute(sql`SAVEPOINT contact_thread_seed`)
+      try {
+        await tx.execute(sql`
+          UPDATE ops.contact_message
+          SET received_on = 'podpora@geopodatki.si',
+              last_message_at = now(),
+              unread_count = 1
+          WHERE id = ${messageId}::uuid
+        `)
+        await tx.execute(sql`
+          INSERT INTO ops.contact_thread (
+            contact_id,
+            direction,
+            from_email,
+            to_email,
+            subject,
+            body_text
+          )
+          VALUES (
+            ${messageId}::uuid,
+            'inbound',
+            ${normalizedEmail},
+            'podpora@geopodatki.si',
+            ${parsed.data.subject},
+            ${parsed.data.message}
+          )
+        `)
+        await tx.execute(sql`RELEASE SAVEPOINT contact_thread_seed`)
+      } catch {
+        await tx.execute(sql`ROLLBACK TO SAVEPOINT contact_thread_seed`)
       }
 
       const nowDate = new Date()
@@ -308,40 +344,49 @@ export async function POST(req: NextRequest) {
     const isFeedback = categoryLower.includes("predlog")
     const isPartner = categoryLower.includes("partner")
 
-    await Promise.all([
-      enqueueEmailJob(
-        pgClient,
-        {
-          to: normalizedEmail,
-          templatePayload: isFeedback
-            ? {
-                template: "feedback_suggestion_receipt",
-                senderName: resolvedFullName,
-                subjectKey: parsed.data.subject?.trim() || null,
-                messagePreview: preview,
-              }
-            : isPartner
+    const emailJobs: Promise<boolean>[] = []
+
+    // Avoid phantom bounces: when /predlogi omits an email (stored as predlog@geopodatki.si),
+    // never enqueue an auto-receipt email to that synthetic placeholder address.
+    if (!isSyntheticFeedbackEmail) {
+      emailJobs.push(
+        enqueueEmailJob(
+          pgClient,
+          {
+            to: normalizedEmail,
+            templatePayload: isFeedback
               ? {
-                  template: "partner_application_receipt",
-                  companyName: resolvedFullName,
-                  contactEmail: normalizedEmail,
-                  isAdminAlert: false,
-                }
-              : {
-                  template: "contact_user_receipt",
+                  template: "feedback_suggestion_receipt",
                   senderName: resolvedFullName,
-                  senderEmail: normalizedEmail,
-                  topic: topicLabel,
+                  subjectKey: parsed.data.subject?.trim() || null,
                   messagePreview: preview,
-                },
-        },
-        `contact-confirm:${result.id}`
-      ),
+                }
+              : isPartner
+                ? {
+                    template: "partner_application_receipt",
+                    companyName: resolvedFullName,
+                    contactEmail: normalizedEmail,
+                    isAdminAlert: false,
+                  }
+                : {
+                    template: "contact_user_receipt",
+                    senderName: resolvedFullName,
+                    senderEmail: normalizedEmail,
+                    topic: topicLabel,
+                    messagePreview: preview,
+                  },
+          },
+          `contact-confirm:${result.id}`
+        )
+      )
+    }
+
+    emailJobs.push(
       enqueueEmailJob(
         pgClient,
         {
           to: notifyTo,
-          replyTo: normalizedEmail,
+          ...(!isSyntheticFeedbackEmail && { replyTo: normalizedEmail }),
           templatePayload: isPartner
             ? {
                 template: "partner_application_receipt",
@@ -359,8 +404,10 @@ export async function POST(req: NextRequest) {
               },
         },
         `contact-admin:${result.id}`
-      ),
-    ])
+      )
+    )
+
+    await Promise.all(emailJobs)
 
     return NextResponse.json(
       {

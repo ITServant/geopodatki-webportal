@@ -474,7 +474,10 @@ describe("Sprint B3 — terracotta emails, EPC QR, Proforma PDF & dedupe", () =>
       )
       expect(insert).toBeDefined()
       expect(String(insert!.params?.[0])).toBe(`email.order_paid:${ORDER_UUID}`)
-      expect(String(insert!.params?.[5])).toContain("R-2026-000023.pdf")
+      expect(String(insert!.params?.[3])).toContain("geopodatki.si")
+      expect(String(insert!.params?.[4])).toBeTruthy()
+      expect(String(insert!.params?.[7])).toBe("sent")
+      expect(String(insert!.params?.[8])).toContain("R-2026-000023.pdf")
     })
 
     it("skips delivery when the dedupe key was already recorded", async () => {

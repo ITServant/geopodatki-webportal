@@ -13,10 +13,12 @@ import {
   CommandCenterClient,
   type TenantRow,
 } from "@/components/CommandCenterClient"
+import { ContactsCrmPanel } from "@/components/ContactsCrmPanel"
 import { CreditPacksPanel } from "@/components/CreditPacksPanel"
 import { CronQueuePanel } from "@/components/CronQueuePanel"
 import { DatasetsReadinessCard } from "@/components/DatasetsReadinessCard"
 import { Drawer } from "@/components/Drawer"
+import { EmailsLogPanel } from "@/components/EmailsLogPanel"
 import { Gz1cAlertsPanel } from "@/components/Gz1cAlertsPanel"
 import { LegalizationRegimesPanel } from "@/components/LegalizationRegimesPanel"
 import { LicensesPanel } from "@/components/LicensesPanel"
@@ -24,7 +26,6 @@ import { SubscriptionsPanel } from "@/components/SubscriptionsPanel"
 import { ToastBanner, type ToastMessage } from "@/components/Toast"
 import {
   formatDateSl,
-  formatDateTimeSl,
   formatEurSl,
   formatOrderStatusSl,
   formatPaymentMethodSl,
@@ -284,13 +285,6 @@ LIMIT 50`,
 const formatEur = formatEurSl
 const formatSlDate = formatDateSl
 
-const CONTACT_STATUS_LABELS: Record<ContactMessageItem["status"], string> = {
-  new: "Novo",
-  in_progress: "V obdelavi",
-  resolved: "Rešeno",
-  archived: "Arhivirano",
-}
-
 async function fetchInitialConsoleSnapshot() {
   const [ordersRes, companiesRes, contactsRes, analyticsRes, accountingRes] =
     await Promise.all([
@@ -485,17 +479,15 @@ export function OpsConsolePanel({
     useCodelistsOverview()
   const [contacts, setContacts] = useState<ContactMessageItem[]>([])
   const [unreadContactsCount, setUnreadContactsCount] = useState<number>(0)
-  const [contactStatusFilter, setContactStatusFilter] = useState<string>("all")
-  const [contactCategoryFilter, setContactCategoryFilter] =
-    useState<string>("all")
-  const [contactSearch, setContactSearch] = useState<string>("")
+  const [contactStatusFilter] = useState<string>("all")
+  const [contactCategoryFilter] = useState<string>("all")
+  const [contactSearch] = useState<string>("")
   const [selectedContactId, setSelectedContactId] = useState<string | null>(
     null
   )
-  const [contactNotesDraft, setContactNotesDraft] = useState<string>("")
-  const [contactStatusDraft, setContactStatusDraft] =
+  const [, setContactNotesDraft] = useState<string>("")
+  const [, setContactStatusDraft] =
     useState<ContactMessageItem["status"]>("new")
-  const [savingContact, setSavingContact] = useState<boolean>(false)
 
   // Analytics & Accounting
   const [analyticsRange, setAnalyticsRange] = useState<"7d" | "30d">("30d")
@@ -1081,28 +1073,6 @@ export function OpsConsolePanel({
     setSqlResult(await res.text())
   }
 
-  async function saveContactUpdate(markReplied = false) {
-    if (!selectedContactId) return
-    setSavingContact(true)
-    try {
-      const res = await fetch("/api/ops/contacts", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          id: selectedContactId,
-          status: contactStatusDraft,
-          internalNotes: contactNotesDraft,
-          markReplied,
-        }),
-      })
-      if (res.ok) {
-        await loadContacts()
-      }
-    } finally {
-      setSavingContact(false)
-    }
-  }
-
   const visibleOrders =
     globalMode === "live"
       ? ordersData.orders.filter((o) => !o.is_test_mode)
@@ -1367,9 +1337,9 @@ export function OpsConsolePanel({
                     <button
                       key={item.id}
                       type="button"
-                      title={item.label}
+                      title={sidebarCollapsed ? item.label : undefined}
                       onClick={() => selectTab(item.id)}
-                      className={`flex h-10 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-sm transition ${
+                      className={`flex min-h-[42px] w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[14px] transition ${
                         active
                           ? "bg-[var(--cp-accent-soft)] font-semibold text-[var(--cp-accent)]"
                           : "font-medium text-[var(--cp-text-secondary)] hover:bg-[var(--cp-surface-hover)] hover:text-[var(--cp-text)]"
@@ -1473,7 +1443,7 @@ export function OpsConsolePanel({
         ) : null}
 
         {/* Main Content Canvas */}
-        <main className="min-w-0 flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-12">
+        <main className="min-w-0 flex-1 p-6 pb-24 lg:p-8 lg:pb-12">
           <div className="space-y-6">
             {/* TAB 0: OVERVIEW (Nadzorna plošča) */}
             {tab === "overview" ? (
@@ -2535,230 +2505,11 @@ export function OpsConsolePanel({
                 </div>
               ) : null}
 
-              {/* TAB 3: Sporočila */}
+              {/* TAB 3: Sporočila (CRM) */}
               {tab === "contacts" ? (
-                <div className="space-y-4 text-xs">
-                  <div>
-                    <h1 className="text-xl font-bold text-[var(--cp-text)]">
-                      Sporočila (CRM)
-                    </h1>
-                    <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
-                      Pregled povpraševanj, filtrov statusa in odgovarjanje
-                      strankam prek e-pošte.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={contactStatusFilter}
-                      onChange={(e) => {
-                        const v = e.target.value
-                        setContactStatusFilter(v)
-                        void loadContacts(
-                          v,
-                          contactCategoryFilter,
-                          contactSearch
-                        )
-                      }}
-                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
-                    >
-                      <option value="all">Vsi statusi</option>
-                      <option value="new">Novo</option>
-                      <option value="in_progress">V obdelavi</option>
-                      <option value="resolved">Rešeno</option>
-                      <option value="archived">Arhivirano</option>
-                    </select>
-                    <select
-                      value={contactCategoryFilter}
-                      onChange={(e) => {
-                        const v = e.target.value
-                        setContactCategoryFilter(v)
-                        void loadContacts(contactStatusFilter, v, contactSearch)
-                      }}
-                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
-                    >
-                      <option value="all">Vse kategorije</option>
-                      <option value="splosno">Splošno</option>
-                      <option value="narocilo">Naročilo</option>
-                      <option value="b2b_ponudba">B2B ponudba</option>
-                      <option value="custom_offer">
-                        Ponudba po meri (B2B/B2G)
-                      </option>
-                      <option value="podatki_opn">Podatki / OPN</option>
-                      <option value="pravno_gdpr">Pravno / GDPR</option>
-                      <option value="tehnicno">Tehnično</option>
-                      <option value="predlog">Predlog</option>
-                    </select>
-                    <input
-                      type="search"
-                      value={contactSearch}
-                      onChange={(e) => setContactSearch(e.target.value)}
-                      placeholder="Išči po e-naslovu, imenu ali zadevi..."
-                      className="flex-1 rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void loadContacts()}
-                      className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-bg)] px-3 py-1.5 font-mono"
-                    >
-                      Osveži
-                    </button>
-                  </div>
-
-                  <div className="grid gap-4 lg:grid-cols-2">
-                    <div className="max-h-96 space-y-1.5 overflow-y-auto pr-1">
-                      {contacts.length === 0 ? (
-                        <p className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4 text-[var(--gp-ink-muted)]">
-                          Ni sporočil za izbrani filter.
-                        </p>
-                      ) : (
-                        contacts.map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedContactId(c.id)
-                              setContactStatusDraft(c.status)
-                              setContactNotesDraft(c.internal_notes ?? "")
-                            }}
-                            className={`w-full rounded-xl border p-3 text-left transition ${
-                              selectedContactId === c.id
-                                ? "border-[var(--gp-accent)] bg-[var(--gp-bg)]"
-                                : "border-[var(--gp-border)] bg-[var(--gp-bg)]/60 hover:bg-[var(--gp-bg)]"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-[var(--gp-ink)]">
-                                {c.full_name}
-                              </span>
-                              <div className="flex items-center gap-1.5">
-                                {c.category === "predlog" ? (
-                                  <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
-                                    Predlog
-                                  </span>
-                                ) : null}
-                                <span className="rounded border border-[var(--gp-border)] px-2 py-0.5 font-mono text-[10px]">
-                                  {CONTACT_STATUS_LABELS[c.status]}
-                                </span>
-                              </div>
-                            </div>
-                            <p className="mt-1 truncate font-medium text-[var(--gp-ink-muted)]">
-                              {c.subject}
-                            </p>
-                            <p className="mt-0.5 font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                              {c.email} · {c.category} ·{" "}
-                              {formatSlDate(c.created_at)}
-                            </p>
-                          </button>
-                        ))
-                      )}
-                    </div>
-
-                    {activeContact ? (
-                      <div className="space-y-3 rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)] p-4">
-                        <div className="flex items-start justify-between gap-2 border-b border-[var(--gp-border)] pb-2">
-                          <div>
-                            <h3 className="text-sm font-bold text-[var(--gp-ink)]">
-                              {activeContact.subject}
-                            </h3>
-                            <p className="font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                              {activeContact.full_name} &lt;
-                              {activeContact.email}&gt;
-                              {activeContact.company_name
-                                ? ` · ${activeContact.company_name}`
-                                : ""}
-                            </p>
-                            {activeContact.ko_id &&
-                            activeContact.parcel_number ? (
-                              <p className="mt-0.5 font-mono text-[11px] text-[var(--gp-accent)]">
-                                Parcela: k.o. {activeContact.ko_id} /{" "}
-                                {activeContact.parcel_number}
-                              </p>
-                            ) : null}
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReplySubject(`Re: ${activeContact.subject}`)
-                                setReplyBody(
-                                  `Pozdravljeni ${activeContact.full_name},\n\n`
-                                )
-                                setReplyFeedback(null)
-                                setReplyModalOpen(true)
-                              }}
-                              className="rounded-lg bg-[var(--gp-accent)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--gp-accent-contrast)]"
-                            >
-                              Odgovori stranki
-                            </button>
-                            <a
-                              href={`mailto:${activeContact.email}?subject=${encodeURIComponent(`Re: ${activeContact.subject}`)}`}
-                              className="rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--gp-ink)]"
-                            >
-                              Odpri e-pošto
-                            </a>
-                          </div>
-                        </div>
-
-                        <p className="rounded-lg bg-[var(--gp-surface)] p-3 text-xs leading-relaxed whitespace-pre-wrap text-[var(--gp-ink)]">
-                          {activeContact.message}
-                        </p>
-
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          <div>
-                            <label className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                              Status obdelave
-                            </label>
-                            <select
-                              value={contactStatusDraft}
-                              onChange={(e) =>
-                                setContactStatusDraft(
-                                  e.target.value as ContactMessageItem["status"]
-                                )
-                              }
-                              className="mt-1 w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] px-2.5 py-1.5 font-mono"
-                            >
-                              <option value="new">Novo</option>
-                              <option value="in_progress">V obdelavi</option>
-                              <option value="resolved">Rešeno</option>
-                              <option value="archived">Arhivirano</option>
-                            </select>
-                          </div>
-                          <div className="flex items-end">
-                            <button
-                              type="button"
-                              disabled={savingContact}
-                              onClick={() => void saveContactUpdate(true)}
-                              className="w-full rounded-lg bg-[var(--gp-accent)] px-3 py-1.5 font-mono font-semibold text-[var(--gp-accent-contrast)] disabled:opacity-60"
-                            >
-                              {savingContact
-                                ? "Shranjevanje..."
-                                : "Shrani in označi odgovor"}
-                            </button>
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="block font-mono text-[11px] text-[var(--gp-ink-muted)]">
-                            Interne opombe operaterja
-                          </label>
-                          <textarea
-                            rows={3}
-                            value={contactNotesDraft}
-                            onChange={(e) =>
-                              setContactNotesDraft(e.target.value)
-                            }
-                            placeholder="Interni zapis obdelave..."
-                            className="mt-1 w-full rounded-lg border border-[var(--gp-border)] bg-[var(--gp-surface)] p-2 font-mono text-xs"
-                          />
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="rounded-xl border border-[var(--gp-border)] bg-[var(--gp-bg)]/40 p-4 text-[var(--gp-ink-muted)]">
-                        Izberite sporočilo na levi strani za ogled podrobnosti.
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <ContactsCrmPanel
+                  onUnreadCountChange={setUnreadContactsCount}
+                />
               ) : null}
 
               {/* TAB 4: Računovodstvo (Minimax) */}
@@ -3623,7 +3374,7 @@ export function OpsConsolePanel({
               {tab === "users" ? <UsersTabPanel /> : null}
 
               {/* Odposlana e-pošta */}
-              {tab === "emails" ? <EmailsTabPanel /> : null}
+              {tab === "emails" ? <EmailsLogPanel /> : null}
             </div>
           </div>
         </main>
@@ -4932,159 +4683,6 @@ function UsersTabPanel() {
                     </td>
                   </tr>
                 ))
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  )
-}
-
-interface EmailLogRow {
-  dedupe_key: string
-  to_email: string
-  template: string | null
-  provider_message_id: string | null
-  sent_at: string
-  error: string | null
-  dedupe_scope: string | null
-}
-
-function EmailsTabPanel() {
-  const [emails, setEmails] = useState<EmailLogRow[]>([])
-  const [loading, setLoading] = useState(true)
-  const [search, setSearch] = useState("")
-
-  const loadEmails = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await fetch("/api/ops/emails", { cache: "no-store" })
-      if (res.ok) {
-        const data = (await res.json()) as { emails?: EmailLogRow[] }
-        setEmails(data.emails ?? [])
-      }
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    let active = true
-    const run = async () => {
-      try {
-        const res = await fetch("/api/ops/emails", { cache: "no-store" })
-        if (active && res.ok) {
-          const data = (await res.json()) as { emails?: EmailLogRow[] }
-          setEmails(data.emails ?? [])
-        }
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-    void run()
-
-    return () => {
-      active = false
-    }
-  }, [])
-
-  const query = search.trim().toLowerCase()
-  const filteredEmails = query
-    ? emails.filter((em) =>
-        `${em.to_email} ${em.template ?? ""} ${em.dedupe_scope ?? ""} ${em.dedupe_key} ${em.error ?? ""}`
-          .toLowerCase()
-          .includes(query)
-      )
-    : emails
-
-  return (
-    <div className="space-y-4 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--cp-text)]">
-            Odposlana e-pošta
-          </h1>
-          <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
-            Dnevnik poslanih transakcijskih sporočil, predlog in morebitnih
-            napak pri dostavi.
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-3">
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Išči e-naslov ali predlogo..."
-            aria-label="Išči odposlano e-pošto"
-            className="cp-input w-56 text-xs sm:w-64"
-          />
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void loadEmails()}
-            className="cp-btn cp-btn-secondary"
-          >
-            {loading ? "Osvežujem..." : "Osveži"}
-          </button>
-        </div>
-      </div>
-
-      <div className="cp-table-wrap">
-        <table className="cp-table text-left font-mono text-[11px]">
-          <thead>
-            <tr>
-              <th>Čas</th>
-              <th>Prejemnik</th>
-              <th>Predloga</th>
-              <th>Status</th>
-              <th>Ključ / Opomba</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td
-                  colSpan={5}
-                  className="py-6 text-center text-[var(--cp-text-muted)]"
-                >
-                  Nalagam odposlano e-pošto...
-                </td>
-              </tr>
-            ) : filteredEmails.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={5}
-                  className="py-6 text-center text-[var(--cp-text-muted)]"
-                >
-                  {query
-                    ? "Ni zadetkov za iskalni niz."
-                    : "Ni zabeležene odposlane e-pošte."}
-                </td>
-              </tr>
-            ) : (
-              filteredEmails.map((em) => (
-                <tr key={em.dedupe_key}>
-                  <td className="cp-num whitespace-nowrap text-[var(--cp-text-muted)]">
-                    {formatDateTimeSl(em.sent_at)}
-                  </td>
-                  <td className="text-[var(--cp-text)]">{em.to_email}</td>
-                  <td className="text-[var(--cp-text-muted)]">
-                    {em.template ?? "—"}
-                  </td>
-                  <td>
-                    <span
-                      className={`cp-badge text-[10px] ${
-                        em.error ? "cp-badge-err" : "cp-badge-ok"
-                      }`}
-                    >
-                      {em.error ? "Napaka" : "Poslano"}
-                    </span>
-                  </td>
-                  <td className="max-w-xs truncate text-[var(--cp-text-muted)]">
-                    {em.error ?? em.dedupe_scope ?? em.dedupe_key}
-                  </td>
-                </tr>
-              ))
             )}
           </tbody>
         </table>

@@ -75,6 +75,7 @@ export async function sendAndLogDirectEmail(
     dedupeScope: string
     fromOverride?: string
     replyTo?: string
+    headers?: Record<string, string>
   }
 ): Promise<DirectEmailResult> {
   const from = params.fromOverride ?? resolveResendSenderAddress()
@@ -101,6 +102,9 @@ export async function sendAndLogDirectEmail(
           from,
           to: [params.to],
           ...(params.replyTo ? { reply_to: params.replyTo } : undefined),
+          ...(params.headers && Object.keys(params.headers).length > 0
+            ? { headers: params.headers }
+            : undefined),
           subject: params.subject,
           html: params.html,
           text: params.text,
@@ -141,16 +145,22 @@ export async function sendAndLogDirectEmail(
     }
   }
 
+  const deliveryStatus = result.sent ? "sent" : "failed"
+
   try {
     await sql.query(
       `INSERT INTO ops.email_delivery_log (
-         dedupe_key, to_email, template, provider_message_id, sent_at, error, attachments, dedupe_scope
-       ) VALUES ($1, $2, $3, $4, now(), $5, '[]'::jsonb, $6)`,
+         dedupe_key, to_email, from_email, subject, template,
+         provider_message_id, delivery_status, sent_at, error, attachments, dedupe_scope
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, '[]'::jsonb, $9)`,
       [
         dedupeKey,
         params.to,
+        from,
+        params.subject,
         params.template,
         result.messageId,
+        deliveryStatus,
         result.error,
         params.dedupeScope,
       ]
