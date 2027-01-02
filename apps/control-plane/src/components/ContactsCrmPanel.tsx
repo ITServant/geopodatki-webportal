@@ -16,10 +16,47 @@ import {
   formatTicketId,
   isAllowedMailboxAlias,
   splitQuotedEmailBody,
+  type AttachmentMetadata,
   type MailboxAlias,
   type SignaturePreset,
 } from "@/lib/email-identities"
 import { formatDateTimeSl, formatRelativeTimeSl } from "@/lib/sl-formatters"
+
+interface PendingAttachment {
+  id: string
+  filename: string
+  contentType: string
+  sizeBytes: number
+  contentBase64: string
+}
+
+const MAX_CLIENT_ATTACHMENT_BYTES = 10 * 1024 * 1024 // 10 MB
+
+function buildAttachmentDownloadUrl(att: AttachmentMetadata): string | null {
+  if (!att.objectKey) return null
+  const params = new URLSearchParams({
+    key: att.objectKey,
+    filename: att.filename,
+  })
+  if (att.bucket) params.set("bucket", att.bucket)
+
+  return `/api/ops/emails/attachments?${params.toString()}`
+}
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.addEventListener("load", () => {
+      const result = typeof reader.result === "string" ? reader.result : ""
+      const idx = result.indexOf(",")
+      resolve(idx !== -1 ? result.slice(idx + 1) : result)
+    })
+    reader.addEventListener("error", () =>
+      reject(new Error(`Branje datoteke "${file.name}" ni uspelo.`))
+    )
+    reader.readAsDataURL(file)
+  })
+}
 
 export interface ContactThreadItem {
   id: string
@@ -132,6 +169,9 @@ export function ContactsCrmPanel({
   )
   const [replySubject, setReplySubject] = useState("")
   const [replyBody, setReplyBody] = useState("")
+  const [replyAttachments, setReplyAttachments] = useState<PendingAttachment[]>(
+    []
+  )
   const [sendingReply, setSendingReply] = useState<
     "resolved" | "in_progress" | null
   >(null)
@@ -174,8 +214,57 @@ export function ContactsCrmPanel({
   const [composeToName, setComposeToName] = useState("")
   const [composeSubject, setComposeSubject] = useState("")
   const [composeBody, setComposeBody] = useState("")
+  const [composeAttachments, setComposeAttachments] = useState<
+    PendingAttachment[]
+  >([])
   const [composing, setComposing] = useState(false)
   const [composeError, setComposeError] = useState<string | null>(null)
+
+  const appendSelectedFiles = useCallback(
+    async (
+      files: FileList | null,
+      target: "reply" | "compose"
+    ): Promise<void> => {
+      if (!files || files.length === 0) return
+      const next: PendingAttachment[] = []
+      for (const file of Array.from(files)) {
+        if (file.size > MAX_CLIENT_ATTACHMENT_BYTES) {
+          const msg = `Priloga "${file.name}" presega največjo dovoljeno velikost (10 MB).`
+          if (target === "reply") {
+            setReplyFeedback({ tone: "err", text: msg })
+          } else {
+            setComposeError(msg)
+          }
+          continue
+        }
+        try {
+          const contentBase64 = await readFileAsBase64(file)
+          next.push({
+            id: `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            filename: file.name,
+            contentType: file.type || "application/octet-stream",
+            sizeBytes: file.size,
+            contentBase64,
+          })
+        } catch (err) {
+          const msg =
+            err instanceof Error ? err.message : "Branje priloge ni uspelo."
+          if (target === "reply") {
+            setReplyFeedback({ tone: "err", text: msg })
+          } else {
+            setComposeError(msg)
+          }
+        }
+      }
+      if (next.length === 0) return
+      if (target === "reply") {
+        setReplyAttachments((prev) => [...prev, ...next].slice(0, 10))
+      } else {
+        setComposeAttachments((prev) => [...prev, ...next].slice(0, 10))
+      }
+    },
+    []
+  )
 
   const syncSelectionDrafts = useCallback((item: ContactCrmItem) => {
     setStatusDraft(item.status)
@@ -460,6 +549,15 @@ export function ContactsCrmPanel({
           subject: replySubject.trim(),
           body: replyBody.trim(),
           nextStatus,
+          ...(replyAttachments.length > 0
+            ? {
+                attachments: replyAttachments.map((a) => ({
+                  filename: a.filename,
+                  contentType: a.contentType,
+                  contentBase64: a.contentBase64,
+                })),
+              }
+            : undefined),
         }),
       })
       let data: { error?: string; emailSent?: boolean } = {}
@@ -477,6 +575,7 @@ export function ContactsCrmPanel({
         return
       }
       setReplyBody("")
+      setReplyAttachments([])
       setReplyFeedback({
         tone: "ok",
         text:
@@ -515,6 +614,15 @@ export function ContactsCrmPanel({
           toName: composeToName.trim() || undefined,
           subject: composeSubject.trim(),
           body: composeBody.trim(),
+          ...(composeAttachments.length > 0
+            ? {
+                attachments: composeAttachments.map((a) => ({
+                  filename: a.filename,
+                  contentType: a.contentType,
+                  contentBase64: a.contentBase64,
+                })),
+              }
+            : undefined),
         }),
       })
       let data: { error?: string; contact?: ContactCrmItem } = {}
@@ -536,6 +644,7 @@ export function ContactsCrmPanel({
       setComposeToName("")
       setComposeSubject("")
       setComposeBody("")
+      setComposeAttachments([])
       await loadContacts({ mailbox: "all", status: "all", category: "all" })
       if (data.contact?.id) {
         setSelectedId(data.contact.id)
@@ -925,6 +1034,33 @@ export function ContactsCrmPanel({
                               const sizeLabel = formatAttachmentSize(
                                 att.sizeBytes
                               )
+                              const downloadUrl =
+                                buildAttachmentDownloadUrl(att)
+
+                              if (downloadUrl) {
+                                return (
+                                  <a
+                                    key={`${att.objectKey}-${idx}`}
+                                    href={downloadUrl}
+                                    title={
+                                      att.contentType
+                                        ? `Prenesi ${att.filename} (${att.contentType})`
+                                        : `Prenesi ${att.filename}`
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--cp-accent-border)] bg-[var(--cp-accent-soft)] px-2 py-0.5 font-mono text-[11px] text-[var(--cp-accent)] transition hover:opacity-90"
+                                  >
+                                    <span className="max-w-[200px] truncate text-[var(--cp-text)]">
+                                      {att.filename}
+                                    </span>
+                                    {sizeLabel ? (
+                                      <span className="text-[var(--cp-text-muted)]">
+                                        {sizeLabel}
+                                      </span>
+                                    ) : null}
+                                    <span className="font-semibold">↓</span>
+                                  </a>
+                                )
+                              }
 
                               return (
                                 <span
@@ -1087,6 +1223,61 @@ export function ContactsCrmPanel({
                     placeholder="Napišite odgovor stranki..."
                     className="w-full rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface)] p-3 text-[14px] leading-relaxed text-[var(--cp-text)] placeholder:text-[var(--cp-text-muted)] focus:border-[var(--cp-accent)] focus:ring-2 focus:ring-[var(--cp-accent-soft)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                   />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      htmlFor="crm-reply-attachments"
+                      className="cp-btn-sm cp-btn-secondary cursor-pointer"
+                    >
+                      + Priloži datoteko
+                      <input
+                        id="crm-reply-attachments"
+                        type="file"
+                        multiple
+                        disabled={isAnonymousSuggestion}
+                        onChange={(e) => {
+                          void appendSelectedFiles(e.target.files, "reply")
+                          e.target.value = ""
+                        }}
+                        className="sr-only"
+                      />
+                    </label>
+                    <span className="text-[11px] text-[var(--cp-text-muted)]">
+                      PDF, PNG, JPEG, WebP, CSV, TXT, DOCX, XLSX, ZIP, DXF, GPKG
+                      (največ 10 MB)
+                    </span>
+                  </div>
+                  {replyAttachments.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {replyAttachments.map((att) => (
+                        <span
+                          key={att.id}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--cp-accent-border)] bg-[var(--cp-accent-soft)] px-2 py-0.5 font-mono text-[11px] text-[var(--cp-text)]"
+                        >
+                          <span className="max-w-[180px] truncate">
+                            {att.filename}
+                          </span>
+                          <span className="text-[var(--cp-text-muted)]">
+                            {formatAttachmentSize(att.sizeBytes)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReplyAttachments((prev) =>
+                                prev.filter((item) => item.id !== att.id)
+                              )
+                            }
+                            aria-label={`Odstrani ${att.filename}`}
+                            className="ml-0.5 text-[var(--cp-err)] hover:opacity-75"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
 
                 {replyFeedback ? (
@@ -1329,6 +1520,59 @@ export function ContactsCrmPanel({
               placeholder="Vpišite vsebino sporočila..."
               className="w-full rounded-lg border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] p-3 text-[14px] leading-relaxed text-[var(--cp-text)] placeholder:text-[var(--cp-text-muted)] focus:border-[var(--cp-accent)] focus:ring-2 focus:ring-[var(--cp-accent-soft)] focus:outline-none"
             />
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor="compose-attachments"
+                className="cp-btn-sm cp-btn-secondary cursor-pointer"
+              >
+                + Priloži datoteko
+                <input
+                  id="compose-attachments"
+                  type="file"
+                  multiple
+                  onChange={(e) => {
+                    void appendSelectedFiles(e.target.files, "compose")
+                    e.target.value = ""
+                  }}
+                  className="sr-only"
+                />
+              </label>
+              <span className="text-[11px] text-[var(--cp-text-muted)]">
+                Največ 10 MB na datoteko (SVG/HTML blokirani)
+              </span>
+            </div>
+            {composeAttachments.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {composeAttachments.map((att) => (
+                  <span
+                    key={att.id}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--cp-accent-border)] bg-[var(--cp-accent-soft)] px-2 py-0.5 font-mono text-[11px] text-[var(--cp-text)]"
+                  >
+                    <span className="max-w-[180px] truncate">
+                      {att.filename}
+                    </span>
+                    <span className="text-[var(--cp-text-muted)]">
+                      {formatAttachmentSize(att.sizeBytes)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setComposeAttachments((prev) =>
+                          prev.filter((item) => item.id !== att.id)
+                        )
+                      }
+                      aria-label={`Odstrani ${att.filename}`}
+                      className="ml-0.5 text-[var(--cp-err)] hover:opacity-75"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : null}
           </div>
 
           {composeError ? (

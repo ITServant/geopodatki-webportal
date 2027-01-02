@@ -17,6 +17,13 @@ import {
   renderDirectEmailText,
   sendAndLogDirectEmail,
 } from "@/lib/resend-mailer"
+import { prepareOutboundAttachments } from "@/lib/s3-attachments"
+
+const OutboundAttachmentSchema = z.object({
+  filename: z.string().trim().min(1).max(260),
+  contentType: z.string().trim().max(120).optional().nullable(),
+  contentBase64: z.string().min(1).max(16_000_000),
+})
 
 const ComposeEmailSchema = z.object({
   fromEmail: z.enum(MAILBOX_ALIASES),
@@ -25,6 +32,7 @@ const ComposeEmailSchema = z.object({
   toName: z.string().trim().max(160).optional(),
   subject: z.string().trim().min(1).max(240),
   body: z.string().trim().min(1).max(8000),
+  attachments: z.array(OutboundAttachmentSchema).max(10).optional(),
 })
 
 export async function POST(req: NextRequest) {
@@ -78,6 +86,16 @@ export async function POST(req: NextRequest) {
     signature: parsed.data.signature,
   })
 
+  const preparedAttachments = await prepareOutboundAttachments(
+    parsed.data.attachments
+  )
+  if (!preparedAttachments.ok) {
+    return NextResponse.json(
+      { error: preparedAttachments.error },
+      { status: 400 }
+    )
+  }
+
   const emailResult = await sendAndLogDirectEmail(sql, {
     to: recipientEmail,
     subject: taggedSubject,
@@ -90,6 +108,8 @@ export async function POST(req: NextRequest) {
     headers: {
       "Message-ID": rfcMessageId,
     },
+    attachments: preparedAttachments.resendAttachments,
+    attachmentMetadata: preparedAttachments.metadata,
   })
 
   if (!emailResult.sent) {
@@ -141,7 +161,7 @@ export async function POST(req: NextRequest) {
        ) VALUES (
          $1::uuid, 'outbound', $2, $3, $4,
          $5, $6, $7, $8,
-         $9, '[]'::jsonb
+         $9, $10::jsonb
        )`,
       [
         contactId,
@@ -153,6 +173,7 @@ export async function POST(req: NextRequest) {
         rfcMessageId,
         emailResult.messageId,
         actor,
+        JSON.stringify(preparedAttachments.metadata),
       ]
     )
   } catch (err) {

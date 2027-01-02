@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto"
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 
+import { normalizeStoredAttachment } from "@/lib/email-attachments"
 import {
   extractEmailAddress,
   normalizeReceivedOn,
@@ -13,6 +14,10 @@ const InboundAttachmentSchema = z.object({
   filename: z.string().max(260),
   contentType: z.string().max(120).optional(),
   size: z.number().int().nonnegative().optional(),
+  sizeBytes: z.number().int().nonnegative().optional(),
+  bucket: z.string().max(120).optional().nullable(),
+  objectKey: z.string().max(400).optional().nullable(),
+  sha256: z.string().max(128).optional().nullable(),
 })
 
 const ReferencesSchema = z.union([
@@ -315,6 +320,10 @@ export async function POST(req: NextRequest) {
     )
   }
 
+  const normalizedAttachments = data.attachments
+    .map((att) => normalizeStoredAttachment(att as Record<string, unknown>))
+    .filter((att): att is NonNullable<typeof att> => att !== null)
+
   await sql.query(
     `INSERT INTO ops.contact_thread (
        contact_id, direction, from_email, to_email, subject,
@@ -335,7 +344,7 @@ export async function POST(req: NextRequest) {
       data.html ?? null,
       rfcMessageId,
       inReplyTo,
-      JSON.stringify(data.attachments),
+      JSON.stringify(normalizedAttachments),
     ]
   )
 

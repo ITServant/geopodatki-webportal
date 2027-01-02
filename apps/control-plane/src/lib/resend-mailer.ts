@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 
 import { resolveResendSenderAddress } from "@itservant/mod-ops"
 
+import type { StoredEmailAttachment } from "@/lib/email-attachments"
 import {
   DEFAULT_SIGNATURE_PRESET,
   resolveSenderIdentity,
@@ -10,6 +11,7 @@ import {
   type SignaturePreset,
 } from "@/lib/email-identities"
 import type { getOpsSqlExecutor } from "@/lib/ops-db"
+import type { ResendAttachmentPayload } from "@/lib/s3-attachments"
 
 type SqlExecutor = NonNullable<ReturnType<typeof getOpsSqlExecutor>>
 
@@ -218,6 +220,8 @@ export async function sendAndLogDirectEmail(
     fromOverride?: string
     replyTo?: string
     headers?: Record<string, string>
+    attachments?: ResendAttachmentPayload[]
+    attachmentMetadata?: StoredEmailAttachment[]
   }
 ): Promise<DirectEmailResult> {
   const from = params.fromOverride ?? resolveResendSenderAddress()
@@ -246,6 +250,9 @@ export async function sendAndLogDirectEmail(
           ...(params.replyTo ? { reply_to: params.replyTo } : undefined),
           ...(params.headers && Object.keys(params.headers).length > 0
             ? { headers: params.headers }
+            : undefined),
+          ...(params.attachments && params.attachments.length > 0
+            ? { attachments: params.attachments }
             : undefined),
           subject: params.subject,
           html: params.html,
@@ -289,12 +296,14 @@ export async function sendAndLogDirectEmail(
 
   const deliveryStatus = result.sent ? "sent" : "failed"
 
+  const storedAttachments = params.attachmentMetadata ?? []
+
   try {
     await sql.query(
       `INSERT INTO ops.email_delivery_log (
          dedupe_key, to_email, from_email, subject, template,
          provider_message_id, delivery_status, sent_at, error, attachments, dedupe_scope
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, '[]'::jsonb, $9)`,
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, $10::jsonb, $9)`,
       [
         dedupeKey,
         params.to,
@@ -305,6 +314,7 @@ export async function sendAndLogDirectEmail(
         deliveryStatus,
         result.error,
         params.dedupeScope,
+        JSON.stringify(storedAttachments),
       ]
     )
   } catch (err) {

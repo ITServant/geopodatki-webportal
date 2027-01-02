@@ -181,11 +181,14 @@ export interface AttachmentMetadata {
   filename: string
   sizeBytes: number | null
   contentType: string | null
+  bucket?: string | null
+  objectKey?: string | null
+  sha256?: string | null
 }
 
 /**
- * Extracts interim attachment metadata (filename, optional size/content-type)
- * from inbound/outbound JSON payloads without claiming full blob storage.
+ * Extracts attachment metadata (filename, optional size/content-type, and
+ * optional RustFS/S3 storage pointer for downloadable attachments).
  */
 export function extractAttachmentMetadata(raw: unknown): AttachmentMetadata[] {
   if (!Array.isArray(raw)) return []
@@ -215,7 +218,28 @@ export function extractAttachmentMetadata(raw: unknown): AttachmentMetadata[] {
       const contentType =
         typeof rawType === "string" && rawType.trim() ? rawType.trim() : null
 
-      result.push({ filename, sizeBytes: parsedSize, contentType })
+      const rawBucket = rec.bucket
+      const bucket =
+        typeof rawBucket === "string" && rawBucket.trim()
+          ? rawBucket.trim()
+          : null
+
+      const rawKey = rec.objectKey ?? rec.object_key
+      const objectKey =
+        typeof rawKey === "string" && rawKey.trim() ? rawKey.trim() : null
+
+      const rawSha = rec.sha256
+      const sha256 =
+        typeof rawSha === "string" && rawSha.trim() ? rawSha.trim() : null
+
+      result.push({
+        filename,
+        sizeBytes: parsedSize,
+        contentType,
+        ...(bucket ? { bucket } : undefined),
+        ...(objectKey ? { objectKey } : undefined),
+        ...(sha256 ? { sha256 } : undefined),
+      })
     }
   }
 

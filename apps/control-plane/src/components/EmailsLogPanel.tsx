@@ -11,8 +11,20 @@ import {
   resolveEmailDisplaySubject,
   resolveEmailTemplateLabel,
   truncateDedupeScope,
+  type AttachmentMetadata,
 } from "@/lib/email-identities"
 import { formatDateTimeSl, formatRelativeTimeSl } from "@/lib/sl-formatters"
+
+function buildAttachmentDownloadUrl(file: AttachmentMetadata): string | null {
+  if (!file.objectKey) return null
+  const params = new URLSearchParams({
+    key: file.objectKey,
+    filename: file.filename,
+  })
+  if (file.bucket) params.set("bucket", file.bucket)
+
+  return `/api/ops/emails/attachments?${params.toString()}`
+}
 
 export interface EmailDeliveryLogRow {
   dedupe_key: string
@@ -495,11 +507,37 @@ export function EmailsLogPanel({
             {selectedAttachments.length > 0 ? (
               <div className="space-y-2">
                 <h4 className="text-xs font-semibold tracking-wide text-[var(--cp-text-muted)] uppercase">
-                  Priloge — metapodatki ({selectedAttachments.length})
+                  Priloge ({selectedAttachments.length})
                 </h4>
                 <div className="flex flex-wrap gap-2">
                   {selectedAttachments.map((file, idx) => {
                     const sizeLabel = formatAttachmentSize(file.sizeBytes)
+                    const downloadUrl = buildAttachmentDownloadUrl(file)
+
+                    if (downloadUrl) {
+                      return (
+                        <a
+                          key={`${file.objectKey}-${idx}`}
+                          href={downloadUrl}
+                          title={
+                            file.contentType
+                              ? `Prenesi ${file.filename} (${file.contentType})`
+                              : `Prenesi ${file.filename}`
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--cp-accent-border)] bg-[var(--cp-accent-soft)] px-2.5 py-1.5 font-mono text-xs text-[var(--cp-accent)] transition hover:opacity-90"
+                        >
+                          <span className="max-w-[200px] truncate text-[var(--cp-text)]">
+                            {file.filename}
+                          </span>
+                          {sizeLabel ? (
+                            <span className="text-[11px] text-[var(--cp-text-muted)]">
+                              {sizeLabel}
+                            </span>
+                          ) : null}
+                          <span className="font-semibold">↓ Prenesi</span>
+                        </a>
+                      )
+                    }
 
                     return (
                       <span
