@@ -6,10 +6,25 @@ export const MAILBOX_ALIASES = [
 
 export type MailboxAlias = (typeof MAILBOX_ALIASES)[number]
 
+export const SIGNATURE_PRESETS = ["team", "andrej", "none"] as const
+
+export type SignaturePreset = (typeof SIGNATURE_PRESETS)[number]
+
+export const DEFAULT_SIGNATURE_PRESET: SignaturePreset = "team"
+
+export const SIGNATURE_PRESET_LABELS: Record<SignaturePreset, string> = {
+  team: "Ekipa Geopodatki.si",
+  andrej: "Andrej Sluga",
+  none: "Brez podpisa",
+}
+
 export interface SenderIdentity {
   email: MailboxAlias
   displayName: string
   shortLabel: string
+  departmentLabel: string
+  departmentSubtitle: string
+  hoursNote?: string
   formatted: string
 }
 
@@ -18,18 +33,25 @@ export const SENDER_IDENTITIES: Record<MailboxAlias, SenderIdentity> = {
     email: "podpora@geopodatki.si",
     displayName: "Geopodatki.si Podpora",
     shortLabel: "podpora@",
+    departmentLabel: "Podpora",
+    departmentSubtitle: "Podpora uporabnikom",
+    hoursNote: "Pon–pet, 09:00–16:00",
     formatted: "Geopodatki.si Podpora <podpora@geopodatki.si>",
   },
   "info@geopodatki.si": {
     email: "info@geopodatki.si",
     displayName: "Geopodatki.si Info",
     shortLabel: "info@",
+    departmentLabel: "Info",
+    departmentSubtitle: "Splošne informacije in poslovne ponudbe",
     formatted: "Geopodatki.si Info <info@geopodatki.si>",
   },
   "racuni@geopodatki.si": {
     email: "racuni@geopodatki.si",
     displayName: "Geopodatki.si Računi",
     shortLabel: "racuni@",
+    departmentLabel: "Računi",
+    departmentSubtitle: "Obračun in računovodstvo",
     formatted: "Geopodatki.si Računi <racuni@geopodatki.si>",
   },
 }
@@ -163,4 +185,64 @@ export function formatShortAlias(email: string | null | undefined): string {
   }
 
   return addr
+}
+
+const QUOTE_DELIMITER_PATTERNS: readonly RegExp[] = [
+  /^On .+ wrote:\s*$/i,
+  /^Dne .+ (?:napisal|napisala|wrote).*:\s*$/i,
+  /^-{2,}\s*(?:Original Message|Izvirno sporočilo)/i,
+]
+
+/**
+ * Splits an inbound email body into the new reply (`main`) and any quoted
+ * history (`quoted`) without modifying the stored DB message. Never hides the
+ * entire message if `main` would be empty.
+ */
+export function splitQuotedEmailBody(text: string): {
+  main: string
+  quoted: string | null
+} {
+  if (!text) return { main: "", quoted: null }
+
+  const lines = text.replaceAll("\r\n", "\n").split("\n")
+
+  // 1. Explicit reply delimiter line (Gmail EN/SL, Outlook / Thunderbird)
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = (lines[i] ?? "").trim()
+    if (!trimmed) continue
+    if (QUOTE_DELIMITER_PATTERNS.some((re) => re.test(trimmed))) {
+      const main = lines.slice(0, i).join("\n").trimEnd()
+      const quoted = lines.slice(i).join("\n").trim()
+      if (main.trim().length > 0 && quoted.length > 0) {
+        return { main, quoted }
+      }
+
+      // If delimiter starts at the very top, do not hide the whole message.
+      return { main: text, quoted: null }
+    }
+  }
+
+  // 2. Trailing `>` quoted block
+  let trailingQuoteStart = -1
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const trimmed = (lines[i] ?? "").trim()
+    if (trimmed === "") {
+      continue
+    }
+    if (trimmed.startsWith(">")) {
+      trailingQuoteStart = i
+    } else {
+      break
+    }
+  }
+
+  if (trailingQuoteStart > 0) {
+    const main = lines.slice(0, trailingQuoteStart).join("\n").trimEnd()
+    const quoted = lines.slice(trailingQuoteStart).join("\n").trim()
+    if (main.trim().length > 0 && quoted.length > 0) {
+      return { main, quoted }
+    }
+  }
+
+  return { main: text, quoted: null }
 }

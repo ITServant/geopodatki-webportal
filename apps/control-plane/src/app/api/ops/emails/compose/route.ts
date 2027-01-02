@@ -5,6 +5,7 @@ import { z } from "zod"
 
 import {
   MAILBOX_ALIASES,
+  SIGNATURE_PRESETS,
   ensureTicketTag,
   resolveSenderIdentity,
 } from "@/lib/email-identities"
@@ -13,11 +14,13 @@ import { getOpsSqlExecutor } from "@/lib/ops-db"
 import { authErrorResponse, verifySameOrigin } from "@/lib/ops-request"
 import {
   renderDirectEmailHtml,
+  renderDirectEmailText,
   sendAndLogDirectEmail,
 } from "@/lib/resend-mailer"
 
 const ComposeEmailSchema = z.object({
   fromEmail: z.enum(MAILBOX_ALIASES),
+  signature: z.enum(SIGNATURE_PRESETS).default("team"),
   toEmail: z.string().trim().email().max(240),
   toName: z.string().trim().max(160).optional(),
   subject: z.string().trim().min(1).max(240),
@@ -66,12 +69,19 @@ export async function POST(req: NextRequest) {
   const html = renderDirectEmailHtml({
     subject: taggedSubject,
     bodyText: parsed.data.body,
+    fromEmail: senderIdentity.email,
+    signature: parsed.data.signature,
+  })
+  const text = renderDirectEmailText({
+    bodyText: parsed.data.body,
+    fromEmail: senderIdentity.email,
+    signature: parsed.data.signature,
   })
 
   const emailResult = await sendAndLogDirectEmail(sql, {
     to: recipientEmail,
     subject: taggedSubject,
-    text: parsed.data.body,
+    text,
     html,
     template: "contact_direct_compose",
     dedupeScope: `contact_compose:${contactId}`,

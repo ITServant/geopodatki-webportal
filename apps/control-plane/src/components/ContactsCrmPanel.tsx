@@ -1,15 +1,20 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { Drawer } from "@/components/Drawer"
 import {
   DEFAULT_MAILBOX_ALIAS,
+  DEFAULT_SIGNATURE_PRESET,
   MAILBOX_ALIASES,
   SENDER_IDENTITIES,
+  SIGNATURE_PRESETS,
+  SIGNATURE_PRESET_LABELS,
   formatShortAlias,
   isAllowedMailboxAlias,
+  splitQuotedEmailBody,
   type MailboxAlias,
+  type SignaturePreset,
 } from "@/lib/email-identities"
 import { formatDateTimeSl, formatRelativeTimeSl } from "@/lib/sl-formatters"
 
@@ -117,6 +122,9 @@ export function ContactsCrmPanel({
   const [replyFrom, setReplyFrom] = useState<MailboxAlias>(
     DEFAULT_MAILBOX_ALIAS
   )
+  const [replySignature, setReplySignature] = useState<SignaturePreset>(
+    DEFAULT_SIGNATURE_PRESET
+  )
   const [replySubject, setReplySubject] = useState("")
   const [replyBody, setReplyBody] = useState("")
   const [sendingReply, setSendingReply] = useState<
@@ -127,10 +135,22 @@ export function ContactsCrmPanel({
     text: string
   }>(null)
 
+  // Thread UX helpers
+  const [expandedQuotes, setExpandedQuotes] = useState<Set<string>>(
+    () => new Set()
+  )
+  const [quickActionBusy, setQuickActionBusy] = useState<
+    "read" | "archive" | null
+  >(null)
+  const threadScrollRef = useRef<HTMLDivElement | null>(null)
+
   // Compose drawer (+ Novo sporočilo)
   const [composeOpen, setComposeOpen] = useState(false)
   const [composeFrom, setComposeFrom] = useState<MailboxAlias>(
     DEFAULT_MAILBOX_ALIAS
+  )
+  const [composeSignature, setComposeSignature] = useState<SignaturePreset>(
+    DEFAULT_SIGNATURE_PRESET
   )
   const [composeTo, setComposeTo] = useState("")
   const [composeToName, setComposeToName] = useState("")
@@ -319,9 +339,47 @@ export function ContactsCrmPanel({
     }
   }, [selectedId])
 
+  useEffect(() => {
+    if (threadLoading) return
+    const el = threadScrollRef.current
+    if (!el) return
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" })
+  }, [selectedId, thread.length, threadLoading])
+
   const activeContact = contacts.find((c) => c.id === selectedId) ?? null
   const isAnonymousSuggestion =
     activeContact?.email.trim().toLowerCase() === "predlog@geopodatki.si"
+
+  async function handleQuickAction(action: "read" | "archive") {
+    if (!activeContact) return
+    setQuickActionBusy(action)
+    setMetaError(null)
+    try {
+      const payload =
+        action === "read"
+          ? { id: activeContact.id, markRead: true }
+          : { id: activeContact.id, status: "archived", markRead: true }
+      const res = await fetch("/api/ops/contacts", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+      if (!res.ok) {
+        setMetaError(
+          action === "read"
+            ? "Označevanje kot prebrano ni uspelo."
+            : "Arhiviranje sporočila ni uspelo."
+        )
+
+        return
+      }
+      await loadContacts()
+    } catch {
+      setMetaError("Omrežna napaka pri posodobitvi sporočila.")
+    } finally {
+      setQuickActionBusy(null)
+    }
+  }
 
   async function handleSaveMeta(markReplied = false) {
     if (!activeContact) return
@@ -371,6 +429,7 @@ export function ContactsCrmPanel({
         body: JSON.stringify({
           contactId: activeContact.id,
           fromEmail: replyFrom,
+          signature: replySignature,
           subject: replySubject.trim(),
           body: replyBody.trim(),
           nextStatus,
@@ -424,6 +483,7 @@ export function ContactsCrmPanel({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           fromEmail: composeFrom,
+          signature: composeSignature,
           toEmail: composeTo.trim(),
           toName: composeToName.trim() || undefined,
           subject: composeSubject.trim(),
@@ -607,7 +667,9 @@ export function ContactsCrmPanel({
             ) : (
               contacts.map((c) => {
                 const isSelected = c.id === selectedId
-                const isUnread = (c.unread_count ?? 0) > 0 || c.status === "new"
+                const isUnread =
+                  c.status !== "archived" &&
+                  ((c.unread_count ?? 0) > 0 || c.status === "new")
                 const ts = c.last_message_at ?? c.created_at
 
                 return (
@@ -681,10 +743,17 @@ export function ContactsCrmPanel({
                     </span>
                   </div>
                   <p className="text-sm text-[var(--cp-text-secondary)]">
-                    {activeContact.full_name}{" "}
-                    <span className="font-mono text-xs text-[var(--cp-text-muted)]">
-                      &lt;{activeContact.email}&gt;
-                    </span>
+                    {activeContact.full_name.trim() || activeContact.email}
+                    {activeContact.full_name.trim() &&
+                    activeContact.full_name.trim().toLowerCase() !==
+                      activeContact.email.trim().toLowerCase() ? (
+                      <>
+                        {" "}
+                        <span className="font-mono text-xs text-[var(--cp-text-muted)]">
+                          &lt;{activeContact.email}&gt;
+                        </span>
+                      </>
+                    ) : null}
                     {activeContact.company_name
                       ? ` · ${activeContact.company_name}`
                       : ""}
@@ -712,10 +781,39 @@ export function ContactsCrmPanel({
                     ) : null}
                   </div>
                 </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {(activeContact.unread_count ?? 0) > 0 ? (
+                    <button
+                      type="button"
+                      disabled={quickActionBusy !== null}
+                      onClick={() => void handleQuickAction("read")}
+                      className="cp-btn cp-btn-secondary !px-3 !py-1.5 !text-xs"
+                    >
+                      {quickActionBusy === "read"
+                        ? "Označujem..."
+                        : "Označi prebrano"}
+                    </button>
+                  ) : null}
+                  {activeContact.status !== "archived" ? (
+                    <button
+                      type="button"
+                      disabled={quickActionBusy !== null}
+                      onClick={() => void handleQuickAction("archive")}
+                      className="cp-btn cp-btn-secondary !px-3 !py-1.5 !text-xs"
+                    >
+                      {quickActionBusy === "archive"
+                        ? "Arhiviram..."
+                        : "Arhiviraj"}
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
               {/* Chronological Messages */}
-              <div className="max-h-[420px] space-y-4 overflow-y-auto px-6 py-5">
+              <div
+                ref={threadScrollRef}
+                className="max-h-[40vh] min-h-[180px] space-y-4 overflow-y-auto px-6 py-5 pr-1"
+              >
                 {threadLoading ? (
                   <p className="text-sm text-[var(--cp-text-muted)]">
                     Nalagam nit pogovora...
@@ -724,6 +822,10 @@ export function ContactsCrmPanel({
                   thread.map((msg) => {
                     const isOutbound = msg.direction === "outbound"
                     const rel = formatRelativeTimeSl(msg.created_at)
+                    const parsed = isOutbound
+                      ? { main: msg.body_text, quoted: null }
+                      : splitQuotedEmailBody(msg.body_text)
+                    const isQuoteOpen = expandedQuotes.has(msg.id)
 
                     return (
                       <div
@@ -757,8 +859,37 @@ export function ContactsCrmPanel({
                           </span>
                         </div>
                         <p className="text-[14px] leading-relaxed whitespace-pre-wrap text-[var(--cp-text)]">
-                          {msg.body_text}
+                          {parsed.main}
                         </p>
+                        {parsed.quoted ? (
+                          <div className="mt-2.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedQuotes((prev) => {
+                                  const next = new Set(prev)
+                                  if (next.has(msg.id)) {
+                                    next.delete(msg.id)
+                                  } else {
+                                    next.add(msg.id)
+                                  }
+
+                                  return next
+                                })
+                              }
+                              className="rounded-md border border-[var(--cp-border-strong)] bg-[var(--cp-surface)] px-2.5 py-1 text-xs font-medium text-[var(--cp-text-secondary)] transition hover:bg-[var(--cp-surface-hover)] hover:text-[var(--cp-text)]"
+                            >
+                              {isQuoteOpen
+                                ? "Skrij citirano sporočilo"
+                                : "⋯ Prikaži citirano sporočilo"}
+                            </button>
+                            {isQuoteOpen ? (
+                              <pre className="mt-2 rounded-lg border border-[var(--cp-border)] bg-[var(--cp-surface)] p-3 font-sans text-xs leading-relaxed whitespace-pre-wrap text-[var(--cp-text-muted)]">
+                                {parsed.quoted}
+                              </pre>
+                            ) : null}
+                          </div>
+                        ) : null}
                       </div>
                     )
                   })
@@ -817,20 +948,43 @@ export function ContactsCrmPanel({
                   </div>
                   <div>
                     <label
-                      htmlFor="crm-reply-subject"
+                      htmlFor="crm-reply-signature"
                       className="mb-1 block text-xs font-semibold text-[var(--cp-text-secondary)]"
                     >
-                      Zadeva
+                      Podpis
                     </label>
-                    <input
-                      id="crm-reply-subject"
-                      type="text"
+                    <select
+                      id="crm-reply-signature"
                       disabled={isAnonymousSuggestion}
-                      value={replySubject}
-                      onChange={(e) => setReplySubject(e.target.value)}
+                      value={replySignature}
+                      onChange={(e) =>
+                        setReplySignature(e.target.value as SignaturePreset)
+                      }
                       className="cp-input w-full disabled:cursor-not-allowed disabled:opacity-60"
-                    />
+                    >
+                      {SIGNATURE_PRESETS.map((preset) => (
+                        <option key={preset} value={preset}>
+                          {SIGNATURE_PRESET_LABELS[preset]}
+                        </option>
+                      ))}
+                    </select>
                   </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="crm-reply-subject"
+                    className="mb-1 block text-xs font-semibold text-[var(--cp-text-secondary)]"
+                  >
+                    Zadeva
+                  </label>
+                  <input
+                    id="crm-reply-subject"
+                    type="text"
+                    disabled={isAnonymousSuggestion}
+                    value={replySubject}
+                    onChange={(e) => setReplySubject(e.target.value)}
+                    className="cp-input w-full disabled:cursor-not-allowed disabled:opacity-60"
+                  />
                 </div>
 
                 <div>
@@ -970,25 +1124,49 @@ export function ContactsCrmPanel({
         widthClass="max-w-xl"
       >
         <form onSubmit={handleComposeSubmit} className="space-y-4">
-          <div>
-            <label
-              htmlFor="compose-from"
-              className="mb-1 block text-xs font-semibold text-[var(--cp-text-secondary)]"
-            >
-              Od (pošiljatelj)
-            </label>
-            <select
-              id="compose-from"
-              value={composeFrom}
-              onChange={(e) => setComposeFrom(e.target.value as MailboxAlias)}
-              className="cp-input w-full"
-            >
-              {MAILBOX_ALIASES.map((alias) => (
-                <option key={alias} value={alias}>
-                  {SENDER_IDENTITIES[alias].displayName} ({alias})
-                </option>
-              ))}
-            </select>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="compose-from"
+                className="mb-1 block text-xs font-semibold text-[var(--cp-text-secondary)]"
+              >
+                Od (pošiljatelj)
+              </label>
+              <select
+                id="compose-from"
+                value={composeFrom}
+                onChange={(e) => setComposeFrom(e.target.value as MailboxAlias)}
+                className="cp-input w-full"
+              >
+                {MAILBOX_ALIASES.map((alias) => (
+                  <option key={alias} value={alias}>
+                    {SENDER_IDENTITIES[alias].displayName} ({alias})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="compose-signature"
+                className="mb-1 block text-xs font-semibold text-[var(--cp-text-secondary)]"
+              >
+                Podpis
+              </label>
+              <select
+                id="compose-signature"
+                value={composeSignature}
+                onChange={(e) =>
+                  setComposeSignature(e.target.value as SignaturePreset)
+                }
+                className="cp-input w-full"
+              >
+                {SIGNATURE_PRESETS.map((preset) => (
+                  <option key={preset} value={preset}>
+                    {SIGNATURE_PRESET_LABELS[preset]}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

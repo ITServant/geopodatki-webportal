@@ -25,6 +25,7 @@ const PatchContactSchema = z.object({
   assignedTo: z.string().trim().max(160).nullable().optional(),
   internalNotes: z.string().trim().max(4000).nullable().optional(),
   markReplied: z.boolean().optional(),
+  markRead: z.boolean().optional(),
 })
 
 export interface ContactThreadRow {
@@ -186,7 +187,8 @@ export async function GET(req: NextRequest) {
     sql.query<{ unread_count: string | number }>(
       `SELECT COUNT(*)::int AS unread_count
        FROM ops.contact_message
-       WHERE status = 'new' OR unread_count > 0`
+       WHERE status <> 'archived'
+         AND (status = 'new' OR unread_count > 0)`
     ),
   ])
 
@@ -228,7 +230,8 @@ export async function PATCH(req: NextRequest) {
     )
   }
 
-  const { id, status, assignedTo, internalNotes, markReplied } = parsed.data
+  const { id, status, assignedTo, internalNotes, markReplied, markRead } =
+    parsed.data
   const sets: string[] = ["updated_at = now()"]
   const params: unknown[] = [id]
 
@@ -246,6 +249,9 @@ export async function PATCH(req: NextRequest) {
   }
   if (markReplied) {
     sets.push(`replied_at = COALESCE(replied_at, now())`)
+  }
+  if (markRead || status === "archived") {
+    sets.push(`unread_count = 0`)
   }
 
   const updated = await sql.query<ContactInboxRow>(

@@ -6,6 +6,7 @@ import { z } from "zod"
 import {
   DEFAULT_MAILBOX_ALIAS,
   MAILBOX_ALIASES,
+  SIGNATURE_PRESETS,
   ensureTicketTag,
   resolveSenderIdentity,
 } from "@/lib/email-identities"
@@ -14,12 +15,14 @@ import { getOpsSqlExecutor } from "@/lib/ops-db"
 import { authErrorResponse, verifySameOrigin } from "@/lib/ops-request"
 import {
   renderDirectEmailHtml,
+  renderDirectEmailText,
   sendAndLogDirectEmail,
 } from "@/lib/resend-mailer"
 
 const ContactReplySchema = z.object({
   contactId: z.string().uuid(),
   fromEmail: z.enum(MAILBOX_ALIASES).optional(),
+  signature: z.enum(SIGNATURE_PRESETS).default("team"),
   subject: z.string().trim().min(1).max(240),
   body: z.string().trim().min(1).max(8000),
   nextStatus: z
@@ -60,7 +63,7 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const { contactId, subject, body, nextStatus } = parsed.data
+  const { contactId, subject, body, nextStatus, signature } = parsed.data
   const actor = auth.actor ?? "operator"
 
   const contactRes = await sql.query<{
@@ -120,12 +123,22 @@ export async function POST(req: NextRequest) {
       : undefined),
   }
 
-  const html = renderDirectEmailHtml({ subject: taggedSubject, bodyText: body })
+  const html = renderDirectEmailHtml({
+    subject: taggedSubject,
+    bodyText: body,
+    fromEmail: senderIdentity.email,
+    signature,
+  })
+  const text = renderDirectEmailText({
+    bodyText: body,
+    fromEmail: senderIdentity.email,
+    signature,
+  })
 
   const emailResult = await sendAndLogDirectEmail(sql, {
     to: contact.email,
     subject: taggedSubject,
-    text: body,
+    text,
     html,
     template: "contact_direct_reply",
     dedupeScope: `contact_reply:${contactId}`,

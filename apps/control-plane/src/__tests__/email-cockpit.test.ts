@@ -32,6 +32,12 @@ import {
   POST as inboundEmailPost,
 } from "@/app/api/v1/ingest/inbound-email/route"
 import { POST as resendWebhookPost } from "@/app/api/v1/webhooks/resend/route"
+import { splitQuotedEmailBody } from "@/lib/email-identities"
+import {
+  EMAIL_LOGO_URL,
+  renderDirectEmailHtml,
+  renderDirectEmailText,
+} from "@/lib/resend-mailer"
 
 function signSvix(
   secret: string,
@@ -484,5 +490,137 @@ describe("POST /api/ops/contacts/reply (multi-address)", () => {
     expect(sent.subject).toContain("[#GP-aaaaaaaa]")
     expect(sent.headers["Message-ID"]).toMatch(/^<gp-.+@geopodatki\.si>$/)
     expect(sent.headers["In-Reply-To"]).toBe("<latest-in@stranka.si>")
+  })
+})
+
+describe("branded outbound emails & signature presets", () => {
+  it("renders team signature with hosted PNG logo, department hours, and no SVG or data URI", () => {
+    const html = renderDirectEmailHtml({
+      subject: "Odgovor podpore",
+      bodyText: "Pozdravljeni,\n\nto je test <script>alert(1)</script>.",
+      fromEmail: "podpora@geopodatki.si",
+      signature: "team",
+    })
+    const text = renderDirectEmailText({
+      bodyText: "Pozdravljeni,\n\nto je test.",
+      fromEmail: "podpora@geopodatki.si",
+      signature: "team",
+    })
+
+    expect(html).toContain(`src="${EMAIL_LOGO_URL}"`)
+    expect(html).toContain('alt="Geopodatki.si"')
+    expect(html).not.toMatch(/<svg[\s>]/i)
+    expect(html).not.toContain("data:image/")
+    expect(html).toContain("#C8431A")
+    expect(html).toContain("Ekipa Geopodatki.si")
+    expect(html).toContain("Podpora uporabnikom")
+    expect(html).toContain("Pon–pet, 09:00–16:00")
+    expect(html).toContain("ECO-VIVO d.o.o.")
+    expect(html).toContain("https://geopodatki.si/pravno/zasebnost")
+    expect(html).not.toContain("<script>")
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;")
+
+    expect(text).toContain("Ekipa Geopodatki.si")
+    expect(text).toContain("Podpora uporabnikom · Pon–pet, 09:00–16:00")
+    expect(text).toContain("podpora@geopodatki.si")
+    expect(text).toContain("ECO-VIVO d.o.o.")
+  })
+
+  it("renders andrej signature with role-specific department for info@ and racuni@", () => {
+    const infoHtml = renderDirectEmailHtml({
+      subject: "B2B ponudba",
+      bodyText: "Pošiljamo ponudbo.",
+      fromEmail: "info@geopodatki.si",
+      signature: "andrej",
+    })
+    expect(infoHtml).toContain("Andrej Sluga")
+    expect(infoHtml).toContain(
+      "Geopodatki.si &middot; Splošne informacije in poslovne ponudbe"
+    )
+    expect(infoHtml).not.toContain("Pon–pet, 09:00–16:00")
+
+    const racuniText = renderDirectEmailText({
+      bodyText: "Pošiljamo račun.",
+      fromEmail: "racuni@geopodatki.si",
+      signature: "andrej",
+    })
+    expect(racuniText).toContain("Andrej Sluga")
+    expect(racuniText).toContain("Geopodatki.si · Obračun in računovodstvo")
+    expect(racuniText).toContain("racuni@geopodatki.si")
+  })
+
+  it("omits signature block when signature preset is none", () => {
+    const html = renderDirectEmailHtml({
+      subject: "Kratko",
+      bodyText: "Samo vsebina.",
+      fromEmail: "podpora@geopodatki.si",
+      signature: "none",
+    })
+    const text = renderDirectEmailText({
+      bodyText: "Samo vsebina.",
+      fromEmail: "podpora@geopodatki.si",
+      signature: "none",
+    })
+
+    expect(html).not.toContain("Lep pozdrav,")
+    expect(html).not.toContain("Andrej Sluga")
+    expect(html).not.toContain("Ekipa Geopodatki.si")
+    expect(text).not.toContain("Lep pozdrav,")
+    expect(text).toContain("ECO-VIVO d.o.o.")
+  })
+})
+
+describe("splitQuotedEmailBody", () => {
+  it("splits Gmail English reply delimiter cleanly", () => {
+    const input = [
+      "Hvala za hiter odgovor, potrjujem.",
+      "",
+      "On Sat, Jan 2, 2027 at 10:00 AM Geopodatki.si <podpora@geopodatki.si> wrote:",
+      "> Pozdravljeni,",
+      "> pošiljamo pojasnilo.",
+    ].join("\n")
+
+    const { main, quoted } = splitQuotedEmailBody(input)
+    expect(main).toBe("Hvala za hiter odgovor, potrjujem.")
+    expect(quoted).toContain("On Sat, Jan 2, 2027")
+    expect(quoted).toContain("> pošiljamo pojasnilo.")
+  })
+
+  it("splits Slovenian Dne ... napisal delimiter cleanly", () => {
+    const input = [
+      "Super, hvala!",
+      "",
+      "Dne sob., 2. jan. 2027 ob 10:15 je oseba Geopodatki.si Podpora napisala:",
+      "> Lep pozdrav,",
+      "> Ekipa Geopodatki.si",
+    ].join("\n")
+
+    const { main, quoted } = splitQuotedEmailBody(input)
+    expect(main).toBe("Super, hvala!")
+    expect(quoted).toContain("Dne sob., 2. jan. 2027")
+  })
+
+  it("splits trailing > quoted blocks without delimiter line", () => {
+    const input = [
+      "Lahko pošljete še DXF?",
+      "",
+      "> Stara vsebina 1",
+      "> Stara vsebina 2",
+    ].join("\n")
+
+    const { main, quoted } = splitQuotedEmailBody(input)
+    expect(main).toBe("Lahko pošljete še DXF?")
+    expect(quoted).toBe("> Stara vsebina 1\n> Stara vsebina 2")
+  })
+
+  it("returns quoted=null for plain messages and never hides the whole message", () => {
+    const plain = "Pozdravljeni, zanima me parcela 123/4."
+    expect(splitQuotedEmailBody(plain)).toEqual({ main: plain, quoted: null })
+
+    const quoteOnly = "On Sat, Jan 2 wrote:\n> Samo citat"
+    expect(splitQuotedEmailBody(quoteOnly)).toEqual({
+      main: quoteOnly,
+      quoted: null,
+    })
   })
 })
