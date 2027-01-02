@@ -64,22 +64,6 @@ BEGIN
 END
 $$;
 
--- Backfill last_message_at and unread_count for pre-0025 rows
-UPDATE ops.contact_message
-SET last_message_at = COALESCE(replied_at, created_at)
-WHERE last_message_at IS DISTINCT FROM COALESCE(replied_at, created_at)
-  AND NOT EXISTS (
-    SELECT 1 FROM pg_tables WHERE schemaname = 'ops' AND tablename = 'contact_thread'
-  );
-
-UPDATE ops.contact_message
-SET unread_count = CASE WHEN status = 'new' THEN 1 ELSE 0 END
-WHERE unread_count = 0
-  AND status = 'new'
-  AND NOT EXISTS (
-    SELECT 1 FROM ops.contact_thread ct WHERE ct.contact_id = ops.contact_message.id
-  );
-
 -- 3. Create ops.contact_thread for chronological 2-way conversation threads
 CREATE TABLE IF NOT EXISTS ops.contact_thread (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -104,6 +88,22 @@ CREATE INDEX IF NOT EXISTS idx_contact_thread_contact_created
 CREATE UNIQUE INDEX IF NOT EXISTS idx_contact_thread_rfc_message_id
   ON ops.contact_thread (rfc_message_id)
   WHERE rfc_message_id IS NOT NULL;
+
+-- Backfill last_message_at and unread_count for pre-0025 rows (idempotent per contact)
+UPDATE ops.contact_message
+SET last_message_at = COALESCE(replied_at, created_at)
+WHERE last_message_at IS DISTINCT FROM COALESCE(replied_at, created_at)
+  AND NOT EXISTS (
+    SELECT 1 FROM ops.contact_thread ct WHERE ct.contact_id = ops.contact_message.id
+  );
+
+UPDATE ops.contact_message
+SET unread_count = CASE WHEN status = 'new' THEN 1 ELSE 0 END
+WHERE unread_count = 0
+  AND status = 'new'
+  AND NOT EXISTS (
+    SELECT 1 FROM ops.contact_thread ct WHERE ct.contact_id = ops.contact_message.id
+  );
 
 -- Runtime role grants
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE ops.email_delivery_log TO geopodatki_app;
