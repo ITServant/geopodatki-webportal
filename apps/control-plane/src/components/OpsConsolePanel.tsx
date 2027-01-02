@@ -22,6 +22,7 @@ import { EmailsLogPanel } from "@/components/EmailsLogPanel"
 import { Gz1cAlertsPanel } from "@/components/Gz1cAlertsPanel"
 import { LegalizationRegimesPanel } from "@/components/LegalizationRegimesPanel"
 import { LicensesPanel } from "@/components/LicensesPanel"
+import { SqlSchemaBrowser } from "@/components/SqlSchemaBrowser"
 import { SubscriptionsPanel } from "@/components/SubscriptionsPanel"
 import { ToastBanner, type ToastMessage } from "@/components/Toast"
 import {
@@ -3337,48 +3338,66 @@ export function OpsConsolePanel({
                     </h2>
                     <p className="mt-0.5 text-sm text-[var(--cp-text-muted)]">
                       Omejitev izvajanja 5 s / 1000 vrstic. Izberite hitri
-                      predlog ali vnesite lastno poizvedbo SELECT.
+                      predlog, kliknite tabelo/stolpec v brskalniku sheme ali
+                      vnesite lastno poizvedbo SELECT.
                     </p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {SQL_PRESETS.map((preset) => {
-                      const isActive = sqlQuery.trim() === preset.sql.trim()
+                  <div className="grid gap-4 lg:grid-cols-12">
+                    <div className="lg:col-span-4 xl:col-span-3">
+                      <SqlSchemaBrowser
+                        onSelectTable={(snippet) => setSqlQuery(snippet)}
+                        onInsertColumn={(snippet) =>
+                          setSqlQuery((prev) => {
+                            const trimmed = prev.trimEnd()
 
-                      return (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          aria-pressed={isActive}
-                          onClick={() => setSqlQuery(preset.sql)}
-                          className={`cp-btn-sm font-mono text-xs ${
-                            isActive
-                              ? "cp-btn-primary ring-2 ring-[var(--cp-accent-soft)]"
-                              : "cp-btn-secondary"
-                          }`}
-                        >
-                          {preset.label}
-                        </button>
-                      )
-                    })}
+                            return trimmed ? `${trimmed} ${snippet}` : snippet
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="space-y-4 lg:col-span-8 xl:col-span-9">
+                      <div className="flex flex-wrap gap-2">
+                        {SQL_PRESETS.map((preset) => {
+                          const isActive = sqlQuery.trim() === preset.sql.trim()
+
+                          return (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              aria-pressed={isActive}
+                              onClick={() => setSqlQuery(preset.sql)}
+                              className={`cp-btn-sm font-mono text-xs ${
+                                isActive
+                                  ? "cp-btn-primary ring-2 ring-[var(--cp-accent-soft)]"
+                                  : "cp-btn-secondary"
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <textarea
+                        rows={6}
+                        value={sqlQuery}
+                        onChange={(e) => setSqlQuery(e.target.value)}
+                        aria-label="SQL poizvedba SELECT"
+                        className="w-full rounded-xl border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] p-3.5 font-mono text-xs text-[var(--cp-text)] focus:border-[var(--cp-accent)] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void runReadOnlySql()}
+                        className="cp-btn cp-btn-primary"
+                      >
+                        Zaženi poizvedbo SELECT
+                      </button>
+                      {sqlResult ? (
+                        <pre className="max-h-[480px] overflow-auto rounded-xl border border-[var(--cp-border)] bg-[var(--cp-surface-2)] p-4 font-mono text-xs text-[var(--cp-text)]">
+                          {sqlResult}
+                        </pre>
+                      ) : null}
+                    </div>
                   </div>
-                  <textarea
-                    rows={5}
-                    value={sqlQuery}
-                    onChange={(e) => setSqlQuery(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--cp-border-strong)] bg-[var(--cp-surface-2)] p-3.5 font-mono text-xs text-[var(--cp-text)] focus:border-[var(--cp-accent)] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void runReadOnlySql()}
-                    className="cp-btn cp-btn-primary"
-                  >
-                    Zaženi poizvedbo SELECT
-                  </button>
-                  {sqlResult ? (
-                    <pre className="max-h-[480px] overflow-auto rounded-xl border border-[var(--cp-border)] bg-[var(--cp-surface-2)] p-4 font-mono text-xs text-[var(--cp-text)]">
-                      {sqlResult}
-                    </pre>
-                  ) : null}
                 </div>
               ) : null}
 
